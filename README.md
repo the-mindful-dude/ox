@@ -45,7 +45,7 @@ See docs/ARCHITECTURE.md, docs/AGENT-RUNTIME.md, docs/DATA-MODEL.md and docs/SEC
 
 Target repository layout:
 
-\`\`\`text
+```text
 apps/
   web/                 Responsive web workspace
   android/             Android shell/client; no duplicated domain logic
@@ -61,7 +61,7 @@ packages/
 docs/
   adr/                 Architecture decision records
   product/             Product requirements and workflows
-\`\`\`
+```
 
 The repository is the source of truth. Floot is not part of the development workflow.
 
