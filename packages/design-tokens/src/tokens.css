@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light;
+  --ox-bg: #f7f6fb;
+  --ox-fg: #29243a;
+  --ox-surface: #ffffff;
+  --ox-surface-raised: #f0eef7;
+  --ox-muted: #625d70;
+  --ox-border: #ded9e9;
+  --ox-accent: #8874cf;
+  --ox-accent-foreground: #ffffff;
+  --ox-accent-soft: #eee9fb;
+  --ox-success: #24734d;
+  --ox-warning: #95621b;
+  --ox-danger: #b33d4a;
+  --ox-font-sans: "IBM Plex Sans", sans-serif;
+  --ox-font-display: "Instrument Serif", Georgia, serif;
+  --ox-font-mono: "IBM Plex Mono", monospace;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ox-bg: #15131d;
+  --ox-fg: #f0edf7;
+  --ox-surface: #211e2d;
+  --ox-surface-raised: #1d1a28;
+  --ox-muted: #b8b1c8;
+  --ox-border: #393347;
+  --ox-accent: #b6a4ef;
+  --ox-accent-foreground: #211a36;
+  --ox-accent-soft: #342d4a;
+  --ox-success: #83c6a1;
+  --ox-warning: #e4bd7c;
+  --ox-danger: #f09aa2;
+}
