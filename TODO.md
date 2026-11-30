@@ -120,6 +120,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add authenticated conversation list/create and message history APIs.
 - [x] Create queued run records, ordered initial run events and transactional outbox entries when a message is submitted.
 - [x] Require an idempotency key for message submission to prevent duplicate run/message creation on retries.
-- [ ] Implement a worker that safely claims outbox entries, leases runs, records checkpoints and handles retry/cancellation.
-- [ ] Connect a model provider and server-side tool registry; no AI execution is enabled by this change.
-- [ ] Connect the Agent UI to these APIs and stream persisted run events.
+- [x] Add a deterministic local demo provider that claims queued runs and persists assistant messages/results.
+- [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
+- [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
+- [ ] Replace inline demo execution with a separately scheduled worker, durable leases, retry policy and cancellation.
+- [ ] Add a real free-tier model adapter (provider credentials and rate limits still need configuration).
+- [ ] Add streaming run events, server-side tool registry and authorization policies.
