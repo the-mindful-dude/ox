@@ -27,7 +27,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
-type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
+type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected"; updated: string; kind: string };
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
@@ -109,7 +109,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
           title: draft.body.slice(0, 72) || "Untitled draft",
           body: draft.body,
-          status: draft.status === "approved" ? "Approved" : "Needs review",
+          status: draft.status === "approved" ? "Approved" : draft.status === "rejected" ? "Rejected" : "Needs review",
           updated: new Date(draft.updatedAt).toLocaleDateString(),
           kind: "Workspace draft",
         })));
@@ -214,6 +214,20 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async function rejectDraft(id: number) {
+    try {
+      const response = await fetch("/api/drafts/" + id + "/reject", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment: "Rejected during workspace review." }),
+      });
+      if (!response.ok) return;
+      setDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, status: "Rejected" } : draft));
+    } catch {
+      // Keep the draft in the review queue unless the server confirms rejection.
     }
   }
 
@@ -328,7 +342,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sourceCount={sourceList.length} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
-              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
+              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
               {section === "analytics" && <AnalyticsPage />}
@@ -429,14 +443,14 @@ function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { dra
   );
 }
 
-function DraftList({ drafts, onApprove, onEdit, empty = "No drafts to show." }: { drafts: Draft[]; onApprove: (id: number) => void; onEdit?: (draft: Draft, body: string) => Promise<boolean>; empty?: string }) {
+function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to show." }: { drafts: Draft[]; onApprove: (id: number) => void; onReject?: (id: number) => void; onEdit?: (draft: Draft, body: string) => Promise<boolean>; empty?: string }) {
   if (!drafts.length) return <div className="empty-inline"><div className="empty-inline-icon"><CheckCircle2 size={19} /></div><strong>All clear</strong><span>{empty}</span></div>;
   return <div className="draft-list">{drafts.map((draft) => (
     <div className="draft-row" key={draft.id}>
       <div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div>
-      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
+      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Rejected" ? "outline" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
       {onEdit && <EditDraftDialog draft={draft} onSave={onEdit} />}
-      {draft.status === "Needs review" && <Button size="sm" variant="outline" className="draft-approve" onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</Button>}
+      {draft.status === "Needs review" && <div className="draft-review-actions">{onReject && <Button size="sm" variant="ghost" onClick={() => onReject(draft.id)}>Reject</Button>}<Button size="sm" variant="outline" className="draft-approve" onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</Button></div>}
     </div>
   ))}</div>;
 }
@@ -587,16 +601,16 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   );
 }
 
-function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
+function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
   return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CONTENT STUDIO" title={<>Make every post <span className="title-accent">feel intentional.</span></>} description="Platform-aware drafts, organized for editing and review." action={<NewDraftDialog onCreate={onCreateDraft} />} />
     <Card><CardContent className="content-toolbar"><div className="content-search"><Search size={16} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your drafts…" /></div><Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All drafts</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select><Badge variant="outline">{drafts.length} results</Badge></CardContent></Card>
-    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} onEdit={onEditDraft} empty="Try a different search or status filter." /></CardContent></Card>
+    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} onReject={onReject} onEdit={onEditDraft} empty="Try a different search or status filter." /></CardContent></Card>
   </div>;
 }
 
-function ApprovalsPage({ drafts, onApprove, onNavigate }: { drafts: Draft[]; onApprove: (id: number) => void; onNavigate: (section: Section) => void }) {
+function ApprovalsPage({ drafts, onApprove, onReject, onNavigate }: { drafts: Draft[]; onApprove: (id: number) => void; onReject: (id: number) => void; onNavigate: (section: Section) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / APPROVALS" title={<>Your voice. <span className="title-accent">Your final say.</span></>} description="Review every draft before it can move toward publishing." action={<Badge variant={drafts.length ? "warning" : "success"}>{drafts.length} awaiting review</Badge>} />
-    <Card><CardHeader className="section-card-header"><div><CardTitle>Needs your attention</CardTitle><CardDescription>Approval is tied to a specific draft revision.</CardDescription></div><Badge variant="outline"><ShieldCheck size={12} /> Approval gate enabled</Badge></CardHeader><CardContent><DraftList drafts={drafts} onApprove={onApprove} empty="You are all caught up. There are no drafts waiting for review." /></CardContent></Card>
+    <Card><CardHeader className="section-card-header"><div><CardTitle>Needs your attention</CardTitle><CardDescription>Approval is tied to a specific draft revision.</CardDescription></div><Badge variant="outline"><ShieldCheck size={12} /> Approval gate enabled</Badge></CardHeader><CardContent><DraftList drafts={drafts} onApprove={onApprove} onReject={onReject} empty="You are all caught up. There are no drafts waiting for review." /></CardContent></Card>
     <Card className="approval-policy"><CardContent><ShieldCheck size={18} /><span><strong>Human approval is mandatory.</strong><small>Approval does not publish content in this preview. Live publishing will require a separate, explicit action and provider authorization.</small></span></CardContent></Card>
     <div className="inline-next-step"><span>Want to prepare more content?</span><Button variant="outline" onClick={() => onNavigate("agent")}>Start with OX <ArrowRight size={14} /></Button></div>
   </div>;
