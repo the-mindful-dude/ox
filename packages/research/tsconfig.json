@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "baseUrl": ".", "paths": {
+    "@ox/domain": ["../domain/src/index.ts"],
+    "@ox/integrations": ["../integrations/src/index.ts"]
+  } },
+  "include": ["src/**/*.ts"]
+}
