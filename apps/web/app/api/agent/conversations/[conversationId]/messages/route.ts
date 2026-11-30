@@ -1,0 +1,201 @@
+import { and, asc, eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import {
+  workspaceAgentConversations,
+  workspaceAgentMessages,
+  workspaceAgentOutbox,
+  workspaceAgentRunEvents,
+  workspaceAgentRuns,
+} from "@/lib/db/schema";
+import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type RouteContext = {
+  params: Promise<{ conversationId: string }>;
+};
+
+async function resolveConversation(conversationIdValue: string, userId: string) {
+  const conversationId = Number(conversationIdValue);
+  if (!Number.isSafeInteger(conversationId) || conversationId <= 0) return null;
+
+  const workspace = await ensurePersonalWorkspace(userId);
+  const [conversation] = await getDb()
+    .select({
+      id: workspaceAgentConversations.id,
+      workspaceId: workspaceAgentConversations.workspaceId,
+      title: workspaceAgentConversations.title,
+      status: workspaceAgentConversations.status,
+    })
+    .from(workspaceAgentConversations)
+    .where(and(
+      eq(workspaceAgentConversations.id, conversationId),
+      eq(workspaceAgentConversations.workspaceId, workspace.id),
+    ))
+    .limit(1);
+
+  return conversation ?? null;
+}
+
+export async function GET(_request: Request, context: RouteContext) {
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { conversationId } = await context.params;
+  const conversation = await resolveConversation(conversationId, session.user.id);
+  if (!conversation) return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+
+  const messages = await getDb()
+    .select({
+      id: workspaceAgentMessages.id,
+      role: workspaceAgentMessages.role,
+      content: workspaceAgentMessages.content,
+      metadata: workspaceAgentMessages.metadata,
+      createdAt: workspaceAgentMessages.createdAt,
+    })
+    .from(workspaceAgentMessages)
+    .where(and(
+      eq(workspaceAgentMessages.workspaceId, conversation.workspaceId),
+      eq(workspaceAgentMessages.conversationId, conversation.id),
+    ))
+    .orderBy(asc(workspaceAgentMessages.id))
+    .limit(500);
+
+  return NextResponse.json({ conversation, messages });
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
+
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { conversationId } = await context.params;
+  const conversation = await resolveConversation(conversationId, session.user.id);
+  if (!conversation) return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+  if (conversation.status !== "active") {
+    return NextResponse.json({ error: "This conversation is archived." }, { status: 409 });
+  }
+
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    return NextResponse.json({
+      error: "A valid Idempotency-Key header (8–128 characters) is required.",
+    }, { status: 400 });
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const input = payload && typeof payload === "object"
+    ? payload as { content?: unknown }
+    : {};
+  const content = typeof input.content === "string" ? input.content.trim() : "";
+  if (!content || content.length > 20000) {
+    return NextResponse.json({
+      error: "Message content must be between 1 and 20,000 characters.",
+    }, { status: 400 });
+  }
+
+  const result = await getDb().transaction(async (tx) => {
+    const [createdRun] = await tx
+      .insert(workspaceAgentRuns)
+      .values({
+        workspaceId: conversation.workspaceId,
+        conversationId: conversation.id,
+        requestedBy: session.user.id,
+        idempotencyKey,
+        inputSnapshot: { message: content },
+      })
+      .onConflictDoNothing({
+        target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.idempotencyKey],
+      })
+      .returning({
+        id: workspaceAgentRuns.id,
+        status: workspaceAgentRuns.status,
+        createdAt: workspaceAgentRuns.createdAt,
+      });
+
+    if (!createdRun) {
+      const [existingRun] = await tx
+        .select({
+          id: workspaceAgentRuns.id,
+          status: workspaceAgentRuns.status,
+          createdAt: workspaceAgentRuns.createdAt,
+        })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
+        ))
+        .limit(1);
+
+      return { run: existingRun ?? null, duplicate: true, message: null };
+    }
+
+    const [message] = await tx
+      .insert(workspaceAgentMessages)
+      .values({
+        workspaceId: conversation.workspaceId,
+        conversationId: conversation.id,
+        role: "user",
+        content,
+      })
+      .returning({
+        id: workspaceAgentMessages.id,
+        role: workspaceAgentMessages.role,
+        content: workspaceAgentMessages.content,
+        createdAt: workspaceAgentMessages.createdAt,
+      });
+
+    await tx
+      .update(workspaceAgentRuns)
+      .set({ inputSnapshot: { messageId: message.id, message: content }, updatedAt: new Date() })
+      .where(eq(workspaceAgentRuns.id, createdRun.id));
+
+    await tx.insert(workspaceAgentRunEvents).values({
+      workspaceId: conversation.workspaceId,
+      runId: createdRun.id,
+      sequence: 1,
+      eventType: "run.queued",
+      payload: { messageId: message.id },
+    });
+
+    await tx.insert(workspaceAgentOutbox).values({
+      workspaceId: conversation.workspaceId,
+      runId: createdRun.id,
+      payload: { conversationId: conversation.id },
+    });
+
+    await tx
+      .update(workspaceAgentConversations)
+      .set({ lastMessageAt: new Date(), updatedAt: new Date() })
+      .where(and(
+        eq(workspaceAgentConversations.id, conversation.id),
+        eq(workspaceAgentConversations.workspaceId, conversation.workspaceId),
+      ));
+
+    return { run: createdRun, duplicate: false, message };
+  });
+
+  if (!result.run) {
+    return NextResponse.json({ error: "Unable to resolve the idempotent run." }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    run: result.run,
+    message: result.message,
+    duplicate: result.duplicate,
+    dispatch: "queued",
+  }, { status: result.duplicate ? 200 : 202 });
+}
