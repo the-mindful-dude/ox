@@ -63,7 +63,7 @@ docs/
   product/             Product requirements and workflows
 ```
 
-The repository is the intended source-control home. The current interactive MVP is being developed in Floot; the Floot-hosted source still needs to be synchronized into this repository before this tree can be treated as a complete, independently buildable application.
+The repository is the intended source-control home. The repository is now the source of truth. Floot is no longer required for development. The Next.js web workspace is being implemented directly in `apps/web`.
 
 ## Current MVP status
 
