@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Pool } from "pg";
+import { config } from "dotenv";
 
 async function main() {
+  config({ path: join(process.cwd(), "apps", "web", ".env.local") });
+  config();
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required to apply OX migrations.");
 
