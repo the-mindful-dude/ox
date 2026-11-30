@@ -15,7 +15,7 @@ Feature pages must consume shared UI components rather than native browser contr
 
 ## Preview boundary
 
-The current web experience is an interactive preview, not a production-ready multi-tenant product. Its data is in-memory demo data and resets on reload. Authentication, persistent PostgreSQL repositories, live AI, live research connectors, social OAuth, publishing and durable schedules remain unimplemented. The health endpoint reports the same capability boundary.
+The current web experience is an early release preview, not a production-ready multi-tenant product. Better Auth sessions, personal workspace bootstrap, workspace-scoped source persistence, draft persistence and revision-bound approval writes are implemented. Neon must still be provisioned and migrations applied in each environment. Team workspace administration, email verification, live AI, research ingestion, social OAuth, publishing and durable schedules remain unimplemented. The health endpoint reports configuration state and keeps live integrations disabled.
 
 See the root AGENTS.md, TODO.md and docs/SECURITY.md before extending the application.
 
