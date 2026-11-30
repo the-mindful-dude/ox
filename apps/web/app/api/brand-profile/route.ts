@@ -86,7 +86,7 @@ export async function PUT(request: Request) {
     if (!current && expectedVersion !== 0) return { kind: "conflict" as const, currentVersion: 0 };
 
     const values = { name, description, niche, audience, voice, contentPillars, prohibitedTopics, styleGuide, updatedAt: new Date() };
-    let profile;
+    let profile: typeof brandProfiles.$inferSelect | undefined;
     if (current) {
       [profile] = await tx.update(brandProfiles).set({ ...values, version: current.version + 1 })
         .where(and(eq(brandProfiles.id, current.id), eq(brandProfiles.workspaceId, workspace.id), eq(brandProfiles.version, current.version)))
