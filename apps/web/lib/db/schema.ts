@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   bigserial,
   integer,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -84,7 +85,7 @@ export const workspaceMembers = pgTable("workspace_members", {
   role: text("role", { enum: ["owner", "admin", "editor", "reviewer", "member"] }).notNull().default("member"),
   joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  uniqueIndex("workspace_members_workspace_user_unique").on(table.workspaceId, table.userId),
+  primaryKey({ columns: [table.workspaceId, table.userId] }),
   index("workspace_members_user_idx").on(table.userId),
 ]);
 
