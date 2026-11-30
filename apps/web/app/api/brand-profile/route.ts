@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, brandProfiles } from "@/lib/db/schema";
+import { activityEvents, brandProfiles, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -73,6 +73,7 @@ export async function PUT(request: Request) {
   }
 
   const result = await getDb().transaction(async (tx) => {
+    await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspace.id)).for("update");
     const [current] = await tx.select({
       id: brandProfiles.id, version: brandProfiles.version,
     }).from(brandProfiles)
