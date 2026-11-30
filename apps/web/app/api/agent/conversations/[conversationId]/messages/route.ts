@@ -160,6 +160,7 @@ export async function POST(request: Request, context: RouteContext) {
         content: workspaceAgentMessages.content,
         createdAt: workspaceAgentMessages.createdAt,
       });
+    if (!message) throw new Error("Message insert did not return a row.");
 
     await tx
       .update(workspaceAgentRuns)
