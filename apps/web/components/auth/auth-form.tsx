@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 
 type AuthMode = "sign-in" | "sign-up";
@@ -60,16 +61,16 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           <form className="auth-form" onSubmit={submit}>
             {mode === "sign-up" && (
               <div className="auth-field">
-                <label htmlFor="auth-name">Full name</label>
+                <Label htmlFor="auth-name">Full name</Label>
                 <Input id="auth-name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" required minLength={2} maxLength={80} />
               </div>
             )}
             <div className="auth-field">
-              <label htmlFor="auth-email">Email address</label>
+              <label htmlFor="auth-email">Email address</Label>
               <Input id="auth-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required maxLength={254} />
             </div>
             <div className="auth-field">
-              <label htmlFor="auth-password">Password</label>
+              <Label htmlFor="auth-password">Password</Label>
               <Input id="auth-password" type="password" autoComplete={mode === "sign-up" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === "sign-up" ? "At least 12 characters" : "Your password"} required minLength={mode === "sign-up" ? 12 : 1} maxLength={128} />
             </div>
             {error && <div className="auth-error" role="alert">{error}</div>}
