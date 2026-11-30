@@ -469,9 +469,9 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
         </DialogHeader>
         <form className="auth-form" onSubmit={submit}>
           <div className="auth-field">
-            <Label>Publishing platform</Label>
+            <Label htmlFor="draft-platform">Publishing platform</Label>
             <Select value={platform} onValueChange={setPlatform}>
-              <SelectTrigger><SelectValue placeholder="Choose a platform" /></SelectTrigger>
+              <SelectTrigger id="draft-platform"><SelectValue placeholder="Choose a platform" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="linkedin">LinkedIn</SelectItem>
                 <SelectItem value="x">X</SelectItem>
