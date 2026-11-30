@@ -2,5 +2,14 @@
   "name": "@ox/data",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.5"
+  },
+  "scripts": {
+    "migrate": "tsx scripts/migrate.ts"
+  }
 }
