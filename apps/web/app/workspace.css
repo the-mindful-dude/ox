@@ -341,3 +341,5 @@
 }
 
 .brand-profile-dialog{max-height:88vh;display:flex;flex-direction:column;overflow:hidden}.brand-profile-scroll{max-height:calc(88vh - 112px);padding-right:5px}.brand-profile-card .settings-card-icon{color:var(--ox-accent)}
+
+.draft-review-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}.draft-review-actions .draft-approve{margin-left:0}@media(max-width:640px){.draft-review-actions{margin-left:39px}}
