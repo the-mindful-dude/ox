@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { contentDrafts } from "@/lib/db/schema";
+import { activityEvents, contentDrafts, contentRevisions } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -37,11 +37,23 @@ export async function POST(request: Request) {
   if (!platforms.has(platform)) return NextResponse.json({ error: "Unsupported publishing platform." }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot create drafts." }, { status: 403 });
-  const [created] = await getDb().insert(contentDrafts).values({
-    workspaceId: workspace.id, platform, body, status: "needs_review", createdBy: session.user.id,
-  }).returning({
-    id: contentDrafts.id, platform: contentDrafts.platform, body: contentDrafts.body,
-    status: contentDrafts.status, revision: contentDrafts.revision, updatedAt: contentDrafts.updatedAt,
+  const created = await getDb().transaction(async (tx) => {
+    const [draft] = await tx.insert(contentDrafts).values({
+      workspaceId: workspace.id, platform, body, status: "needs_review", createdBy: session.user.id,
+    }).returning({
+      id: contentDrafts.id, platform: contentDrafts.platform, body: contentDrafts.body,
+      status: contentDrafts.status, revision: contentDrafts.revision, updatedAt: contentDrafts.updatedAt,
+    });
+    await tx.insert(contentRevisions).values({
+      workspaceId: workspace.id, draftId: draft.id, revision: draft.revision,
+      platform: draft.platform, body: draft.body, changeSummary: "Initial draft", createdBy: session.user.id,
+    });
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id, eventType: "content.created",
+      entityType: "content_draft", entityId: String(draft.id), summary: "Draft created",
+      metadata: { platform: draft.platform, revision: draft.revision },
+    });
+    return draft;
   });
   return NextResponse.json({ draft: created }, { status: 201 });
 }
