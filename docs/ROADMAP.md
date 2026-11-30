@@ -14,11 +14,16 @@
 ## Phase 1 — Identity, workspace and persistence
 - [x] Select Better Auth and document the authentication threat model.
 - [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
-- [x] Personal workspace bootstrap, owner membership and initial role checks.\n- [ ] Team workspace creation, invitations and full membership administration.
-- [x] Enforce workspace scope in implemented source and draft API operations.\n- [ ] Extend tenant-scoped repositories and authorization tests to all domain operations.
-- [x] Add Neon/Drizzle schema and a checksum-verified transactional migration runner.\n- [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
-- [x] Add typed Drizzle persistence for personal workspaces, sources, drafts, approvals and activity.\n- [ ] Complete typed models/adapters for remaining legacy tables.
-- [x] Persist source registry, drafts, revision-bound approvals and activity events.\n- [ ] Add brand profile editing and persistence workflows.
+- [x] Personal workspace bootstrap, owner membership and initial role checks.
+- [ ] Team workspace creation, invitations and full membership administration.
+- [x] Enforce workspace scope in implemented source and draft API operations.
+- [ ] Extend tenant-scoped repositories and authorization tests to all domain operations.
+- [x] Add Neon/Drizzle schema and a checksum-verified transactional migration runner.
+- [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
+- [x] Add typed Drizzle persistence for personal workspaces, sources, drafts, approvals and activity.
+- [ ] Complete typed models/adapters for remaining legacy tables.
+- [x] Persist source registry, drafts, revision-bound approvals and activity events.
+- [ ] Add brand profile editing and persistence workflows.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
