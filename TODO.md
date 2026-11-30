@@ -66,7 +66,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Shared content idea and platform-specific variant model.
 - [ ] Revision history and immutable revision binding for approvals.
 - [ ] Content editing, regeneration and platform constraints.
-- [ ] Approval/rejection lifecycle with actor, timestamp and audit record.
+- [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
 - [ ] Enforce approval server-side; never trust client state.
 - [ ] Calendar and timezone-aware scheduling.
 
