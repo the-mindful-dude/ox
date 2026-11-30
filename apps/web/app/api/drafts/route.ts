@@ -44,6 +44,7 @@ export async function POST(request: Request) {
       id: contentDrafts.id, platform: contentDrafts.platform, body: contentDrafts.body,
       status: contentDrafts.status, revision: contentDrafts.revision, updatedAt: contentDrafts.updatedAt,
     });
+    if (!draft) throw new Error("Draft insert did not return a row.");
     await tx.insert(contentRevisions).values({
       workspaceId: workspace.id, draftId: draft.id, revision: draft.revision,
       platform: draft.platform, body: draft.body, changeSummary: "Initial draft", createdBy: session.user.id,
