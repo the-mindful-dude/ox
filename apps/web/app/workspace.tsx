@@ -1,62 +1,101 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark,
+  CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp,
+  Clock3, Command, Compass, FileText, Filter, Globe2, Hash, Inbox, Layers3,
+  LayoutDashboard, ListFilter, MessageSquareText, Moon, MoreHorizontal, Plus,
+  Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Sun, Target, TrendingUp,
+  Users, WandSparkles, Zap, Rss, X,
+} from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
-type Draft = { id: number; platform: string; title: string; body: string; status: "Needs review" | "Approved"; updated: string };
+type Draft = { id: number; platform: "LinkedIn" | "X" | "Instagram"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
 
-const navigation: { id: Section; label: string; group: string; icon: string }[] = [
-  { id: "overview", label: "Overview", group: "Workspace", icon: "◫" },
-  { id: "agent", label: "Agent", group: "Workspace", icon: "✳" },
-  { id: "research", label: "Research", group: "Intelligence", icon: "⌕" },
-  { id: "sources", label: "Sources", group: "Intelligence", icon: "◎" },
-  { id: "content", label: "Content studio", group: "Publishing", icon: "▤" },
-  { id: "approvals", label: "Approvals", group: "Publishing", icon: "✓" },
-  { id: "schedule", label: "Schedule", group: "Publishing", icon: "◷" },
-  { id: "analytics", label: "Analytics", group: "Insights", icon: "⌁" },
-  { id: "settings", label: "Settings", group: "Insights", icon: "⚙" },
-];
+const navigation = [
+  { group: "WORKSPACE", items: [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "agent", label: "OX agent", icon: Sparkles },
+  ] },
+  { group: "INTELLIGENCE", items: [
+    { id: "research", label: "Research", icon: Compass },
+    { id: "sources", label: "Sources", icon: Radio },
+  ] },
+  { group: "PUBLISHING", items: [
+    { id: "content", label: "Content studio", icon: Layers3 },
+    { id: "approvals", label: "Approvals", icon: Inbox },
+    { id: "schedule", label: "Calendar", icon: CalendarDays },
+  ] },
+  { group: "INSIGHTS", items: [
+    { id: "analytics", label: "Analytics", icon: BarChart3 },
+    { id: "settings", label: "Settings", icon: Settings2 },
+  ] },
+] as const;
 
 const initialDrafts: Draft[] = [
-  { id: 1, platform: "LinkedIn", title: "Why useful software feels simple", body: "The best software does not make you think about the software. It removes friction between an idea and the work that matters.", status: "Needs review", updated: "Today, 10:42" },
-  { id: 2, platform: "X", title: "A note on building with AI", body: "AI should increase your leverage, not your dependency. Keep the judgement, automate the repetition.", status: "Approved", updated: "Yesterday" },
-  { id: 3, platform: "Facebook", title: "A practical product lesson", body: "Start with the user's actual workflow. The interface should follow the work, not dictate it.", status: "Needs review", updated: "Nov 27" },
+  { id: 1, platform: "LinkedIn", title: "The quiet advantage of a focused workflow", body: "The best systems do not add more noise. They make the important work easier to see, easier to decide on, and easier to finish.", status: "Needs review", updated: "12 min ago", kind: "Thought leadership" },
+  { id: 2, platform: "X", title: "Build leverage, not dependency", body: "AI should increase your leverage, not your dependency. Keep the judgement. Automate the repetition. Own the outcome.", status: "Approved", updated: "Yesterday", kind: "Short-form insight" },
+  { id: 3, platform: "Instagram", title: "A better way to think about product design", body: "Start with the user's actual workflow. The interface should follow the work, not dictate it.", status: "Needs review", updated: "Nov 27", kind: "Carousel concept" },
 ];
 
 const sources = [
-  { name: "Reddit", detail: "Communities and discussions", tag: "Community" },
-  { name: "RSS feeds", detail: "Publications and independent blogs", tag: "Feeds" },
-  { name: "Web search", detail: "Current public web sources", tag: "Discovery" },
-  { name: "daily.dev", detail: "Developer news and discussions", tag: "Developer" },
+  { name: "Reddit", detail: "Community conversations and emerging pain points", type: "Community", icon: MessageSquareText },
+  { name: "RSS publications", detail: "Industry publications and independent writing", type: "Feeds", icon: Rss },
+  { name: "Web discovery", detail: "Current public sources and reference material", type: "Web", icon: Globe2 },
+  { name: "daily.dev", detail: "Developer ecosystem and technical discussions", type: "Developer", icon: Hash },
 ];
+
+function getPlatformLabel(platform: Draft["platform"]) {
+  if (platform === "LinkedIn") return "in";
+  if (platform === "Instagram") return "◎";
+  return "𝕏";
+}
 
 export function Workspace() {
   const [section, setSection] = useState<Section>("overview");
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [drafts, setDrafts] = useState(initialDrafts);
   const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState<{ role: string; text: string }[]>([
-    { role: "OX", text: "I can help shape a research brief or prepare platform-specific content. In this preview, responses are illustrative and are not generated by a live model." },
+  const [messages, setMessages] = useState([
+    { role: "OX", text: "I can help turn a topic into a research brief, identify useful angles, and prepare platform-specific drafts. Live model execution is not connected in this preview." },
   ]);
   const [sourceName, setSourceName] = useState("");
   const [sourceList, setSourceList] = useState(["Reddit · r/programming", "RSS · The Pragmatic Engineer", "Web · AI engineering"]);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
-  const active = navigation.find((item) => item.id === section);
-  const visibleDrafts = useMemo(() => drafts.filter((draft) => (draft.title + draft.body + draft.platform).toLowerCase().includes(query.toLowerCase())), [drafts, query]);
+  const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
+  const visibleDrafts = useMemo(() => drafts.filter((draft) => {
+    const matchesQuery = (draft.title + draft.body + draft.platform).toLowerCase().includes(query.toLowerCase());
+    const matchesFilter = filter === "all" || (filter === "review" ? draft.status === "Needs review" : draft.status === "Approved");
+    return matchesQuery && matchesFilter;
+  }), [drafts, query, filter]);
 
   function sendMessage() {
     const value = prompt.trim();
     if (!value) return;
-    setMessages((current) => [...current, { role: "You", text: value }, { role: "OX", text: "This preview does not have an AI provider connected yet. Your request is kept in this browser session only." }]);
+    setMessages((current) => [...current, { role: "You", text: value }, { role: "OX", text: "Your request has been captured in this browser session. The live agent runtime and model provider are not connected yet." }]);
     setPrompt("");
   }
 
   function addSource() {
     const value = sourceName.trim();
     if (!value) return;
-    setSourceList((current) => [...current, value]);
+    setSourceList((current) => current.includes(value) ? current : [...current, value]);
     setSourceName("");
   }
 
@@ -65,73 +104,292 @@ export function Workspace() {
   }
 
   return (
-    <div className="app" data-theme={theme}>
-      <aside className="sidebar">
-        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setSection("overview"); }}>
-          <span className="brand-mark">o</span><span>OX<span className="brand-period">.</span></span>
-        </a>
-        <div className="workspace-switch"><span className="workspace-avatar">M</span><span><strong>My workspace</strong><small>Personal workspace</small></span><span className="chevron">⌄</span></div>
-        <nav aria-label="Main navigation">
-          {(["Workspace", "Intelligence", "Publishing", "Insights"] as const).map((group) => (
-            <div className="nav-group" key={group}>
-              <div className="nav-label">{group}</div>
-              {navigation.filter((item) => item.group === group).map((item) => (
-                <button key={item.id} className={section === item.id ? "nav-item active" : "nav-item"} onClick={() => setSection(item.id)}>
-                  <span className="nav-icon">{item.icon}</span><span>{item.label}</span>
-                  {item.id === "approvals" && pending > 0 && <span className="nav-count">{pending}</span>}
-                </button>
+    <TooltipProvider delayDuration={250}>
+      <div className="app-shell" data-theme={theme}>
+        <aside className="sidebar">
+          <div className="sidebar-brand-row">
+            <div className="brand-lockup">
+              <div className="brand-symbol"><span>o</span></div>
+              <div className="brand-wordmark">OX<span>.</span></div>
+            </div>
+            <Badge variant="outline" className="version-badge">BETA</Badge>
+          </div>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="workspace-switch">
+                <Avatar className="workspace-avatar"><AvatarFallback>MD</AvatarFallback></Avatar>
+                <span className="workspace-switch-copy"><strong>My workspace</strong><small>Personal workspace</small></span>
+                <ChevronDown size={15} className="workspace-chevron" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="workspace-menu">
+              <DropdownMenuLabel>Workspace</DropdownMenuLabel>
+              <DropdownMenuItem><Check size={14} /> My workspace</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled><Plus size={14} /> Create workspace</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <ScrollArea className="sidebar-navigation">
+            <div className="navigation-content">
+              {navigation.map((group) => (
+                <div className="nav-group" key={group.group}>
+                  <div className="nav-group-label">{group.group}</div>
+                  <div className="nav-items">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const selected = section === item.id;
+                      return (
+                        <Button key={item.id} variant="ghost" className={selected ? "nav-item nav-item-active" : "nav-item"} onClick={() => setSection(item.id as Section)}>
+                          <Icon size={17} strokeWidth={1.8} />
+                          <span>{item.label}</span>
+                          {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
+                          {item.id === "agent" && <span className="nav-spark"><span /></span>}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
               ))}
             </div>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="plan-card"><span className="plan-dot" /> Preview environment <small>Demo data · not connected</small></div>
-          <button className="profile-button" onClick={() => setSection("settings")}><span className="profile-avatar">MD</span><span><strong>Workspace owner</strong><small>Preview account</small></span><span className="chevron">···</span></button>
+          </ScrollArea>
+
+          <div className="sidebar-bottom">
+            <Card className="plan-card">
+              <div className="plan-card-top"><span className="plan-orb"><Zap size={14} /></span><Badge variant="warning">Preview</Badge></div>
+              <strong>Your workspace is ready</strong>
+              <p>Connect your sources and brand profile to prepare for your first run.</p>
+              <Button variant="secondary" size="sm" className="plan-action" onClick={() => setSection("settings")}>Set up workspace <ArrowUpRight size={14} /></Button>
+            </Card>
+            <Separator className="sidebar-separator" />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="profile-button">
+                  <Avatar><AvatarFallback>MD</AvatarFallback></Avatar>
+                  <span><strong>Workspace owner</strong><small>Preview account</small></span>
+                  <MoreHorizontal size={17} className="profile-more" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="profile-menu">
+                <DropdownMenuLabel>Account</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
+                <DropdownMenuItem disabled><ShieldCheck size={14} /> Security & access</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </aside>
+
+        <div className="main-column">
+          <header className="topbar">
+            <div className="topbar-left">
+              <div className="breadcrumbs"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
+              <Badge variant="outline" className="environment-badge"><span className="environment-dot" /> Preview environment</Badge>
+            </div>
+            <div className="topbar-actions">
+              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace"><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace</TooltipContent></Tooltip>
+              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Notifications"><Bell size={17} /></Button></TooltipTrigger><TooltipContent>Notifications</TooltipContent></Tooltip>
+              <Separator orientation="vertical" className="topbar-separator" />
+              <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</Button></TooltipTrigger><TooltipContent>Switch to {theme === "dark" ? "light" : "dark"} mode</TooltipContent></Tooltip>
+              <Button variant="secondary" size="sm" className="help-button" onClick={() => setSection("settings")}><CircleHelp size={15} /> Help</Button>
+            </div>
+          </header>
+
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your changes are local to this browser. AI, research providers, account connections and publishing are not active.</span></span><Badge variant="outline">Demo data</Badge></div>
+
+          <ScrollArea className="page-scroll">
+            <main className="page-content">
+              {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sourceCount={sourceList.length} />}
+              {section === "research" && <ResearchPage onNavigate={setSection} />}
+              {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} setSourceList={setSourceList} onAdd={addSource} />}
+              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} />}
+              {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onNavigate={setSection} />}
+              {section === "schedule" && <SchedulePage onNavigate={setSection} />}
+              {section === "analytics" && <AnalyticsPage />}
+              {section === "settings" && <SettingsPage />}
+            </main>
+            <div className="page-footer"><span>OX <span className="footer-dot">·</span> Social operations, with an agent</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
+          </ScrollArea>
         </div>
-      </aside>
+      </div>
+    </TooltipProvider>
+  );
+}
 
-      <main className="main">
-        <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{active?.label}</strong></div>
-          <div className="top-actions"><span className="environment-pill"><i /> Preview</span><button className="icon-button" aria-label="Toggle colour theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? "◐" : "☼"}</button><button className="help-button" onClick={() => setSection("settings")}>Help & feedback</button></div>
-        </header>
+function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+  return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><div className="page-title">{title}</div><div className="page-description">{description}</div></div>{action}</div>;
+}
 
-        <div className="preview-notice"><span className="notice-icon">i</span><span><strong>Preview workspace</strong> — Data is temporary and stored in this browser session. Authentication, persistent storage, live AI, research providers and publishing are not connected.</span></div>
+function MetricCard({ label, value, change, note, icon: Icon, tone = "default" }: { label: string; value: string; change?: string; note: string; icon: React.ElementType; tone?: "default" | "positive" | "accent" }) {
+  return (
+    <Card className="metric-card">
+      <CardContent className="metric-card-content">
+        <div className="metric-topline"><span>{label}</span><span className={"metric-icon metric-icon-" + tone}><Icon size={16} /></span></div>
+        <div className="metric-value-row"><div className="metric-value">{value}</div>{change && <Badge variant="success"><TrendingUp size={11} /> {change}</Badge>}</div>
+        <div className="metric-note">{note}</div>
+      </CardContent>
+    </Card>
+  );
+}
 
-        <section className="page-content">
-          {section === "overview" && <><div className="page-heading"><div><div className="eyebrow">MONDAY, NOVEMBER 30</div><h1>Good afternoon.</h1><p className="subheading">A clear view of your content operations.</p></div><button className="primary-button" onClick={() => setSection("agent")}>✳ Open OX agent</button></div>
-            <div className="metric-grid"><Metric label="Connected accounts" value="0" note="Connect an account to begin" /><Metric label="Research findings" value="—" note="No live sources connected" /><Metric label="Drafts in review" value={String(pending)} note="In this preview workspace" /><Metric label="Published this month" value="0" note="Publishing is not enabled" /></div>
-            <div className="overview-grid"><div className="panel"><div className="panel-heading"><div><h2>Content pipeline</h2><p>Your drafts and review queue</p></div><button className="text-button" onClick={() => setSection("content")}>View all →</button></div><DraftList drafts={drafts.slice(0, 3)} onApprove={approve} /></div><div className="panel"><div className="panel-heading"><div><h2>Agent activity</h2><p>Recent workspace activity</p></div></div><div className="empty-state"><span className="empty-icon">✳</span><strong>No agent runs yet</strong><p>Research and content tasks will appear here when the agent runtime is connected.</p><button className="secondary-button" onClick={() => setSection("agent")}>Explore agent</button></div></div></div>
-            <div className="panel source-panel"><div className="panel-heading"><div><h2>Research sources</h2><p>Sources selected for your workspace</p></div><button className="text-button" onClick={() => setSection("sources")}>Manage sources →</button></div><div className="source-chips">{sourceList.slice(0, 4).map((source) => <span className="source-chip" key={source}><span className="source-dot" />{source}</span>)}</div></div>
-          </>}
-          {section === "agent" && <><PageHeading eyebrow="OX AGENT" title="Your research and content partner." description="Give OX a goal. It can plan research, synthesize evidence and prepare content for your review." /><div className="agent-layout"><div className="panel chat-panel"><div className="chat-header"><span className="agent-orb">✳</span><span><strong>OX assistant</strong><small>Preview mode · no model connected</small></span><span className="status-label">Offline</span></div><div className="chat-messages">{messages.map((message, index) => <div className={message.role === "You" ? "message user-message" : "message"} key={index}><span className="message-avatar">{message.role === "You" ? "Y" : "✳"}</span><div><small>{message.role}</small><p>{message.text}</p></div></div>)}</div><form className="chat-composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask OX to research a topic or prepare content…" rows={2} /><div><span>Preview responses are illustrative.</span><button className="primary-button" type="submit" disabled={!prompt.trim()}>Send ↑</button></div></form></div><div className="panel agent-context"><h2>Working context</h2><p>These settings will guide agent research and content generation once the runtime is connected.</p><ContextItem title="Brand profile" value="Not configured" /><ContextItem title="Research sources" value={String(sourceList.length) + " selected"} /><ContextItem title="Approval policy" value="Always require approval" /><ContextItem title="Execution" value="Background runtime offline" /></div></div></>}
-          {section === "research" && <><PageHeading eyebrow="INTELLIGENCE" title="Research workspace" description="Collect source-backed signals and turn them into useful editorial direction." /><div className="metric-grid compact"><Metric label="Sources monitored" value="0" note="No live connectors" /><Metric label="Findings collected" value="0" note="No research runs" /><Metric label="Briefs saved" value="0" note="Nothing saved yet" /></div><div className="panel"><div className="panel-heading"><div><h2>Start with a research question</h2><p>Research execution is not connected in this preview.</p></div></div><textarea className="research-input" placeholder="e.g. What are developers saying about AI coding agents this week?" /><div className="panel-footer"><span className="muted">Choose sources under Intelligence → Sources.</span><button className="primary-button" onClick={() => setSection("sources")}>Choose sources</button></div></div></>}
-          {section === "sources" && <><PageHeading eyebrow="INTELLIGENCE" title="Your sources" description="Choose the communities, publications and topics that shape your research." /><div className="source-layout"><div className="panel"><div className="panel-heading"><div><h2>Available source types</h2><p>Provider adapters are not connected yet.</p></div></div>{sources.map((source) => <div className="source-row" key={source.name}><span className="source-logo">{source.name.slice(0, 1)}</span><span className="source-info"><strong>{source.name}</strong><small>{source.detail}</small></span><span className="source-tag">{source.tag}</span></div>)}</div><div className="panel"><h2>Selected sources</h2><p className="muted">Local preview configuration</p><form className="inline-form" onSubmit={(event) => { event.preventDefault(); addSource(); }}><input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add a subreddit, feed or URL" /><button className="primary-button" type="submit">Add</button></form><div className="selected-sources">{sourceList.map((source) => <div className="selected-source" key={source}><span><i />{source}</span><button aria-label={"Remove " + source} onClick={() => setSourceList((current) => current.filter((item) => item !== source))}>×</button></div>)}</div></div></div></>}
-          {section === "content" && <><PageHeading eyebrow="PUBLISHING" title="Content studio" description="Review and refine content prepared for each platform." /><div className="toolbar"><input className="search-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search drafts…" /><span className="muted">{visibleDrafts.length} drafts</span></div><div className="panel"><DraftList drafts={visibleDrafts} onApprove={approve} /></div></>}
-          {section === "approvals" && <><PageHeading eyebrow="PUBLISHING" title="Review queue" description="Nothing is published without your explicit approval." /><div className="panel"><DraftList drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} empty="You're all caught up. No drafts need review." /></div></>}
-          {section === "schedule" && <><PageHeading eyebrow="PUBLISHING" title="Publishing schedule" description="Plan approved content across your connected accounts." /><div className="panel empty-state"><span className="empty-icon">◷</span><strong>No scheduled posts</strong><p>Connect a publishing provider and approve a draft before scheduling becomes available.</p><button className="secondary-button" onClick={() => setSection("content")}>View drafts</button></div></>}
-          {section === "analytics" && <><PageHeading eyebrow="INSIGHTS" title="Performance" description="Understand what resonates across your social channels." /><div className="panel empty-state"><span className="empty-icon">⌁</span><strong>Analytics will appear here</strong><p>Connect social accounts with analytics permissions to see performance data. No metrics are fabricated in this preview.</p></div></>}
-          {section === "settings" && <><PageHeading eyebrow="WORKSPACE" title="Workspace settings" description="Configure your brand, account connections and operating preferences." /><div className="settings-grid"><SettingCard title="Brand profile" description="Define your niche, audience, tone, content pillars and exclusions." action="Configure brand" /><SettingCard title="Social accounts" description="Connect X, LinkedIn, Facebook Pages and supported platforms." action="Manage accounts" /><SettingCard title="Agent preferences" description="Set research cadence, source rules and approval requirements." action="Agent preferences" /><SettingCard title="Security & access" description="Authentication and workspace membership are not enabled in this preview." action="Not available" /></div></>}
-        </section>
-        <footer className="footer"><span>OX · Social operations, with an agent</span><span>Preview build · 0.1.0</span></footer>
-      </main>
+function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { drafts: Draft[]; pending: number; sources: string[]; onApprove: (id: number) => void; onNavigate: (section: Section) => void }) {
+  return (
+    <div className="page-stack">
+      <PageIntro eyebrow="MONDAY, NOVEMBER 30" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your content operation, research signals and next decisions—together." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
+      <div className="metric-grid">
+        <MetricCard label="Connected accounts" value="0" note="Connect your social channels" icon={Users} />
+        <MetricCard label="Research signals" value="—" note="Waiting for live sources" icon={Radio} tone="accent" />
+        <MetricCard label="Drafts to review" value={String(pending).padStart(2, "0")} note="Across your content pipeline" icon={FileText} tone="positive" />
+        <MetricCard label="Published this month" value="0" note="Publishing is not enabled" icon={CalendarClock} />
+      </div>
+
+      <div className="overview-main-grid">
+        <Card className="signal-card">
+          <CardHeader className="section-card-header">
+            <div><div className="section-kicker"><span className="live-indicator" /> WORKSPACE PULSE</div><CardTitle>Build momentum, not noise.</CardTitle><CardDescription>Your operation at a glance.</CardDescription></div>
+            <Badge variant="outline">Preview metrics</Badge>
+          </CardHeader>
+          <CardContent>
+            <div className="pulse-visual">
+              <div className="pulse-chart-labels"><span>Activity</span><span>Last 7 days</span></div>
+              <div className="pulse-bars" aria-label="Illustrative activity chart">{[24, 38, 31, 54, 42, 68, 48, 78, 58, 88, 63, 74, 45, 61, 82, 56, 92, 69, 100, 76, 60, 84, 67, 94].map((height, index) => <span key={index} style={{ height: height + "%" }} />)}</div>
+              <div className="pulse-chart-axis"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div>
+              <div className="pulse-footnote"><span><span className="legend-dot" /> Illustrative activity pattern</span><span>Live analytics not connected</span></div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="next-step-card">
+          <CardHeader className="section-card-header">
+            <div><div className="section-kicker">YOUR NEXT MOVE</div><CardTitle>Give OX a direction.</CardTitle><CardDescription>A strong first run starts with a clear brief.</CardDescription></div>
+            <span className="next-step-icon"><WandSparkles size={20} /></span>
+          </CardHeader>
+          <CardContent>
+            <div className="next-step-list">
+              <div className="next-step-item"><span className="step-number">01</span><span><strong>Set your brand context</strong><small>Audience, voice and content pillars</small></span><Badge variant="outline">To do</Badge></div>
+              <div className="next-step-item"><span className="step-number">02</span><span><strong>Choose research sources</strong><small>{sources.length} sources selected in preview</small></span><Badge variant="success">Started</Badge></div>
+              <div className="next-step-item"><span className="step-number">03</span><span><strong>Prepare your first brief</strong><small>Turn a topic into useful content</small></span><Badge variant="outline">To do</Badge></div>
+            </div>
+            <Button variant="secondary" className="next-step-button" onClick={() => onNavigate("settings")}>Configure workspace <ArrowRight size={14} /></Button>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="lower-grid">
+        <Card>
+          <CardHeader className="section-card-header">
+            <div><div className="section-kicker">CONTENT PIPELINE</div><CardTitle>Recently prepared</CardTitle><CardDescription>Drafts waiting for your judgement.</CardDescription></div>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate("content")}>View studio <ArrowUpRight size={14} /></Button>
+          </CardHeader>
+          <CardContent><DraftList drafts={drafts.slice(0, 3)} onApprove={onApprove} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="section-card-header">
+            <div><div className="section-kicker">AGENT ACTIVITY</div><CardTitle>Nothing running yet</CardTitle><CardDescription>Your agent's work will show up here.</CardDescription></div>
+            <span className="activity-icon"><Activity size={17} /></span>
+          </CardHeader>
+          <CardContent>
+            <div className="activity-empty"><div className="activity-empty-art"><span /><span /><span /><Sparkles size={20} /></div><strong>Your next useful signal starts here.</strong><p>Ask OX to explore a topic, compare perspectives or prepare a research brief.</p><Button variant="outline" onClick={() => onNavigate("agent")}>Open OX agent <ArrowRight size={14} /></Button></div>
+          </CardContent>
+        </Card>
+      </div>
+      <Card className="sources-overview">
+        <CardContent className="sources-overview-content">
+          <div className="sources-overview-copy"><span className="section-kicker">RESEARCH INPUTS</span><strong>Your source mix</strong><small>Shape the signal OX pays attention to.</small></div>
+          <div className="source-pill-list">{sources.slice(0, 4).map((source) => <Badge key={source} variant="secondary"><span className="source-pill-dot" />{source}</Badge>)}</div>
+          <Button variant="ghost" size="sm" onClick={() => onNavigate("sources")}>Manage sources <ArrowUpRight size={14} /></Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
-function Metric({ label, value, note }: { label: string; value: string; note: string }) {
-  return <div className="metric-card"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
+function DraftList({ drafts, onApprove, empty = "No drafts to show." }: { drafts: Draft[]; onApprove: (id: number) => void; empty?: string }) {
+  if (!drafts.length) return <div className="empty-inline"><div className="empty-inline-icon"><CheckCircle2 size={19} /></div><strong>All clear</strong><span>{empty}</span></div>;
+  return <div className="draft-list">{drafts.map((draft) => (
+    <div className="draft-row" key={draft.id}>
+      <div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div>
+      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
+      {draft.status === "Needs review" && <Button size="sm" variant="outline" className="draft-approve" onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</Button>}
+    </div>
+  ))}</div>;
 }
-function PageHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
-  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p className="subheading">{description}</p></div></div>;
+
+function AgentPage({ messages, prompt, setPrompt, onSend, sourceCount }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sourceCount: number }) {
+  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="outline"><span className="offline-dot" /> Runtime offline</Badge>} />
+    <div className="agent-workspace-grid">
+      <Card className="agent-chat-card">
+        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="warning">Preview mode</Badge></div>
+        <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}><Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar><div className="message-content"><div className="message-author">{message.role}<span>{index === 0 ? "Welcome" : "Just now"}</span></div><div className="message-bubble">{message.text}</div></div></div>)}</div></ScrollArea>
+        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim()}>Send message <Send size={14} /></Button></div></div>
+      </Card>
+      <div className="agent-side-stack">
+        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Not connected" /></CardContent></Card>
+        <Card className="agent-capability-card"><CardHeader><div className="section-kicker">DESIGNED FOR</div><CardTitle>More than a chat box.</CardTitle></CardHeader><CardContent><div className="capability-item"><Compass size={16} /><span><strong>Research with evidence</strong><small>Source selection and provenance</small></span></div><div className="capability-item"><Layers3 size={16} /><span><strong>Platform-aware content</strong><small>Distinct drafts for each channel</small></span></div><div className="capability-item"><ShieldCheck size={16} /><span><strong>Human approval</strong><small>You retain publishing control</small></span></div></CardContent></Card>
+      </div>
+    </div>
+  </div>;
 }
-function ContextItem({ title, value }: { title: string; value: string }) {
-  return <div className="context-item"><span>{title}</span><strong>{value}</strong></div>;
+
+function ContextRow({ label, value }: { label: string; value: string }) {
+  return <div className="context-row"><span>{label}</span><strong>{value}</strong></div>;
 }
-function SettingCard({ title, description, action }: { title: string; description: string; action: string }) {
-  return <div className="panel setting-card"><h2>{title}</h2><p>{description}</p><button className="secondary-button" disabled>{action}</button></div>;
+
+function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
+  return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Build evidence-backed briefs from the conversations and sources that matter." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
+    <div className="research-stat-grid"><MetricCard label="Monitored sources" value="0" note="No live providers connected" icon={Radio} /><MetricCard label="Signals collected" value="0" note="No research runs yet" icon={Activity} /><MetricCard label="Saved briefs" value="0" note="Your research library is empty" icon={Bookmark} /></div>
+    <Card className="research-start-card"><CardContent><div className="research-start-art"><div className="research-orbit orbit-one" /><div className="research-orbit orbit-two" /><div className="research-orbit orbit-three" /><div className="research-center"><Compass size={23} /></div><span className="orbit-node node-one"><Radio size={13} /></span><span className="orbit-node node-two"><MessageSquareText size={13} /></span><span className="orbit-node node-three"><Globe2 size={13} /></span></div><div className="research-start-copy"><Badge variant="outline">RESEARCH WORKSPACE</Badge><div className="research-start-title">Start with a question worth answering.</div><p>Choose your sources, define the topic and let OX organize the evidence into useful themes. Research execution is not connected in this preview.</p><Button variant="secondary" onClick={() => onNavigate("sources")}>Choose research sources <ArrowRight size={14} /></Button></div></CardContent></Card>
+    <Card><CardHeader><div className="section-kicker">RESEARCH WORKFLOW</div><CardTitle>From curiosity to clarity</CardTitle><CardDescription>A repeatable process for turning research into editorial direction.</CardDescription></CardHeader><CardContent className="workflow-steps"><div><span>01</span><strong>Frame the question</strong><small>Define the audience, time window and what you need to learn.</small></div><div><span>02</span><strong>Gather evidence</strong><small>Collect sources, deduplicate findings and preserve provenance.</small></div><div><span>03</span><strong>Find the pattern</strong><small>Separate repeated signals from isolated opinions.</small></div><div><span>04</span><strong>Turn insight into action</strong><small>Build a brief and prepare content for human review.</small></div></CardContent></Card>
+  </div>;
 }
-function DraftList({ drafts, onApprove, empty = "No drafts found." }: { drafts: Draft[]; onApprove: (id: number) => void; empty?: string }) {
-  if (!drafts.length) return <div className="empty-inline">{empty}</div>;
-  return <div className="draft-list">{drafts.map((draft) => <article className="draft-row" key={draft.id}><div className="draft-platform">{draft.platform === "LinkedIn" ? "in" : draft.platform === "X" ? "𝕏" : "f"}</div><div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><span className={draft.status === "Approved" ? "status-approved" : "status-review"}>{draft.status}</span></div><p>{draft.body}</p><small>{draft.platform} · {draft.updated}</small></div>{draft.status === "Needs review" && <button className="approve-button" onClick={() => onApprove(draft.id)}>Approve</button>}</article>)}</div>;
+
+function SourcesPage({ sourceName, setSourceName, sourceList, setSourceList, onAdd }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; setSourceList: (updater: (current: string[]) => string[]) => void; onAdd: () => void }) {
+  return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / SOURCES" title={<>Choose what <span className="title-accent">OX listens to.</span></>} description="A deliberate source mix produces stronger research and more relevant content." action={<Badge variant="outline">{sourceList.length} selected</Badge>} />
+    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Provider adapters are not connected yet.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => setSourceList((current) => current.includes(source.name) ? current : [...current, source.name])}><Plus size={16} /></Button></div>; })}</CardContent></Card>
+      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Local preview configuration only.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add a subreddit, feed or URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => setSourceList((current) => current.filter((item) => item !== source))}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
+    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Source provenance is a first-class requirement.</strong><small>OX is designed to retain source references and distinguish observed evidence from generated interpretation.</small></span></CardContent></Card>
+  </div>;
+}
+
+function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void }) {
+  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CONTENT STUDIO" title={<>Make every post <span className="title-accent">feel intentional.</span></>} description="Platform-aware drafts, organized for editing and review." action={<Button><Plus size={15} /> New draft</Button>} />
+    <Card><CardContent className="content-toolbar"><div className="content-search"><Search size={16} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your drafts…" /></div><Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All drafts</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select><Badge variant="outline">{drafts.length} results</Badge></CardContent></Card>
+    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} empty="Try a different search or status filter." /></CardContent></Card>
+  </div>;
+}
+
+function ApprovalsPage({ drafts, onApprove, onNavigate }: { drafts: Draft[]; onApprove: (id: number) => void; onNavigate: (section: Section) => void }) {
+  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / APPROVALS" title={<>Your voice. <span className="title-accent">Your final say.</span></>} description="Review every draft before it can move toward publishing." action={<Badge variant={drafts.length ? "warning" : "success"}>{drafts.length} awaiting review</Badge>} />
+    <Card><CardHeader className="section-card-header"><div><CardTitle>Needs your attention</CardTitle><CardDescription>Approval is tied to a specific draft revision.</CardDescription></div><Badge variant="outline"><ShieldCheck size={12} /> Approval gate enabled</Badge></CardHeader><CardContent><DraftList drafts={drafts} onApprove={onApprove} empty="You are all caught up. There are no drafts waiting for review." /></CardContent></Card>
+    <Card className="approval-policy"><CardContent><ShieldCheck size={18} /><span><strong>Human approval is mandatory.</strong><small>Approval does not publish content in this preview. Live publishing will require a separate, explicit action and provider authorization.</small></span></CardContent></Card>
+    <div className="inline-next-step"><span>Want to prepare more content?</span><Button variant="outline" onClick={() => onNavigate("agent")}>Start with OX <ArrowRight size={14} /></Button></div>
+  </div>;
+}
+
+function SchedulePage({ onNavigate }: { onNavigate: (section: Section) => void }) {
+  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Plan approved content around your audience, cadence and capacity." action={<Button disabled><Plus size={15} /> Schedule post</Button>} />
+    <Card className="calendar-placeholder"><CardContent><div className="calendar-art"><div className="calendar-art-top"><span /><span /><span /></div><div className="calendar-art-grid">{Array.from({ length: 21 }, (_, i) => <span key={i} className={i === 9 || i === 15 ? "calendar-day calendar-day-active" : "calendar-day"}>{i + 1}</span>)}</div><div className="calendar-art-event"><span /><span /></div></div><div className="calendar-placeholder-copy"><Badge variant="outline">CALENDAR PREVIEW</Badge><div className="research-start-title">Your publishing rhythm starts here.</div><p>Connect a social account and approve a draft before scheduling. No posts can be scheduled or published from this preview.</p><Button variant="secondary" onClick={() => onNavigate("content")}>Explore content drafts <ArrowRight size={14} /></Button></div></CardContent></Card>
+  </div>;
+}
+
+function AnalyticsPage() {
+  return <div className="page-stack"><PageIntro eyebrow="INSIGHTS / ANALYTICS" title={<>Measure what <span className="title-accent">actually matters.</span></>} description="Understand which ideas earn attention, trust and meaningful action." action={<Badge variant="outline">No accounts connected</Badge>} />
+    <div className="metric-grid"><MetricCard label="Total reach" value="—" note="Waiting for provider data" icon={Users} /><MetricCard label="Engagement rate" value="—" note="Waiting for provider data" icon={Activity} /><MetricCard label="Best performing post" value="—" note="No published content" icon={TrendingUp} /><MetricCard label="Audience growth" value="—" note="No account data" icon={ArrowUpRight} /></div>
+    <Card className="analytics-empty"><CardContent><div className="analytics-empty-visual"><div className="analytics-ring ring-a" /><div className="analytics-ring ring-b" /><div className="analytics-ring ring-c" /><BarChart3 size={25} /></div><div className="research-start-title">No vanity metrics. No invented numbers.</div><p>Connect social accounts with analytics permissions to see real performance data. OX will keep provider metrics separate from its own estimates and recommendations.</p></CardContent></Card>
+  </div>;
+}
+
+function SettingsPage() {
+  const settings = [
+    { title: "Brand profile", description: "Define your niche, audience, voice, content pillars and topics to avoid.", icon: Target, status: "Not configured" },
+    { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
+    { title: "Agent preferences", description: "Set research cadence, source rules, model preferences and approval requirements.", icon: Sparkles, status: "Defaults" },
+    { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
+    { title: "Notifications", description: "Choose when to receive updates about research runs, approvals and publishing.", icon: Bell, status: "Defaults" },
+    { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
+  ];
+  return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
+    <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>MD</AvatarFallback></Avatar><span><strong>My workspace</strong><small>Personal workspace · Preview environment</small></span><Badge variant="warning">Setup incomplete</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
+    <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
+  </div>;
 }
