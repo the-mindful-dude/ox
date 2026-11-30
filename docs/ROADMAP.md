@@ -23,7 +23,7 @@
 - [x] Add typed Drizzle persistence for personal workspaces, sources, drafts, approvals and activity.
 - [ ] Complete typed models/adapters for remaining legacy tables.
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
-- [ ] Add brand profile editing and persistence workflows.
+- [x] Add workspace-scoped brand profile editing and version checks.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
@@ -54,7 +54,8 @@
 ## Phase 5 — Content and approvals
 - [ ] Shared content idea and platform-specific variant model.
 - [ ] Revision history and immutable revision binding for approvals.
-- [ ] Content editing, regeneration and platform constraints.
+- [x] Content editing with optimistic concurrency and immutable revision history.
+- [ ] AI regeneration and provider-specific platform constraint validation.
 - [ ] Approval/rejection lifecycle with actor, timestamp and audit record.
 - [ ] Enforce approval server-side; never trust client state.
 - [ ] Calendar and timezone-aware scheduling.
