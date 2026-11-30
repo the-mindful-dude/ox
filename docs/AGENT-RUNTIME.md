@@ -91,8 +91,12 @@ User preferences are workspace-scoped structured data, not one global memory sha
 Expose run history with status, progress events, source count, generated draft IDs, approval wait state and sanitized errors. Tool-level logs should retain timing and correlation metadata without recording secrets.
 
 
-## Persisted conversation and dispatch foundation
+## Current implementation: local demo runtime
 
-The web API now stores workspace-scoped conversations and messages in the `workspace_agent_*` tables. Submitting a user message requires an `Idempotency-Key`. In one transaction, OX creates the run, user message, initial `run.queued` event, and outbox record. The key is unique within the workspace and conversation; reusing it with a different message is rejected.
+The web API stores workspace-scoped conversations and messages in the `workspace_agent_*` tables. Submitting a user message requires an `Idempotency-Key`. In one transaction, OX creates the run, user message, initial `run.queued` event, and outbox record. The key is unique within the workspace and conversation; reusing it with a different message is rejected.
 
-The outbox is the hand-off contract for a future worker. It is not itself a worker or a guarantee of execution. Until worker leasing, retry policy, cancellation, model/provider execution and event streaming are implemented, submitted runs remain queued. The API must not represent them as completed or as having generated an assistant response.
+For the preview, the API invokes a deterministic local demo provider after committing the queued run. The provider conditionally claims a queued run, writes an assistant message, marks the run succeeded, records a `run.succeeded` event, and completes the outbox record. It uses no external model, API key, web search or source ingestion. Responses are rule-based templates and must never be presented as model-generated research or verified facts.
+
+The Agent UI loads the latest conversation and its persisted messages on workspace load. New messages are submitted through the authenticated API and the conversation is refreshed from the database.
+
+This is an inline demo executor, not the final background worker. A production worker still needs independent outbox claiming, lease recovery, retry/backoff, cancellation, timeouts, checkpoints, observability and a provider adapter. A future free-tier hosted model can replace the demo behind a provider interface without changing conversation persistence.
