@@ -58,6 +58,13 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("verification_identifier_idx").on(table.identifier)]);
 
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+}, (table) => [index("rate_limit_key_idx").on(table.key)]);
+
 export const workspaces = pgTable("workspaces", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   name: text("name").notNull(),
@@ -100,7 +107,7 @@ export const brandProfiles = pgTable("brand_profiles", {
 
 export const researchSources = pgTable("research_sources", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
-  workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   provider: text("provider").notNull(),
   sourceType: text("source_type").notNull(),
   label: text("label").notNull(),
@@ -116,7 +123,7 @@ export const researchSources = pgTable("research_sources", {
 
 export const contentDrafts = pgTable("content_drafts", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
-  workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   brandProfileId: bigint("brand_profile_id", { mode: "number" }).references(() => brandProfiles.id, { onDelete: "set null" }),
   targetAccountId: bigint("target_account_id", { mode: "number" }),
   researchRunId: bigint("research_run_id", { mode: "number" }),
@@ -136,7 +143,7 @@ export const contentDrafts = pgTable("content_drafts", {
 
 export const contentApprovals = pgTable("content_approvals", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
-  workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => contentDrafts.id, { onDelete: "cascade" }),
   revision: integer("revision").notNull(),
   reviewerId: text("reviewer_id").notNull().references(() => user.id, { onDelete: "restrict" }),
@@ -147,7 +154,7 @@ export const contentApprovals = pgTable("content_approvals", {
 
 export const activityEvents = pgTable("activity_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
-  workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
   eventType: text("event_type").notNull(),
   entityType: text("entity_type").notNull(),
