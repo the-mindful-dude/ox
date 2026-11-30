@@ -86,3 +86,25 @@ This checklist records implementation state. Do not mark an item complete becaus
 ## Release gates
 
 No live publishing release until tenant isolation, encrypted credentials, revision-bound approval, idempotency and provider permission checks pass automated tests. No agent execution with external tools until authorization, prompt-injection boundaries, auditability, cancellation and usage limits are verified.
+
+
+## Phase 1 — Identity, workspace and persistence (implementation update)
+
+- [x] Select Better Auth, Neon PostgreSQL and Drizzle ORM.
+- [x] Implement Better Auth email/password route handler and sign-in/sign-up screens.
+- [x] Configure database-backed authentication rate limits and 12-character minimum passwords.
+- [x] Add server-side session resolution and cookie-only Next.js proxy check.
+- [x] Provision a personal workspace and owner membership on first authenticated access.
+- [x] Use text Better Auth user IDs and BIGINT workspace IDs consistently in the schema and SQL migrations.
+- [x] Add a checksum-verified, transactionally applied SQL migration runner.
+- [x] Add workspace-scoped source and draft APIs.
+- [x] Enforce same-origin mutation checks and workspace role checks.
+- [x] Bind the sources and content studio UI to persistent API operations.
+- [ ] Create Neon databases/branches for Preview and Production and configure DATABASE_URL.
+- [ ] Apply the SQL migrations to both Neon environments.
+- [ ] Verify sign-up, sign-in, sign-out, session expiry and concurrent first-workspace provisioning against Neon.
+- [ ] Add tenant-isolation integration tests against PostgreSQL.
+- [ ] Configure transactional email and enable email verification before public onboarding.
+- [ ] Implement workspace switching, invitations, team membership and complete role administration.
+- [ ] Add full typed Drizzle models for all legacy research, social, publishing and agent-runtime tables.
+- [ ] Generate and commit pnpm lockfile; switch CI to frozen installs.
