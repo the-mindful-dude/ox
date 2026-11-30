@@ -72,7 +72,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     { role: "OX", text: "I can help turn a topic into a research brief, identify useful angles, and prepare platform-specific drafts. Live model execution is not connected in this preview." },
   ]);
   const [sourceName, setSourceName] = useState("");
-  const [sourceList, setSourceList] = useState<string[]>([]);\n  const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
+  const [sourceList, setSourceList] = useState<string[]>([]);
+  const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
 
