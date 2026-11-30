@@ -1,10 +1,16 @@
-import { neon } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-http";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "./schema";
 
 function createDatabase(connectionString: string) {
-  const sql = neon(connectionString);
-  return drizzle(sql, { schema });
+  const pool = new Pool({
+    connectionString,
+    max: 1,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 5_000,
+    allowExitOnIdle: true,
+  });
+  return drizzle(pool, { schema });
 }
 
 let database: ReturnType<typeof createDatabase> | undefined;
