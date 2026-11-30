@@ -104,7 +104,10 @@ export const brandProfiles = pgTable("brand_profiles", {
   isDefault: boolean("is_default").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("brand_profiles_workspace_idx").on(table.workspaceId)]);
+}, (table) => [
+  index("brand_profiles_workspace_idx").on(table.workspaceId),
+  uniqueIndex("brand_profiles_default_workspace_unique").on(table.workspaceId).where(sql`${table.isDefault} = true`),
+]);
 
 export const researchSources = pgTable("research_sources", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -141,6 +144,22 @@ export const contentDrafts = pgTable("content_drafts", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("content_drafts_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt)]);
+
+
+export const contentRevisions = pgTable("content_revisions", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => contentDrafts.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  platform: text("platform").notNull(),
+  body: text("body").notNull(),
+  changeSummary: text("change_summary").notNull().default(""),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("content_revisions_draft_revision_unique").on(table.draftId, table.revision),
+  index("content_revisions_workspace_draft_idx").on(table.workspaceId, table.draftId, table.revision),
+]);
 
 export const contentApprovals = pgTable("content_approvals", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
