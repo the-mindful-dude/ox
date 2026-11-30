@@ -30,7 +30,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add typed Drizzle persistence for workspaces, sources, drafts, approvals and activity.
 - [ ] Complete typed adapters for remaining research, social and agent-runtime tables.
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
-- [ ] Add brand profile editing and persistence workflows.
+- [x] Add workspace-scoped brand profile editing with optimistic version checks.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
@@ -108,7 +108,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Create Neon databases/branches for Preview and Production and configure DATABASE_URL.
 - [ ] Apply the SQL migrations to both Neon environments.
 - [ ] Verify sign-up, sign-in, sign-out, session expiry and concurrent first-workspace provisioning against Neon.
-- [ ] Add tenant-isolation integration tests against PostgreSQL.
+- [ ] Add tenant-isolation integration tests against PostgreSQL and test concurrent brand-profile provisioning.
 - [ ] Configure transactional email and enable email verification before public onboarding.
 - [ ] Implement workspace switching, invitations, team membership and complete role administration.
 - [ ] Add full typed Drizzle models for all legacy research, social, publishing and agent-runtime tables.
