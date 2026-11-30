@@ -198,7 +198,7 @@ export const workspaceAgentConversations = pgTable("workspace_agent_conversation
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  index("workspace_agent_conversations_recent_idx").on(table.workspaceId, table.updatedAt),
+  index("workspace_agent_conversations_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
 ]);
 
 export const workspaceAgentMessages = pgTable("workspace_agent_messages", {
@@ -234,6 +234,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
+  index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
 ]);
 
@@ -265,5 +266,5 @@ export const workspaceAgentOutbox = pgTable("workspace_agent_outbox", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_outbox_run_event_unique").on(table.runId, table.eventType),
-  index("workspace_agent_outbox_due_idx").on(table.availableAt, table.id),
+  index("workspace_agent_outbox_due_idx").on(table.availableAt, table.id).where(sql`completed_at IS NULL`),
 ]);
