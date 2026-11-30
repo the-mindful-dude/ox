@@ -339,3 +339,5 @@
   .page-title { font-size: 25px; }
   .draft-title-line { align-items: flex-start; }
 }
+
+.brand-profile-dialog{max-height:88vh;display:flex;flex-direction:column;overflow:hidden}.brand-profile-scroll{max-height:calc(88vh - 112px);padding-right:5px}.brand-profile-card .settings-card-icon{color:var(--ox-accent)}
