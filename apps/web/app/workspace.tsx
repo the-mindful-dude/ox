@@ -124,15 +124,19 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   }, []);
 
   async function persistSource(label: string, sourceType: string, sourceUrl: string | null = null) {
-    const response = await fetch("/api/sources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label, sourceType, sourceUrl }),
-    });
-    if (!response.ok) return;
-    const payload = await response.json() as { source: { id: number; label: string } };
-    setSourceList((current) => current.includes(payload.source.label) ? current : [...current, payload.source.label]);
-    setSourceIdsByLabel((current) => ({ ...current, [payload.source.label]: payload.source.id }));
+    try {
+      const response = await fetch("/api/sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label, sourceType, sourceUrl }),
+      });
+      if (!response.ok) return;
+      const payload = await response.json() as { source: { id: number; label: string } };
+      setSourceList((current) => current.includes(payload.source.label) ? current : [...current, payload.source.label]);
+      setSourceIdsByLabel((current) => ({ ...current, [payload.source.label]: payload.source.id }));
+    } catch {
+      // Keep the source list unchanged when the API is unavailable.
+    }
   }
 
   function addSource() {
@@ -150,61 +154,77 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   async function removeSource(label: string) {
     const id = sourceIdsByLabel[label];
     if (!id) return;
-    const response = await fetch("/api/sources?id=" + id, { method: "DELETE" });
-    if (!response.ok) return;
-    setSourceList((current) => current.filter((item) => item !== label));
-    setSourceIdsByLabel((current) => {
-      const next = { ...current };
-      delete next[label];
-      return next;
-    });
+    try {
+      const response = await fetch("/api/sources?id=" + id, { method: "DELETE" });
+      if (!response.ok) return;
+      setSourceList((current) => current.filter((item) => item !== label));
+      setSourceIdsByLabel((current) => {
+        const next = { ...current };
+        delete next[label];
+        return next;
+      });
+    } catch {
+      // Keep the source visible when deletion cannot be confirmed.
+    }
   }
 
   async function createDraft(input: { platform: string; body: string }) {
-    const response = await fetch("/api/drafts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
-    if (!response.ok) return false;
-    const payload = await response.json() as { draft: { id: number; revision: number; platform: string; body: string; status: string; updatedAt: string } };
-    const draft = payload.draft;
-    setDrafts((current) => [{
-      id: draft.id,
-      revision: draft.revision,
-      platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
-      title: draft.body.slice(0, 72) || "Untitled draft",
-      body: draft.body,
-      status: "Needs review",
-      updated: new Date(draft.updatedAt).toLocaleDateString(),
-      kind: "Workspace draft",
-    }, ...current]);
-    return true;
+    try {
+      const response = await fetch("/api/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      if (!response.ok) return false;
+      const payload = await response.json() as { draft: { id: number; revision: number; platform: string; body: string; status: string; updatedAt: string } };
+      const draft = payload.draft;
+      setDrafts((current) => [{
+        id: draft.id,
+        revision: draft.revision,
+        platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
+        title: draft.body.slice(0, 72) || "Untitled draft",
+        body: draft.body,
+        status: "Needs review",
+        updated: new Date(draft.updatedAt).toLocaleDateString(),
+        kind: "Workspace draft",
+      }, ...current]);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function updateDraft(draft: Draft, body: string) {
-    const response = await fetch("/api/drafts/" + draft.id, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary: "Edited in content studio" }),
-    });
-    if (!response.ok) return false;
-    const payload = await response.json() as { draft: { revision: number; body: string; status: string; updatedAt: string } };
-    setDrafts((current) => current.map((item) => item.id === draft.id ? {
-      ...item,
-      body: payload.draft.body,
-      title: payload.draft.body.slice(0, 72) || "Untitled draft",
-      revision: payload.draft.revision,
-      status: "Needs review",
-      updated: new Date(payload.draft.updatedAt).toLocaleDateString(),
-    } : item));
-    return true;
+    try {
+      const response = await fetch("/api/drafts/" + draft.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary: "Edited in content studio" }),
+      });
+      if (!response.ok) return false;
+      const payload = await response.json() as { draft: { revision: number; body: string; status: string; updatedAt: string } };
+      setDrafts((current) => current.map((item) => item.id === draft.id ? {
+        ...item,
+        body: payload.draft.body,
+        title: payload.draft.body.slice(0, 72) || "Untitled draft",
+        revision: payload.draft.revision,
+        status: "Needs review",
+        updated: new Date(payload.draft.updatedAt).toLocaleDateString(),
+      } : item));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function approve(id: number) {
-    const response = await fetch("/api/drafts/" + id + "/approve", { method: "POST" });
-    if (!response.ok) return;
-    setDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, status: "Approved" } : draft));
+    try {
+      const response = await fetch("/api/drafts/" + id + "/approve", { method: "POST" });
+      if (!response.ok) return;
+      setDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, status: "Approved" } : draft));
+    } catch {
+      // Do not change the local approval state unless the server confirms it.
+    }
   }
 
   return (
@@ -476,6 +496,8 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
       }
       setBody("");
       setOpen(false);
+    } catch {
+      setError("Unable to save the draft. Check your connection and try again.");
     } finally {
       setPending(false);
     }
