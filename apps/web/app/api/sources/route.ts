@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { researchSources } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let payload: unknown;
@@ -41,6 +43,7 @@ export async function POST(request: Request) {
     catch { return NextResponse.json({ error: "Source URLs must be valid HTTPS URLs." }, { status: 400 }); }
   }
   const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot manage sources." }, { status: 403 });
   const [created] = await getDb().insert(researchSources).values({
     workspaceId: workspace.id, provider: sourceType, sourceType, label, sourceUrl, createdBy: session.user.id,
   }).returning({
@@ -51,11 +54,13 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const id = Number(new URL(request.url).searchParams.get("id"));
   if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "A valid source ID is required." }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot manage sources." }, { status: 403 });
   const [deleted] = await getDb().delete(researchSources)
     .where(and(eq(researchSources.id, id), eq(researchSources.workspaceId, workspace.id)))
     .returning({ id: researchSources.id });
