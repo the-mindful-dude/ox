@@ -1,59 +1,75 @@
 # Delivery roadmap
 
-## Phase 0 — Foundation
-- [x] OX product direction and visual identity defined.
-- [x] Floot MVP rebranded with purple accent and light/dark themes.
-- [x] Authentication and protected workspace provisioned in Floot.
-- [x] Initial PostgreSQL and agent persistence tables provisioned.
-- [x] Agent tenancy scaffold and server-side tool-surface policy seeded.
-- [ ] Synchronize complete Floot source into this repository.
-- [x] Add pnpm monorepo workspace, shared domain/application packages, database migrations and CI typecheck/test workflow.
+## Phase 0 — Repository and interface foundation
+- [x] OX product direction and architecture boundaries documented.
+- [x] GitHub repository established as the source of truth; Floot removed from the development workflow.
+- [x] pnpm monorepo, shared domain/application packages, initial migrations and CI workflow.
+- [x] Next.js App Router web application deployed to Vercel.
+- [x] Source-controlled shadcn/ui component foundation using Radix primitives and CVA.
+- [x] Black-void dark theme with consistent lilac accent and reusable responsive workspace shell.
+- [ ] Commit pnpm lockfile and switch CI to frozen installs.
+- [ ] Add UI component and Playwright smoke tests.
+- [ ] Verify responsive layouts and accessibility in a real browser.
 
-## Phase 1 — Core workspace
-- [ ] Workspace bootstrap and membership model.
-- [ ] Editable brand profiles and preferences.
-- [ ] Social account registry with mock provider adapters.
-- [ ] Research source registry and per-source scopes.
-- [ ] Unified content draft model and platform variants.
-- [ ] Approval history and immutable revision binding.
-- [ ] Calendar and unified activity feed.
+## Phase 1 — Identity, workspace and persistence
+- [ ] Select authentication provider and threat model.
+- [ ] Implement sign-in, sign-out, session rotation and protected server routes.
+- [ ] Workspace creation, owner bootstrap, membership and role-based access control.
+- [ ] Enforce workspace scope in every repository and API operation.
+- [ ] Provision PostgreSQL and apply migrations through a controlled migration runner.
+- [ ] Implement repository interfaces and PostgreSQL adapters.
+- [ ] Persist brand profiles, source registry, drafts, revisions, approvals and activity events.
+- [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
-## Phase 2 — Agent operations
-- [ ] Connect the web Agent UI to tenant-scoped chat endpoints.
-- [ ] Configure OX system persona, research tools and tool allowlists.
-- [ ] Research run orchestration with citations and source provenance.
-- [ ] Recurring source monitoring and content planning.
-- [ ] Run history, progress, cancellation, retry and timezone handling.
-- [ ] Workspace-scoped agent preferences and memory.
+## Phase 2 — Brand and social account registry
+- [ ] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
+- [ ] Social account registry and capability/permission model.
+- [ ] OAuth state validation, PKCE where supported, callback verification and encrypted token storage.
+- [ ] Token refresh, revocation and provider disconnection lifecycle.
+- [ ] Account connection health and permission diagnostics.
 
-## Phase 3 — Live research integrations
-- [ ] RSS and website adapter.
-- [ ] Reddit research adapter.
+## Phase 3 — Research operations
+- [ ] Research question and brief domain model.
+- [ ] Source adapter ports and normalized source/evidence schema.
+- [ ] RSS and website ingestion with canonical URL normalization.
+- [ ] Reddit adapter after API capability and policy verification.
 - [ ] daily.dev adapter after API capability verification.
-- [ ] Evidence extraction, deduplication and topic relevance ranking.
+- [ ] Deduplication, provenance, publication timestamps and relevance ranking.
+- [ ] Research run lifecycle, retries, cancellation and saved briefs.
 
-## Phase 4 — Social integrations
-- [ ] OAuth state/PKCE and encrypted token storage.
-- [ ] X account capabilities and publishing.
-- [ ] LinkedIn member/Page capabilities and publishing.
-- [ ] Meta Pages and permissions review.
-- [ ] Provider-backed analytics and activity synchronization.
+## Phase 4 — Agent runtime
+- [ ] Tenant-scoped conversations and persistent messages.
+- [ ] Model provider abstraction and per-workspace model configuration.
+- [ ] Server-side tool registry, schemas, allowlists and permission checks.
+- [ ] Prompt-injection handling for untrusted source material.
+- [ ] Durable run orchestration, checkpoints, retries, cancellation and timeouts.
+- [ ] Usage budgets, audit events and observability.
+- [ ] Agent UI connected to real conversation/run APIs.
 
-## Phase 5 — Web and Android delivery
-- [ ] Web app production deployment and domain.
-- [ ] Shared API contracts and generated client.
-- [ ] Android shell consuming the same backend.
-- [ ] Push notifications for approvals, failed runs and scheduled tasks.
-- [ ] Android distribution package and Play Store preparation.
+## Phase 5 — Content and approvals
+- [ ] Shared content idea and platform-specific variant model.
+- [ ] Revision history and immutable revision binding for approvals.
+- [ ] Content editing, regeneration and platform constraints.
+- [ ] Approval/rejection lifecycle with actor, timestamp and audit record.
+- [ ] Enforce approval server-side; never trust client state.
+- [ ] Calendar and timezone-aware scheduling.
 
-## Phase 6 — Production readiness
-- [ ] Tenant isolation and authorization test suite.
-- [ ] Approval and idempotent publishing test suite.
-- [ ] Provider terms, API limits and data retention review.
-- [ ] Observability, cost controls and rate limiting.
-- [ ] Backup/restore and incident response procedures.
-- [ ] Billing and organization administration, if required.
+## Phase 6 — Publishing and analytics
+- [ ] Provider-specific publishing adapters and capability checks.
+- [ ] Idempotent publish operation and provider reconciliation.
+- [ ] Explicit approval and revision verification at publish time.
+- [ ] Retry policy for transient provider errors only.
+- [ ] Provider-backed analytics with source and freshness metadata.
+- [ ] Delivery notifications and unified activity timeline.
+
+## Phase 7 — Android and production operations
+- [ ] Android client consumes the same authenticated API and shared domain contracts.
+- [ ] Push notifications for approvals, run completion and failures.
+- [ ] Rate limiting, abuse controls and cost budgets.
+- [ ] Backup/restore drills, incident response and retention policy.
+- [ ] Security review and production release checklist.
+- [ ] Domain, legal/provider terms review and app distribution preparation.
 
 ## Release gates
 
-No live publishing release until the approval gate, token storage, tenant isolation and idempotency controls have been tested against real provider APIs. A mock publishing result must always remain visibly marked as simulated.
+No live publishing release until tenant isolation, encrypted credentials, revision-bound approval, idempotency and provider permission checks pass automated tests. No agent execution with external tools until authorization, prompt-injection boundaries, auditability, cancellation and usage limits are verified.
