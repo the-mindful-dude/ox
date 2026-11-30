@@ -1,7 +1,24 @@
-# OX Web
+# OX Web Application
 
-The web client is the primary responsive workspace. It owns routes, layout, client-side form state and API presentation only.
+A Next.js App Router application for the OX social operations workspace.
 
-It must call the shared application API for workspace data, research, content, approvals, agent conversations and schedules. It must not contain provider credentials, provider SDK calls, SQL, publishing policy or duplicate domain transitions.
+## Run locally
 
-The current interactive MVP is hosted in Floot and is being synchronized into this repository. This directory becomes its independently buildable web application after source synchronization.
+Requirements: Node.js 20.11+ and pnpm 9.15.9.
+
+```bash
+pnpm install
+pnpm --filter @ox/web dev
+```
+
+Open http://localhost:3000.
+
+## Current release boundary
+
+This is an interactive preview application. It includes responsive workspace navigation, theme switching, a draft review queue, local source configuration, and illustrative agent conversation states. Preview state is held in React memory and is reset when the page reloads.
+
+The following are intentionally not represented as live capabilities yet: authentication, tenant isolation, persistent workspace data, model inference, external research ingestion, social OAuth, publishing, recurring background jobs and analytics. The health endpoint exposes these capability flags.
+
+## Architecture
+
+The application is a presentation client. Business rules belong in the shared packages and authenticated server-side application layer. Provider credentials and publishing operations must never be implemented in browser code.
