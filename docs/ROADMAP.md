@@ -7,7 +7,7 @@
 - [x] Initial PostgreSQL and agent persistence tables provisioned.
 - [x] Agent tenancy scaffold and server-side tool-surface policy seeded.
 - [ ] Synchronize complete Floot source into this repository.
-- [ ] Add monorepo workspace and CI checks.
+- [x] Add pnpm monorepo workspace, shared domain/application packages, database migrations and CI typecheck/test workflow.
 
 ## Phase 1 — Core workspace
 - [ ] Workspace bootstrap and membership model.
