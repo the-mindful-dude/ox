@@ -18,3 +18,15 @@ Feature pages must consume shared UI components rather than native browser contr
 The current web experience is an interactive preview, not a production-ready multi-tenant product. Its data is in-memory demo data and resets on reload. Authentication, persistent PostgreSQL repositories, live AI, live research connectors, social OAuth, publishing and durable schedules remain unimplemented. The health endpoint reports the same capability boundary.
 
 See the root AGENTS.md, TODO.md and docs/SECURITY.md before extending the application.
+
+
+## Authentication and database setup
+
+See docs/SETUP.md for the complete setup procedure.
+
+Required server environment:
+- DATABASE_URL: Neon PostgreSQL connection string (use a pooled connection string for the web application).
+- BETTER_AUTH_SECRET: a random secret of at least 32 characters; a separate value is provisioned for each Vercel environment.
+- BETTER_AUTH_URL: canonical production origin only. Preview deployments infer their host from the request.
+
+The current authenticated workspace supports persistent source records and content drafts. Research ingestion, live agent execution, OAuth/social account connections, scheduling and publishing are still disabled.
