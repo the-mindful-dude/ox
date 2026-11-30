@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
 type Draft = { id: number; platform: string; title: string; body: string; status: "Needs review" | "Approved"; updated: string };
