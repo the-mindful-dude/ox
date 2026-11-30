@@ -414,7 +414,8 @@ function DraftList({ drafts, onApprove, onEdit, empty = "No drafts to show." }: 
   return <div className="draft-list">{drafts.map((draft) => (
     <div className="draft-row" key={draft.id}>
       <div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div>
-      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
+      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
+      {onEdit && <EditDraftDialog draft={draft} onSave={onEdit} />}
       {draft.status === "Needs review" && <Button size="sm" variant="outline" className="draft-approve" onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</Button>}
     </div>
   ))}</div>;
