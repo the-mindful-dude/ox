@@ -25,7 +25,7 @@ import "./workspace.css";
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
 type Draft = { id: number; platform: "LinkedIn" | "X" | "Instagram"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
 
-const navigation = [
+const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "agent", label: "OX agent", icon: Sparkles },
@@ -217,7 +217,7 @@ export function Workspace() {
   );
 }
 
-function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: React.ReactNode; description: string; action?: React.ReactNode }) {
   return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><div className="page-title">{title}</div><div className="page-description">{description}</div></div>{action}</div>;
 }
 
