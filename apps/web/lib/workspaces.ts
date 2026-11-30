@@ -31,7 +31,7 @@ export async function ensurePersonalWorkspace(userId: string) {
     })
     .onConflictDoNothing({
       target: workspaces.ownerUserId,
-      targetWhere: eq(workspaces.isPersonal, true),
+      where: eq(workspaces.isPersonal, true),
     });
 
   const [workspace] = await db
