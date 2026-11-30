@@ -11,6 +11,7 @@ import {
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { processDemoRun } from "@/lib/agent/demo-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -201,10 +202,27 @@ export async function POST(request: Request, context: RouteContext) {
     }, { status: 409 });
   }
 
+  let execution: Awaited<ReturnType<typeof processDemoRun>> | null = null;
+  if (result.run.status === "queued") {
+    try {
+      execution = await processDemoRun({
+        runId: result.run.id,
+        workspaceId: conversation.workspaceId,
+      });
+    } catch {
+      // The run remains durably recorded. A future worker can recover queued work.
+    }
+  }
+
   return NextResponse.json({
-    run: result.run,
+    run: {
+      ...result.run,
+      status: execution?.status ?? result.run.status,
+    },
     message: result.message,
+    assistantMessage: execution && "assistantMessage" in execution ? execution.assistantMessage : null,
     duplicate: result.duplicate,
-    dispatch: "queued",
+    provider: "demo",
+    dispatch: execution?.status === "succeeded" ? "completed" : "queued",
   }, { status: result.duplicate ? 200 : 202 });
 }
