@@ -71,10 +71,10 @@ The repository is the source of truth. Floot is not part of the development work
 - The Next.js web application is deployed to Vercel and has a responsive workspace shell with overview, agent, research, sources, content, approvals, calendar, analytics and settings views.
 - The web UI uses a source-controlled shadcn/ui component layer backed by Radix primitives, CVA variants and shared design tokens.
 - Dark mode uses a black-void canvas with charcoal surfaces and the consistent lilac accent. Light mode remains available.
-- The current web experience remains a preview. Its data is in-memory demo data and resets on reload.
-- The health endpoint truthfully reports that authentication, persistent storage, live AI, live research providers and social publishing are not enabled.
+- The web experience remains an early preview. Authentication and workspace-scoped source and draft persistence are implemented; some dashboard, agent, research and analytics views still use illustrative preview states.
+- The health endpoint reports whether Better Auth and the database are configured. Live AI execution, research ingestion, social OAuth and publishing remain disabled.
 - Shared domain/application contracts, initial database migrations and CI checks remain in the repository.
-- Production authentication, workspace isolation, persistent repositories, live model integration, research ingestion, OAuth, publishing, background scheduling and Android client are still to be implemented.
+- Team workspace administration, email verification, complete persistence adapters, live model integration, research ingestion, OAuth, publishing, durable scheduling and Android client are still to be implemented. Neon environment provisioning and migration application remain required setup steps.
 
 See docs/ROADMAP.md and TODO.md for the delivery sequence.
 
