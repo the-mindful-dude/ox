@@ -53,3 +53,17 @@ A user can belong to multiple workspaces. The active workspace is selected by th
 9. Agent context construction filters by workspace before loading any preferences or memories.
 
 See `packages/data/migrations` once the persistence package is implemented.
+
+
+## Authentication storage
+
+Better Auth owns the following PostgreSQL tables:
+- user: text primary key, display name, unique email, email verification state and timestamps.
+- session: opaque session ID, unique session token, expiry and user-agent/IP metadata.
+- account: provider account identity and credential metadata; passwords are managed by Better Auth.
+- verification: verification tokens and expiry.
+- rate_limit: database-backed authentication rate-limit counters.
+
+OX uses text user IDs for all identity foreign keys. Workspace IDs and tenant-owned record IDs use PostgreSQL BIGINT. The first authenticated visit provisions one personal workspace and an owner membership. A partial unique index prevents more than one personal workspace per owner while leaving room for team workspaces.
+
+The current Drizzle schema is in apps/web/lib/db/schema.ts; ordered SQL migrations are in packages/data/migrations.
