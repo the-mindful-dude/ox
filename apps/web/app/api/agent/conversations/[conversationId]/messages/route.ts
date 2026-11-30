@@ -118,7 +118,7 @@ export async function POST(request: Request, context: RouteContext) {
         inputSnapshot: { message: content },
       })
       .onConflictDoNothing({
-        target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.idempotencyKey],
+        target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.conversationId, workspaceAgentRuns.idempotencyKey],
       })
       .returning({
         id: workspaceAgentRuns.id,
@@ -132,15 +132,18 @@ export async function POST(request: Request, context: RouteContext) {
           id: workspaceAgentRuns.id,
           status: workspaceAgentRuns.status,
           createdAt: workspaceAgentRuns.createdAt,
+          inputSnapshot: workspaceAgentRuns.inputSnapshot,
         })
         .from(workspaceAgentRuns)
         .where(and(
           eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          eq(workspaceAgentRuns.conversationId, conversation.id),
           eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
         ))
         .limit(1);
 
-      return { run: existingRun ?? null, duplicate: true, message: null };
+      const payloadMismatch = existingRun?.inputSnapshot.message !== content;
+      return { run: existingRun ?? null, duplicate: true, message: null, payloadMismatch };
     }
 
     const [message] = await tx
@@ -185,11 +188,16 @@ export async function POST(request: Request, context: RouteContext) {
         eq(workspaceAgentConversations.workspaceId, conversation.workspaceId),
       ));
 
-    return { run: createdRun, duplicate: false, message };
+    return { run: createdRun, duplicate: false, message, payloadMismatch: false };
   });
 
   if (!result.run) {
     return NextResponse.json({ error: "Unable to resolve the idempotent run." }, { status: 500 });
+  }
+  if (result.payloadMismatch) {
+    return NextResponse.json({
+      error: "This Idempotency-Key was already used with a different message.",
+    }, { status: 409 });
   }
 
   return NextResponse.json({
