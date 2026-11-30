@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS agent_memories (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_agent_memories_workspace ON agent_memories(workspace_id, principal_kind, principal_key);
+ALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS workspace_id BIGINT REFERENCES workspaces(id) ON DELETE CASCADE;\nALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS principal_kind TEXT;\nALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS principal_key TEXT;\nCREATE INDEX IF NOT EXISTS idx_agent_memories_workspace ON agent_memories(workspace_id, principal_kind, principal_key);
 CREATE INDEX IF NOT EXISTS idx_agent_memories_parent ON agent_memories(parent_memory_id);
 
 CREATE TABLE IF NOT EXISTS conversation_memory_reads (
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS standing_instructions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_standing_instructions_workspace ON standing_instructions(workspace_id, principal_kind, principal_key);
+ALTER TABLE standing_instructions ADD COLUMN IF NOT EXISTS workspace_id BIGINT REFERENCES workspaces(id) ON DELETE CASCADE;\nALTER TABLE standing_instructions ADD COLUMN IF NOT EXISTS principal_kind TEXT;\nALTER TABLE standing_instructions ADD COLUMN IF NOT EXISTS principal_key TEXT;\nCREATE INDEX IF NOT EXISTS idx_standing_instructions_workspace ON standing_instructions(workspace_id, principal_kind, principal_key);
 
 CREATE TABLE IF NOT EXISTS agent_pending_approvals (
   id BIGSERIAL PRIMARY KEY,
@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS agent_recurring_jobs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_agent_recurring_jobs_principal ON agent_recurring_jobs(principal_kind, principal_key, is_active);
+ALTER TABLE agent_recurring_jobs ADD COLUMN IF NOT EXISTS workspace_id BIGINT REFERENCES workspaces(id) ON DELETE CASCADE;\nALTER TABLE agent_recurring_jobs ADD COLUMN IF NOT EXISTS principal_kind TEXT;\nALTER TABLE agent_recurring_jobs ADD COLUMN IF NOT EXISTS principal_key TEXT;\nCREATE INDEX IF NOT EXISTS idx_agent_recurring_jobs_principal ON agent_recurring_jobs(principal_kind, principal_key, is_active);
 
 CREATE TABLE IF NOT EXISTS agent_scheduled_followups (
   id BIGSERIAL PRIMARY KEY,
