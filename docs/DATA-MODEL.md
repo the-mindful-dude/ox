@@ -36,7 +36,9 @@ A user can belong to multiple workspaces. The active workspace is selected by th
 ## Agent and activity
 
 - `agent_conversations`, `agent_messages`, `agent_message_queue`: durable conversation and execution history.
-- `agent_runs`, `agent_run_events`: durable workflow state and observable progress.
+- `workspace_agent_conversations`, `workspace_agent_messages`: workspace-scoped conversation and message history.
+- `workspace_agent_runs`, `workspace_agent_run_events`: idempotent run state and ordered progress events.
+- `workspace_agent_outbox`: transactional dispatch intent, claimed and completed by a future worker.
 - `scheduled_tasks`: recurring definitions and execution occurrences.
 - `activity_events`: normalized account, research, content, approval and publishing events.
 
@@ -75,3 +77,9 @@ The current Drizzle schema is in apps/web/lib/db/schema.ts; ordered SQL migratio
 - content_revisions stores immutable snapshots keyed by draft and revision number. Editing uses an expected revision and creates a new snapshot; approvals point to the exact revision approved.
 - content_approvals records reviewer, decision, revision and timestamp.
 - activity_events records workspace-scoped actor and entity events.
+
+## Durable agent execution increment
+
+New application-facing agent persistence uses `workspace_agent_*` tables rather than the legacy owner/principal-oriented tables. Conversation, message, run, event and outbox rows all carry `workspace_id`; application queries also constrain both workspace and conversation/run identifiers. Message submission creates the run, initial event and outbox record in one database transaction. An `Idempotency-Key` is required so client retries return the existing run instead of creating another user message or dispatch request.
+
+The outbox is only a durable dispatch boundary at this stage. A worker, model provider, tool authorization layer, cancellation handling and live event streaming are not yet implemented. The API reports the run as queued; it does not claim that an agent has executed it.
