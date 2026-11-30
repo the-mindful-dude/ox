@@ -69,7 +69,7 @@ The repository is the intended source-control home. The current interactive MVP 
 
 - OX branding, lilac-purple design system, light/dark theme and responsive workspace shell are implemented in the Floot project.
 - Email/password authentication and protected workspace routing are provisioned there.
-- A PostgreSQL database and initial agent persistence tables are provisioned.
+- A PostgreSQL database and initial agent persistence tables are provisioned.\n- The repository now contains shared domain/application/provider contracts, durable agent-run contracts, design tokens and initial database migrations.\n- GitHub Actions typecheck and domain approval-workflow tests are passing.
 - The agent loop, background-task handlers, recurring-task primitives and per-user chat endpoints are scaffolded.
 - Research, source management and agent UI surfaces are currently in an integration stage. The visible demo states must not be mistaken for live connected providers.
 - Real social OAuth, live provider publishing, production scheduling policy, workspace billing and production hardening are not complete.
