@@ -12,13 +12,13 @@
 - [ ] Verify responsive layouts and accessibility in a real browser.
 
 ## Phase 1 — Identity, workspace and persistence
-- [ ] Select authentication provider and threat model.
-- [ ] Implement sign-in, sign-out, session rotation and protected server routes.
-- [ ] Workspace creation, owner bootstrap, membership and role-based access control.
-- [ ] Enforce workspace scope in every repository and API operation.
-- [ ] Provision PostgreSQL and apply migrations through a controlled migration runner.
-- [ ] Implement repository interfaces and PostgreSQL adapters.
-- [ ] Persist brand profiles, source registry, drafts, revisions, approvals and activity events.
+- [x] Select Better Auth and document the authentication threat model.
+- [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
+- [x] Personal workspace bootstrap, owner membership and initial role checks.\n- [ ] Team workspace creation, invitations and full membership administration.
+- [x] Enforce workspace scope in implemented source and draft API operations.\n- [ ] Extend tenant-scoped repositories and authorization tests to all domain operations.
+- [x] Add Neon/Drizzle schema and a checksum-verified transactional migration runner.\n- [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
+- [x] Add typed Drizzle persistence for personal workspaces, sources, drafts, approvals and activity.\n- [ ] Complete typed models/adapters for remaining legacy tables.
+- [x] Persist source registry, drafts, revision-bound approvals and activity events.\n- [ ] Add brand profile editing and persistence workflows.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
