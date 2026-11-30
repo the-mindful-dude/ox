@@ -15,6 +15,7 @@ export function getAuth() {
     secret,
     database: drizzleAdapter(getDb(), {
       provider: "pg",
+      transaction: true,
       schema: {
         user: schema.user,
         session: schema.session,
