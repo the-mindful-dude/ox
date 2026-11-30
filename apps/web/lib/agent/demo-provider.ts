@@ -134,8 +134,8 @@ export async function processDemoRun(input: {
     : "";
   const response = createDemoResponse({
     message,
-    sourceCount: input.sourceCount,
-    draftCount: input.draftCount,
+    ...(input.sourceCount !== undefined ? { sourceCount: input.sourceCount } : {}),
+    ...(input.draftCount !== undefined ? { draftCount: input.draftCount } : {}),
   });
 
   try {
