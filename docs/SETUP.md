@@ -41,9 +41,9 @@ Create apps/web/.env.local using apps/web/.env.example as a template.
 
 Set DATABASE_URL to the Neon development branch connection string. Generate a separate local BETTER_AUTH_SECRET with:
 
-\`\`\`bash
+```bash
 openssl rand -base64 48
-\`\`\`
+```
 
 Use:
 - BETTER_AUTH_URL=http://localhost:3000
@@ -56,11 +56,11 @@ Do not commit .env.local.
 
 From the repository root:
 
-\`\`\`bash
+```bash
 pnpm install
 pnpm db:migrate
 pnpm dev
-\`\`\`
+```
 
 The migration runner:
 - Applies numbered SQL files in packages/data/migrations.
