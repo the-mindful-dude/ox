@@ -47,9 +47,11 @@
 - [ ] Model provider abstraction and per-workspace model configuration.
 - [ ] Server-side tool registry, schemas, allowlists and permission checks.
 - [ ] Prompt-injection handling for untrusted source material.
-- [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
-- [ ] Usage budgets, audit events and observability.
-- [ ] Agent UI connected to real conversation/run APIs.
+- [x] Persisted conversation/message APIs and idempotent run/outbox creation.
+- [x] Local deterministic demo execution with persisted assistant replies and run completion events.
+- [x] Agent UI connected to persistent conversation/message APIs.
+- [ ] Separate background worker, durable leases, retries, cancellation and timeouts.
+- [ ] Free-tier hosted LLM adapter, usage budgets, tool authorization and observability.
 
 ## Phase 5 — Content and approvals
 - [ ] Shared content idea and platform-specific variant model.
@@ -84,4 +86,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Workspace-scoped conversation and message persistence.
 - [x] Idempotent run creation and transactional outbox enqueue.
 - [x] Ordered run-event storage for durable progress history.
-- [ ] Worker leasing, retries, cancellation and provider execution remain outstanding.
+- [x] Inline deterministic demo provider executes queued runs without external API keys.
+- [x] Agent UI loads and persists conversation history across reloads.
+- [ ] Separate background worker, lease recovery, retry/cancellation controls and live LLM provider remain outstanding.
