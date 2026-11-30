@@ -97,5 +97,7 @@ After the database migrations are applied:
 - No OAuth/social account integrations are active.
 - Research source records persist, but provider ingestion and research execution are not implemented.
 - Draft creation and approval persist; content generation and publishing are not implemented.
-- Agent conversations and messages persist. Message submission creates an idempotent queued run and outbox record, but no worker or model provider consumes it yet.
+- Agent conversations and messages persist. The Agent UI restores conversation history across reloads.
+- The preview executes queued runs with a deterministic local demo provider; it requires no model API key and does not use an external LLM, web search or source ingestion. Responses are templates, not verified research.
+- Demo execution is inline after queue creation. A separate background worker, retry/cancellation controls and live model provider remain outstanding.
 - Preview and Production must use separate Neon branches.
