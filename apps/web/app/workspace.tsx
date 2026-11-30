@@ -66,7 +66,8 @@ function getPlatformLabel(platform: Draft["platform"]) {
   return "𝕏";
 }
 
-export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { name: string; role: string } }) {\n  const router = useRouter();
+export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { name: string; role: string } }) {
+  const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [drafts, setDrafts] = useState(initialDrafts);
@@ -176,7 +177,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               <DropdownMenuContent align="end" className="profile-menu">
                 <DropdownMenuLabel>Account</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
-                <DropdownMenuItem disabled><ShieldCheck size={14} /> Security & access</DropdownMenuItem>\n                <DropdownMenuItem onSelect={async () => { await authClient.signOut(); router.replace("/sign-in"); router.refresh(); }}><LogOut size={14} /> Sign out</DropdownMenuItem>
+                <DropdownMenuItem disabled><ShieldCheck size={14} /> Security & access</DropdownMenuItem>
+                <DropdownMenuItem onSelect={async () => { await authClient.signOut(); router.replace("/sign-in"); router.refresh(); }}><LogOut size={14} /> Sign out</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
