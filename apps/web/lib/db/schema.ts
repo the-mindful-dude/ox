@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   index,
   jsonb,
@@ -8,6 +9,7 @@ import {
   uniqueIndex,
   bigserial,
   integer,
+  sql,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -66,11 +68,11 @@ export const workspaces = pgTable("workspaces", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  uniqueIndex("workspaces_personal_owner_unique").on(table.ownerUserId).where(table.isPersonal),
+  uniqueIndex("workspaces_personal_owner_unique").on(table.ownerUserId).where(sql`${table.isPersonal} = true`),
 ]);
 
 export const workspaceMembers = pgTable("workspace_members", {
-  workspaceId: bigserial("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   role: text("role", { enum: ["owner", "admin", "editor", "reviewer", "member"] }).notNull().default("member"),
   joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
@@ -81,7 +83,7 @@ export const workspaceMembers = pgTable("workspace_members", {
 
 export const brandProfiles = pgTable("brand_profiles", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
-  workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
   niche: text("niche").notNull().default(""),
@@ -115,9 +117,9 @@ export const researchSources = pgTable("research_sources", {
 export const contentDrafts = pgTable("content_drafts", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-  brandProfileId: integer("brand_profile_id").references(() => brandProfiles.id, { onDelete: "set null" }),
-  targetAccountId: integer("target_account_id"),
-  researchRunId: integer("research_run_id"),
+  brandProfileId: bigint("brand_profile_id", { mode: "number" }).references(() => brandProfiles.id, { onDelete: "set null" }),
+  targetAccountId: bigint("target_account_id", { mode: "number" }),
+  researchRunId: bigint("research_run_id", { mode: "number" }),
   platform: text("platform").notNull(),
   body: text("body").notNull(),
   status: text("status").notNull().default("draft"),
@@ -135,7 +137,7 @@ export const contentDrafts = pgTable("content_drafts", {
 export const contentApprovals = pgTable("content_approvals", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-  draftId: integer("draft_id").notNull().references(() => contentDrafts.id, { onDelete: "cascade" }),
+  draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => contentDrafts.id, { onDelete: "cascade" }),
   revision: integer("revision").notNull(),
   reviewerId: text("reviewer_id").notNull().references(() => user.id, { onDelete: "restrict" }),
   decision: text("decision").notNull(),
