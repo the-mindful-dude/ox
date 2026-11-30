@@ -105,3 +105,10 @@ See docs/ROADMAP.md and TODO.md for the delivery sequence.
 ## License
 
 No open-source license has been selected yet. Until a license is added, all rights are reserved by the repository owner.
+
+
+## Authentication and database setup
+
+The selected foundation is Better Auth + Neon PostgreSQL + Drizzle ORM. Better Auth manages identity and sessions; OX owns workspace membership, roles and tenant authorization. See docs/SETUP.md.
+
+The authenticated workspace now provisions a personal tenant and exposes persistent, workspace-scoped source and draft operations. Database provisioning, migration application and end-to-end auth verification remain setup tasks until the Neon connection is configured.
