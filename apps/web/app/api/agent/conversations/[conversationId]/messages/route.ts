@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
@@ -7,6 +7,8 @@ import {
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
+  researchSources,
+  contentDrafts,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -205,9 +207,20 @@ export async function POST(request: Request, context: RouteContext) {
   let execution: Awaited<ReturnType<typeof processDemoRun>> | null = null;
   if (result.run.status === "queued") {
     try {
+      const [sourceSummary] = await getDb()
+        .select({ total: count() })
+        .from(researchSources)
+        .where(eq(researchSources.workspaceId, conversation.workspaceId));
+      const [draftSummary] = await getDb()
+        .select({ total: count() })
+        .from(contentDrafts)
+        .where(eq(contentDrafts.workspaceId, conversation.workspaceId));
+
       execution = await processDemoRun({
         runId: result.run.id,
         workspaceId: conversation.workspaceId,
+        sourceCount: sourceSummary?.total ?? 0,
+        draftCount: draftSummary?.total ?? 0,
       });
     } catch {
       // The run remains durably recorded. A future worker can recover queued work.
