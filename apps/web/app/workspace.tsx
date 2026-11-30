@@ -705,6 +705,7 @@ function BrandProfileEditor() {
             <DialogTitle>Brand profile</DialogTitle>
             <DialogDescription>Define the editorial context OX should use when researching and preparing content.</DialogDescription>
           </DialogHeader>
+          <ScrollArea className="brand-profile-scroll">
           <form className="auth-form" onSubmit={save}>
             <div className="auth-field">
               <Label htmlFor="brand-name">Brand name</Label>
@@ -741,6 +742,7 @@ function BrandProfileEditor() {
             {error && <div className="auth-error" role="alert">{error}</div>}
             <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save brand profile"}</Button>
           </form>
+          </ScrollArea>
         </DialogContent>
       </Dialog>
     </Card>
