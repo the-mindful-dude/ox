@@ -20,7 +20,7 @@ export async function ensurePersonalWorkspace(userId: string) {
 
   if (existingMembership[0]) return existingMembership[0];
 
-  const slug = \`workspace-\${crypto.randomUUID().slice(0, 12)}\`;
+  const slug = "workspace-" + crypto.randomUUID().slice(0, 12);
   await db
     .insert(workspaces)
     .values({
