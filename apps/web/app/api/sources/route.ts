@@ -51,6 +51,7 @@ export async function POST(request: Request) {
       id: researchSources.id, sourceType: researchSources.sourceType, label: researchSources.label,
       sourceUrl: researchSources.sourceUrl, isEnabled: researchSources.isEnabled, createdAt: researchSources.createdAt,
     });
+    if (!source) throw new Error("Source insert did not return a row.");
     await tx.insert(activityEvents).values({
       workspaceId: workspace.id, actorUserId: session.user.id, eventType: "research_source.created",
       entityType: "research_source", entityId: String(source.id), summary: "Research source added",
