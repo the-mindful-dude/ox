@@ -341,7 +341,7 @@ function MetricCard({ label, value, change, note, icon: Icon, tone = "default" }
 function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { drafts: Draft[]; pending: number; sources: string[]; onApprove: (id: number) => void; onNavigate: (section: Section) => void }) {
   return (
     <div className="page-stack">
-      <PageIntro eyebrow="MONDAY, NOVEMBER 30" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your content operation, research signals and next decisions—together." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
+      <PageIntro eyebrow="WORKSPACE / OVERVIEW" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your content operation, research signals and next decisions—together." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
       <div className="metric-grid">
         <MetricCard label="Connected accounts" value="0" note="Connect your social channels" icon={Users} />
         <MetricCard label="Research signals" value="—" note="Waiting for live sources" icon={Radio} tone="accent" />
@@ -372,7 +372,7 @@ function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { dra
           <CardContent>
             <div className="next-step-list">
               <div className="next-step-item"><span className="step-number">01</span><span><strong>Set your brand context</strong><small>Audience, voice and content pillars</small></span><Badge variant="outline">To do</Badge></div>
-              <div className="next-step-item"><span className="step-number">02</span><span><strong>Choose research sources</strong><small>{sources.length} sources selected in preview</small></span><Badge variant="success">Started</Badge></div>
+              <div className="next-step-item"><span className="step-number">02</span><span><strong>Choose research sources</strong><small>{sources.length} sources saved to your workspace</small></span><Badge variant="success">Started</Badge></div>
               <div className="next-step-item"><span className="step-number">03</span><span><strong>Prepare your first brief</strong><small>Turn a topic into useful content</small></span><Badge variant="outline">To do</Badge></div>
             </div>
             <Button variant="secondary" className="next-step-button" onClick={() => onNavigate("settings")}>Configure workspace <ArrowRight size={14} /></Button>
