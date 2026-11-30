@@ -53,11 +53,11 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 ## Phase 4 — Agent runtime
 
-- [ ] Tenant-scoped conversations and persistent messages.
+- [x] Tenant-scoped conversation and message persistence APIs.
 - [ ] Model provider abstraction and per-workspace model configuration.
 - [ ] Server-side tool registry, schemas, allowlists and permission checks.
 - [ ] Prompt-injection handling for untrusted source material.
-- [ ] Durable run orchestration, checkpoints, retries, cancellation and timeouts.
+- [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
 - [ ] Usage budgets, audit events and observability.
 - [ ] Agent UI connected to real conversation/run APIs.
 
@@ -113,3 +113,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Implement workspace switching, invitations, team membership and complete role administration.
 - [ ] Add full typed Drizzle models for all legacy research, social, publishing and agent-runtime tables.
 - [ ] Generate and commit pnpm lockfile; switch CI to frozen installs.
+
+## Phase 4 — Agent runtime (implementation update)
+
+- [x] Add workspace-scoped conversation and message tables with typed Drizzle models.
+- [x] Add authenticated conversation list/create and message history APIs.
+- [x] Create queued run records, ordered initial run events and transactional outbox entries when a message is submitted.
+- [x] Require an idempotency key for message submission to prevent duplicate run/message creation on retries.
+- [ ] Implement a worker that safely claims outbox entries, leases runs, records checkpoints and handles retry/cancellation.
+- [ ] Connect a model provider and server-side tool registry; no AI execution is enabled by this change.
+- [ ] Connect the Agent UI to these APIs and stream persisted run events.
