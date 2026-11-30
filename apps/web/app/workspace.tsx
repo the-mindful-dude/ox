@@ -69,9 +69,11 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState([
-    { role: "OX", text: "I can help turn a topic into a research brief, identify useful angles, and prepare platform-specific drafts. Live model execution is not connected in this preview." },
+  const [messages, setMessages] = useState<Array<{ role: string; text: string }>>([
+    { role: "OX", text: "I'm running in demo mode. I can help structure a research question or content brief. Responses are generated locally by deterministic rules; no external model is connected." },
   ]);
+  const [conversationId, setConversationId] = useState<number | null>(null);
+  const [sendingMessage, setSendingMessage] = useState(false);
   const [sourceName, setSourceName] = useState("");
   const [sourceList, setSourceList] = useState<string[]>([]);
   const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
@@ -86,11 +88,58 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     return matchesQuery && matchesFilter;
   }), [drafts, query, filter]);
 
-  function sendMessage() {
+  async function sendMessage() {
     const value = prompt.trim();
-    if (!value) return;
-    setMessages((current) => [...current, { role: "You", text: value }, { role: "OX", text: "Your request has been captured in this browser session. The live agent runtime and model provider are not connected yet." }]);
+    if (!value || sendingMessage) return;
+
     setPrompt("");
+    setSendingMessage(true);
+    setMessages((current) => [...current, { role: "You", text: value }]);
+
+    try {
+      let activeConversationId = conversationId;
+      if (!activeConversationId) {
+        const createdResponse = await fetch("/api/agent/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: value.slice(0, 72) || "New conversation" }),
+        });
+        if (!createdResponse.ok) throw new Error("Unable to create a conversation.");
+        const createdPayload = await createdResponse.json() as { conversation: { id: number } };
+        activeConversationId = createdPayload.conversation.id;
+        setConversationId(activeConversationId);
+      }
+
+      const response = await fetch("/api/agent/conversations/" + activeConversationId + "/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({ content: value }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(payload.error || "The agent could not process this message.");
+      }
+
+      const historyResponse = await fetch("/api/agent/conversations/" + activeConversationId + "/messages");
+      if (!historyResponse.ok) throw new Error("The message was saved, but history could not be refreshed.");
+      const history = await historyResponse.json() as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      setMessages(history.messages.map((message) => ({
+        role: message.role === "user" ? "You" : "OX",
+        text: message.content,
+      })));
+    } catch (error) {
+      setMessages((current) => [...current, {
+        role: "OX",
+        text: error instanceof Error ? error.message : "Unable to send the message. Try again.",
+      }]);
+    } finally {
+      setSendingMessage(false);
+    }
   }
 
   useEffect(() => {
@@ -114,6 +163,29 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         })));
         setSourceList(sourcePayload.sources.map((source) => source.label));
         setSourceIdsByLabel(Object.fromEntries(sourcePayload.sources.map((source) => [source.label, source.id])));
+
+        const conversationsResponse = await fetch("/api/agent/conversations");
+        if (conversationsResponse.ok) {
+          const conversationPayload = await conversationsResponse.json() as {
+            conversations: Array<{ id: number }>;
+          };
+          const latestConversation = conversationPayload.conversations[0];
+          if (latestConversation && active) {
+            setConversationId(latestConversation.id);
+            const historyResponse = await fetch("/api/agent/conversations/" + latestConversation.id + "/messages");
+            if (historyResponse.ok) {
+              const history = await historyResponse.json() as {
+                messages: Array<{ role: string; content: string }>;
+              };
+              if (active && history.messages.length > 0) {
+                setMessages(history.messages.map((message) => ({
+                  role: message.role === "user" ? "You" : "OX",
+                  text: message.content,
+                })));
+              }
+            }
+          }
+        }
       } catch {
         // API failures are represented by the empty state; no demo data is substituted.
       }
@@ -333,12 +405,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
           </header>
 
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. AI execution, research providers, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. The local demo agent is available; live model providers, research ingestion, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
-              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sourceCount={sourceList.length} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
@@ -454,16 +526,16 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   ))}</div>;
 }
 
-function AgentPage({ messages, prompt, setPrompt, onSend, sourceCount }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sourceCount: number }) {
-  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="outline"><span className="offline-dot" /> Runtime offline</Badge>} />
+function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number }) {
+  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Local demo runtime</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
-        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="warning">Preview mode</Badge></div>
+        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="success">Demo provider</Badge></div>
         <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}><Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar><div className="message-content"><div className="message-author">{message.role}<span>{index === 0 ? "Welcome" : "Just now"}</span></div><div className="message-bubble">{message.text}</div></div></div>)}</div></ScrollArea>
-        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim()}>Send message <Send size={14} /></Button></div></div>
+        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div>
       </Card>
       <div className="agent-side-stack">
-        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Not connected" /></CardContent></Card>
+        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Deterministic demo" /></CardContent></Card>
         <Card className="agent-capability-card"><CardHeader><div className="section-kicker">DESIGNED FOR</div><CardTitle>More than a chat box.</CardTitle></CardHeader><CardContent><div className="capability-item"><Compass size={16} /><span><strong>Research with evidence</strong><small>Source selection and provenance</small></span></div><div className="capability-item"><Layers3 size={16} /><span><strong>Platform-aware content</strong><small>Distinct drafts for each channel</small></span></div><div className="capability-item"><ShieldCheck size={16} /><span><strong>Human approval</strong><small>You retain publishing control</small></span></div></CardContent></Card>
       </div>
     </div>
