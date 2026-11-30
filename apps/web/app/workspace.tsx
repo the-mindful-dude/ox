@@ -60,7 +60,6 @@ const sources = [
 
 function getPlatformLabel(platform: Draft["platform"]) {
   if (platform === "LinkedIn") return "in";
-  if (platform === "Instagram") return "◎";
   return "𝕏";
 }
 
@@ -343,7 +342,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
-              {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onNavigate={setSection} />}
+              {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
               {section === "analytics" && <AnalyticsPage />}
               {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
