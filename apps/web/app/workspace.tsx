@@ -1,13 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth-client";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark,
   CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp,
   Clock3, Command, Compass, FileText, Filter, Globe2, Hash, Inbox, Layers3,
   LayoutDashboard, ListFilter, MessageSquareText, Moon, MoreHorizontal, Plus,
   Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Sun, Target, TrendingUp,
-  Users, WandSparkles, Zap, Rss, X,
+  Users, WandSparkles, Zap, Rss, X, LogOut,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -64,7 +66,7 @@ function getPlatformLabel(platform: Draft["platform"]) {
   return "𝕏";
 }
 
-export function Workspace() {
+export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { name: string; role: string } }) {\n  const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [drafts, setDrafts] = useState(initialDrafts);
@@ -119,7 +121,7 @@ export function Workspace() {
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="workspace-switch">
                 <Avatar className="workspace-avatar"><AvatarFallback>MD</AvatarFallback></Avatar>
-                <span className="workspace-switch-copy"><strong>My workspace</strong><small>Personal workspace</small></span>
+                <span className="workspace-switch-copy"><strong>{workspace.name}</strong><small>{workspace.role} workspace</small></span>
                 <ChevronDown size={15} className="workspace-chevron" />
               </Button>
             </DropdownMenuTrigger>
@@ -167,14 +169,14 @@ export function Workspace() {
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="profile-button">
                   <Avatar><AvatarFallback>MD</AvatarFallback></Avatar>
-                  <span><strong>Workspace owner</strong><small>Preview account</small></span>
+                  <span><strong>{user.name}</strong><small>{user.email}</small></span>
                   <MoreHorizontal size={17} className="profile-more" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="profile-menu">
                 <DropdownMenuLabel>Account</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
-                <DropdownMenuItem disabled><ShieldCheck size={14} /> Security & access</DropdownMenuItem>
+                <DropdownMenuItem disabled><ShieldCheck size={14} /> Security & access</DropdownMenuItem>\n                <DropdownMenuItem onSelect={async () => { await authClient.signOut(); router.replace("/sign-in"); router.refresh(); }}><LogOut size={14} /> Sign out</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -195,7 +197,7 @@ export function Workspace() {
             </div>
           </header>
 
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your changes are local to this browser. AI, research providers, account connections and publishing are not active.</span></span><Badge variant="outline">Demo data</Badge></div>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. AI execution, research providers, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
