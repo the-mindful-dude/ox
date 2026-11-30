@@ -60,3 +60,29 @@ Define deletion and export workflows for workspaces, source documents, conversat
 - Approval invalidation and idempotent publishing tests.
 - Dependency and secret scanning.
 - No production publishing until a live provider integration has passed permission and failure-path tests.
+
+
+## Implemented authentication and workspace boundary
+
+The web client uses Better Auth with email/password authentication. Sessions are stored in PostgreSQL and delivered through secure, HttpOnly cookies. Passwords must be at least 12 characters. Better Auth rate limiting is configured to use the database-backed rate-limit table.
+
+Authentication is deliberately separate from OX authorization:
+- Better Auth establishes the authenticated user identity.
+- OX creates a personal workspace on first authenticated access.
+- The server resolves workspace membership and role from the database.
+- Tenant API handlers derive the workspace from the verified session; clients cannot choose an arbitrary workspace ID.
+- Source and draft reads/writes are filtered by the resolved workspace.
+- Source and draft mutations enforce role checks and same-origin request validation.
+- Approval is an atomic PostgreSQL statement that updates the draft, records the revision-bound approval and writes an activity event.
+
+Email verification is not enabled yet because no transactional email provider has been configured. External account connections and publishing remain disabled until verified-email policy, OAuth credential encryption and provider authorization are implemented. Do not treat the current account flow as production-ready for public onboarding until abuse controls and email verification are completed.
+
+## Database configuration and migration safety
+
+- Neon PostgreSQL is the selected database provider.
+- Drizzle ORM is the typed data access layer.
+- SQL migrations are ordered, checksummed and applied transactionally by packages/data/scripts/migrate.ts.
+- The runner uses a transaction-scoped PostgreSQL advisory lock to serialize concurrent migration attempts.
+- An already-applied migration whose checksum changes is rejected; create a new migration instead.
+- Use separate Neon branches/databases for Preview and Production.
+- Never put database URLs or Better Auth secrets in source control.
