@@ -66,7 +66,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               </div>
             )}
             <div className="auth-field">
-              <label htmlFor="auth-email">Email address</Label>
+              <Label htmlFor="auth-email">Email address</Label>
               <Input id="auth-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required maxLength={254} />
             </div>
             <div className="auth-field">
