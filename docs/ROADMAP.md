@@ -43,11 +43,11 @@
 - [ ] Research run lifecycle, retries, cancellation and saved briefs.
 
 ## Phase 4 — Agent runtime
-- [ ] Tenant-scoped conversations and persistent messages.
+- [x] Tenant-scoped conversations and persistent messages.
 - [ ] Model provider abstraction and per-workspace model configuration.
 - [ ] Server-side tool registry, schemas, allowlists and permission checks.
 - [ ] Prompt-injection handling for untrusted source material.
-- [ ] Durable run orchestration, checkpoints, retries, cancellation and timeouts.
+- [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
 - [ ] Usage budgets, audit events and observability.
 - [ ] Agent UI connected to real conversation/run APIs.
 
@@ -79,3 +79,9 @@
 ## Release gates
 
 No live publishing release until tenant isolation, encrypted credentials, revision-bound approval, idempotency and provider permission checks pass automated tests. No agent execution with external tools until authorization, prompt-injection boundaries, auditability, cancellation and usage limits are verified.
+
+### Agent runtime persistence increment
+- [x] Workspace-scoped conversation and message persistence.
+- [x] Idempotent run creation and transactional outbox enqueue.
+- [x] Ordered run-event storage for durable progress history.
+- [ ] Worker leasing, retries, cancellation and provider execution remain outstanding.
