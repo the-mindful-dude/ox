@@ -64,9 +64,10 @@ CREATE TABLE IF NOT EXISTS workspace_agent_run_events (
   sequence INTEGER NOT NULL CHECK (sequence > 0),
   event_type TEXT NOT NULL,
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (run_id, sequence)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_agent_run_events_sequence_unique
+  ON workspace_agent_run_events(run_id, sequence);
 CREATE INDEX IF NOT EXISTS workspace_agent_run_events_timeline_idx
   ON workspace_agent_run_events(workspace_id, run_id, sequence);
 
@@ -82,9 +83,10 @@ CREATE TABLE IF NOT EXISTS workspace_agent_outbox (
   attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
   completed_at TIMESTAMPTZ,
   last_error TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (run_id, event_type)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_agent_outbox_run_event_unique
+  ON workspace_agent_outbox(run_id, event_type);
 CREATE INDEX IF NOT EXISTS workspace_agent_outbox_due_idx
   ON workspace_agent_outbox(available_at, id)
   WHERE completed_at IS NULL;
