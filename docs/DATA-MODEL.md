@@ -1,0 +1,55 @@
+# Data model
+
+All tenant-owned entities are scoped to a workspace. IDs are opaque identifiers. Timestamps are UTC; schedules additionally retain an IANA timezone.
+
+## Identity and tenancy
+
+- `users`: authenticated principals.
+- `workspaces`: tenant boundary and owner.
+- `workspace_members`: user membership and role.
+- `workspace_settings`: timezone, locale and workspace defaults.
+
+A user can belong to multiple workspaces. The active workspace is selected by the session/client, but every server operation verifies membership.
+
+## Brand and accounts
+
+- `brand_profiles`: name, description, audience, niche, voice, content pillars, exclusions, style guide and version.
+- `social_accounts`: provider, external account identifier, handle, display name, capabilities and connection status.
+- `integration_credentials`: encrypted token material or a reference to an external secret vault. Never store plaintext tokens.
+
+## Research
+
+- `research_sources`: source type, provider, URL/query, selected subreddit/user/list/topic scope, polling policy, enabled state and workspace owner.
+- `source_documents`: canonical URL, source identity, title, published/retrieved timestamps, normalized body or excerpt, content hash and metadata.
+- `research_jobs`: one-time/recurring schedule, timezone, configuration and lifecycle.
+- `research_runs`: execution status, query snapshot, summary, timing and errors.
+- `research_findings`: normalized claim/finding, relevance, confidence, evidence links and run reference.
+
+## Content and approval
+
+- `content_drafts`: brand, platform, account, source research, body, media, lifecycle status, revision and generation metadata.
+- `content_variants`: one platform-specific variant per target account/platform.
+- `content_approvals`: reviewer, decision, approved revision/hash, comment and timestamp.
+- `publishing_jobs`: approved draft reference, target account, idempotency key, schedule, attempts and provider response metadata.
+- `published_posts`: provider post ID, canonical URL, publication timestamp and last sync state.
+
+## Agent and activity
+
+- `agent_conversations`, `agent_messages`, `agent_message_queue`: durable conversation and execution history.
+- `agent_runs`, `agent_run_events`: durable workflow state and observable progress.
+- `scheduled_tasks`: recurring definitions and execution occurrences.
+- `activity_events`: normalized account, research, content, approval and publishing events.
+
+## Important invariants
+
+1. Every tenant-owned table has `workspace_id NOT NULL` and an index beginning with it.
+2. Foreign keys include workspace consistency where practical (composite keys or repository validation).
+3. A draft cannot transition to `scheduled` without a current approval record.
+4. Approval is tied to a content revision/hash; changing the content invalidates it.
+5. A publishing job is unique by idempotency key.
+6. A source document is deduplicated by workspace and canonical URL/content hash.
+7. Credentials are never returned from API serializers.
+8. A user cannot reference an account, source, draft or run from another workspace.
+9. Agent context construction filters by workspace before loading any preferences or memories.
+
+See `packages/data/migrations` once the persistence package is implemented.
