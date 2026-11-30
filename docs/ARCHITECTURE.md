@@ -83,3 +83,19 @@ Each integration implements a capability-specific port, such as `SocialPublishin
 - Do not retry permission, validation or policy failures automatically.
 - Store correlation IDs across API request, agent run, tool call and provider request.
 - Never log OAuth tokens, passwords, raw authorization headers or private content unnecessarily.
+
+
+## Web identity and persistence composition
+
+The web application uses Better Auth for identity and sessions, Neon PostgreSQL for storage, and Drizzle ORM for typed queries. The database client is created lazily and only on server-side request paths.
+
+The request flow is:
+
+1. Better Auth verifies the session cookie and resolves the user.
+2. OX's workspace resolver finds or provisions the user's personal workspace and membership.
+3. Application API handlers derive the workspace from that membership; request payloads cannot select the tenant.
+4. Drizzle repository operations include the resolved workspace ID in their filters.
+5. Sensitive mutations enforce workspace roles and same-origin checks.
+6. Approval state changes, approval records and audit events are committed in one PostgreSQL statement.
+
+proxy.ts performs only a fast session-cookie presence check. It is not an authorization boundary; server pages and route handlers perform the actual Better Auth session lookup. This avoids database calls in Next.js request interception.
