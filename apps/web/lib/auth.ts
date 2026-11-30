@@ -45,9 +45,6 @@ export function getAuth() {
     advanced: {
       useSecureCookies: process.env.NODE_ENV === "production",
     },
-    trustedOrigins: process.env.BETTER_AUTH_TRUSTED_ORIGINS
-      ? process.env.BETTER_AUTH_TRUSTED_ORIGINS.split(",").map((origin) => origin.trim()).filter(Boolean)
-      : [],
     plugins: [nextCookies()],
   });
 }
