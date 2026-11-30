@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { researchSources } from "@/lib/db/schema";
+import { activityEvents, researchSources } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -44,11 +44,19 @@ export async function POST(request: Request) {
   }
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot manage sources." }, { status: 403 });
-  const [created] = await getDb().insert(researchSources).values({
-    workspaceId: workspace.id, provider: sourceType, sourceType, label, sourceUrl, createdBy: session.user.id,
-  }).returning({
-    id: researchSources.id, sourceType: researchSources.sourceType, label: researchSources.label,
-    sourceUrl: researchSources.sourceUrl, isEnabled: researchSources.isEnabled, createdAt: researchSources.createdAt,
+  const created = await getDb().transaction(async (tx) => {
+    const [source] = await tx.insert(researchSources).values({
+      workspaceId: workspace.id, provider: sourceType, sourceType, label, sourceUrl, createdBy: session.user.id,
+    }).returning({
+      id: researchSources.id, sourceType: researchSources.sourceType, label: researchSources.label,
+      sourceUrl: researchSources.sourceUrl, isEnabled: researchSources.isEnabled, createdAt: researchSources.createdAt,
+    });
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id, eventType: "research_source.created",
+      entityType: "research_source", entityId: String(source.id), summary: "Research source added",
+      metadata: { sourceType, label },
+    });
+    return source;
   });
   return NextResponse.json({ source: created }, { status: 201 });
 }
@@ -61,9 +69,18 @@ export async function DELETE(request: Request) {
   if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "A valid source ID is required." }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot manage sources." }, { status: 403 });
-  const [deleted] = await getDb().delete(researchSources)
-    .where(and(eq(researchSources.id, id), eq(researchSources.workspaceId, workspace.id)))
-    .returning({ id: researchSources.id });
+  const deleted = await getDb().transaction(async (tx) => {
+    const [source] = await tx.delete(researchSources)
+      .where(and(eq(researchSources.id, id), eq(researchSources.workspaceId, workspace.id)))
+      .returning({ id: researchSources.id, label: researchSources.label });
+    if (!source) return null;
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id, eventType: "research_source.deleted",
+      entityType: "research_source", entityId: String(source.id), summary: "Research source removed",
+      metadata: { label: source.label },
+    });
+    return source;
+  });
   if (!deleted) return NextResponse.json({ error: "Source not found." }, { status: 404 });
   return NextResponse.json({ deleted: true });
 }
