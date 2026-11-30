@@ -74,7 +74,7 @@ Authentication is deliberately separate from OX authorization:
 - Source and draft reads/writes are filtered by the resolved workspace.
 - Source and draft mutations enforce role checks and same-origin request validation.
 - Draft edits use row locking and optimistic revision checks; each edit writes an immutable content revision and activity event in one transaction.
-- Approval is an atomic PostgreSQL statement that updates the draft, records the revision-bound approval and writes an activity event.
+- Approval and rejection are atomic PostgreSQL statements that update the draft, record the revision-bound decision and write an activity event.
 
 Email verification is not enabled yet because no transactional email provider has been configured. External account connections and publishing remain disabled until verified-email policy, OAuth credential encryption and provider authorization are implemented. Do not treat the current account flow as production-ready for public onboarding until abuse controls and email verification are completed.
 
