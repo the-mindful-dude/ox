@@ -1210,17 +1210,3 @@ function AnalyticsPage() {
   </div>;
 }
 
-function SettingsPage() {
-  const settings = [
-    { title: "Brand profile", description: "Define your niche, audience, voice, content pillars and topics to avoid.", icon: Target, status: "Not configured" },
-    { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
-    { title: "Agent preferences", description: "Set research cadence, source rules, model preferences and approval requirements.", icon: Sparkles, status: "Defaults" },
-    { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
-    { title: "Notifications", description: "Choose when to receive updates about research runs, approvals and publishing.", icon: Bell, status: "Defaults" },
-    { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
-  ];
-  return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
-    <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>MD</AvatarFallback></Avatar><span><strong>My workspace</strong><small>Personal workspace · Preview environment</small></span><Badge variant="warning">Setup incomplete</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
-    <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
-  </div>;
-}
