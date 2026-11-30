@@ -186,3 +186,84 @@ export const activityEvents = pgTable("activity_events", {
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt)]);
+
+
+export const workspaceAgentConversations = pgTable("workspace_agent_conversations", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  title: text("title").notNull().default("New conversation"),
+  status: text("status", { enum: ["active", "archived"] }).notNull().default("active"),
+  lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("workspace_agent_conversations_recent_idx").on(table.workspaceId, table.updatedAt),
+]);
+
+export const workspaceAgentMessages = pgTable("workspace_agent_messages", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  conversationId: bigint("conversation_id", { mode: "number" }).notNull().references(() => workspaceAgentConversations.id, { onDelete: "cascade" }),
+  role: text("role", { enum: ["system", "user", "assistant", "tool"] }).notNull(),
+  content: text("content").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("workspace_agent_messages_timeline_idx").on(table.workspaceId, table.conversationId, table.id),
+]);
+
+export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  conversationId: bigint("conversation_id", { mode: "number" }).notNull().references(() => workspaceAgentConversations.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  idempotencyKey: text("idempotency_key").notNull(),
+  status: text("status", { enum: ["queued", "running", "waiting_for_approval", "succeeded", "failed", "cancelled"] }).notNull().default("queued"),
+  inputSnapshot: jsonb("input_snapshot").$type<Record<string, unknown>>().notNull().default({}),
+  resultSummary: text("result_summary"),
+  errorCode: text("error_code"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(3),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+  cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.idempotencyKey),
+  index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
+]);
+
+export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  eventType: text("event_type").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_agent_run_events_sequence_unique").on(table.runId, table.sequence),
+  index("workspace_agent_run_events_timeline_idx").on(table.workspaceId, table.runId, table.sequence),
+]);
+
+export const workspaceAgentOutbox = pgTable("workspace_agent_outbox", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  eventType: text("event_type").notNull().default("agent.run.requested"),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  claimToken: text("claim_token"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_agent_outbox_run_event_unique").on(table.runId, table.eventType),
+  index("workspace_agent_outbox_due_idx").on(table.availableAt, table.id),
+]);
