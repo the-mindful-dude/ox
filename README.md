@@ -41,11 +41,11 @@ The web and Android clients must not independently implement content generation,
 
 ## Architecture
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/AGENT-RUNTIME.md](docs/AGENT-RUNTIME.md), [docs/DATA-MODEL.md](docs/DATA-MODEL.md), and [docs/SECURITY.md](docs/SECURITY.md).
+See docs/ARCHITECTURE.md, docs/AGENT-RUNTIME.md, docs/DATA-MODEL.md and docs/SECURITY.md.
 
 Target repository layout:
 
-```text
+\`\`\`text
 apps/
   web/                 Responsive web workspace
   android/             Android shell/client; no duplicated domain logic
@@ -61,20 +61,22 @@ packages/
 docs/
   adr/                 Architecture decision records
   product/             Product requirements and workflows
-```
+\`\`\`
 
-The repository is the intended source-control home. The repository is now the source of truth. Floot is no longer required for development. The Next.js web workspace is being implemented directly in `apps/web`.
+The repository is the source of truth. Floot is not part of the development workflow.
 
 ## Current implementation status
 
-- The GitHub repository is the source of truth; Floot is not required for development.
-- The Next.js web application now has a responsive OX workspace shell, navigation, light/dark theme switching, draft review interactions, source-list editing and preview agent conversation states.
-- The web application is explicitly in preview mode. Its data is in-memory demo data and resets on reload.
-- The health endpoint reports that authentication, persistent storage, live AI, live research providers and social publishing are not enabled.
-- Shared domain/application contracts, initial database migrations, design tokens and CI checks remain in the repository.
+- The GitHub repository is the source of truth.
+- The Next.js web application is deployed to Vercel and has a responsive workspace shell with overview, agent, research, sources, content, approvals, calendar, analytics and settings views.
+- The web UI uses a source-controlled shadcn/ui component layer backed by Radix primitives, CVA variants and shared design tokens.
+- Dark mode uses a black-void canvas with charcoal surfaces and the consistent lilac accent. Light mode remains available.
+- The current web experience remains a preview. Its data is in-memory demo data and resets on reload.
+- The health endpoint truthfully reports that authentication, persistent storage, live AI, live research providers and social publishing are not enabled.
+- Shared domain/application contracts, initial database migrations and CI checks remain in the repository.
 - Production authentication, workspace isolation, persistent repositories, live model integration, research ingestion, OAuth, publishing, background scheduling and Android client are still to be implemented.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the delivery sequence.
+See docs/ROADMAP.md and TODO.md for the delivery sequence.
 
 ## Development principles
 
@@ -86,18 +88,19 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the delivery sequence.
 - Prefer explicit state machines for agent runs, content lifecycle and approvals.
 - Keep adapters replaceable and test use cases independently of external APIs.
 - Never let a background task infer approval from a draft status or user interface state.
+- Follow AGENTS.md for mandatory engineering and UI component standards.
 
 ## Documentation
 
-- [Product requirements](docs/PRODUCT.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Agent runtime](docs/AGENT-RUNTIME.md)
-- [Data model](docs/DATA-MODEL.md)
-- [Security and tenancy](docs/SECURITY.md)
-- [Integrations](docs/INTEGRATIONS.md)
-- [Design system](docs/DESIGN-SYSTEM.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Architecture decisions](docs/adr/)
+- Product requirements: docs/PRODUCT.md
+- Architecture: docs/ARCHITECTURE.md
+- Agent runtime: docs/AGENT-RUNTIME.md
+- Data model: docs/DATA-MODEL.md
+- Security and tenancy: docs/SECURITY.md
+- Integrations: docs/INTEGRATIONS.md
+- Design system: docs/DESIGN-SYSTEM.md
+- Roadmap: docs/ROADMAP.md
+- Architecture decisions: docs/adr/
 
 ## License
 
