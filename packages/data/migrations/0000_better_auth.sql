@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS account (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS account_user_id_idx ON account(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS account_provider_account_unique ON account(provider_id, account_id);
 
 CREATE TABLE IF NOT EXISTS verification (
   id TEXT PRIMARY KEY,
