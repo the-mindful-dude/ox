@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { contentDrafts } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
@@ -21,6 +22,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let payload: unknown;
@@ -34,6 +36,7 @@ export async function POST(request: Request) {
   if (!body || body.length > 20000) return NextResponse.json({ error: "Draft content must be between 1 and 20,000 characters." }, { status: 400 });
   if (!platforms.has(platform)) return NextResponse.json({ error: "Unsupported publishing platform." }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot create drafts." }, { status: 403 });
   const [created] = await getDb().insert(contentDrafts).values({
     workspaceId: workspace.id, platform, body, status: "needs_review", createdBy: session.user.id,
   }).returning({
