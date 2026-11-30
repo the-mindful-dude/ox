@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -9,7 +10,6 @@ import {
   uniqueIndex,
   bigserial,
   integer,
-  sql,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
