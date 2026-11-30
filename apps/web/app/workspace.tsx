@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -25,7 +25,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
-type Draft = { id: number; platform: "LinkedIn" | "X" | "Instagram"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
+type Draft = { id: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
@@ -47,11 +47,7 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
   ] },
 ] as const;
 
-const initialDrafts: Draft[] = [
-  { id: 1, platform: "LinkedIn", title: "The quiet advantage of a focused workflow", body: "The best systems do not add more noise. They make the important work easier to see, easier to decide on, and easier to finish.", status: "Needs review", updated: "12 min ago", kind: "Thought leadership" },
-  { id: 2, platform: "X", title: "Build leverage, not dependency", body: "AI should increase your leverage, not your dependency. Keep the judgement. Automate the repetition. Own the outcome.", status: "Approved", updated: "Yesterday", kind: "Short-form insight" },
-  { id: 3, platform: "Instagram", title: "A better way to think about product design", body: "Start with the user's actual workflow. The interface should follow the work, not dictate it.", status: "Needs review", updated: "Nov 27", kind: "Carousel concept" },
-];
+const initialDrafts: Draft[] = [];
 
 const sources = [
   { name: "Reddit", detail: "Community conversations and emerging pain points", type: "Community", icon: MessageSquareText },
@@ -70,13 +66,13 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [drafts, setDrafts] = useState(initialDrafts);
+  const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState([
     { role: "OX", text: "I can help turn a topic into a research brief, identify useful angles, and prepare platform-specific drafts. Live model execution is not connected in this preview." },
   ]);
   const [sourceName, setSourceName] = useState("");
-  const [sourceList, setSourceList] = useState(["Reddit · r/programming", "RSS · The Pragmatic Engineer", "Web · AI engineering"]);
+  const [sourceList, setSourceList] = useState<string[]>([]);\n  const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
 
@@ -95,14 +91,74 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     setPrompt("");
   }
 
+  useEffect(() => {
+    let active = true;
+    async function loadWorkspaceData() {
+      try {
+        const [draftResponse, sourceResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources")]);
+        if (!draftResponse.ok || !sourceResponse.ok) return;
+        const draftPayload = await draftResponse.json() as { drafts: Array<{ id: number; platform: string; body: string; status: string; updatedAt: string }> };
+        const sourcePayload = await sourceResponse.json() as { sources: Array<{ id: number; label: string }> };
+        if (!active) return;
+        setDrafts(draftPayload.drafts.map((draft) => ({
+          id: draft.id,
+          platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
+          title: draft.body.slice(0, 72) || "Untitled draft",
+          body: draft.body,
+          status: draft.status === "approved" ? "Approved" : "Needs review",
+          updated: new Date(draft.updatedAt).toLocaleDateString(),
+          kind: "Workspace draft",
+        })));
+        setSourceList(sourcePayload.sources.map((source) => source.label));
+        setSourceIdsByLabel(Object.fromEntries(sourcePayload.sources.map((source) => [source.label, source.id])));
+      } catch {
+        // API failures are represented by the empty state; no demo data is substituted.
+      }
+    }
+    void loadWorkspaceData();
+    return () => { active = false; };
+  }, []);
+
+  async function persistSource(label: string, sourceType: string, sourceUrl: string | null = null) {
+    const response = await fetch("/api/sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label, sourceType, sourceUrl }),
+    });
+    if (!response.ok) return;
+    const payload = await response.json() as { source: { id: number; label: string } };
+    setSourceList((current) => current.includes(payload.source.label) ? current : [...current, payload.source.label]);
+    setSourceIdsByLabel((current) => ({ ...current, [payload.source.label]: payload.source.id }));
+  }
+
   function addSource() {
     const value = sourceName.trim();
     if (!value) return;
-    setSourceList((current) => current.includes(value) ? current : [...current, value]);
+    const isUrl = /^https:\/\//i.test(value);
+    void persistSource(value, isUrl ? "website" : "custom", isUrl ? value : null);
     setSourceName("");
   }
 
-  function approve(id: number) {
+  function addCatalogSource(label: string, sourceType: string) {
+    if (!sourceList.includes(label)) void persistSource(label, sourceType);
+  }
+
+  async function removeSource(label: string) {
+    const id = sourceIdsByLabel[label];
+    if (!id) return;
+    const response = await fetch("/api/sources?id=" + id, { method: "DELETE" });
+    if (!response.ok) return;
+    setSourceList((current) => current.filter((item) => item !== label));
+    setSourceIdsByLabel((current) => {
+      const next = { ...current };
+      delete next[label];
+      return next;
+    });
+  }
+
+  async function approve(id: number) {
+    const response = await fetch("/api/drafts/" + id + "/approve", { method: "POST" });
+    if (!response.ok) return;
     setDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, status: "Approved" } : draft));
   }
 
@@ -206,7 +262,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sourceCount={sourceList.length} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
-              {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} setSourceList={setSourceList} onAdd={addSource} />}
+              {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
@@ -347,10 +403,10 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
   </div>;
 }
 
-function SourcesPage({ sourceName, setSourceName, sourceList, setSourceList, onAdd }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; setSourceList: (updater: (current: string[]) => string[]) => void; onAdd: () => void }) {
+function SourcesPage({ sourceName, setSourceName, sourceList, onAdd, onAddCatalog, onRemove }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; onAdd: () => void; onAddCatalog: (label: string, sourceType: string) => void; onRemove: (label: string) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / SOURCES" title={<>Choose what <span className="title-accent">OX listens to.</span></>} description="A deliberate source mix produces stronger research and more relevant content." action={<Badge variant="outline">{sourceList.length} selected</Badge>} />
-    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Provider adapters are not connected yet.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => setSourceList((current) => current.includes(source.name) ? current : [...current, source.name])}><Plus size={16} /></Button></div>; })}</CardContent></Card>
-      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Local preview configuration only.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add a subreddit, feed or URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => setSourceList((current) => current.filter((item) => item !== source))}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
+    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Provider ingestion will be enabled separately.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
+      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add a subreddit, feed or URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
     <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Source provenance is a first-class requirement.</strong><small>OX is designed to retain source references and distinguish observed evidence from generated interpretation.</small></span></CardContent></Card>
   </div>;
 }
