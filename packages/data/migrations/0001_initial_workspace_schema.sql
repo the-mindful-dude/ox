@@ -1,15 +1,17 @@
 -- OX workspace and social operations schema.
--- Assumes the authentication resource has created public.users(id integer).
+-- Requires 0000_better_auth.sql to have created the Better Auth user table.
 
 CREATE TABLE IF NOT EXISTS workspaces (
   id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   owner_user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE RESTRICT,
+  is_personal BOOLEAN NOT NULL DEFAULT true,
   timezone TEXT NOT NULL DEFAULT 'UTC',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS workspaces_personal_owner_unique ON workspaces(owner_user_id) WHERE is_personal = true;
 
 CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
