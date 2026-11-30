@@ -27,7 +27,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
-type Draft = { id: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
+type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved"; updated: string; kind: string };
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
@@ -100,11 +100,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       try {
         const [draftResponse, sourceResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources")]);
         if (!draftResponse.ok || !sourceResponse.ok) return;
-        const draftPayload = await draftResponse.json() as { drafts: Array<{ id: number; platform: string; body: string; status: string; updatedAt: string }> };
+        const draftPayload = await draftResponse.json() as { drafts: Array<{ id: number; revision: number; platform: string; body: string; status: string; updatedAt: string }> };
         const sourcePayload = await sourceResponse.json() as { sources: Array<{ id: number; label: string }> };
         if (!active) return;
         setDrafts(draftPayload.drafts.map((draft) => ({
           id: draft.id,
+          revision: draft.revision,
           platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
           title: draft.body.slice(0, 72) || "Untitled draft",
           body: draft.body,
@@ -166,10 +167,11 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       body: JSON.stringify(input),
     });
     if (!response.ok) return false;
-    const payload = await response.json() as { draft: { id: number; platform: string; body: string; status: string; updatedAt: string } };
+    const payload = await response.json() as { draft: { id: number; revision: number; platform: string; body: string; status: string; updatedAt: string } };
     const draft = payload.draft;
     setDrafts((current) => [{
       id: draft.id,
+      revision: draft.revision,
       platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
       title: draft.body.slice(0, 72) || "Untitled draft",
       body: draft.body,
@@ -177,6 +179,25 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       updated: new Date(draft.updatedAt).toLocaleDateString(),
       kind: "Workspace draft",
     }, ...current]);
+    return true;
+  }
+
+  async function updateDraft(draft: Draft, body: string) {
+    const response = await fetch("/api/drafts/" + draft.id, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary: "Edited in content studio" }),
+    });
+    if (!response.ok) return false;
+    const payload = await response.json() as { draft: { revision: number; body: string; status: string; updatedAt: string } };
+    setDrafts((current) => current.map((item) => item.id === draft.id ? {
+      ...item,
+      body: payload.draft.body,
+      title: payload.draft.body.slice(0, 72) || "Untitled draft",
+      revision: payload.draft.revision,
+      status: "Needs review",
+      updated: new Date(payload.draft.updatedAt).toLocaleDateString(),
+    } : item));
     return true;
   }
 
@@ -287,7 +308,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sourceCount={sourceList.length} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
-              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onCreateDraft={createDraft} />}
+              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
               {section === "analytics" && <AnalyticsPage />}
@@ -388,7 +409,7 @@ function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { dra
   );
 }
 
-function DraftList({ drafts, onApprove, empty = "No drafts to show." }: { drafts: Draft[]; onApprove: (id: number) => void; empty?: string }) {
+function DraftList({ drafts, onApprove, onEdit, empty = "No drafts to show." }: { drafts: Draft[]; onApprove: (id: number) => void; onEdit?: (draft: Draft, body: string) => Promise<boolean>; empty?: string }) {
   if (!drafts.length) return <div className="empty-inline"><div className="empty-inline-icon"><CheckCircle2 size={19} /></div><strong>All clear</strong><span>{empty}</span></div>;
   return <div className="draft-list">{drafts.map((draft) => (
     <div className="draft-row" key={draft.id}>
@@ -492,10 +513,61 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
   );
 }
 
-function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onCreateDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
+function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draft, body: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState(draft.body);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  function openEditor() {
+    setBody(draft.body);
+    setError("");
+    setOpen(true);
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError("");
+    try {
+      const saved = await onSave(draft, body);
+      if (!saved) {
+        setError("This draft could not be saved. It may have changed in another session; reload and try again.");
+        return;
+      }
+      setOpen(false);
+    } catch {
+      setError("Unable to save the draft. Check your connection and try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button size="sm" variant="ghost" onClick={openEditor}>Edit</Button>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit {draft.platform} draft</DialogTitle>
+          <DialogDescription>Saving creates a new revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
+        </DialogHeader>
+        <form className="auth-form" onSubmit={submit}>
+          <div className="auth-field">
+            <Label htmlFor={"edit-draft-" + draft.id}>Content</Label>
+            <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} required />
+          </div>
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          <Button type="submit" disabled={pending || !body.trim() || body === draft.body}>{pending ? "Saving…" : "Save new revision"}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
   return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CONTENT STUDIO" title={<>Make every post <span className="title-accent">feel intentional.</span></>} description="Platform-aware drafts, organized for editing and review." action={<NewDraftDialog onCreate={onCreateDraft} />} />
     <Card><CardContent className="content-toolbar"><div className="content-search"><Search size={16} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your drafts…" /></div><Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All drafts</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select><Badge variant="outline">{drafts.length} results</Badge></CardContent></Card>
-    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} empty="Try a different search or status filter." /></CardContent></Card>
+    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} onEdit={onEditDraft} empty="Try a different search or status filter." /></CardContent></Card>
   </div>;
 }
 
