@@ -47,9 +47,10 @@ CREATE TABLE IF NOT EXISTS workspace_agent_runs (
   started_at TIMESTAMPTZ,
   finished_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (workspace_id, conversation_id, idempotency_key)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_agent_runs_idempotency_unique
+  ON workspace_agent_runs(workspace_id, conversation_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS workspace_agent_runs_queue_idx
   ON workspace_agent_runs(status, created_at)
   WHERE status IN ('queued', 'running');
