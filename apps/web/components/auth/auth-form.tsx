@@ -46,7 +46,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <main className="auth-page">
+    <main className="auth-page" data-theme="dark">
       <section className="auth-brand">
         <div className="auth-logo">OX<span>.</span></div>
         <Badge variant="outline">PRIVATE WORKSPACE</Badge>
