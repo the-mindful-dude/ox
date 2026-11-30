@@ -61,10 +61,10 @@ export const verification = pgTable("verification", {
 
 export const rateLimit = pgTable("rate_limit", {
   id: text("id").primaryKey(),
-  key: text("key").notNull(),
+  key: text("key").notNull().unique(),
   count: integer("count").notNull(),
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
-}, (table) => [index("rate_limit_key_idx").on(table.key)]);
+});
 
 export const workspaces = pgTable("workspaces", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
