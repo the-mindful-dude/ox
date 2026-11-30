@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   workspaceAgentMessages,
@@ -187,7 +187,7 @@ export async function processDemoRun(input: {
       .where(and(
         eq(workspaceAgentOutbox.runId, input.runId),
         eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
-        eq(workspaceAgentOutbox.completedAt, sql`NULL`),
+        isNull(workspaceAgentOutbox.completedAt),
       ));
 
     return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
