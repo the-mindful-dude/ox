@@ -15,7 +15,7 @@ export async function ensurePersonalWorkspace(userId: string) {
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
-    .where(eq(workspaceMembers.userId, userId))
+    .where(and(eq(workspaceMembers.userId, userId), eq(workspaces.isPersonal, true)))
     .limit(1);
 
   if (existingMembership[0]) return existingMembership[0];
