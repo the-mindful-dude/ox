@@ -62,7 +62,9 @@ pnpm db:migrate
 pnpm dev
 ```
 
-Schema changes can be inspected with `pnpm db:generate`. Review the generated SQL, then promote the reviewed statements into the next numbered top-level SQL file in packages/data/migrations before running pnpm db:migrate. The production migration runner intentionally applies only numbered top-level SQL files; it does not automatically apply generated Drizzle Kit output.\n\nThe migration runner:
+Schema changes can be inspected with `pnpm db:generate`. Review the generated SQL, then promote the reviewed statements into the next numbered top-level SQL file in packages/data/migrations before running pnpm db:migrate. The production migration runner intentionally applies only numbered top-level SQL files; it does not automatically apply generated Drizzle Kit output.
+
+The migration runner:
 - Applies numbered SQL files in packages/data/migrations.
 - Runs each migration inside a transaction.
 - Uses a transaction-scoped advisory lock to serialize concurrent runners.
