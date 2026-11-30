@@ -12,28 +12,32 @@ This guide provisions the external database required by the authenticated web wo
 
 Better Auth owns user identity. OX owns workspace membership, roles and tenant authorization. Do not replace this boundary with client-side Supabase access or trust workspace IDs supplied by the browser.
 
-## 1. Create Neon databases
+## 1. Connect Neon through Vercel
 
-1. Open https://console.neon.tech/ and create a Neon project.
-2. Use a region close to the primary application users or your Vercel deployment region.
-3. Create separate branches for Preview and Production. Do not let preview deployments write to the production database.
-4. In the Neon Connect dialog, select the branch and database, then copy the pooled connection string. It includes a hostname with -pooler.
-5. Keep the connection string private.
+1. Open the [Neon integration in the Vercel Marketplace](https://vercel.com/integrations/neon).
+2. Install it for the OX Vercel project.
+3. Choose **Create New Neon Account** if you do not already have Neon, or **Link Existing Neon Account** if you do.
+4. Choose a region close to the primary users or Vercel deployment region.
+5. Select the Free plan initially.
+6. Enable Preview Branching so preview deployments receive isolated database branches.
+7. Leave the optional Neon Managed Auth feature disabled. OX uses the Better Auth package and schema already defined in this repository.
+8. Confirm that the integration connects to the OX project and injects DATABASE_URL (pooled) and DATABASE_URL_UNPOOLED (direct) into the relevant environments.
+
+Use the pooled DATABASE_URL for application traffic. The migration runner prefers DATABASE_URL_UNPOOLED for DDL and migration operations, falling back to DATABASE_URL when the direct URL is unavailable.
+
+Neon provides a free plan and Vercel integration; plan limits and available features can change. See the [Neon integration details](https://vercel.com/marketplace/neon).
 
 ## 2. Configure Vercel environment variables
 
-Open the OX project in Vercel → Settings → Environment Variables.
+The Neon integration should inject DATABASE_URL and DATABASE_URL_UNPOOLED. Verify the targets in Vercel → OX → Settings → Environment Variables:
 
-Set DATABASE_URL:
-- Preview: pooled connection string for the Neon Preview branch.
-- Production: pooled connection string for the Neon Production branch.
-- Development: local Neon development branch or local PostgreSQL.
+- Preview: isolated Neon preview branches.
+- Production: the production Neon branch.
+- Development: a development branch or local PostgreSQL.
 
 BETTER_AUTH_SECRET has already been provisioned in Vercel with a separate encrypted value for Preview, Production and Development. Do not overwrite it with a shared public value.
 
-BETTER_AUTH_URL is configured for the production origin. Leave it unset for Preview so Better Auth can infer the deployment host.
-
-After changing environment variables, redeploy the relevant environment.
+BETTER_AUTH_URL is configured for the production origin. Preview deployments infer their host from the request.
 
 ## 3. Configure local development
 
