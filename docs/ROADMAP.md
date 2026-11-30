@@ -56,7 +56,7 @@
 - [ ] Revision history and immutable revision binding for approvals.
 - [x] Content editing with optimistic concurrency and immutable revision history.
 - [ ] AI regeneration and provider-specific platform constraint validation.
-- [ ] Approval/rejection lifecycle with actor, timestamp and audit record.
+- [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
 - [ ] Enforce approval server-side; never trust client state.
 - [ ] Calendar and timezone-aware scheduling.
 
