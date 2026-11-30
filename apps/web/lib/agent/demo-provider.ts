@@ -138,7 +138,8 @@ export async function processDemoRun(input: {
     draftCount: input.draftCount,
   });
 
-  return db.transaction(async (tx) => {
+  try {
+    return await db.transaction(async (tx) => {
     const [assistantMessage] = await tx
       .insert(workspaceAgentMessages)
       .values({
@@ -190,6 +191,24 @@ export async function processDemoRun(input: {
         isNull(workspaceAgentOutbox.completedAt),
       ));
 
-    return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
-  });
+      return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
+    });
+  } catch (error) {
+    // Release the claim if persistence fails so a later worker can safely retry.
+    await db
+      .update(workspaceAgentRuns)
+      .set({
+        status: "queued",
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        startedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+        eq(workspaceAgentRuns.status, "running"),
+      ));
+    throw error;
+  }
 }
