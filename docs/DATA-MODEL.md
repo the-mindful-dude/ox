@@ -67,3 +67,11 @@ Better Auth owns the following PostgreSQL tables:
 OX uses text user IDs for all identity foreign keys. Workspace IDs and tenant-owned record IDs use PostgreSQL BIGINT. The first authenticated visit provisions one personal workspace and an owner membership. A partial unique index prevents more than one personal workspace per owner while leaving room for team workspaces.
 
 The current Drizzle schema is in apps/web/lib/db/schema.ts; ordered SQL migrations are in packages/data/migrations.
+
+## Editorial data
+
+- brand_profiles stores versioned workspace editorial context: niche, audience, voice, content pillars, prohibited topics and style rules. A partial unique index permits one default brand profile per workspace.
+- content_drafts stores the current mutable draft revision and approval state.
+- content_revisions stores immutable snapshots keyed by draft and revision number. Editing uses an expected revision and creates a new snapshot; approvals point to the exact revision approved.
+- content_approvals records reviewer, decision, revision and timestamp.
+- activity_events records workspace-scoped actor and entity events.
