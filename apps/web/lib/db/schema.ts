@@ -233,7 +233,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.idempotencyKey),
+  uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
 ]);
 
