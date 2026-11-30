@@ -7,7 +7,7 @@ import { config } from "dotenv";
 async function main() {
   config({ path: join(process.cwd(), "apps", "web", ".env.local") });
   config();
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required to apply OX migrations.");
 
   const migrationDirectory = join(process.cwd(), "packages", "data", "migrations");
