@@ -89,3 +89,10 @@ User preferences are workspace-scoped structured data, not one global memory sha
 ## Observability
 
 Expose run history with status, progress events, source count, generated draft IDs, approval wait state and sanitized errors. Tool-level logs should retain timing and correlation metadata without recording secrets.
+
+
+## Persisted conversation and dispatch foundation
+
+The web API now stores workspace-scoped conversations and messages in the `workspace_agent_*` tables. Submitting a user message requires an `Idempotency-Key`. In one transaction, OX creates the run, user message, initial `run.queued` event, and outbox record. The key is unique within the workspace and conversation; reusing it with a different message is rejected.
+
+The outbox is the hand-off contract for a future worker. It is not itself a worker or a guarantee of execution. Until worker leasing, retry policy, cancellation, model/provider execution and event streaming are implemented, submitted runs remain queued. The API must not represent them as completed or as having generated an assistant response.
