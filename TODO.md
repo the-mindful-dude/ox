@@ -36,9 +36,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 ## Phase 2 — Brand and social account registry
 
-- [ ] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
+- [x] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
 - [x] Social account registry and capability/permission model.
-- [x] OAuth state validation, PKCE, callback verification and AES-256-GCM encrypted token storage for X and LinkedIn.
+- [x] OAuth state validation, X PKCE, callback verification and AES-256-GCM encrypted token storage for X and LinkedIn.
 - [x] Token refresh where providers issue refresh tokens, local credential revocation and account disconnection.
 - [x] Account connection status, provider configuration diagnostics and publish-scope capability checks.
 
@@ -114,6 +114,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in deployment environments.
 - [ ] Run live OAuth and text-post verification using dedicated test accounts before enabling the publishing safety gate.
 - [ ] Add operator reconciliation for uncertain provider outcomes and provider-side revocation confirmation.
+- [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
+- [ ] Provider-backed analytics with source and freshness metadata.
+- [ ] Delivery notifications and unified activity timeline.
 - [ ] Upgrade the Vercel Hobby daily cron fallback to a higher-frequency scheduler before promising exact-time delivery.
 
 ## Phase 7 — Android and production operations
