@@ -2090,12 +2090,18 @@ function AgentUsagePanel({ role }: { role: string }) {
         status: "running" | "succeeded" | "failed" | "abandoned"; startedAt: string; durationMs: number | null; errorCode: string | null;
       }>;
     };
+    traces: { recentRuns: Array<{ id: number; traceId: string; status: string; createdAt: string; startedAt: string | null; finishedAt: string | null }> };
   } | null>(null);
   const [dailyLimit, setDailyLimit] = useState("50");
   const [concurrentLimit, setConcurrentLimit] = useState("3");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [selectedTrace, setSelectedTrace] = useState<{ runId: number; traceId: string; spans: Array<{
+    spanId: string; parentSpanId: string | null; name: string; kind: string; status: string;
+    startedAt: string; finishedAt: string | null; durationMs: number | null; attributes: Record<string, unknown>;
+  }> } | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
   const canManage = role === "owner" || role === "admin";
 
   async function refresh() {
@@ -2121,6 +2127,18 @@ function AgentUsagePanel({ role }: { role: string }) {
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load agent usage."); });
     return () => { active = false; };
   }, []);
+
+  async function inspectTrace(runId: number) {
+    setTraceLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/agent/runs/${runId}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to load execution trace.");
+      setSelectedTrace({ runId, traceId: payload.run.traceId, spans: payload.trace ?? [] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load execution trace.");
+    } finally { setTraceLoading(false); }
+  }
 
   async function save() {
     setSaving(true); setError(""); setSaved(false);
@@ -2172,6 +2190,25 @@ function AgentUsagePanel({ role }: { role: string }) {
               <div><strong className={attempt.status === "failed" || attempt.status === "abandoned" ? "agent-attempt-failed" : ""}>{attempt.status}</strong><span>{attempt.durationMs === null ? "In progress" : attempt.durationMs.toLocaleString() + " ms"}{attempt.errorCode ? " · " + attempt.errorCode : ""}</span></div>
             </div>) : <p className="connection-muted">No model requests recorded yet.</p>}
           </div>
+        </div>
+        <div className="agent-telemetry">
+          <div className="agent-telemetry-heading">
+            <div><strong>Execution traces</strong><span>Correlated run, model, tool and workflow spans. Payloads and credentials are never included.</span></div>
+          </div>
+          <div className="agent-attempt-list">
+            {usage.traces.recentRuns.length ? usage.traces.recentRuns.map((run) => <div className="agent-attempt-row" key={run.id}>
+              <div><strong>Run #{run.id}</strong><span>{run.status} · {new Date(run.createdAt).toLocaleString()}</span><span className="agent-trace-id">{run.traceId}</span></div>
+              <Button variant="outline" size="sm" disabled={traceLoading} onClick={() => void inspectTrace(run.id)}>Inspect trace</Button>
+            </div>) : <p className="connection-muted">No agent runs recorded yet.</p>}
+          </div>
+          {selectedTrace && <div className="agent-trace-detail">
+            <div className="agent-telemetry-heading"><div><strong>Trace for run #{selectedTrace.runId}</strong><span>{selectedTrace.traceId}</span></div></div>
+            {selectedTrace.spans.length ? selectedTrace.spans.map((span) => <div className="agent-trace-span" key={span.spanId}>
+              <div><strong>{span.name}</strong><span>{span.kind} · {span.status}</span></div>
+              <span>{span.durationMs === null ? "In progress" : span.durationMs.toLocaleString() + " ms"}</span>
+              {Object.keys(span.attributes).length > 0 && <small>{Object.entries(span.attributes).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</small>}
+            </div>) : <p className="connection-muted">No spans recorded for this run. Runs created before tracing was enabled may not have trace data.</p>}
+          </div>}
         </div>
         {canManage && <div className="agent-budget-editor">
           <div><Label htmlFor="agent-daily-limit">Daily run limit</Label><Input id="agent-daily-limit" inputMode="numeric" type="number" min={1} max={10000} value={dailyLimit} onChange={(event) => setDailyLimit(event.target.value)} /></div>
