@@ -12,7 +12,7 @@ const CATEGORIES: Record<string, string> = {
   content: "content.%",
   publishing: "publishing.%",
   agent: "agent.run.%",
-  research: "research.run.%",
+  research: "research.%",
 };
 
 export async function GET(request: Request) {

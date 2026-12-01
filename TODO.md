@@ -119,6 +119,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Confirm provider-side revocation and build a provider-credential rotation workflow.
 - [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
 - [ ] Provider-backed analytics with source and freshness metadata.
+- [x] Replace dashboard preview metrics and illustrative activity bars with database-backed workspace counts and a timezone-aware seven-day activity series.
 - [x] Workspace activity timeline with cursor pagination and category filters, backed by the existing activity audit stream.
 - [x] Persistent per-user notification inbox, unread counts, mark-one/all-read actions and database-triggered fan-out for actionable lifecycle events.
 - [x] Emit agent run success/failure/cancellation into the shared activity stream; notify the requesting user on terminal run outcomes.

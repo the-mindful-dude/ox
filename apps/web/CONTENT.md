@@ -29,10 +29,18 @@ X uses weighted character accounting, including URL and Unicode handling. The lo
 ## Activity timeline and notifications
 
 - `activity_events` remains the canonical append-only workspace activity stream.
-- `GET /api/activity` returns workspace-scoped records in descending ID order, with cursor pagination (up to 50 records) and category filters for content, publishing, agent and research.
+- `GET /api/activity` returns workspace-scoped records in descending ID order, with cursor pagination (up to 50 records) and category filters for content, publishing, agent and research. Research filters include saved-brief creation, updates and generated synthesis events.
 - `workspace_notifications` stores per-user inbox state and references the source activity event. The source event is never copied into mutable notification payload fields.
 - Migration 0018 installs an after-insert trigger that fans out selected actionable lifecycle events to workspace members. Fan-out is idempotent on (user, activity event).
 - User-authored approval/rejection/scheduling events do not notify the actor; other workspace members are notified. Agent/research terminal events notify the requesting actor as well, so long-running work can be followed in personal workspaces. System-generated publishing outcomes notify workspace members.
 - `GET /api/notifications` returns the authenticated user latest 30 inbox items and unread count. `PATCH /api/notifications` marks one item or all items read, always scoped by authenticated user and workspace.
 - The top-bar bell polls the inbox every 30 seconds. The Activity section supports category filtering and cursor-based loading of older events.
 - Push/email delivery, user-configurable notification preferences, retention cleanup and a live multi-user workspace switcher are not implemented.
+
+
+## Live workspace overview
+
+- `GET /api/workspace/overview` returns database-backed connected-account, recent-research, review-queue, confirmed-publishing and active-agent-run counts.
+- The seven-day activity series is grouped by the configured workspace timezone and counts persisted `activity_events`, not illustrative or client-generated values.
+- Published totals use confirmed `published_posts` records only; queued or uncertain jobs are not counted as published.
+- Research signal totals use retained research items fetched in the preceding seven days.
