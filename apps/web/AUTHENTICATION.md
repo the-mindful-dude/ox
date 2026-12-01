@@ -1,0 +1,43 @@
+# OX authentication
+
+OX uses GitHub OAuth through Better Auth. Email/password registration and sign-in are disabled.
+
+## GitHub OAuth App
+
+Create an OAuth App in [GitHub Developer Settings](https://github.com/settings/developers).
+
+- Application name: `OX`
+- Homepage URL: `https://ox-ebon.vercel.app`
+- Scopes requested by OX: `read:user`, `user:email`
+
+Register these callback URLs on the OAuth App:
+
+| Environment | Authorization callback URL |
+| --- | --- |
+| Production | `https://ox-ebon.vercel.app/api/auth/callback/github` |
+| Preview branch | `https://ox-git-feat-auth-works-28bf63-muhammad-ahmads-projects-1f75370b.vercel.app/api/auth/callback/github` |
+| Local development | `http://localhost:3000/api/auth/callback/github` |
+
+GitHub OAuth Apps support multiple callback URLs (up to 10). Keep the registered callback URLs exact; do not use wildcard callback matching.
+
+## Environment variables
+
+Set these server-side Vercel project environment variables:
+
+- `GITHUB_CLIENT_ID`
+- `GITHUB_CLIENT_SECRET`
+
+Apply the OAuth App credentials to Production and to Preview for the `feat/auth-workspace-persistence` branch. For local development, put the same credentials in `apps/web/.env.local`.
+
+The Better Auth signing secret is managed separately per Vercel environment as `BETTER_AUTH_SECRET`. Do not reuse it as the GitHub client secret.
+
+The canonical production origin is configured as `BETTER_AUTH_URL`. The Preview branch uses its stable branch URL as `BETTER_AUTH_URL`; local development uses `http://localhost:3000`.
+
+After adding or rotating OAuth credentials, redeploy the affected environment. The sign-in page intentionally disables the GitHub button when either GitHub credential is missing.
+
+## Security
+
+- Never prefix GitHub credentials with `NEXT_PUBLIC_`.
+- Never commit `.env.local` or OAuth client secrets.
+- OX stores the Better Auth session and linked GitHub account in PostgreSQL.
+- GitHub OAuth is used for identity. OX does not request repository access or repository scopes.
