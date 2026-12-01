@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeModelUsage } from "./usage-accounting";
+import { normalizeModelUsage } from "./model-usage-normalization";
 
 describe("agent model usage accounting", () => {
   it("normalizes OpenAI-compatible token usage", () => {
