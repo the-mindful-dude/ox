@@ -211,13 +211,14 @@ export async function POST(request: Request, context: { params: Promise<{ briefI
       excerpt: item.summary.slice(0, 2500),
       publishedAt: item.publishedAt,
     }));
+    const persistedGatewayId = selection.gatewayId as "vercel" | "cloudflare";
 
     const saved = await getDb().transaction(async (tx) => {
       const [analysis] = await tx.insert(researchBriefAnalyses).values({
         workspaceId: workspace.id,
         briefId,
         requestedBy: session.user.id,
-        modelGateway: selection.gatewayId,
+        modelGateway: persistedGatewayId,
         modelProvider: selection.providerId,
         modelId: selection.modelId,
         promptVersion: PROMPT_VERSION,
