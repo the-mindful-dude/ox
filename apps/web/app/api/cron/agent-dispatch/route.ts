@@ -10,6 +10,7 @@ import {
   workspaceMembers,
 } from "@/lib/db/schema";
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
+import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import {
   AGENT_DISPATCH_BATCH_SIZE,
   AGENT_OUTBOX_CLAIM_STALE_MS,
@@ -125,6 +126,7 @@ export async function GET(request: Request) {
     outboxId: workspaceAgentOutbox.id,
     workspaceId: workspaceAgentOutbox.workspaceId,
     runId: workspaceAgentOutbox.runId,
+    traceId: workspaceAgentRuns.traceId,
     status: workspaceAgentRuns.status,
     requestedBy: workspaceAgentRuns.requestedBy,
     attemptCount: workspaceAgentRuns.attemptCount,
@@ -237,6 +239,16 @@ export async function GET(request: Request) {
       continue;
     }
 
+    let dispatchSpan: { spanId: string; startedAtMs: number } | null = null;
+    try {
+      dispatchSpan = await startAgentTraceSpan({
+        traceId: candidate.traceId,
+        workspaceId: candidate.workspaceId,
+        runId: candidate.runId,
+        name: "workflow.dispatch",
+        kind: "workflow",
+      });
+    } catch { /* tracing is best-effort */ }
     try {
       const workflow = await start(agentRunWorkflow, [{
         runId: candidate.runId,
@@ -244,6 +256,9 @@ export async function GET(request: Request) {
         userId: candidate.requestedBy,
         role: membership.role,
       }]);
+      if (dispatchSpan) {
+        try { await finishAgentTraceSpan({ ...dispatchSpan, status: "succeeded" }); } catch { /* best-effort */ }
+      }
       await getDb().update(workspaceAgentRuns).set({
         workflowRunId: workflow.runId,
         updatedAt: new Date(),
@@ -254,6 +269,9 @@ export async function GET(request: Request) {
       ));
       started += 1;
     } catch {
+      if (dispatchSpan) {
+        try { await finishAgentTraceSpan({ ...dispatchSpan, status: "failed", attributes: { error_code: "workflow_enqueue_failed" } }); } catch { /* best-effort */ }
+      }
       await getDb().update(workspaceAgentOutbox).set({
         claimedAt: null,
         claimToken: null,
