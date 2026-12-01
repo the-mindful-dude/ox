@@ -106,49 +106,50 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "The selected model must be listed by the gateway or use a valid third-party provider/model ID." }, { status: 400 });
     }
 
-    const now = new Date();
-    const [saved] = await getDb()
-      .insert(workspaceAgentPreferences)
-      .values({
-        workspaceId: workspace.id,
-        modelGateway: gatewayId,
-        modelProvider: selectedModel.providerId,
-        modelId: selectedModel.id,
-        updatedBy: session.user.id,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: workspaceAgentPreferences.workspaceId,
-        set: {
+    const saved = await getDb().transaction(async (tx) => {
+      const [preference] = await tx
+        .insert(workspaceAgentPreferences)
+        .values({
+          workspaceId: workspace.id,
           modelGateway: gatewayId,
           modelProvider: selectedModel.providerId,
           modelId: selectedModel.id,
           updatedBy: session.user.id,
-          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: workspaceAgentPreferences.workspaceId,
+          set: {
+            modelGateway: gatewayId,
+            modelProvider: selectedModel.providerId,
+            modelId: selectedModel.id,
+            updatedBy: session.user.id,
+            updatedAt: new Date(),
+          },
+        })
+        .returning({
+          modelGateway: workspaceAgentPreferences.modelGateway,
+          modelProvider: workspaceAgentPreferences.modelProvider,
+          modelId: workspaceAgentPreferences.modelId,
+          updatedAt: workspaceAgentPreferences.updatedAt,
+        });
+
+      if (!preference) throw new Error("The model preference was not saved.");
+
+      await tx.insert(activityEvents).values({
+        workspaceId: workspace.id,
+        actorUserId: session.user.id,
+        eventType: "agent.model_preference.updated",
+        entityType: "workspace_agent_preferences",
+        entityId: String(workspace.id),
+        summary: "Agent model preference updated",
+        metadata: {
+          gateway: gatewayId,
+          provider: selectedModel.providerId,
+          model: selectedModel.id,
         },
-      })
-      .returning({
-        modelGateway: workspaceAgentPreferences.modelGateway,
-        modelProvider: workspaceAgentPreferences.modelProvider,
-        modelId: workspaceAgentPreferences.modelId,
-        updatedAt: workspaceAgentPreferences.updatedAt,
       });
 
-    if (!saved) throw new Error("The model preference was not saved.");
-
-    await getDb().insert(activityEvents).values({
-      workspaceId: workspace.id,
-      actorUserId: session.user.id,
-      eventType: "agent.model_preference.updated",
-      entityType: "workspace_agent_preferences",
-      entityId: String(workspace.id),
-      summary: "Agent model preference updated",
-      metadata: {
-        gateway: gatewayId,
-        provider: selectedModel.providerId,
-        model: selectedModel.id,
-      },
+      return preference;
     });
 
     return NextResponse.json({ preference: saved, model: selectedModel });
