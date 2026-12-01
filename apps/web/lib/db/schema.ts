@@ -310,3 +310,32 @@ export const researchItems = pgTable("research_items", {
   index("research_items_workspace_recent_idx").on(table.workspaceId, table.publishedAt, table.fetchedAt),
   index("research_items_source_idx").on(table.workspaceId, table.sourceId, table.fetchedAt),
 ]);
+
+export const researchBriefs = pgTable("research_briefs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  researchQuestion: text("research_question").notNull(),
+  summary: text("summary").notNull().default(""),
+  status: text("status", { enum: ["draft", "ready", "archived"] }).notNull().default("draft"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("research_briefs_workspace_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
+]);
+
+export const researchBriefItems = pgTable("research_brief_items", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  briefId: bigint("brief_id", { mode: "number" }).notNull().references(() => researchBriefs.id, { onDelete: "cascade" }),
+  researchItemId: bigint("research_item_id", { mode: "number" }).notNull().references(() => researchItems.id, { onDelete: "cascade" }),
+  note: text("note").notNull().default(""),
+  addedBy: text("added_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("research_brief_items_brief_item_unique").on(table.briefId, table.researchItemId),
+  index("research_brief_items_workspace_brief_idx").on(table.workspaceId, table.briefId, table.createdAt),
+  index("research_brief_items_item_idx").on(table.workspaceId, table.researchItemId),
+]);
