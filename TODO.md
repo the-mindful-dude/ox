@@ -111,16 +111,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add OAuth-backed X and LinkedIn member account connections with encrypted tokens, capability checks and local disconnect.
 - [x] Add a server-side publishing worker for X text posts and LinkedIn organic text posts; media uploads and organization-page publishing remain unsupported.
 - [x] Add a deployment safety gate: live provider writes remain disabled unless OX_ENABLE_LIVE_PUBLISHING=1.
-- [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in the deployment environment.
+- [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in deployment environments.
 - [ ] Run live OAuth and text-post verification using dedicated test accounts before enabling the publishing safety gate.
+- [ ] Add operator reconciliation for uncertain provider outcomes and provider-side revocation confirmation.
 - [ ] Upgrade the Vercel Hobby daily cron fallback to a higher-frequency scheduler before promising exact-time delivery.
-
-- [x] Provider-specific X API v2 and LinkedIn Posts API text adapters with publish-scope capability checks.
-- [ ] External provider writes do not expose a universal idempotency key. Local jobs are claimed once; ambiguous outcomes are quarantined for manual reconciliation before retry.
-- [x] Explicit approval, immutable approval record and current-revision verification at publish time.
-- [x] Retry only explicit provider 429 responses with bounded backoff; quarantine 5xx, network and post-success persistence ambiguity rather than risk duplicate writes.
-- [ ] Provider-backed analytics with source and freshness metadata.
-- [ ] Delivery notifications and unified activity timeline.
 
 ## Phase 7 — Android and production operations
 
