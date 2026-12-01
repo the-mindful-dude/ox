@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-export function AuthForm() {
+export function AuthForm({ githubConfigured }: { githubConfigured: boolean }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
   async function continueWithGitHub() {
-    if (pending) return;
+    if (pending || !githubConfigured) return;
     setError("");
     setPending(true);
 
@@ -55,7 +55,7 @@ export function AuthForm() {
         <CardContent>
           <div className="auth-form">
             {error && <div className="auth-error" role="alert">{error}</div>}
-            <Button className="auth-submit auth-github-submit" type="button" onClick={continueWithGitHub} disabled={pending}>
+            <Button className="auth-submit auth-github-submit" type="button" onClick={continueWithGitHub} disabled={pending || !githubConfigured}>
               {pending ? <LoaderCircle className="auth-spinner" size={16} /> : <Github size={17} />}
               {pending ? "Redirecting to GitHub…" : "Continue with GitHub"}
             </Button>
