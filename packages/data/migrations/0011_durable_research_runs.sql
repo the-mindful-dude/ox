@@ -7,6 +7,9 @@ ALTER TABLE research_runs
   CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled'));
 
 ALTER TABLE research_runs
+  ALTER COLUMN status SET DEFAULT 'queued';
+
+ALTER TABLE research_runs
   ADD COLUMN workflow_run_id TEXT;
 
 CREATE UNIQUE INDEX research_runs_workflow_run_unique
