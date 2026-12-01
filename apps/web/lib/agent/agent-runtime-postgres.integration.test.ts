@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
+import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -247,7 +248,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     }
   });
 
-  it("persists correlated trace spans and keeps them workspace/run scoped", async () => {
+  it("persists correlated trace spans, closes durations and redacts sensitive attributes", async () => {
     const fixture = await createFixture("queued");
     fixtures.push(fixture);
     const run = await pool.query(
@@ -255,35 +256,24 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       [fixture.runId, fixture.workspaceId],
     );
     const traceId = run.rows[0].trace_id as string;
-    const root = await pool.query(
-      `INSERT INTO workspace_agent_trace_spans
-        (trace_id, workspace_id, run_id, span_name, span_kind, status)
-       VALUES ($1, $2, $3, 'agent.run', 'run', 'running') RETURNING span_id`,
-      [traceId, fixture.workspaceId, fixture.runId],
-    );
-    const rootId = root.rows[0].span_id as string;
-    const child = await pool.query(
-      `INSERT INTO workspace_agent_trace_spans
-        (trace_id, workspace_id, run_id, parent_span_id, span_name, span_kind, attributes)
-       VALUES ($1, $2, $3, $4, 'model.generate', 'model', $5::jsonb)
-       RETURNING span_id`,
-      [traceId, fixture.workspaceId, fixture.runId, rootId, JSON.stringify({ provider: "test-provider", round: 0 })],
-    );
-    await pool.query(
-      "UPDATE workspace_agent_trace_spans SET status = 'succeeded', finished_at = now(), duration_ms = 12 WHERE span_id = $1",
-      [child.rows[0].span_id],
-    );
-    const spans = await pool.query(
-      `SELECT span_id, parent_span_id, trace_id, status, attributes
-       FROM workspace_agent_trace_spans WHERE workspace_id = $1 AND run_id = $2
-       ORDER BY started_at, span_id`,
-      [fixture.workspaceId, fixture.runId],
-    );
-    expect(spans.rowCount).toBe(2);
-    expect(spans.rows[0].trace_id).toBe(traceId);
-    expect(spans.rows[1].parent_span_id).toBe(rootId);
-    expect(spans.rows[1].status).toBe("succeeded");
-    expect(spans.rows[1].attributes.provider).toBe("test-provider");
+    const root = await startAgentTraceSpan({
+      traceId, workspaceId: fixture.workspaceId, runId: fixture.runId,
+      name: "agent.run", kind: "run",
+    });
+    const child = await startAgentTraceSpan({
+      traceId, workspaceId: fixture.workspaceId, runId: fixture.runId,
+      parentSpanId: root.spanId, name: "model.generate", kind: "model",
+      attributes: { provider: "test-provider", round: 0, prompt_text: "must-not-persist" },
+    });
+    await finishAgentTraceSpan({ ...child, status: "succeeded" });
+    await finishAgentTraceSpan({ ...root, status: "succeeded" });
+    const spans = await listAgentTraceSpans({ workspaceId: fixture.workspaceId, runId: fixture.runId });
+    expect(spans).toHaveLength(2);
+    expect(spans[0].traceId).toBe(traceId);
+    expect(spans[1].parentSpanId).toBe(root.spanId);
+    expect(spans[1].status).toBe("succeeded");
+    expect(spans[1].durationMs).toBeGreaterThanOrEqual(0);
+    expect(spans[1].attributes).toEqual({ provider: "test-provider", round: 0 });
   });
 
   it("fans out system delivery events into the workspace notification inbox", async () => {
