@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   workspaceAgentMessages,
@@ -17,6 +17,7 @@ import {
   AGENT_TOOL_LIMITS,
   executeAgentTool,
 } from "@/lib/agent/tool-registry";
+import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 
 function readSelection(value: Record<string, unknown>): ModelSelection | null {
   const candidate = value.modelSelection;
@@ -98,9 +99,9 @@ export async function processGatewayRun(input: {
     };
   }
 
-  let eventSequence = 1;
   async function finishCancelled() {
     await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
       await tx.update(workspaceAgentRuns).set({
         status: "cancelled",
         finishedAt: new Date(),
@@ -112,10 +113,16 @@ export async function processGatewayRun(input: {
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
       ));
+      const [last] = await tx.select({
+        sequence: workspaceAgentRunEvents.sequence,
+      }).from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.runId, input.runId),
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
       await tx.insert(workspaceAgentRunEvents).values({
         workspaceId: input.workspaceId,
         runId: input.runId,
-        sequence: eventSequence + 1,
+        sequence: (last?.sequence ?? 0) + 1,
         eventType: "run.cancelled",
         payload: {},
       }).onConflictDoNothing();
@@ -209,11 +216,9 @@ export async function processGatewayRun(input: {
 
       for (const call of calls) {
         if (await cancellationRequested()) return await finishCancelled();
-        eventSequence += 1;
-        await db.insert(workspaceAgentRunEvents).values({
+        await appendAgentRunEvent({
           workspaceId: input.workspaceId,
           runId: input.runId,
-          sequence: eventSequence,
           eventType: "tool.started",
           payload: { toolName: call.name },
         });
@@ -224,11 +229,9 @@ export async function processGatewayRun(input: {
           role: input.role,
         });
 
-        eventSequence += 1;
-        await db.insert(workspaceAgentRunEvents).values({
+        await appendAgentRunEvent({
           workspaceId: input.workspaceId,
           runId: input.runId,
-          sequence: eventSequence,
           eventType: "tool.completed",
           payload: {
             toolName: call.name,
@@ -309,10 +312,17 @@ export async function processGatewayRun(input: {
           eq(workspaceAgentRuns.status, "running"),
         ));
 
+      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [lastEvent] = await tx.select({
+        sequence: workspaceAgentRunEvents.sequence,
+      }).from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.runId, input.runId),
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
       await tx.insert(workspaceAgentRunEvents).values({
         workspaceId: input.workspaceId,
         runId: input.runId,
-        sequence: eventSequence + 1,
+        sequence: (lastEvent?.sequence ?? 0) + 1,
         eventType: "run.succeeded",
         payload: {
           messageId: created.id,
@@ -338,7 +348,6 @@ export async function processGatewayRun(input: {
 
       return created;
     });
-    eventSequence += 1;
 
     return {
       processed: true,
@@ -368,10 +377,17 @@ export async function processGatewayRun(input: {
           eq(workspaceAgentRuns.status, "running"),
         ));
 
+      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [lastEvent] = await tx.select({
+        sequence: workspaceAgentRunEvents.sequence,
+      }).from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.runId, input.runId),
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
       await tx.insert(workspaceAgentRunEvents).values({
         workspaceId: input.workspaceId,
         runId: input.runId,
-        sequence: eventSequence + 1,
+        sequence: (lastEvent?.sequence ?? 0) + 1,
         eventType: "run.failed",
         payload: { errorCode: code },
       });
