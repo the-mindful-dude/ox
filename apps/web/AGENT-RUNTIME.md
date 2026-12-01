@@ -115,8 +115,8 @@ Migration `0025_agent_api_rate_limits.sql` adds persistent fixed-window request 
 Migrations `0026_agent_distributed_tracing.sql`, `0027_publishing_trace_correlation.sql` and `0028_agent_trace_retention_index.sql` add stable UUID trace identifiers and a workspace-scoped span ledger.
 
 - Every agent run receives a stable `trace_id`; each worker claim creates a run span under that trace.
-- Model gateway requests and tool executions create child spans. Checkpoint database reads/writes and outbox workflow dispatches are represented as separate spans.
-- Social publishing jobs receive their own trace identifier; outbound provider requests are captured as publishing-job spans and can be inspected through the authenticated `GET /api/publishing/jobs/:jobId/trace` endpoint.
+- Both deterministic demo runs and configured model-gateway runs create run spans. Model requests and tool executions create child spans. Checkpoint database reads/writes and outbox workflow dispatches are represented as separate spans.
+- Social publishing jobs receive their own trace identifier; outbound provider requests are captured as publishing-job spans and can be inspected through the authenticated `GET /api/publishing/jobs/:jobId/trace` endpoint. Delivery job listings expose the trace identifier.
 - Agent run details include trace spans in the existing authenticated `GET /api/agent/runs/:runId` response. Settings includes a recent-run trace inspector.
 - Trace attributes are scalar-only, bounded in count and string length, and reject keys associated with prompts, content, arguments, credentials, tokens, secrets, user identifiers and response bodies. Raw prompts, tool arguments, provider payloads and access tokens are never traced.
 - Tracing is best-effort: a trace write failure cannot block agent execution, tool execution, workflow dispatch or publishing.
