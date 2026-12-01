@@ -76,7 +76,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Provider-neutral model gateway abstraction for Vercel AI Gateway and Cloudflare AI Gateway.
 - [x] Workspace-level provider/model preferences, authenticated catalog APIs and run-level immutable model snapshots.
 - [x] Settings UI for gateway, provider and model selection; Cloudflare third-party IDs can be entered explicitly.
-- [x] Server-side tool registry, function schemas, explicit allowlist, argument validation and independent workspace-role checks; initial tool is read-only saved-evidence search.
+- [x] Server-side tool registry, function schemas, explicit allowlist, strict argument validation and independent workspace-role checks.
+- [x] Read-only saved-evidence search plus controlled workspace-write tools for creating research briefs and content drafts.
+- [x] Make brief/draft tool effects atomic with their audit event and idempotent by run/tool-call ID; replay returns the committed result rather than duplicating the entity.
+- [x] Keep agent-created content in `needs_review`; agent tools cannot approve or publish.
 - [x] Prompt-injection boundary for retrieved research material: tool-role untrusted-data envelope, explicit system instructions and no source text promoted to system messages.
 - [x] Durable Workflow SDK orchestration with persisted workflow IDs, checkpointed run execution, status/event APIs, cancellation requests and page-reload recovery.
 - [x] Tool execution audit events with tool name, outcome and evidence IDs; per-turn tool-call, round and result-size limits.
