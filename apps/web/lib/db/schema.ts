@@ -559,3 +559,14 @@ export const workspaceNotifications = pgTable("workspace_notifications", {
   uniqueIndex("workspace_notifications_user_event_unique").on(table.userId, table.activityEventId),
   index("workspace_notifications_inbox_idx").on(table.workspaceId, table.userId, table.readAt, sql`${table.createdAt} DESC`),
 ]);
+
+ 
+export const agentApiRateLimits = pgTable("agent_api_rate_limits", {
+  bucketHash: text("bucket_hash").notNull(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  requestCount: integer("request_count").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.bucketHash, table.windowStart] }),
+  index("agent_api_rate_limits_window_idx").on(table.windowStart),
+]);
