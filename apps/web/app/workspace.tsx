@@ -670,6 +670,7 @@ function ContextRow({ label, value }: { label: string; value: string }) {
 }
 
 type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
+type ActiveResearchRun = { runId: number; workflowRunId: string; sourceId: number; sourceLabel: string; sourceType: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; itemsFound: number; errorCode: string | null };
 type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; canonicalUrl: string | null; summary: string; description: string; contentHash: string | null; extractionStatus: "feed_excerpt" | "extracted" | "failed"; extractionError: string | null; author: string | null; publishedAt: string | null; fetchedAt: string };
 type ResearchBrief = {
   id: number; title: string; researchQuestion: string; summary: string;
@@ -718,6 +719,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
   const [briefs, setBriefs] = useState<ResearchBrief[]>([]);
   const [loading, setLoading] = useState(true);
   const [runningSourceId, setRunningSourceId] = useState<number | null>(null);
+  const [activeRun, setActiveRun] = useState<ActiveResearchRun | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
@@ -783,17 +785,91 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sourceId }),
       });
-      const payload = await response.json() as { itemsFound?: number; error?: string; code?: string };
-      if (!response.ok) throw new Error(payload.code || payload.error || "RSS ingestion failed.");
+      const payload = await response.json() as {
+        runId?: number; workflowRunId?: string; status?: "queued";
+        error?: string; code?: string;
+      };
+      if (!response.ok || !payload.runId || !payload.workflowRunId) {
+        throw new Error(payload.code || payload.error || "Research ingestion could not be queued.");
+      }
       const source = feedSources.find((item) => item.id === sourceId);
-      setNotice(source?.sourceType === "website" ? "Article extracted and saved." : "Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
-      await refresh();
+      setActiveRun({
+        runId: payload.runId,
+        workflowRunId: payload.workflowRunId,
+        sourceId,
+        sourceLabel: source?.label ?? "Research source",
+        sourceType: source?.sourceType ?? "rss",
+        status: "queued",
+        itemsFound: 0,
+        errorCode: null,
+      });
+      setNotice("Research ingestion queued. You can leave this page while the workflow runs.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "RSS ingestion failed.");
-    } finally {
       setRunningSourceId(null);
+      setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "Research ingestion failed.");
     }
   }
+
+  async function cancelResearchRun() {
+    if (!activeRun || (activeRun.status !== "queued" && activeRun.status !== "running")) return;
+    setError("");
+    try {
+      const response = await fetch("/api/research/runs/" + activeRun.runId + "/cancel", { method: "POST" });
+      const payload = await response.json() as { status?: "cancelled"; error?: string };
+      if (!response.ok) throw new Error(payload.error || "The research run could not be cancelled.");
+      setActiveRun((current) => current?.runId === activeRun.runId
+        ? { ...current, status: "cancelled" }
+        : current);
+      setRunningSourceId(null);
+      setNotice("Research ingestion cancelled.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The research run could not be cancelled.");
+    }
+  }
+
+  useEffect(() => {
+    if (!activeRun || (activeRun.status !== "queued" && activeRun.status !== "running")) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/research/runs/" + activeRun.runId, { cache: "no-store" });
+        if (!response.ok) throw new Error("Research run status is temporarily unavailable.");
+        const payload = await response.json() as {
+          status: ActiveResearchRun["status"];
+          itemsFound: number;
+          errorCode: string | null;
+        };
+        if (cancelled) return;
+        if (payload.status === "succeeded" || payload.status === "failed" || payload.status === "cancelled") {
+          setActiveRun((current) => current?.runId === activeRun.runId
+            ? { ...current, status: payload.status, itemsFound: payload.itemsFound, errorCode: payload.errorCode }
+            : current);
+          setRunningSourceId(null);
+          if (payload.status === "succeeded") {
+            setNotice(activeRun.sourceType === "website"
+              ? "Article extracted and saved."
+              : "Feed checked. " + payload.itemsFound + " entries saved or refreshed.");
+            void refresh().catch(() => setError("Ingestion completed, but the evidence list could not be refreshed."));
+          } else if (payload.status === "failed") {
+            setError((payload.errorCode || "research_workflow_failed").replaceAll("_", " "));
+          }
+          return;
+        }
+        setActiveRun((current) => current?.runId === activeRun.runId
+          ? { ...current, status: payload.status, itemsFound: payload.itemsFound, errorCode: payload.errorCode }
+          : current);
+      } catch {
+        // Retry status reads without interrupting a durable workflow.
+      }
+      if (!cancelled) timer = setTimeout(() => void poll(), 2000);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeRun?.runId, activeRun?.status]);
 
   function toggleEvidence(id: number) {
     setSelectedEvidence((current) => current.includes(id)
