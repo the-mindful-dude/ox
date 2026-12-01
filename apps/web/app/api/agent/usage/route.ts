@@ -51,7 +51,8 @@ export async function GET() {
     total: sql<number>`count(*)::int`,
     succeeded: sql<number>`count(*) filter (where ${workspaceAgentModelAttempts.status} = 'succeeded')::int`,
     failed: sql<number>`count(*) filter (where ${workspaceAgentModelAttempts.status} = 'failed')::int`,
-    averageDurationMs: sql<number | null>`round(avg(${workspaceAgentModelAttempts.durationMs}))::int`,
+    abandoned: sql<number>`count(*) filter (where ${workspaceAgentModelAttempts.status} = 'abandoned')::int`,
+    averageDurationMs: sql<number | null>`round(avg(${workspaceAgentModelAttempts.durationMs}) filter (where ${workspaceAgentModelAttempts.status} IN ('succeeded', 'failed')))::int`,
   }).from(workspaceAgentModelAttempts).where(and(
     eq(workspaceAgentModelAttempts.workspaceId, workspace.id),
     gte(workspaceAgentModelAttempts.startedAt, telemetrySince),
@@ -94,6 +95,7 @@ export async function GET() {
       totalAttempts: attemptSummary?.total ?? 0,
       succeededAttempts: attemptSummary?.succeeded ?? 0,
       failedAttempts: attemptSummary?.failed ?? 0,
+      abandonedAttempts: attemptSummary?.abandoned ?? 0,
       averageLatencyMs: attemptSummary?.averageDurationMs ?? null,
       recentAttempts,
     },
