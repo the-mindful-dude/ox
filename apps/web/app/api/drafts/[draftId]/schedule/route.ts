@@ -1,0 +1,117 @@
+import { sql } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { parseScheduleDate } from "@/lib/content/content-lifecycle";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(request: Request, context: { params: Promise<{ draftId: string }> }) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { draftId: rawId } = await context.params;
+  const draftId = Number(rawId);
+  if (!Number.isSafeInteger(draftId) || draftId <= 0) return NextResponse.json({ error: "Invalid draft ID." }, { status: 400 });
+
+  let payload: unknown;
+  try { payload = await request.json(); } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+  if (!payload || typeof payload !== "object") return NextResponse.json({ error: "A schedule request is required." }, { status: 400 });
+  const input = payload as { scheduledAt?: unknown; timezone?: unknown; accountId?: unknown };
+  const parsed = parseScheduleDate({ scheduledAt: input.scheduledAt, timezone: input.timezone });
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const accountId = Number(input.accountId);
+  if (!Number.isSafeInteger(accountId) || accountId <= 0) return NextResponse.json({ error: "A connected social account is required." }, { status: 400 });
+
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) {
+    return NextResponse.json({ error: "Your workspace role cannot schedule content." }, { status: 403 });
+  }
+
+  const result = await getDb().execute(sql`
+    WITH eligible_account AS (
+      SELECT id, platform
+      FROM social_accounts
+      WHERE id = ${accountId} AND workspace_id = ${workspace.id}
+        AND status = 'connected'
+        AND COALESCE((capabilities->>'publish')::boolean, false) = true
+      LIMIT 1
+    ),
+    eligible_draft AS (
+      SELECT d.id, d.workspace_id, d.revision, d.platform
+      FROM content_drafts d
+      INNER JOIN eligible_account a ON a.id = ${accountId} AND a.platform = d.platform
+      WHERE d.id = ${draftId} AND d.workspace_id = ${workspace.id}
+        AND d.status = 'approved' AND d.approved_revision = d.revision
+        AND EXISTS (
+          SELECT 1 FROM content_approvals ca
+          WHERE ca.workspace_id = d.workspace_id AND ca.draft_id = d.id
+            AND ca.revision = d.revision AND ca.decision = 'approved'
+        )
+      FOR UPDATE
+    ),
+    updated AS (
+      UPDATE content_drafts d
+      SET status = 'scheduled', scheduled_at = ${parsed.scheduledAt.toISOString()}::timestamptz,
+          target_account_id = ${accountId}, updated_at = now()
+      FROM eligible_draft e
+      WHERE d.id = e.id AND d.workspace_id = e.workspace_id
+      RETURNING d.id, d.revision, d.scheduled_at, d.platform
+    ),
+    inserted_event AS (
+      INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
+      SELECT ${workspace.id}, ${session.user.id}, 'content.scheduled', 'content_draft', id::text,
+        'Approved content scheduled', jsonb_build_object('revision', revision, 'scheduledAt', scheduled_at, 'timezone', ${parsed.timezone}, 'accountId', ${accountId})
+      FROM updated RETURNING id
+    )
+    SELECT id, revision, scheduled_at, platform FROM updated
+  `);
+
+  if (!result.rows[0]) {
+    return NextResponse.json({ error: "Scheduling requires an approved current revision and a connected account with publish capability for the same platform." }, { status: 409 });
+  }
+  return NextResponse.json({
+    scheduled: true,
+    draft: result.rows[0],
+    timezone: parsed.timezone,
+    delivery: "queued_for_provider_adapter",
+  }, { status: 202 });
+}
+
+export async function DELETE(request: Request, context: { params: Promise<{ draftId: string }> }) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { draftId: rawId } = await context.params;
+  const draftId = Number(rawId);
+  if (!Number.isSafeInteger(draftId) || draftId <= 0) return NextResponse.json({ error: "Invalid draft ID." }, { status: 400 });
+
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) {
+    return NextResponse.json({ error: "Your workspace role cannot unschedule content." }, { status: 403 });
+  }
+  const result = await getDb().execute(sql`
+    WITH updated AS (
+      UPDATE content_drafts
+      SET status = 'approved', scheduled_at = NULL, target_account_id = NULL, updated_at = now()
+      WHERE id = ${draftId} AND workspace_id = ${workspace.id}
+        AND status = 'scheduled' AND approved_revision = revision
+      RETURNING id, revision
+    ),
+    inserted_event AS (
+      INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
+      SELECT ${workspace.id}, ${session.user.id}, 'content.unscheduled', 'content_draft', id::text,
+        'Content unscheduled', jsonb_build_object('revision', revision)
+      FROM updated RETURNING id
+    )
+    SELECT id, revision FROM updated
+  `);
+  if (!result.rows[0]) return NextResponse.json({ error: "Scheduled draft not found or its approved revision is no longer current." }, { status: 409 });
+  return NextResponse.json({ unscheduled: true, draftId, revision: result.rows[0].revision });
+}

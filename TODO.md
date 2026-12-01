@@ -28,7 +28,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
 - [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
 - [x] Add typed Drizzle persistence for workspaces, sources, drafts, approvals and activity.
-- [ ] Complete typed adapters for remaining research, social and agent-runtime tables.
+- [ ] Complete typed adapters for remaining research and agent-runtime tables.
+- [x] Add typed Drizzle models for social account registry, publishing jobs and published posts.
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
 - [x] Add workspace-scoped brand profile editing with optimistic version checks.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
@@ -100,7 +101,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Content editing, regeneration and platform constraints.
 - [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
 - [ ] Enforce approval server-side; never trust client state.
-- [ ] Calendar and timezone-aware scheduling.
+- [x] Calendar read model and timezone-aware scheduling API; scheduling requires a current revision approval and a connected account with publish capability.
+- [x] Revision-request decision with required reviewer comment and immutable approval audit record.
+- [x] Prevent updates to immutable content revision and approval audit rows.
 
 ## Phase 6 — Publishing and analytics
 

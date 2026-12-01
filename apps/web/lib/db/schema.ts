@@ -129,6 +129,25 @@ export const researchSources = pgTable("research_sources", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("research_sources_workspace_idx").on(table.workspaceId, table.isEnabled)]);
 
+export const socialAccounts = pgTable("social_accounts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  platform: text("platform").notNull(),
+  providerAccountId: text("provider_account_id").notNull(),
+  handle: text("handle").notNull(),
+  displayName: text("display_name").notNull().default(""),
+  status: text("status").notNull().default("pending"),
+  capabilities: jsonb("capabilities").$type<Record<string, boolean>>().notNull().default({}),
+  providerMetadata: jsonb("provider_metadata").$type<Record<string, unknown>>().notNull().default({}),
+  connectedAt: timestamp("connected_at", { withTimezone: true }),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("social_accounts_workspace_provider_unique").on(table.workspaceId, table.platform, table.providerAccountId),
+  index("social_accounts_workspace_status_idx").on(table.workspaceId, table.platform, table.status),
+]);
+
 export const contentDrafts = pgTable("content_drafts", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
@@ -175,6 +194,35 @@ export const contentApprovals = pgTable("content_approvals", {
   comment: text("comment"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("content_approvals_workspace_draft_idx").on(table.workspaceId, table.draftId, table.revision)]);
+
+export const publishingJobs = pgTable("publishing_jobs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => contentDrafts.id, { onDelete: "cascade" }),
+  approvalId: bigint("approval_id", { mode: "number" }).notNull().references(() => contentApprovals.id, { onDelete: "restrict" }),
+  targetAccountId: bigint("target_account_id", { mode: "number" }).notNull().references(() => socialAccounts.id, { onDelete: "restrict" }),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  status: text("status").notNull().default("queued"),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  providerResult: jsonb("provider_result").$type<Record<string, unknown>>(),
+  errorCode: text("error_code"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("publishing_jobs_due_idx").on(table.status, table.scheduledAt)]);
+
+export const publishedPosts = pgTable("published_posts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  draftId: bigint("draft_id", { mode: "number" }).notNull().references(() => contentDrafts.id, { onDelete: "restrict" }),
+  socialAccountId: bigint("social_account_id", { mode: "number" }).notNull().references(() => socialAccounts.id, { onDelete: "restrict" }),
+  providerPostId: text("provider_post_id").notNull(),
+  canonicalUrl: text("canonical_url"),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  providerMetadata: jsonb("provider_metadata").$type<Record<string, unknown>>().notNull().default({}),
+}, (table) => [uniqueIndex("published_posts_account_provider_unique").on(table.socialAccountId, table.providerPostId)]);
 
 export const activityEvents = pgTable("activity_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),

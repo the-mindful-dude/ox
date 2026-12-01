@@ -1398,8 +1398,46 @@ function ApprovalsPage({ drafts, onApprove, onReject, onNavigate }: { drafts: Dr
 }
 
 function SchedulePage({ onNavigate }: { onNavigate: (section: Section) => void }) {
-  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Plan approved content around your audience, cadence and capacity." action={<Button disabled><Plus size={15} /> Schedule post</Button>} />
-    <Card className="calendar-placeholder"><CardContent><div className="calendar-art"><div className="calendar-art-top"><span /><span /><span /></div><div className="calendar-art-grid">{Array.from({ length: 21 }, (_, i) => <span key={i} className={i === 9 || i === 15 ? "calendar-day calendar-day-active" : "calendar-day"}>{i + 1}</span>)}</div><div className="calendar-art-event"><span /><span /></div></div><div className="calendar-placeholder-copy"><Badge variant="outline">CALENDAR PREVIEW</Badge><div className="research-start-title">Your publishing rhythm starts here.</div><p>Connect a social account and approve a draft before scheduling. No posts can be scheduled or published from this preview.</p><Button variant="secondary" onClick={() => onNavigate("content")}>Explore content drafts <ArrowRight size={14} /></Button></div></CardContent></Card>
+  const [entries, setEntries] = useState<Array<{
+    id: number; platform: string; body: string; revision: number;
+    approvedRevision: number | null; scheduledAt: string | null;
+    targetAccountId: number | null; accountHandle: string | null; accountDisplayName: string | null;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [timezone, setTimezone] = useState("UTC");
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/calendar", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json() as { entries?: typeof entries; timezone?: string; error?: string };
+        if (!response.ok) throw new Error(payload.error || "Unable to load the publishing calendar.");
+        if (active) {
+          setEntries(payload.entries ?? []);
+          setTimezone(payload.timezone ?? "UTC");
+        }
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load calendar."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function unschedule(id: number) {
+    const response = await fetch("/api/drafts/" + id + "/schedule", { method: "DELETE" });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      setError(payload.error || "Unable to remove this scheduled item.");
+      return;
+    }
+    setEntries((current) => current.filter((entry) => entry.id !== id));
+  }
+
+  return <div className="page-stack">
+    <PageIntro eyebrow="PUBLISHING / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Approved content is scheduled in the workspace timezone. Delivery remains gated on a configured provider adapter." action={<Button variant="outline" onClick={() => onNavigate("content")}><Plus size={15} /> Review content</Button>} />
+    <Card className="calendar-placeholder"><CardHeader className="section-card-header"><div><CardTitle>Scheduled content</CardTitle><CardDescription>Workspace timezone: {timezone}</CardDescription></div><Badge variant="outline">{entries.length} scheduled</Badge></CardHeader><CardContent>
+      {loading ? <div className="empty-state-copy">Loading scheduled content…</div> : error ? <div className="empty-state-copy">{error}</div> : entries.length === 0 ? <div className="calendar-placeholder-copy"><Badge variant="outline">NO SCHEDULED POSTS</Badge><div className="research-start-title">Your calendar is clear.</div><p>Only content with an approved, current revision and a connected account with publishing permission can enter this calendar.</p><Button variant="secondary" onClick={() => onNavigate("content")}>Explore content drafts <ArrowRight size={14} /></Button></div> : <div className="scheduled-list">{entries.map((entry) => <div className="scheduled-entry" key={entry.id}><div className="scheduled-entry-date"><strong>{entry.scheduledAt ? new Date(entry.scheduledAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—"}</strong><span>{entry.scheduledAt ? new Date(entry.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: timezone }) : ""}</span></div><div className="scheduled-entry-copy"><strong>{entry.platform.toUpperCase()} · Revision {entry.revision}</strong><p>{entry.body}</p><small>{entry.accountDisplayName || entry.accountHandle || "Connected account"} · {entry.approvedRevision === entry.revision ? "Approval current" : "Approval stale"}</small></div><Button size="sm" variant="outline" onClick={() => void unschedule(entry.id)}>Unschedule</Button></div>)}</div>}
+    </CardContent></Card>
   </div>;
 }
 
