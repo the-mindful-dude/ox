@@ -558,8 +558,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
-              {section === "connections" && <ConnectionsPage />}
-              {section === "delivery" && <DeliveryPage />}
+              {section === "connections" && <ConnectionsPage role={workspace.role} />}
+              {section === "delivery" && <DeliveryPage role={workspace.role} />}
               {section === "analytics" && <AnalyticsPage />}
               {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
             </main>
@@ -1608,7 +1608,8 @@ function BrandProfileEditor() {
   );
 }
 
-function DeliveryPage() {
+function DeliveryPage({ role }: { role: string }) {
+  const canReconcile = role === "owner" || role === "admin";
   type DeliveryJob = {
     id: number; status: string; scheduledAt: string | null; availableAt: string | null;
     attemptCount: number; maxAttempts: number; errorCode: string | null;
@@ -1685,7 +1686,7 @@ function DeliveryPage() {
             <p>{job.body}</p>
             <small>Draft #{job.draftId} · Revision {job.revision} · Attempt {job.attemptCount}/{job.maxAttempts}{job.errorCode ? ` · ${job.errorCode}` : ""}</small>
             {resultUrl && <a href={resultUrl} target="_blank" rel="noreferrer">Open published post <ArrowUpRight size={12} /></a>}
-            {job.status === "uncertain" && <div className="delivery-reconcile-actions"><Button size="sm" onClick={() => openReconciliation(job, "published")}>Confirm published</Button><Button size="sm" variant="outline" onClick={() => openReconciliation(job, "not_published")}>Confirm not published & retry</Button></div>}
+            {job.status === "uncertain" && canReconcile && <div className="delivery-reconcile-actions"><Button size="sm" onClick={() => openReconciliation(job, "published")}>Confirm published</Button><Button size="sm" variant="outline" onClick={() => openReconciliation(job, "not_published")}>Confirm not published & retry</Button></div>}
           </div>
           <div className="delivery-row-date">{job.scheduledAt ? new Date(job.scheduledAt).toLocaleString() : new Date(job.createdAt).toLocaleString()}</div>
         </div>;
@@ -1708,7 +1709,8 @@ function DeliveryPage() {
   </div>;
 }
 
-function ConnectionsPage() {
+function ConnectionsPage({ role }: { role: string }) {
+  const canManage = role === "owner" || role === "admin";
   type Account = { id: number; platform: string; handle: string; displayName: string; status: string; capabilities: { read?: boolean; publish?: boolean }; connectedAt: string | null };
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [providers, setProviders] = useState<Array<{ id: "x" | "linkedin"; configured: boolean }>>([]);
@@ -1760,8 +1762,8 @@ function ConnectionsPage() {
         return <Card className="connection-card" key={provider}>
           <CardHeader><div className="connection-card-heading"><div><CardTitle>{label}</CardTitle><CardDescription>{provider === "x" ? "Profile and post access through X API v2." : "Member profile and organic text posts through LinkedIn."}</CardDescription></div><Badge variant={configured ? "success" : "outline"}>{configured ? "Configured" : "Setup required"}</Badge></div></CardHeader>
           <CardContent>
-            {loading ? <p className="connection-muted">Loading account status…</p> : list.length ? <div className="connection-account-list">{list.map((account) => <div className="connection-account" key={account.id}><div><strong>{account.displayName || account.handle}</strong><span>@{account.handle.replace(/^@/, "")} · {account.status}</span><small>{account.capabilities.publish ? "Publishing permission granted" : "Read-only or missing publishing permission"}</small></div><Button size="sm" variant="outline" disabled={busy === String(account.id)} onClick={() => void disconnect(account.id)}>{busy === String(account.id) ? "Disconnecting…" : "Disconnect"}</Button></div>)}</div> : <p className="connection-muted">No {label} accounts connected.</p>}
-            <div className="connection-card-footer"><Button disabled={!configured || busy === provider} onClick={() => void connect(provider)}>{busy === provider ? "Connecting…" : `Connect ${label}`} <ArrowUpRight size={14} /></Button><span>{list.length} connected</span></div>
+            {loading ? <p className="connection-muted">Loading account status…</p> : list.length ? <div className="connection-account-list">{list.map((account) => <div className="connection-account" key={account.id}><div><strong>{account.displayName || account.handle}</strong><span>@{account.handle.replace(/^@/, "")} · {account.status}</span><small>{account.capabilities.publish ? "Publishing permission granted" : "Read-only or missing publishing permission"}</small></div>{canManage && <Button size="sm" variant="outline" disabled={busy === String(account.id)} onClick={() => void disconnect(account.id)}>{busy === String(account.id) ? "Disconnecting…" : "Disconnect"}</Button>}</div>)}</div> : <p className="connection-muted">No {label} accounts connected.</p>}
+            <div className="connection-card-footer"><Button disabled={!configured || !canManage || busy === provider} onClick={() => void connect(provider)}>{busy === provider ? "Connecting…" : `Connect ${label}`} <ArrowUpRight size={14} /></Button><span>{list.length} connected</span></div>
           </CardContent>
         </Card>;
       })}
