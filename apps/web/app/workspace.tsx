@@ -72,7 +72,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Array<{ role: string; text: string }>>([
-    { role: "OX", text: "I'm running in demo mode. I can help structure a research question or content brief. Responses are generated locally by deterministic rules; no external model is connected." },
+    { role: "OX", text: "I can help structure a research question, clarify a decision or prepare a content brief. Choose the model gateway for this workspace in Settings." },
   ]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<AgentConversation[]>([]);
@@ -436,7 +436,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
           </header>
 
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. The local demo agent is available; live model providers, research ingestion, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. Agent runs use the workspace model selection; research ingestion, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
@@ -558,7 +558,7 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
 }
 
 function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void }) {
-  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Local demo runtime</Badge>} />
+  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
         <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="success">Demo provider</Badge></div>
@@ -588,7 +588,7 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, 
             ))}
           </CardContent>
         </Card>
-        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Deterministic demo" /></CardContent></Card>
+        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Workspace model preference" /></CardContent></Card>
         <Card className="agent-capability-card"><CardHeader><div className="section-kicker">DESIGNED FOR</div><CardTitle>More than a chat box.</CardTitle></CardHeader><CardContent><div className="capability-item"><Compass size={16} /><span><strong>Research with evidence</strong><small>Source selection and provenance</small></span></div><div className="capability-item"><Layers3 size={16} /><span><strong>Platform-aware content</strong><small>Distinct drafts for each channel</small></span></div><div className="capability-item"><ShieldCheck size={16} /><span><strong>Human approval</strong><small>You retain publishing control</small></span></div></CardContent></Card>
       </div>
     </div>
