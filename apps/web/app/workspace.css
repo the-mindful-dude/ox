@@ -439,3 +439,12 @@
   .activity-timeline-row time { grid-column: 2; padding-top: 0; }
   .notification-menu { width: min(340px, calc(100vw - 24px)); }
 }
+
+
+.notification-preference-list { display:grid; gap:0; }
+.notification-preference-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:13px 0; border-bottom:1px solid hsl(var(--border) / .7); }
+.notification-preference-row:last-child { border-bottom:0; }
+.notification-preference-row>div { display:grid; gap:4px; min-width:0; }
+.notification-preference-row strong { color:hsl(var(--foreground)); font-size:12px; font-weight:600; }
+.notification-preference-row p { margin:0; color:hsl(var(--muted-foreground)); font-size:11px; line-height:1.5; }
+@media(max-width:520px) { .notification-preference-row { align-items:flex-start; } .notification-preference-row>button { flex:0 0 auto; } }
