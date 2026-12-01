@@ -69,3 +69,15 @@ This integration makes completed rounds and tool results replayable if the gatew
 Content-draft creation and research-brief creation both verify the active lease while holding the run row lock in the same transaction as the workspace write and its effect receipt. The PostgreSQL integration suite exercises stale-worker rejection, duplicate tool-call replay, single-winner run/outbox claims and immutable checkpoint conflicts. A scheduled outbox dispatcher reconciles pending run requests, re-enqueues eligible workflows, and marks runs failed after their bounded attempts are exhausted. Its outbox claim uses a compare-and-set token so overlapping scheduler invocations do not both own the same dispatch record. Workflow re-entry also completes pending cancellation atomically: it records the terminal cancellation event and closes the outbox item rather than leaving a cancelled run pending. Vercel Hobby cron cadence is once daily, so the committed fallback schedule is 04:00 UTC; this is disaster-recovery reconciliation, not a low-latency queue. A higher-frequency scheduler is required for prompt recovery on plans/platforms that support it.
 
 This is fenced at-least-once orchestration, not exactly-once model inference. A provider request that completes upstream but whose response is not checkpointed can be billed again after lease recovery. The system must not automatically retry provider errors solely because they are transient until provider idempotency and cost semantics are addressed. Fault-injection and live database tests remain release gates; no claim of production recovery should be made until those pass.
+
+## Workspace budgets and token usage
+
+Migration `0021_agent_budgets_and_usage.sql` adds workspace-scoped run budgets and an immutable per-model-round usage ledger.
+
+- Defaults: 50 accepted runs per UTC day and 3 concurrent queued/running runs per workspace.
+- The message API serializes new-run budget checks with a workspace advisory transaction lock. Existing idempotency-key retries bypass new-run quota consumption and resolve to the original run.
+- Owners/admins can change limits through `PATCH /api/agent/usage`; accepted ranges are 1–10,000 daily runs and 1–100 concurrent runs.
+- `GET /api/agent/usage` reports daily run counts, active runs, monthly provider-reported input/output/total tokens and rounds where the provider omitted usage.
+- Token usage is stored once per run/model round, keyed by the existing checkpoint round, so workflow replay does not double-count.
+- Provider usage field aliases supported: `prompt_tokens`/`input_tokens`, `completion_tokens`/`output_tokens`, and `total_tokens`.
+- No monetary cost is fabricated. Exact billing requires authoritative provider pricing and billing data; the UI explicitly reports token usage rather than estimated currency.
