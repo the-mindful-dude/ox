@@ -16,8 +16,12 @@ export async function GET() {
   }
 
   const persistentStorage = database === "ok";
-  const authenticatedWorkspaces =
-    persistentStorage && Boolean(process.env.BETTER_AUTH_SECRET);
+  const githubOAuthConfigured = Boolean(
+    process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET,
+  );
+  const authenticatedWorkspaces = persistentStorage
+    && Boolean(process.env.BETTER_AUTH_SECRET)
+    && githubOAuthConfigured;
 
   return NextResponse.json(
     {
@@ -26,6 +30,7 @@ export async function GET() {
       mode: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown",
       checks: {
         database,
+        githubOAuth: githubOAuthConfigured ? "configured" : "missing_configuration",
       },
       capabilities: {
         authenticatedWorkspaces,
