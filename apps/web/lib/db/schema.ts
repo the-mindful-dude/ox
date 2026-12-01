@@ -234,6 +234,7 @@ export const publishingJobs = pgTable("publishing_jobs", {
   approvalId: bigint("approval_id", { mode: "number" }).notNull().references(() => contentApprovals.id, { onDelete: "restrict" }),
   targetAccountId: bigint("target_account_id", { mode: "number" }).notNull().references(() => socialAccounts.id, { onDelete: "restrict" }),
   idempotencyKey: text("idempotency_key").notNull().unique(),
+  traceId: uuid("trace_id").notNull().defaultRandom(),
   status: text("status").notNull().default("queued"),
   scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
   attemptCount: integer("attempt_count").notNull().default(0),
@@ -579,6 +580,7 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
   traceId: uuid("trace_id").notNull(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   runId: bigint("run_id", { mode: "number" }).references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  publishingJobId: bigint("publishing_job_id", { mode: "number" }).references(() => publishingJobs.id, { onDelete: "cascade" }),
   parentSpanId: uuid("parent_span_id"),
   spanName: text("span_name").notNull(),
   spanKind: text("span_kind", { enum: ["run", "model", "tool", "database", "workflow"] }).notNull(),
@@ -590,4 +592,5 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
 }, (table) => [
   index("workspace_agent_trace_spans_trace_idx").on(table.workspaceId, table.traceId, table.startedAt),
   index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
+  index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt),
 ]);
