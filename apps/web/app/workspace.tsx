@@ -174,6 +174,16 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       setConversations((current) => current.map((item) => item.id === activeConversationId
         ? { ...item, lastMessageAt: new Date().toISOString() }
         : item));
+    } catch (error) {
+      setMessages((current) => [...current, {
+        role: "OX",
+        text: error instanceof Error ? error.message : "Unable to send the message. Try again.",
+      }]);
+    } finally {
+      setSendingMessage(false);
+    }
+  }
+
   async function cancelAgentRun() {
     if (activeAgentRunId === null) return;
     try {
@@ -187,16 +197,6 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         role: "OX",
         text: error instanceof Error ? error.message : "Unable to cancel this run.",
       }]);
-    }
-  }
-
-    } catch (error) {
-      setMessages((current) => [...current, {
-        role: "OX",
-        text: error instanceof Error ? error.message : "Unable to send the message. Try again.",
-      }]);
-    } finally {
-      setSendingMessage(false);
     }
   }
 
