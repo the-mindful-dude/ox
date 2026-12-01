@@ -23,11 +23,7 @@ export function isPublicInternetAddress(address: string): boolean {
     // rejects mapped, transition, documentation, local and multicast ranges.
     return value.startsWith("2") && !value.startsWith("2001:db8:") &&
       !value.startsWith("2001:10:") && !value.startsWith("2002:") &&
-      !value.startsWith("2001:") && !value.startsWith("2003:") &&
-      !value.startsWith("2004:") && !value.startsWith("2005:") &&
-      !value.startsWith("2006:") && !value.startsWith("2007:") &&
-      !value.startsWith("2008:") && !value.startsWith("2009:") &&
-      !value.startsWith("200a:") && !value.startsWith("200b:");
+      !value.startsWith("2001:0:") && !value.startsWith("2001:10:");
   }
   return false;
 }
