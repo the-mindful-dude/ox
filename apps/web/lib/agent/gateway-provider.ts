@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   workspaceAgentMessages,
@@ -18,6 +18,12 @@ import {
   executeAgentTool,
 } from "@/lib/agent/tool-registry";
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
+import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
+import {
+  hashCheckpointInput,
+  readAgentCheckpoint,
+  writeAgentCheckpoint,
+} from "@/lib/agent/agent-checkpoints";
 
 function readSelection(value: Record<string, unknown>): ModelSelection | null {
   const candidate = value.modelSelection;
@@ -34,6 +40,146 @@ function readSelection(value: Record<string, unknown>): ModelSelection | null {
     gatewayId: selection.gatewayId,
     providerId: selection.providerId,
     modelId: selection.modelId,
+  };
+}
+
+type GeneratedCompletion = Awaited<ReturnType<typeof generateChatCompletion>>;
+
+async function generateCheckpointed(input: {
+  runId: number;
+  workspaceId: number;
+  selection: ModelSelection;
+  messages: ChatMessage[];
+  round: number;
+  includeTools: boolean;
+}): Promise<GeneratedCompletion> {
+  const checkpointKey = `model_round:${input.round}`;
+  const request = {
+    selection: input.selection,
+    messages: input.messages,
+    tools: input.includeTools ? AGENT_TOOL_DEFINITIONS : [],
+  };
+  const requestHash = hashCheckpointInput(request);
+  const existing = await readAgentCheckpoint({
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    checkpointKey,
+  });
+  if (existing) {
+    if (existing.checkpointType !== "model_round" || existing.requestHash !== requestHash) {
+      throw new Error("checkpoint_idempotency_conflict");
+    }
+    const payload = existing.payload;
+    if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
+      throw new Error("checkpoint_payload_invalid");
+    }
+    return {
+      text: payload.text,
+      requestId: typeof payload.requestId === "string" ? payload.requestId : null,
+      usage: payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
+        ? payload.usage as Record<string, unknown> : null,
+      toolCalls: payload.toolCalls as GeneratedCompletion["toolCalls"],
+    };
+  }
+
+  const generated = await generateChatCompletion({
+    selection: input.selection,
+    messages: input.messages,
+    ...(input.includeTools ? {
+      tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
+    } : {}),
+  });
+  const stored = await writeAgentCheckpoint({
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    checkpointKey,
+    checkpointType: "model_round",
+    requestHash,
+    payload: {
+      text: generated.text,
+      requestId: generated.requestId,
+      usage: generated.usage,
+      toolCalls: generated.toolCalls,
+    },
+  });
+  const payload = stored.payload;
+  if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
+    throw new Error("checkpoint_payload_invalid");
+  }
+  return {
+    text: payload.text,
+    requestId: typeof payload.requestId === "string" ? payload.requestId : null,
+    usage: payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
+      ? payload.usage as Record<string, unknown> : null,
+    toolCalls: payload.toolCalls as GeneratedCompletion["toolCalls"],
+  };
+}
+
+async function executeToolCheckpointed(input: {
+  runId: number;
+  workspaceId: number;
+  userId: string;
+  role: string;
+  leaseToken: string;
+  call: { id: string; name: string; arguments: string };
+}) {
+  const checkpointKey = `tool_result:${hashCheckpointInput(input.call.id).slice(0, 40)}`;
+  const requestHash = hashCheckpointInput({
+    toolCallId: input.call.id,
+    toolName: input.call.name,
+    arguments: input.call.arguments,
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+  });
+  const existing = await readAgentCheckpoint({
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    checkpointKey,
+  });
+  if (existing) {
+    if (existing.checkpointType !== "tool_result" || existing.requestHash !== requestHash) {
+      throw new Error("checkpoint_idempotency_conflict");
+    }
+    const payload = existing.payload;
+    if (typeof payload.ok !== "boolean" || typeof payload.content !== "string") {
+      throw new Error("checkpoint_payload_invalid");
+    }
+    return {
+      ok: payload.ok,
+      content: payload.content,
+      metadata: payload.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
+        ? payload.metadata as Record<string, unknown> : {},
+    };
+  }
+
+  const result = await executeAgentTool(input.call, {
+    runId: input.runId,
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+    role: input.role,
+    leaseToken: input.leaseToken,
+  });
+  const stored = await writeAgentCheckpoint({
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    checkpointKey,
+    checkpointType: "tool_result",
+    requestHash,
+    payload: {
+      ok: result.ok,
+      content: result.content,
+      metadata: result.metadata,
+    },
+  });
+  const payload = stored.payload;
+  if (typeof payload.ok !== "boolean" || typeof payload.content !== "string") {
+    throw new Error("checkpoint_payload_invalid");
+  }
+  return {
+    ok: payload.ok,
+    content: payload.content,
+    metadata: payload.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
+      ? payload.metadata as Record<string, unknown> : {},
   };
 }
 
@@ -58,21 +204,31 @@ export async function processGatewayRun(input: {
   role: string;
 }) {
   const db = getDb();
+  const leaseToken = crypto.randomUUID();
+  const leaseExpiresAt = new Date(Date.now() + AGENT_RUN_LEASE_DURATION_MS);
   const [claimed] = await db
     .update(workspaceAgentRuns)
     .set({
       status: "running",
-      attemptCount: sql.raw("attempt_count + 1"),
-      startedAt: new Date(),
+      attemptCount: sql`${workspaceAgentRuns.attemptCount} + 1`,
+      startedAt: sql`coalesce(${workspaceAgentRuns.startedAt}, now())`,
       updatedAt: new Date(),
       leaseOwner: "agent-workflow",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
+      leaseToken,
+      leaseExpiresAt,
     })
     .where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      eq(workspaceAgentRuns.status, "queued"),
+      lt(workspaceAgentRuns.attemptCount, workspaceAgentRuns.maxAttempts),
       isNull(workspaceAgentRuns.cancelRequestedAt),
+      or(
+        eq(workspaceAgentRuns.status, "queued"),
+        and(
+          eq(workspaceAgentRuns.status, "running"),
+          or(isNull(workspaceAgentRuns.leaseExpiresAt), lte(workspaceAgentRuns.leaseExpiresAt, new Date())),
+        ),
+      ),
     ))
     .returning({
       id: workspaceAgentRuns.id,
@@ -100,18 +256,30 @@ export async function processGatewayRun(input: {
   }
 
   async function finishCancelled() {
-    await db.transaction(async (tx) => {
+    const finalized = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [current] = await tx.select({
+        status: workspaceAgentRuns.status,
+        leaseToken: workspaceAgentRuns.leaseToken,
+        leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      )).for("update").limit(1);
+      if (!current || current.status !== "running" || current.leaseToken !== leaseToken
+        || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) return false;
       await tx.update(workspaceAgentRuns).set({
         status: "cancelled",
         finishedAt: new Date(),
         updatedAt: new Date(),
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
+        eq(workspaceAgentRuns.leaseToken, leaseToken),
       ));
       const [last] = await tx.select({
         sequence: workspaceAgentRunEvents.sequence,
@@ -135,18 +303,38 @@ export async function processGatewayRun(input: {
         eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
         isNull(workspaceAgentOutbox.completedAt),
       ));
+      return true;
     });
-    return { processed: true, status: "cancelled" as const, result: null };
+    return finalized
+      ? { processed: true, status: "cancelled" as const, result: null }
+      : { processed: false, status: "running" as const, result: null };
   }
 
+  async function renewLease() {
+    const [renewed] = await db.update(workspaceAgentRuns).set({
+      leaseExpiresAt: new Date(Date.now() + AGENT_RUN_LEASE_DURATION_MS),
+      updatedAt: new Date(),
+    }).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.status, "running"),
+      eq(workspaceAgentRuns.leaseToken, leaseToken),
+      gt(workspaceAgentRuns.leaseExpiresAt, new Date()),
+      isNull(workspaceAgentRuns.cancelRequestedAt),
+    )).returning({ id: workspaceAgentRuns.id });
+    if (!renewed) throw new Error("agent_lease_lost");
+  }
   async function cancellationRequested() {
     const [current] = await db.select({
       status: workspaceAgentRuns.status,
       cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      leaseToken: workspaceAgentRuns.leaseToken,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     }).from(workspaceAgentRuns).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
     )).limit(1);
+    if (current?.leaseToken !== leaseToken || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) throw new Error("agent_lease_lost");
     return current?.status === "cancelled" || Boolean(current?.cancelRequestedAt);
   }
 
@@ -188,13 +376,19 @@ export async function processGatewayRun(input: {
       }),
     ];
 
+    await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
 
-    let generated = await generateChatCompletion({
+    let modelRound = 0;
+    let generated = await generateCheckpointed({
+      runId: input.runId,
+      workspaceId: input.workspaceId,
       selection,
       messages,
-      tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
+      round: modelRound,
+      includeTools: true,
     });
+    await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
     let toolRounds = 0;
     let toolCallsExecuted = 0;
@@ -215,19 +409,23 @@ export async function processGatewayRun(input: {
       });
 
       for (const call of calls) {
+        await renewLease();
         if (await cancellationRequested()) return await finishCancelled();
         await appendAgentRunEvent({
           workspaceId: input.workspaceId,
           runId: input.runId,
           eventType: "tool.started",
           payload: { toolName: call.name },
+          leaseToken,
         });
 
-        const result = await executeAgentTool(call, {
+        const result = await executeToolCheckpointed({
           runId: input.runId,
           workspaceId: input.workspaceId,
           userId: input.userId,
           role: input.role,
+          leaseToken,
+          call,
         });
 
         await appendAgentRunEvent({
@@ -239,6 +437,7 @@ export async function processGatewayRun(input: {
             ok: result.ok,
             ...result.metadata,
           },
+          leaseToken,
         });
         messages.push({
           role: "tool",
@@ -252,17 +451,22 @@ export async function processGatewayRun(input: {
       const budgetExhausted = toolCallsExecuted >= AGENT_TOOL_LIMITS.maxCallsPerTurn
         || toolRounds >= AGENT_TOOL_LIMITS.maxToolRounds
         || calls.length < generated.toolCalls.length;
-      generated = await generateChatCompletion({
+      modelRound += 1;
+      await renewLease();
+      generated = await generateCheckpointed({
+        runId: input.runId,
+        workspaceId: input.workspaceId,
         selection,
         messages,
-        ...(budgetExhausted ? {} : {
-          tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
-        }),
+        round: modelRound,
+        includeTools: !budgetExhausted,
       });
+      await renewLease();
       if (await cancellationRequested()) return await finishCancelled();
       if (budgetExhausted) break;
     }
 
+    await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
     if (!generated.text.trim()) {
       throw new ModelGatewayError(
@@ -276,11 +480,14 @@ export async function processGatewayRun(input: {
       const [current] = await tx.select({
         status: workspaceAgentRuns.status,
         cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+        leaseToken: workspaceAgentRuns.leaseToken,
+        leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
       }).from(workspaceAgentRuns).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      )).limit(1);
+      )).for("update").limit(1);
 
+      if (current?.leaseToken !== leaseToken || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) throw new Error("agent_lease_lost");
       if (!current || current.status !== "running" || current.cancelRequestedAt) {
         if (current?.status === "running") {
           await tx.update(workspaceAgentRuns).set({
@@ -288,11 +495,13 @@ export async function processGatewayRun(input: {
             finishedAt: new Date(),
             updatedAt: new Date(),
             leaseOwner: null,
+            leaseToken: null,
             leaseExpiresAt: null,
           }).where(and(
             eq(workspaceAgentRuns.id, input.runId),
             eq(workspaceAgentRuns.workspaceId, input.workspaceId),
             eq(workspaceAgentRuns.status, "running"),
+            eq(workspaceAgentRuns.leaseToken, leaseToken),
           ));
           const [lastEvent] = await tx.select({
             sequence: workspaceAgentRunEvents.sequence,
@@ -347,11 +556,13 @@ export async function processGatewayRun(input: {
         finishedAt: new Date(),
         updatedAt: new Date(),
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
+        eq(workspaceAgentRuns.leaseToken, leaseToken),
         isNull(workspaceAgentRuns.cancelRequestedAt),
       )).returning({ id: workspaceAgentRuns.id });
       if (!finished) throw new Error("The agent run changed state before completion.");
@@ -408,11 +619,14 @@ export async function processGatewayRun(input: {
       const [current] = await tx.select({
         status: workspaceAgentRuns.status,
         cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+        leaseToken: workspaceAgentRuns.leaseToken,
+        leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
       }).from(workspaceAgentRuns).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      )).limit(1);
+      )).for("update").limit(1);
 
+      if (!current || current.leaseToken !== leaseToken || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) return "superseded" as const;
       let nextStatus: "failed" | "cancelled" | "succeeded" = "failed";
       if (!current || current.status === "cancelled") {
         nextStatus = "cancelled";
@@ -425,11 +639,13 @@ export async function processGatewayRun(input: {
           finishedAt: new Date(),
           updatedAt: new Date(),
           leaseOwner: null,
+          leaseToken: null,
           leaseExpiresAt: null,
         }).where(and(
           eq(workspaceAgentRuns.id, input.runId),
           eq(workspaceAgentRuns.workspaceId, input.workspaceId),
           eq(workspaceAgentRuns.status, "running"),
+          eq(workspaceAgentRuns.leaseToken, leaseToken),
         ));
       } else if (current.status === "running" || current.status === "queued") {
         await tx.update(workspaceAgentRuns).set({
@@ -439,11 +655,13 @@ export async function processGatewayRun(input: {
           finishedAt: new Date(),
           updatedAt: new Date(),
           leaseOwner: null,
+          leaseToken: null,
           leaseExpiresAt: null,
         }).where(and(
           eq(workspaceAgentRuns.id, input.runId),
           eq(workspaceAgentRuns.workspaceId, input.workspaceId),
           eq(workspaceAgentRuns.status, current.status),
+          eq(workspaceAgentRuns.leaseToken, leaseToken),
         ));
       }
 
@@ -476,6 +694,7 @@ export async function processGatewayRun(input: {
       return nextStatus;
     });
 
+    if (terminalStatus === "superseded") return { processed: false, status: "running" as const, result: null };
     if (terminalStatus === "cancelled") return { processed: true, status: "cancelled" as const, result: null };
     if (terminalStatus === "succeeded") return { processed: false, status: "succeeded" as const, result: message };
     return { processed: true, status: "failed" as const, result: message };

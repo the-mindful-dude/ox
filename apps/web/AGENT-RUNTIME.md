@@ -21,7 +21,7 @@ The server supplies three function tools to compatible chat-completion models:
 
 The executor checks the workspace role and tool allowlist independently of the model. Owners, admins and editors may create briefs/drafts; reviewer/member roles are read-only. Arguments are JSON-parsed, strict-key checked and bounded. No client- or model-supplied workspace ID is accepted. Evidence IDs are revalidated against the current workspace inside the write transaction.
 
-Workspace writes are atomic with their audit event. Each write takes the run-scoped PostgreSQL advisory lock and records a `tool.effect_committed` event containing the model tool-call ID and bounded result envelope. A repeated tool-call ID in the same run replays the stored result instead of creating a second brief or draft. This protects retries that replay the same tool-call ID. It is not a complete exactly-once guarantee if a workflow restarts before the model response is durably checkpointed and the provider generates a new tool-call ID on re-inference. Per-model-round and per-tool durable checkpoints are still required to close that gap. It also does not make model inference idempotent or prevent duplicate provider charges.
+Workspace writes are atomic with their audit event. Each write takes the run-scoped PostgreSQL advisory lock and records a `tool.effect_committed` event containing the model tool-call ID and bounded result envelope. A repeated tool-call ID in the same run replays the stored result instead of creating a second brief or draft. This protects retries that replay the same tool-call ID. It is not a complete exactly-once guarantee if a workflow restarts before the model response is durably checkpointed and the provider generates a new tool-call ID on re-inference. It also does not make model inference idempotent or prevent duplicate provider charges.
 
 Tool calls are limited to five calls and three model/tool rounds per run. Result text is capped. Tool audit events record tool name, outcome and bounded entity/evidence identifiers rather than arbitrary model arguments or retained source text.
 
@@ -35,11 +35,11 @@ This is a defense-in-depth boundary, not a guarantee that prompt injection is im
 
 Cancellation is persisted in OX. A queued run can be cancelled immediately. A running model request is not forcibly terminated at the upstream gateway; its result is discarded when the workflow observes the cancellation request. Cancellation therefore may take until the in-flight model request returns or times out.
 
-Model calls are not automatically retried in this phase because repeating a request may incur duplicate cost and tool calls may be repeated. The workflow records a terminal failure for unexpected execution errors. Follow-up work includes per-tool durable checkpoints, outbox reconciliation, lease expiry recovery and a carefully bounded retry policy.
+Model calls are not automatically retried in this phase because repeating a request may incur duplicate cost and tool calls may be repeated. The workflow records a terminal failure for unexpected execution errors. Gateway execution now reads/writes immutable checkpoints for each model round and tool result. A checkpoint replay requires the same workspace/run/key, checkpoint type and canonical input hash; a mismatch fails closed. The tool-result checkpoint is written after tool execution. For write tools, the existing transaction-backed tool-effect receipt closes the crash gap between the side effect and checkpoint write when the same model tool-call ID is replayed. Read-only tools may be re-executed if a process stops between tool completion and checkpoint persistence.
 
 ## Required migration and deployment configuration
 
-Apply migrations 0006–0013 before using research and durable agent execution. No migration is applied automatically by the application request path.
+Apply migrations 0006–0015 before using research and durable agent execution. No migration is applied automatically by the application request path.
 
 The Workflow SDK must be enabled in the deployed Vercel project. Live workflow execution, gateway tool-call compatibility and cancellation timing still require verification in a deployed environment. The current branch's production deployment has been blocked by the Vercel deployment quota, so CI compilation is not evidence of live runtime operation.
 
@@ -54,3 +54,18 @@ Every new tool must have:
 6. Human approval before publishing, credential changes or other irreversible external actions.
 
 Never expose arbitrary SQL, filesystem access, arbitrary URL fetching, raw credentials or unrestricted account-management operations to tenant-facing conversations.
+
+
+## Checkpoint persistence foundation (migration 0014)
+
+Migration 0014 introduces an immutable, workspace- and run-scoped checkpoint table. The storage adapter validates checkpoint keys, checkpoint types, SHA-256 input fingerprints, object payloads and a 48 KiB serialized payload ceiling. A unique constraint on (run_id, checkpoint_key) makes writes replay-safe; a repeated key with a different type or input hash is rejected rather than overwritten.
+
+Checkpoint payloads must contain only the minimum state required to resume a model round or tool result. Do not store provider credentials, access tokens, raw source documents or unrestricted conversation history. Model outputs and tool arguments may contain user content and must be treated as sensitive application data.
+
+The gateway execution loop now checkpoints model rounds (`model_round:0` onward) and tool results (stable hashed tool-call keys). Model-round fingerprints cover the selected gateway/provider/model, the complete ordered message context and the supplied tool definitions. Stored model responses include bounded text, request metadata and tool calls; tool-result checkpoints preserve the result envelope needed to reconstruct the next model context. Inputs are fingerprinted rather than copied into checkpoint rows.
+
+This integration makes completed rounds and tool results replayable if the gateway execution function is re-entered with the same run inputs. Migration 0015 adds a per-claim fencing token to agent runs. Gateway and demo workers may claim queued runs or running runs whose lease has expired, subject to the bounded attempt count. Every model/tool boundary renews the lease only while the existing lease is still unexpired; an expired worker cannot revive its token. Tool write transactions lock and verify the run row before committing; event appends and final success/failure/cancellation transitions require the current, unexpired fencing token. A stale worker therefore cannot commit a workspace write or terminal run state after another worker has reclaimed the run.
+
+Content-draft creation and research-brief creation both verify the active lease while holding the run row lock in the same transaction as the workspace write and its effect receipt. The PostgreSQL integration suite exercises stale-worker rejection, duplicate tool-call replay, single-winner run/outbox claims and immutable checkpoint conflicts. A scheduled outbox dispatcher reconciles pending run requests, re-enqueues eligible workflows, and marks runs failed after their bounded attempts are exhausted. Its outbox claim uses a compare-and-set token so overlapping scheduler invocations do not both own the same dispatch record. Workflow re-entry also completes pending cancellation atomically: it records the terminal cancellation event and closes the outbox item rather than leaving a cancelled run pending. Vercel Hobby cron cadence is once daily, so the committed fallback schedule is 04:00 UTC; this is disaster-recovery reconciliation, not a low-latency queue. A higher-frequency scheduler is required for prompt recovery on plans/platforms that support it.
+
+This is fenced at-least-once orchestration, not exactly-once model inference. A provider request that completes upstream but whose response is not checkpointed can be billed again after lease recovery. The system must not automatically retry provider errors solely because they are transient until provider idempotency and cost semantics are addressed. Fault-injection and live database tests remain release gates; no claim of production recovery should be made until those pass.

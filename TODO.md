@@ -83,7 +83,13 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Prompt-injection boundary for retrieved research material: tool-role untrusted-data envelope, explicit system instructions and no source text promoted to system messages.
 - [x] Durable Workflow SDK orchestration with persisted workflow IDs, checkpointed run execution, status/event APIs, cancellation requests and page-reload recovery.
 - [x] Tool execution audit events with tool name, outcome and evidence IDs; per-turn tool-call, round and result-size limits.
-- [ ] Add per-tool durable checkpoints, safe retry/backoff policy, lease recovery and outbox reconciliation; do not automatically retry model calls until duplicate billing/side-effect behavior is addressed.
+- [x] Add an immutable, run-scoped checkpoint persistence primitive with workspace scoping, input fingerprints, replay conflict detection and bounded payloads (migration 0014).
+- [x] Integrate immutable model-round and tool-result checkpoints into gateway execution with canonical input fingerprints and fail-closed replay conflicts.
+- [x] Add per-claim lease fencing, expired-lease reclamation, stale-worker write rejection and terminal-state fencing.
+- [x] Add transactional outbox reconciliation with compare-and-set claims, bounded attempts and pending-cancellation completion.
+- [x] Add PostgreSQL integration tests for concurrent run/outbox claims, stale worker writes, tool-effect replay and immutable checkpoint conflicts.
+- [ ] Run the recovery suite against the connected Neon environment and complete live worker-kill/restart drills before production enablement.
+- [ ] Add classified retry/backoff for transient non-model operations; keep automatic model inference retries disabled until duplicate billing and provider idempotency semantics are addressed.
 - [ ] Add model token/cost budgets, rate limits and distributed tracing.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
@@ -150,7 +156,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
 - [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
 - [x] Replace inline demo/gateway execution with Workflow SDK orchestration and a persisted workflow run ID; keep the transactional outbox record for recovery/audit.
-- [ ] Add a separately scheduled outbox dispatcher, atomic outbox claiming, lease expiry recovery, retry/backoff and per-tool checkpoints.
+- [x] Add a separately scheduled outbox dispatcher, atomic outbox claiming, lease expiry recovery and per-tool checkpoints.
+- [ ] Upgrade the recovery scheduler to a higher-frequency service when the deployment platform/plan supports it; current Vercel Hobby fallback runs daily.
 - [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
 - [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
 - [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.

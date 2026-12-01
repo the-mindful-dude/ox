@@ -1,5 +1,6 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import {
   workspaceAgentMessages,
   workspaceAgentOutbox,
@@ -93,21 +94,30 @@ export async function processDemoRun(input: {
 }) {
   const db = getDb();
 
+  const leaseToken = crypto.randomUUID();
   const [claimed] = await db
     .update(workspaceAgentRuns)
     .set({
       status: "running",
       attemptCount: sql`${workspaceAgentRuns.attemptCount} + 1`,
-      startedAt: new Date(),
+      startedAt: sql`coalesce(${workspaceAgentRuns.startedAt}, now())`,
       updatedAt: new Date(),
       leaseOwner: "inline-demo-provider",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
+      leaseToken,
+      leaseExpiresAt: new Date(Date.now() + AGENT_RUN_LEASE_DURATION_MS),
     })
     .where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      eq(workspaceAgentRuns.status, "queued"),
+      lt(workspaceAgentRuns.attemptCount, workspaceAgentRuns.maxAttempts),
       isNull(workspaceAgentRuns.cancelRequestedAt),
+      or(
+        eq(workspaceAgentRuns.status, "queued"),
+        and(eq(workspaceAgentRuns.status, "running"), or(
+          isNull(workspaceAgentRuns.leaseExpiresAt),
+          lte(workspaceAgentRuns.leaseExpiresAt, new Date()),
+        )),
+      ),
     ))
     .returning({
       id: workspaceAgentRuns.id,
@@ -139,28 +149,32 @@ export async function processDemoRun(input: {
     ...(input.draftCount !== undefined ? { draftCount: input.draftCount } : {}),
   });
 
-  try {
-    return await db.transaction(async (tx) => {
+  return await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [currentRun] = await tx.select({
       status: workspaceAgentRuns.status,
       cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      leaseToken: workspaceAgentRuns.leaseToken,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     }).from(workspaceAgentRuns).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-    )).limit(1);
+    )).for("update").limit(1);
 
+    if (currentRun?.leaseToken !== leaseToken || !currentRun.leaseExpiresAt || currentRun.leaseExpiresAt <= new Date()) return { processed: false, status: "running" as const, result: null };
     if (currentRun?.cancelRequestedAt || currentRun?.status === "cancelled") {
       await tx.update(workspaceAgentRuns).set({
         status: "cancelled",
         finishedAt: new Date(),
         updatedAt: new Date(),
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
+        eq(workspaceAgentRuns.leaseToken, leaseToken),
       ));
       const [lastEvent] = await tx.select({
         sequence: workspaceAgentRunEvents.sequence,
@@ -211,11 +225,13 @@ export async function processDemoRun(input: {
       finishedAt: new Date(),
       updatedAt: new Date(),
       leaseOwner: null,
+      leaseToken: null,
       leaseExpiresAt: null,
     }).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
       eq(workspaceAgentRuns.status, "running"),
+      eq(workspaceAgentRuns.leaseToken, leaseToken),
       isNull(workspaceAgentRuns.cancelRequestedAt),
     )).returning({ id: workspaceAgentRuns.id });
     if (!finished) throw new Error("The agent run changed state before completion.");
@@ -237,24 +253,6 @@ export async function processDemoRun(input: {
         isNull(workspaceAgentOutbox.completedAt),
       ));
 
-      return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
-    });
-  } catch (error) {
-    // Release the claim if persistence fails so a later worker can safely retry.
-    await db
-      .update(workspaceAgentRuns)
-      .set({
-        status: "queued",
-        leaseOwner: null,
-        leaseExpiresAt: null,
-        startedAt: null,
-        updatedAt: new Date(),
-      })
-      .where(and(
-        eq(workspaceAgentRuns.id, input.runId),
-        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-        eq(workspaceAgentRuns.status, "running"),
-      ));
-    throw error;
-  }
+  return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
+  });
 }

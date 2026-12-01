@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { getDb } from "@/lib/db";
 import {
@@ -30,22 +30,56 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
   )).limit(1);
 
   if (!run) throw new FatalError("agent_run_not_found");
-  if (run.status === "cancelled" || run.cancelRequestedAt) {
-    await getDb().update(workspaceAgentRuns).set({
-      status: "cancelled",
-      finishedAt: new Date(),
-      leaseOwner: null,
-      leaseExpiresAt: null,
-      updatedAt: new Date(),
-    }).where(and(
-      eq(workspaceAgentRuns.id, input.runId),
-      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      inArray(workspaceAgentRuns.status, ["queued", "running"]),
-    ));
+  if (run.status === "cancelled") return { status: "cancelled" as const };
+  if (run.cancelRequestedAt) {
+    await getDb().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [current] = await tx.select({
+        status: workspaceAgentRuns.status,
+        cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      )).for("update").limit(1);
+      if (!current || !current.cancelRequestedAt || !["queued", "running"].includes(current.status)) return;
+
+      const now = new Date();
+      await tx.update(workspaceAgentRuns).set({
+        status: "cancelled",
+        finishedAt: now,
+        leaseOwner: null,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        updatedAt: now,
+      }).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+        inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      ));
+
+      const [last] = await tx.select({
+        sequence: workspaceAgentRunEvents.sequence,
+      }).from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.runId, input.runId),
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
+      await tx.insert(workspaceAgentRunEvents).values({
+        workspaceId: input.workspaceId,
+        runId: input.runId,
+        sequence: (last?.sequence ?? 0) + 1,
+        eventType: "run.cancelled",
+        payload: {},
+      }).onConflictDoNothing();
+      await tx.update(workspaceAgentOutbox).set({ completedAt: now, lastError: "cancelled" }).where(and(
+        eq(workspaceAgentOutbox.runId, input.runId),
+        eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+    });
     return { status: "cancelled" as const };
   }
-  if (run.status !== "queued") {
-    throw new FatalError("agent_run_not_queued");
+  if (run.status !== "queued" && run.status !== "running") {
+    throw new FatalError("agent_run_not_active");
   }
 
   const selection = run.inputSnapshot.modelSelection;
@@ -86,6 +120,10 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
     )).limit(1);
     if (!current || current.status === "cancelled" || current.status === "succeeded" || current.status === "failed") return;
+    // A running execution is owned by a fenced lease. Leave it recoverable if a
+    // workflow step fails unexpectedly; the scheduled dispatcher reclaims it
+    // only after the lease expires.
+    if (current.status === "running") return;
 
     const cancelled = Boolean(current.cancelRequestedAt);
     const errorCode = /^[a-z0-9_]+$/.test(input.errorCode) ? input.errorCode : "agent_workflow_failed";
@@ -94,6 +132,7 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
       ...(cancelled ? {} : { errorCode }),
       finishedAt: new Date(),
       leaseOwner: null,
+      leaseToken: null,
       leaseExpiresAt: null,
       updatedAt: new Date(),
     }).where(and(

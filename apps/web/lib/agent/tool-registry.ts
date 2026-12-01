@@ -9,6 +9,7 @@ import {
   researchItems,
   researchSources,
   workspaceAgentRunEvents,
+  workspaceAgentRuns,
 } from "../db/schema";
 
 export type AgentToolRole = "owner" | "admin" | "editor" | "reviewer" | "member" | "viewer";
@@ -18,6 +19,7 @@ export type AgentToolContext = {
   workspaceId: number;
   userId: string;
   role: string;
+  leaseToken: string;
 };
 
 export type AgentToolCall = {
@@ -157,6 +159,19 @@ async function searchSavedEvidence(context: AgentToolContext, args: Record<strin
     throw new ToolArgumentError("The research search query must contain 2–200 characters.");
   }
   const pattern = `%${escapeLike(query)}%`;
+  const [activeRun] = await getDb().select({
+    status: workspaceAgentRuns.status,
+    leaseToken: workspaceAgentRuns.leaseToken,
+    leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+    cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+  }).from(workspaceAgentRuns).where(and(
+    eq(workspaceAgentRuns.id, context.runId),
+    eq(workspaceAgentRuns.workspaceId, context.workspaceId),
+  )).limit(1);
+  if (!activeRun || activeRun.status !== "running" || activeRun.leaseToken !== context.leaseToken
+    || !activeRun.leaseExpiresAt || activeRun.leaseExpiresAt <= new Date() || activeRun.cancelRequestedAt) {
+    throw new Error("agent_lease_lost");
+  }
   const rows = await getDb().select({
     id: researchItems.id,
     title: researchItems.title,
@@ -217,6 +232,19 @@ async function createResearchBrief(
 
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${context.runId}::bigint)`);
+    const [activeRun] = await tx.select({
+      status: workspaceAgentRuns.status,
+      leaseToken: workspaceAgentRuns.leaseToken,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, context.runId),
+      eq(workspaceAgentRuns.workspaceId, context.workspaceId),
+    )).for("update").limit(1);
+    if (!activeRun || activeRun.status !== "running" || activeRun.leaseToken !== context.leaseToken
+      || !activeRun.leaseExpiresAt || activeRun.leaseExpiresAt <= new Date() || activeRun.cancelRequestedAt) {
+      throw new Error("agent_lease_lost");
+    }
     const [prior] = await tx.select({ payload: workspaceAgentRunEvents.payload })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, context.workspaceId),
@@ -315,6 +343,19 @@ async function createContentDraft(
 
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${context.runId}::bigint)`);
+    const [activeRun] = await tx.select({
+      status: workspaceAgentRuns.status,
+      leaseToken: workspaceAgentRuns.leaseToken,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, context.runId),
+      eq(workspaceAgentRuns.workspaceId, context.workspaceId),
+    )).for("update").limit(1);
+    if (!activeRun || activeRun.status !== "running" || activeRun.leaseToken !== context.leaseToken
+      || !activeRun.leaseExpiresAt || activeRun.leaseExpiresAt <= new Date() || activeRun.cancelRequestedAt) {
+      throw new Error("agent_lease_lost");
+    }
     const [prior] = await tx.select({ payload: workspaceAgentRunEvents.payload })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, context.workspaceId),
@@ -425,7 +466,7 @@ export async function executeAgentTool(
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(call.id)) {
     return { ok: false, content: "Invalid tool call identifier.", metadata: { code: "invalid_tool_call_id" } };
   }
-  if (!Number.isSafeInteger(context.runId) || context.runId <= 0) {
+  if (!Number.isSafeInteger(context.runId) || context.runId <= 0 || !/^[0-9a-f-]{36}$/i.test(context.leaseToken)) {
     return { ok: false, content: "Invalid agent run context.", metadata: { code: "invalid_run_context" } };
   }
   if (!READ_ROLES.has(context.role as AgentToolRole)) {
@@ -465,6 +506,7 @@ export async function executeAgentTool(
         metadata: { code: "invalid_tool_arguments" },
       };
     }
+    if (error instanceof Error && error.message === "agent_lease_lost") throw error;
     return {
       ok: false,
       content: "The requested OX action could not be completed. No success should be assumed.",

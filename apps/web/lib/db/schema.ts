@@ -227,6 +227,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   attemptCount: integer("attempt_count").notNull().default(0),
   maxAttempts: integer("max_attempts").notNull().default(3),
   leaseOwner: text("lease_owner"),
+  leaseToken: text("lease_token"),
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
   workflowRunId: text("workflow_run_id"),
@@ -252,6 +253,20 @@ export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
 }, (table) => [
   uniqueIndex("workspace_agent_run_events_sequence_unique").on(table.runId, table.sequence),
   index("workspace_agent_run_events_timeline_idx").on(table.workspaceId, table.runId, table.sequence),
+]);
+
+export const workspaceAgentCheckpoints = pgTable("workspace_agent_checkpoints", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  checkpointKey: text("checkpoint_key").notNull(),
+  checkpointType: text("checkpoint_type", { enum: ["model_round", "tool_result"] }).notNull(),
+  requestHash: text("request_hash").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_agent_checkpoints_run_key_unique").on(table.runId, table.checkpointKey),
+  index("workspace_agent_checkpoints_workspace_run_idx").on(table.workspaceId, table.runId, table.id),
 ]);
 
 export const workspaceAgentPreferences = pgTable("workspace_agent_preferences", {

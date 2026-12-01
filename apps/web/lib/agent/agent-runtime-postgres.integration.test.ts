@@ -1,0 +1,225 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+import { executeAgentTool } from "./tool-registry";
+import { writeAgentCheckpoint } from "./agent-checkpoints";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+
+type Fixture = {
+  userId: string;
+  workspaceId: number;
+  conversationId: number;
+  runId: number;
+  leaseToken: string;
+};
+
+async function createFixture(status: "queued" | "running" = "running"): Promise<Fixture> {
+  const userId = `agent_it_${randomUUID().replaceAll("-", "")}`;
+  const slug = `agent-it-${randomUUID()}`;
+  const leaseToken = randomUUID();
+  const user = await pool.query(
+    'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3) RETURNING id',
+    [userId, "Agent Integration Test", `${userId}@example.test`],
+  );
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    ["Agent Integration Test", slug, user.rows[0].id],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  const conversation = await pool.query(
+    "INSERT INTO workspace_agent_conversations (workspace_id, created_by) VALUES ($1, $2) RETURNING id",
+    [workspaceId, userId],
+  );
+  const conversationId = Number(conversation.rows[0].id);
+  const run = await pool.query(
+    `INSERT INTO workspace_agent_runs
+      (workspace_id, conversation_id, requested_by, idempotency_key, status,
+       attempt_count, max_attempts, lease_owner, lease_token, lease_expires_at)
+     VALUES ($1, $2, $3, $4, $5, 1, 3, 'integration-test', $6,
+       CASE WHEN $5 = 'running' THEN now() + interval '10 minutes' ELSE NULL END)
+     RETURNING id`,
+    [workspaceId, conversationId, userId, randomUUID(), status, leaseToken],
+  );
+  return { userId, workspaceId, conversationId, runId: Number(run.rows[0].id), leaseToken };
+}
+
+async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+function draftCall(id = "draft-call-001") {
+  return {
+    id,
+    name: "content_create_draft",
+    arguments: JSON.stringify({ platform: "x", body: "A concurrency-safe integration test draft." }),
+  };
+}
+
+function context(fixture: Fixture, leaseToken = fixture.leaseToken) {
+  return {
+    runId: fixture.runId,
+    workspaceId: fixture.workspaceId,
+    userId: fixture.userId,
+    role: "owner" as const,
+    leaseToken,
+  };
+}
+
+integration("agent runtime PostgreSQL integration and fault-injection", () => {
+  const fixtures: Fixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("admits exactly one concurrent worker for a queued run", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const claim = (token: string) => pool.query(
+      `UPDATE workspace_agent_runs
+       SET status = 'running', attempt_count = attempt_count + 1,
+           lease_owner = 'integration-test', lease_token = $2,
+           lease_expires_at = now() + interval '10 minutes'
+       WHERE id = $1 AND status = 'queued' AND attempt_count < max_attempts
+         AND cancel_requested_at IS NULL
+       RETURNING id`,
+      [fixture.runId, token],
+    );
+
+    const [first, second] = await Promise.all([claim(randomUUID()), claim(randomUUID())]);
+    expect(first.rowCount! + second.rowCount!).toBe(1);
+    const current = await pool.query(
+      "SELECT status, attempt_count, lease_token FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(current.rows[0].status).toBe("running");
+    expect(current.rows[0].attempt_count).toBe(2);
+  });
+
+  it("reclaims an expired worker lease exactly once under concurrent recovery", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    await pool.query(
+      "UPDATE workspace_agent_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1",
+      [fixture.runId],
+    );
+    const reclaim = (token: string) => pool.query(
+      `UPDATE workspace_agent_runs
+       SET attempt_count = attempt_count + 1, lease_owner = 'recovery-test',
+           lease_token = $2, lease_expires_at = now() + interval '10 minutes'
+       WHERE id = $1 AND status = 'running' AND attempt_count < max_attempts
+         AND lease_expires_at <= now() AND cancel_requested_at IS NULL
+       RETURNING id`,
+      [fixture.runId, token],
+    );
+
+    const [first, second] = await Promise.all([reclaim(randomUUID()), reclaim(randomUUID())]);
+    expect(first.rowCount! + second.rowCount!).toBe(1);
+    const current = await pool.query(
+      "SELECT attempt_count, lease_token FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(current.rows[0].attempt_count).toBe(2);
+    expect(current.rows[0].lease_token).not.toBe(fixture.leaseToken);
+  });
+
+  it("allows only one dispatcher to acquire an outbox claim", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const outbox = await pool.query(
+      "INSERT INTO workspace_agent_outbox (workspace_id, run_id) VALUES ($1, $2) RETURNING id",
+      [fixture.workspaceId, fixture.runId],
+    );
+    const outboxId = Number(outbox.rows[0].id);
+    const claim = (token: string) => pool.query(
+      `UPDATE workspace_agent_outbox
+       SET claimed_at = now(), claim_token = $2, attempt_count = attempt_count + 1
+       WHERE id = $1 AND completed_at IS NULL AND claimed_at IS NULL
+       RETURNING id`,
+      [outboxId, token],
+    );
+
+    const [first, second] = await Promise.all([claim(randomUUID()), claim(randomUUID())]);
+    expect(first.rowCount! + second.rowCount!).toBe(1);
+  });
+
+  it("rejects a stale worker's content write after lease takeover", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const replacementToken = randomUUID();
+    await pool.query(
+      "UPDATE workspace_agent_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1",
+      [fixture.runId],
+    );
+    const reclaimed = await pool.query(
+      `UPDATE workspace_agent_runs
+       SET attempt_count = attempt_count + 1, lease_token = $2,
+           lease_expires_at = now() + interval '10 minutes'
+       WHERE id = $1 AND status = 'running' AND lease_expires_at <= now()
+       RETURNING id`,
+      [fixture.runId, replacementToken],
+    );
+    expect(reclaimed.rowCount).toBe(1);
+
+    await expect(executeAgentTool(draftCall(), context(fixture))).rejects.toThrow("agent_lease_lost");
+    const drafts = await pool.query("SELECT id FROM content_drafts WHERE workspace_id = $1", [fixture.workspaceId]);
+    expect(drafts.rowCount).toBe(0);
+  });
+
+  it("commits one content draft and replays its original effect for duplicate tool-call IDs", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+
+    const [first, replay] = await Promise.all([
+      executeAgentTool(draftCall(), context(fixture)),
+      executeAgentTool(draftCall(), context(fixture)),
+    ]);
+    expect(first.ok).toBe(true);
+    expect(replay.ok).toBe(true);
+    expect(replay.metadata.draftId).toBe(first.metadata.draftId);
+
+    const drafts = await pool.query("SELECT id FROM content_drafts WHERE workspace_id = $1", [fixture.workspaceId]);
+    const receipts = await pool.query(
+      `SELECT id FROM workspace_agent_run_events
+       WHERE run_id = $1 AND event_type = 'tool.effect_committed'`,
+      [fixture.runId],
+    );
+    expect(drafts.rowCount).toBe(1);
+    expect(receipts.rowCount).toBe(1);
+  });
+
+  it("persists immutable checkpoints and rejects a conflicting replay", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const requestHash = "a".repeat(64);
+    const input = {
+      workspaceId: fixture.workspaceId,
+      runId: fixture.runId,
+      checkpointKey: "tool_result:integration",
+      checkpointType: "tool_result" as const,
+      requestHash,
+      payload: { ok: true, content: "persisted result", metadata: {} },
+    };
+
+    const first = await writeAgentCheckpoint(input);
+    const replay = await writeAgentCheckpoint({ ...input, payload: { ok: true, content: "ignored replay payload" } });
+    expect(replay.payload).toEqual(first.payload);
+    await expect(writeAgentCheckpoint({ ...input, requestHash: "b".repeat(64) }))
+      .rejects.toThrow("checkpoint_idempotency_conflict");
+  });
+});
