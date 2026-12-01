@@ -670,7 +670,7 @@ function ContextRow({ label, value }: { label: string; value: string }) {
 }
 
 type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
-type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; summary: string; author: string | null; publishedAt: string | null; fetchedAt: string };
+type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; canonicalUrl: string | null; summary: string; description: string; contentHash: string | null; extractionStatus: "feed_excerpt" | "extracted" | "failed"; extractionError: string | null; author: string | null; publishedAt: string | null; fetchedAt: string };
 type ResearchBrief = {
   id: number; title: string; researchQuestion: string; summary: string;
   status: "draft" | "ready" | "archived"; updatedAt: string;
@@ -763,7 +763,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       setItems(researchPayload.items);
       setBriefs(briefPayload.briefs);
     }).catch(() => {
-      if (active) setError("Research data is unavailable. Confirm migrations 0006 and 0007 have been applied, then retry.");
+      if (active) setError("Research data is unavailable. Confirm migrations 0006 through 0009 have been applied, then retry.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
@@ -780,7 +780,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       });
       const payload = await response.json() as { itemsFound?: number; error?: string; code?: string };
       if (!response.ok) throw new Error(payload.code || payload.error || "RSS ingestion failed.");
-      setNotice("Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
+      const source = feedSources.find((item) => item.id === sourceId);\n      setNotice(source?.sourceType === "website" ? "Article extracted and saved." : "Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
       await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "RSS ingestion failed.");
@@ -887,24 +887,28 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     }
   }
 
-  const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
+  const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);\n  const websiteSources = feedSources.filter((source) => source.sourceType === "website" && source.sourceUrl && source.isEnabled);
   return <div className="page-stack">
-    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries, preserve their provenance, and organize selected evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
+    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect RSS entries and extract readable text from individual public web articles, preserve provenance, and organize evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
     <div className="research-stat-grid">
-      <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />
+      <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />\n      <MetricCard label="Web pages" value={String(websiteSources.length)} note="On-demand article sources" icon={Globe2} />
       <MetricCard label="Collected entries" value={String(items.length)} note="Latest 100 workspace items" icon={Activity} tone="accent" />
       <MetricCard label="Saved briefs" value={String(briefs.length)} note="Workspace research records" icon={FileText} />
     </div>
     {notice && <div className="auth-success" role="status">{notice}</div>}
     {error && <div className="auth-error" role="alert">{error}</div>}
     <Card>
-      <CardHeader><div className="section-kicker">RSS INGESTION</div><CardTitle>Workspace feeds</CardTitle><CardDescription>Fetch a feed on demand. Repeated entries are deduplicated by source and feed identifier.</CardDescription></CardHeader>
+      <CardHeader><div className="section-kicker">SOURCE INGESTION</div><CardTitle>Workspace sources</CardTitle><CardDescription>Fetch RSS feeds or extract an individual public article on demand. Website entries are deduplicated by canonical URL within each source.</CardDescription></CardHeader>
       <CardContent className="page-stack">
         {rssSources.length === 0 ? <div className="empty-inline"><div className="empty-inline-icon"><Rss size={19} /></div><strong>No RSS feed URLs configured</strong><span>Add an HTTPS RSS or Atom feed URL in Sources to begin collecting entries.</span><Button variant="outline" onClick={() => onNavigate("sources")}>Add a feed</Button></div> :
           <div className="selected-source-list">{rssSources.map((source) => <div className="selected-source-row" key={source.id}>
             <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
             <Button size="sm" variant="outline" onClick={() => void ingest(source.id)} disabled={runningSourceId !== null}>{runningSourceId === source.id ? "Fetching…" : "Fetch feed"}</Button>
           </div>)}</div>}
+        {websiteSources.length > 0 && <div className="page-stack"><div className="section-kicker">WEBSITE ARTICLES</div><div className="selected-source-list">{websiteSources.map((source) => <div className="selected-source-row" key={source.id}>
+          <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
+          <Button size="sm" variant="outline" onClick={() => void ingest(source.id)} disabled={runningSourceId !== null}>{runningSourceId === source.id ? "Extracting…" : "Extract article"}</Button>
+        </div>)}</div></div>}
       </CardContent>
     </Card>
     <Card>
@@ -957,7 +961,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
                     {finding.citations.length === 0 && <p className="evidence-analysis-disclaimer">No verifiable source quotation was returned; this finding is treated as insufficient.</p>}
                   </div>)}
                   {analysis.modelSynthesis.limitations.length > 0 && <div className="model-synthesis-limitations"><strong>Evidence limitations</strong>{analysis.modelSynthesis.limitations.map((limitation, index) => <p key={index}>{limitation}</p>)}</div>}
-                  <p className="evidence-analysis-disclaimer">Saved {new Date(analysis.modelSynthesis.createdAt).toLocaleString()}. Model classifications are interpretations, not independent verification. Exact quotations are checked against the retained feed excerpts; original articles are not fetched.</p>
+                  <p className="evidence-analysis-disclaimer">Saved {new Date(analysis.modelSynthesis.createdAt).toLocaleString()}. Model classifications are interpretations, not independent verification. Exact quotations are checked against retained source text; website article text is extracted during ingestion and is not refetched during analysis.</p>
                 </div>}
               </div>}
               {brief.evidence.length > 0 && <div className="selected-source-list">{brief.evidence.map((evidence) => <div className="selected-source-row" key={evidence.id}><span><strong>{evidence.title}</strong><small>{evidence.sourceLabel}</small></span><a href={evidence.url} target="_blank" rel="noreferrer" className="research-source-link">Source <ArrowUpRight size={12} /></a></div>)}</div>}
@@ -967,14 +971,14 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       </CardContent>
     </Card>
     <Card>
-      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Select up to 30 entries to attach to a new brief. Original links and feed metadata are retained.</CardDescription></CardHeader>
+      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Select up to 30 entries to attach to a new brief. Original URLs, canonical URLs and extraction provenance are retained.</CardDescription></CardHeader>
       <CardContent>
         {loading ? <div className="empty-inline"><span>Loading research entries…</span></div> : items.length === 0 ? <div className="empty-inline"><strong>No entries collected yet</strong><span>Fetch one of your configured RSS feeds to populate this library.</span></div> :
           <div className="draft-list">{items.map((item) => <article className="draft-row" key={item.id}>
             <div className="source-icon"><Rss size={16} /></div>
             <div className="draft-copy"><div className="draft-title-line"><strong>{item.title}</strong><Badge variant="outline">{item.sourceLabel}</Badge></div>
               {item.summary && <p>{item.summary}</p>}
-              <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
+              <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.canonicalUrl ? "Canonical URL retained" : "Original URL retained"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
               <div className="draft-actions"><a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a><Button size="sm" variant={selectedEvidence.includes(item.id) ? "secondary" : "outline"} onClick={() => toggleEvidence(item.id)}>{selectedEvidence.includes(item.id) ? <><Check size={13} /> Selected</> : <><Plus size={13} /> Add to brief</>}</Button></div>
             </div>
           </article>)}</div>}
