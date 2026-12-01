@@ -64,10 +64,15 @@ function escapeLike(value: string) {
 }
 
 async function searchSavedEvidence(context: AgentToolContext, args: Record<string, unknown>) {
+  if (Object.keys(args).some((key) => key !== "query" && key !== "limit")) {
+    throw new Error("The research search tool received unsupported arguments.");
+  }
   const query = typeof args.query === "string" ? args.query.trim() : "";
-  const limit = typeof args.limit === "number" && Number.isInteger(args.limit)
-    ? Math.min(4, Math.max(1, args.limit))
-    : 5;
+  if (args.limit !== undefined &&
+      (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 4)) {
+    throw new Error("The research search result limit must be an integer between 1 and 4.");
+  }
+  const limit = typeof args.limit === "number" ? args.limit : 4;
   if (query.length < 2 || query.length > 200) {
     throw new Error("The research search query must contain 2–200 characters.");
   }
