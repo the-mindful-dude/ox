@@ -159,19 +159,22 @@ export async function processDemoRun(input: {
   const message = typeof claimed.inputSnapshot.message === "string"
     ? claimed.inputSnapshot.message
     : "";
+  let demoSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    demoSpan = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      parentSpanId: rootSpan?.spanId ?? null, name: "model.demo_response", kind: "model",
+      attributes: { provider: "ox-demo" },
+    });
+  } catch { /* tracing is best-effort */ }
   const response = createDemoResponse({
     message,
     ...(input.sourceCount !== undefined ? { sourceCount: input.sourceCount } : {}),
     ...(input.draftCount !== undefined ? { draftCount: input.draftCount } : {}),
   });
-  try {
-    const span = await startAgentTraceSpan({
-      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
-      parentSpanId: rootSpan?.spanId ?? null, name: "model.demo_response", kind: "model",
-      attributes: { provider: "ox-demo" },
-    });
-    await finishAgentTraceSpan({ ...span, status: "succeeded" });
-  } catch { /* tracing is best-effort */ }
+  if (demoSpan) {
+    try { await finishAgentTraceSpan({ ...demoSpan, status: "succeeded" }); } catch { /* best-effort */ }
+  }
 
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
