@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { AgentModelSettings } from "@/components/agent/model-settings";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark,
   CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp,
@@ -859,7 +860,6 @@ function BrandProfileEditor() {
 function SettingsPage({ workspaceName, role }: { workspaceName: string; role: string }) {
   const settings = [
     { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
-    { title: "Agent preferences", description: "Set research cadence, source rules, model preferences and approval requirements.", icon: Sparkles, status: "Defaults" },
     { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
     { title: "Notifications", description: "Choose when to receive updates about research runs, approvals and publishing.", icon: Bell, status: "Defaults" },
     { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
@@ -867,6 +867,7 @@ function SettingsPage({ workspaceName, role }: { workspaceName: string; role: st
   return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
     <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>OX</AvatarFallback></Avatar><span><strong>{workspaceName}</strong><small>Personal workspace · {role}</small></span><Badge variant="outline">Workspace active</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
     <BrandProfileEditor />
+    <AgentModelSettings />
     <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
   </div>;
 }
