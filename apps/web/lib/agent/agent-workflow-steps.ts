@@ -3,7 +3,6 @@ import { FatalError } from "workflow";
 import { getDb } from "@/lib/db";
 import {
   activityEvents,
-  activityEvents,
   contentDrafts,
   researchSources,
   workspaceAgentOutbox,
