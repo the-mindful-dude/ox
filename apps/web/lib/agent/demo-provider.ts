@@ -91,6 +91,7 @@ function createDemoResponse({ message, sourceCount = 0, draftCount = 0 }: DemoCo
 export async function processDemoRun(input: {
   runId: number;
   workspaceId: number;
+  userId: string;
   sourceCount?: number;
   draftCount?: number;
 }) {

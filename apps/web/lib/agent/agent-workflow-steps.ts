@@ -106,6 +106,7 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
     return processDemoRun({
       runId: input.runId,
       workspaceId: input.workspaceId,
+      userId: input.userId,
       sourceCount: sourceSummary?.total ?? 0,
       draftCount: draftSummary?.total ?? 0,
     });
