@@ -22,8 +22,8 @@ export function isPublicInternetAddress(address: string): boolean {
     // Only globally-routable unicast space is accepted. This intentionally
     // rejects mapped, transition, documentation, local and multicast ranges.
     return value.startsWith("2") && !value.startsWith("2001:db8:") &&
-      !value.startsWith("2001:10:") && !value.startsWith("2002:") &&
-      !value.startsWith("2001:0:") && !value.startsWith("2001:10:");
+      !value.startsWith("2001:10:") && !value.startsWith("2001:20:") &&
+      !value.startsWith("2002:") && !value.startsWith("2001:0:");
   }
   return false;
 }
