@@ -15,3 +15,7 @@ All categories default to enabled. Preferences are scoped by both workspace and 
 Migration `0018_workspace_notification_preferences.sql` adds the preference table and a database-level `BEFORE INSERT` guard on `workspace_notifications`. This keeps enforcement below the application fan-out trigger, so opted-out categories do not accumulate inbox rows. The activity audit stream remains unaffected.
 
 The current inbox is in-app only. Email, push, digest scheduling, retention and cleanup are separate future work; no external notification delivery is claimed.
+
+## Retention
+
+A daily authenticated maintenance route deletes at most 500 read inbox rows older than 180 days per invocation. Unread notifications are retained. The linked `activity_events` audit records are not deleted by this job. If the batch limit is reached, the next daily invocation continues the cleanup; no exact-time execution guarantee is made on Vercel Hobby.
