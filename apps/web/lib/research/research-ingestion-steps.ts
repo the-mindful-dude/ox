@@ -214,6 +214,6 @@ export async function markResearchRunFailed(runId: number, errorCode: string) {
     eq(researchRuns.id, runId),
     // A cancellation request is authoritative and must not be overwritten by
     // a late step failure.
-    eq(researchRuns.status, "running"),
+    inArray(researchRuns.status, ["queued", "running"]),
   ));
 }
