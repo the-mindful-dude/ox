@@ -223,6 +223,30 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     await expect(writeAgentCheckpoint({ ...input, requestHash: "b".repeat(64) }))
       .rejects.toThrow("checkpoint_idempotency_conflict");
   });
+  it("serializes concurrent persistent agent API rate-limit increments", async () => {
+    const bucketHash = randomUUID().replaceAll("-", "").repeat(2);
+    try {
+      const consume = () => pool.query(
+        `INSERT INTO agent_api_rate_limits (bucket_hash, window_start, request_count)
+         VALUES ($1, date_trunc('minute', now()), 1)
+         ON CONFLICT (bucket_hash, window_start)
+         DO UPDATE SET request_count = agent_api_rate_limits.request_count + 1, updated_at = now()
+         RETURNING request_count`,
+        [bucketHash],
+      );
+      const results = await Promise.all(Array.from({ length: 32 }, consume));
+      const counts = results.map((result) => Number(result.rows[0].request_count)).sort((a, b) => a - b);
+      expect(counts).toEqual(Array.from({ length: 32 }, (_, index) => index + 1));
+      const stored = await pool.query(
+        "SELECT request_count FROM agent_api_rate_limits WHERE bucket_hash = $1 AND window_start = date_trunc('minute', now())",
+        [bucketHash],
+      );
+      expect(Number(stored.rows[0].request_count)).toBe(32);
+    } finally {
+      await pool.query("DELETE FROM agent_api_rate_limits WHERE bucket_hash = $1", [bucketHash]);
+    }
+  });
+
   it("fans out system delivery events into the workspace notification inbox", async () => {
     const fixture = await createFixture("queued");
     fixtures.push(fixture);
