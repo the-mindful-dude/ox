@@ -231,6 +231,7 @@ export function AgentModelSettings() {
         <div className="rounded-lg border border-border/70 bg-muted/20 p-3 text-sm text-muted-foreground">
           {loading ? "Loading workspace model settings…" : loadingModels ? "Loading the selected gateway's model catalog…" : selectedGateway?.description}
           <p className="mt-2">Gateway credentials are managed by the OX deployment. They are never sent to the browser or stored in workspace preferences.</p>
+          <p className="mt-2">When you use a hosted model, conversation content is sent to the selected gateway and its upstream provider for inference. Review their data handling terms before enabling a gateway for a workspace.</p>
         </div>
 
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
