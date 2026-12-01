@@ -677,6 +677,21 @@ type ResearchBrief = {
   evidence: Array<{ id: number; title: string; url: string; summary: string; sourceLabel: string; note: string }>;
 };
 
+type BriefAnalysis = {
+  analysis: {
+    methodDescription: string;
+    scoreMeaning: string;
+    sourceTextLimit: string;
+    assessmentMeaning: string;
+  };
+  evidence: Array<{
+    id: number; title: string; url: string; sourceLabel: string;
+    relevanceScore: number; matchedTerms: string[]; matchedPassages: string[];
+    assessment: "unassessed"; assessmentNote: string;
+    excerptBasis: "feed_excerpt" | "title_only";
+  }>;
+};
+
 function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
   const [feedSources, setFeedSources] = useState<ResearchFeedSource[]>([]);
   const [items, setItems] = useState<ResearchItem[]>([]);
@@ -692,6 +707,8 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
   const [selectedEvidence, setSelectedEvidence] = useState<number[]>([]);
   const [savingBrief, setSavingBrief] = useState(false);
   const [editingBrief, setEditingBrief] = useState<ResearchBrief | null>(null);
+  const [analysisByBrief, setAnalysisByBrief] = useState<Record<number, BriefAnalysis>>({});
+  const [analyzingBriefId, setAnalyzingBriefId] = useState<number | null>(null);
 
   async function refresh() {
     const [sourceResponse, researchResponse, briefResponse] = await Promise.all([
@@ -816,6 +833,21 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     }
   }
 
+  async function analyzeBrief(briefId: number) {
+    setAnalyzingBriefId(briefId);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + briefId + "/analysis", { cache: "no-store" });
+      const payload = await response.json() as BriefAnalysis & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Evidence analysis failed.");
+      setAnalysisByBrief((current) => ({ ...current, [briefId]: payload }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Evidence analysis failed.");
+    } finally {
+      setAnalyzingBriefId(null);
+    }
+  }
+
   const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
   return <div className="page-stack">
     <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries, preserve their provenance, and organize selected evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
@@ -847,6 +879,24 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
               {brief.summary && <p>{brief.summary}</p>}
               <div className="draft-meta"><span>{brief.evidence.length} evidence item(s)</span><span className="meta-dot" /><span>Updated {new Date(brief.updatedAt).toLocaleString()}</span></div>
               <Button size="sm" variant="outline" className="mt-2" onClick={() => setEditingBrief(brief)}>Edit summary and status</Button>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null}>
+                <Sparkles size={13} /> {analyzingBriefId === brief.id ? "Ranking evidence…" : "Analyze evidence"}
+              </Button>
+              {analysisByBrief[brief.id] && <div className="evidence-analysis-panel">
+                <div className="section-kicker">EVIDENCE INTELLIGENCE / {analysisByBrief[brief.id].analysis.method}</div>
+                <p>{analysisByBrief[brief.id].analysis.methodDescription}</p>
+                <div className="draft-list">{analysisByBrief[brief.id].evidence.map((item) => <div className="draft-row" key={item.id}>
+                  <div className="draft-copy">
+                    <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical match</Badge></div>
+                    <div className="draft-meta"><span>{item.sourceLabel}</span><span className="meta-dot" /><span>{item.excerptBasis === "feed_excerpt" ? "Feed excerpt" : "Title only"}</span></div>
+                    {item.matchedTerms.length > 0 && <p>Matched terms: {item.matchedTerms.join(", ")}</p>}
+                    {item.matchedPassages.map((passage, index) => <blockquote className="evidence-passage" key={index}>{passage}</blockquote>)}
+                    <div className="draft-meta"><Badge variant="warning">Unassessed</Badge><span>{item.assessmentNote}</span></div>
+                    <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={12} /></a>
+                  </div>
+                </div>)}</div>
+                <p className="evidence-analysis-disclaimer">{analysisByBrief[brief.id].analysis.scoreMeaning} {analysisByBrief[brief.id].analysis.sourceTextLimit} {analysisByBrief[brief.id].analysis.assessmentMeaning}</p>
+              </div>}
               {brief.evidence.length > 0 && <div className="selected-source-list">{brief.evidence.map((evidence) => <div className="selected-source-row" key={evidence.id}><span><strong>{evidence.title}</strong><small>{evidence.sourceLabel}</small></span><a href={evidence.url} target="_blank" rel="noreferrer" className="research-source-link">Source <ArrowUpRight size={12} /></a></div>)}</div>}
             </div>
           </article>)}</div>}
