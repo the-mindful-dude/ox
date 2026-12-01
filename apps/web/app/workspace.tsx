@@ -77,6 +77,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<AgentConversation[]>([]);
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [activeAgentRunId, setActiveAgentRunId] = useState<number | null>(null);
+  const [agentRunStatus, setAgentRunStatus] = useState<string | null>(null);
   const [sourceName, setSourceName] = useState("");
   const [sourceTypeToAdd, setSourceTypeToAdd] = useState<"rss" | "website">("website");
   const [sourceList, setSourceList] = useState<string[]>([]);
@@ -128,18 +130,66 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         throw new Error(payload.error || "The agent could not process this message.");
       }
 
-      const historyResponse = await fetch("/api/agent/conversations/" + activeConversationId + "/messages");
+      const submission = await response.json() as {
+        run?: { id: number; status: string };
+        dispatch?: string;
+      };
+      let latestRunStatus = submission.run?.status ?? "queued";
+      const runId = submission.run?.id ?? null;
+      if (runId !== null) {
+        setActiveAgentRunId(runId);
+        setAgentRunStatus(latestRunStatus);
+        for (let attempt = 0; attempt < 60 && !["succeeded", "failed", "cancelled"].includes(latestRunStatus); attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+          const statusResponse = await fetch("/api/agent/runs/" + runId, { cache: "no-store" });
+          if (!statusResponse.ok) continue;
+          const statusPayload = await statusResponse.json() as {
+            run: { status: string; resultSummary: string | null; errorCode: string | null };
+          };
+          latestRunStatus = statusPayload.run.status;
+          setAgentRunStatus(latestRunStatus);
+        }
+        if (["succeeded", "failed", "cancelled"].includes(latestRunStatus)) {
+          setActiveAgentRunId(null);
+        }
+      }
+
+      const historyResponse = await fetch("/api/agent/conversations/" + activeConversationId + "/messages", { cache: "no-store" });
       if (!historyResponse.ok) throw new Error("The message was saved, but history could not be refreshed.");
       const history = await historyResponse.json() as {
         messages: Array<{ role: string; content: string }>;
       };
-      setMessages(history.messages.map((message) => ({
+      const nextMessages = history.messages.map((message) => ({
         role: message.role === "user" ? "You" : "OX",
         text: message.content,
-      })));
+      }));
+      if (latestRunStatus === "failed") {
+        nextMessages.push({ role: "OX", text: "The agent run failed. Review the run status for its error details, then retry with a new message." });
+      } else if (latestRunStatus === "cancelled") {
+        nextMessages.push({ role: "OX", text: "The agent run was cancelled." });
+      } else if (!["succeeded", "failed", "cancelled"].includes(latestRunStatus)) {
+        nextMessages.push({ role: "OX", text: "The run is still processing. It remains saved in this conversation; you can cancel it or return later." });
+      }
+      setMessages(nextMessages);
       setConversations((current) => current.map((item) => item.id === activeConversationId
         ? { ...item, lastMessageAt: new Date().toISOString() }
         : item));
+  async function cancelAgentRun() {
+    if (activeAgentRunId === null) return;
+    try {
+      const response = await fetch("/api/agent/runs/" + activeAgentRunId + "/cancel", { method: "POST" });
+      const payload = await response.json() as { status?: string; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to cancel this run.");
+      setAgentRunStatus(payload.status ?? "cancellation_requested");
+      if (payload.status === "cancelled") setActiveAgentRunId(null);
+    } catch (error) {
+      setMessages((current) => [...current, {
+        role: "OX",
+        text: error instanceof Error ? error.message : "Unable to cancel this run.",
+      }]);
+    }
+  }
+
     } catch (error) {
       setMessages((current) => [...current, {
         role: "OX",
@@ -441,7 +491,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           <ScrollArea className="page-scroll">
             <main className="page-content">
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
-              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
@@ -557,11 +607,11 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   ))}</div>;
 }
 
-function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
+function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, runStatus, onCancelRun, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; activeRunId: number | null; runStatus: string | null; onCancelRun: () => void; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
   return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
-        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="success">Demo provider</Badge></div>
+        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant={activeRunId !== null ? "outline" : "success"}>{activeRunId !== null ? (runStatus === "cancellation_requested" ? "Stopping run" : runStatus === "running" ? "Running" : "Queued") : "Workspace model"}</Badge></div>
         <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => (
           <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}>
             <Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
@@ -572,7 +622,7 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, 
             </div>
           </div>
         ))}</div></ScrollArea>
-        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div>
+        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><div className="composer-actions">{activeRunId !== null && <Button variant="outline" size="sm" onClick={onCancelRun} disabled={runStatus === "cancellation_requested"}>Stop run <X size={13} /></Button>}<Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div></div>
       </Card>
       <div className="agent-side-stack">
         <Card className="agent-history-card">
