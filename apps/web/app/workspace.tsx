@@ -671,25 +671,41 @@ function ContextRow({ label, value }: { label: string; value: string }) {
 
 type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
 type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; summary: string; author: string | null; publishedAt: string | null; fetchedAt: string };
+type ResearchBrief = {
+  id: number; title: string; researchQuestion: string; summary: string;
+  status: "draft" | "ready" | "archived"; updatedAt: string;
+  evidence: Array<{ id: number; title: string; url: string; summary: string; sourceLabel: string; note: string }>;
+};
 
 function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
   const [feedSources, setFeedSources] = useState<ResearchFeedSource[]>([]);
   const [items, setItems] = useState<ResearchItem[]>([]);
+  const [briefs, setBriefs] = useState<ResearchBrief[]>([]);
   const [loading, setLoading] = useState(true);
   const [runningSourceId, setRunningSourceId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [briefTitle, setBriefTitle] = useState("");
+  const [researchQuestion, setResearchQuestion] = useState("");
+  const [briefSummary, setBriefSummary] = useState("");
+  const [selectedEvidence, setSelectedEvidence] = useState<number[]>([]);
+  const [savingBrief, setSavingBrief] = useState(false);
+  const [editingBrief, setEditingBrief] = useState<ResearchBrief | null>(null);
 
   async function refresh() {
-    const [sourceResponse, researchResponse] = await Promise.all([
+    const [sourceResponse, researchResponse, briefResponse] = await Promise.all([
       fetch("/api/sources", { cache: "no-store" }),
       fetch("/api/research/items", { cache: "no-store" }),
+      fetch("/api/research/briefs", { cache: "no-store" }),
     ]);
-    if (!sourceResponse.ok || !researchResponse.ok) throw new Error("Research data could not be loaded.");
+    if (!sourceResponse.ok || !researchResponse.ok || !briefResponse.ok) throw new Error("Research data could not be loaded. The database migrations may still be pending.");
     const sourcePayload = await sourceResponse.json() as { sources: ResearchFeedSource[] };
     const researchPayload = await researchResponse.json() as { items: ResearchItem[] };
+    const briefPayload = await briefResponse.json() as { briefs: ResearchBrief[] };
     setFeedSources(sourcePayload.sources);
     setItems(researchPayload.items);
+    setBriefs(briefPayload.briefs);
   }
 
   useEffect(() => {
@@ -703,12 +719,17 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
         if (!response.ok) throw new Error("research_unavailable");
         return response.json() as Promise<{ items: ResearchItem[] }>;
       }),
-    ]).then(([sourcePayload, researchPayload]) => {
+      fetch("/api/research/briefs", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("briefs_unavailable");
+        return response.json() as Promise<{ briefs: ResearchBrief[] }>;
+      }),
+    ]).then(([sourcePayload, researchPayload, briefPayload]) => {
       if (!active) return;
       setFeedSources(sourcePayload.sources);
       setItems(researchPayload.items);
+      setBriefs(briefPayload.briefs);
     }).catch(() => {
-      if (active) setError("Research data is unavailable. Check the database and try again.");
+      if (active) setError("Research data is unavailable. Confirm migrations 0006 and 0007 have been applied, then retry.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
@@ -734,19 +755,80 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     }
   }
 
+  function toggleEvidence(id: number) {
+    setSelectedEvidence((current) => current.includes(id)
+      ? current.filter((item) => item !== id)
+      : current.length < 30 ? [...current, id] : current);
+  }
+
+  async function createBrief(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingBrief(true);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: briefTitle, researchQuestion, summary: briefSummary,
+          evidenceItemIds: selectedEvidence,
+        }),
+      });
+      const payload = await response.json() as { brief?: { id: number }; error?: string };
+      if (!response.ok || !payload.brief) throw new Error(payload.error || "The research brief could not be saved.");
+      setNotice("Research brief saved with " + selectedEvidence.length + " linked evidence item(s).");
+      setBriefTitle("");
+      setResearchQuestion("");
+      setBriefSummary("");
+      setSelectedEvidence([]);
+      setCreateOpen(false);
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to save the research brief.");
+    } finally {
+      setSavingBrief(false);
+    }
+  }
+
+  async function updateBrief(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingBrief) return;
+    setSavingBrief(true);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + editingBrief.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          summary: editingBrief.summary,
+          status: editingBrief.status,
+        }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "The brief could not be updated.");
+      setEditingBrief(null);
+      setNotice("Research brief updated.");
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update the brief.");
+    } finally {
+      setSavingBrief(false);
+    }
+  }
+
   const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
   return <div className="page-stack">
-    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries with source URLs and publication metadata. Summaries and synthesis remain separate from observed source content." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
+    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries, preserve their provenance, and organize selected evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
     <div className="research-stat-grid">
       <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />
       <MetricCard label="Collected entries" value={String(items.length)} note="Latest 100 workspace items" icon={Activity} tone="accent" />
-      <MetricCard label="Available for review" value={String(items.filter((item) => item.summary).length)} note="Entries with source excerpts" icon={Bookmark} />
+      <MetricCard label="Saved briefs" value={String(briefs.length)} note="Workspace research records" icon={FileText} />
     </div>
+    {notice && <div className="auth-success" role="status">{notice}</div>}
+    {error && <div className="auth-error" role="alert">{error}</div>}
     <Card>
       <CardHeader><div className="section-kicker">RSS INGESTION</div><CardTitle>Workspace feeds</CardTitle><CardDescription>Fetch a feed on demand. Repeated entries are deduplicated by source and feed identifier.</CardDescription></CardHeader>
       <CardContent className="page-stack">
-        {notice && <div className="auth-success" role="status">{notice}</div>}
-        {error && <div className="auth-error" role="alert">{error}</div>}
         {rssSources.length === 0 ? <div className="empty-inline"><div className="empty-inline-icon"><Rss size={19} /></div><strong>No RSS feed URLs configured</strong><span>Add an HTTPS RSS or Atom feed URL in Sources to begin collecting entries.</span><Button variant="outline" onClick={() => onNavigate("sources")}>Add a feed</Button></div> :
           <div className="selected-source-list">{rssSources.map((source) => <div className="selected-source-row" key={source.id}>
             <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
@@ -755,7 +837,23 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       </CardContent>
     </Card>
     <Card>
-      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Original links and feed metadata are retained for traceability.</CardDescription></CardHeader>
+      <CardHeader className="section-card-header"><div><div className="section-kicker">RESEARCH WORKSPACE</div><CardTitle>Saved briefs</CardTitle><CardDescription>Turn collected source material into a structured, editable research record. Summaries are authored by you until an AI synthesis provider is connected.</CardDescription></div><Button onClick={() => { setError(""); setCreateOpen(true); }} disabled={items.length === 0}><Plus size={15} /> New brief</Button></CardHeader>
+      <CardContent>
+        {loading ? <div className="empty-inline">Loading research briefs…</div> : briefs.length === 0 ? <div className="empty-inline"><FileText size={20} /><strong>No saved briefs yet</strong><span>Collect entries, select relevant evidence below, then create a brief.</span></div> :
+          <div className="draft-list">{briefs.map((brief) => <article className="draft-row" key={brief.id}>
+            <div className="source-icon"><FileText size={16} /></div>
+            <div className="draft-copy"><div className="draft-title-line"><strong>{brief.title}</strong><Badge variant={brief.status === "ready" ? "success" : brief.status === "archived" ? "outline" : "warning"}>{brief.status}</Badge></div>
+              <p>{brief.researchQuestion}</p>
+              {brief.summary && <p>{brief.summary}</p>}
+              <div className="draft-meta"><span>{brief.evidence.length} evidence item(s)</span><span className="meta-dot" /><span>Updated {new Date(brief.updatedAt).toLocaleString()}</span></div>
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => setEditingBrief(brief)}>Edit summary and status</Button>
+              {brief.evidence.length > 0 && <div className="selected-source-list">{brief.evidence.map((evidence) => <div className="selected-source-row" key={evidence.id}><span><strong>{evidence.title}</strong><small>{evidence.sourceLabel}</small></span><a href={evidence.url} target="_blank" rel="noreferrer" className="research-source-link">Source <ArrowUpRight size={12} /></a></div>)}</div>}
+            </div>
+          </article>)}</div>}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Select up to 30 entries to attach to a new brief. Original links and feed metadata are retained.</CardDescription></CardHeader>
       <CardContent>
         {loading ? <div className="empty-inline"><span>Loading research entries…</span></div> : items.length === 0 ? <div className="empty-inline"><strong>No entries collected yet</strong><span>Fetch one of your configured RSS feeds to populate this library.</span></div> :
           <div className="draft-list">{items.map((item) => <article className="draft-row" key={item.id}>
@@ -763,15 +861,37 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
             <div className="draft-copy"><div className="draft-title-line"><strong>{item.title}</strong><Badge variant="outline">{item.sourceLabel}</Badge></div>
               {item.summary && <p>{item.summary}</p>}
               <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
-              <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a>
+              <div className="draft-actions"><a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a><Button size="sm" variant={selectedEvidence.includes(item.id) ? "secondary" : "outline"} onClick={() => toggleEvidence(item.id)}>{selectedEvidence.includes(item.id) ? <><Check size={13} /> Selected</> : <><Plus size={13} /> Add to brief</>}</Button></div>
             </div>
           </article>)}</div>}
+        {selectedEvidence.length > 0 && <div className="inline-next-step"><span>{selectedEvidence.length} evidence item(s) selected</span><Button onClick={() => { setError(""); setCreateOpen(true); }}>Create brief <ArrowRight size={14} /></Button></div>}
       </CardContent>
     </Card>
-    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Evidence is not interpretation.</strong><small>OX stores feed excerpts and original URLs as untrusted source material. It does not yet generate evidence-checked research briefs from these entries.</small></span></CardContent></Card>
+    <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>New research brief</DialogTitle><DialogDescription>Record the question, your current synthesis, and the source entries that support it.</DialogDescription></DialogHeader>
+        <form className="auth-form" onSubmit={createBrief}>
+          <div className="auth-field"><Label htmlFor="brief-title">Brief title</Label><Input id="brief-title" value={briefTitle} onChange={(event) => setBriefTitle(event.target.value)} maxLength={160} minLength={2} required /></div>
+          <div className="auth-field"><Label htmlFor="brief-question">Research question</Label><Textarea id="brief-question" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} maxLength={2000} minLength={5} required /></div>
+          <div className="auth-field"><Label htmlFor="brief-summary">Working summary (optional)</Label><Textarea id="brief-summary" value={briefSummary} onChange={(event) => setBriefSummary(event.target.value)} maxLength={12000} placeholder="Write your current interpretation. Keep claims tied to the linked sources." /></div>
+          <div className="auth-field"><Label>Linked evidence</Label><p>{selectedEvidence.length} of 30 selected. Add entries from the source library before opening this form.</p></div>
+          <Button type="submit" disabled={savingBrief}>{savingBrief ? "Saving…" : "Save research brief"}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={editingBrief !== null} onOpenChange={(open) => { if (!open) setEditingBrief(null); }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Edit research brief</DialogTitle><DialogDescription>Move a brief to ready only after adding a non-empty summary. Evidence links remain unchanged.</DialogDescription></DialogHeader>
+        {editingBrief && <form className="auth-form" onSubmit={updateBrief}>
+          <div className="auth-field"><Label htmlFor="edit-brief-summary">Summary</Label><Textarea id="edit-brief-summary" value={editingBrief.summary} onChange={(event) => setEditingBrief({ ...editingBrief, summary: event.target.value })} maxLength={12000} required={editingBrief.status === "ready"} /></div>
+          <div className="auth-field"><Label htmlFor="edit-brief-status">Status</Label><Select value={editingBrief.status} onValueChange={(value) => setEditingBrief({ ...editingBrief, status: value as ResearchBrief["status"] })}><SelectTrigger id="edit-brief-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="draft">Draft</SelectItem><SelectItem value="ready">Ready</SelectItem><SelectItem value="archived">Archived</SelectItem></SelectContent></Select></div>
+          <Button type="submit" disabled={savingBrief}>{savingBrief ? "Saving…" : "Save changes"}</Button>
+        </form>}
+      </DialogContent>
+    </Dialog>
+    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Evidence is not interpretation.</strong><small>OX stores feed excerpts and original URLs as source material. Briefs preserve the distinction between observed evidence and your written synthesis.</small></span></CardContent></Card>
   </div>;
 }
-
 function SourcesPage({ sourceName, setSourceName, sourceList, onAdd, onAddCatalog, onRemove }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; onAdd: () => void; onAddCatalog: (label: string, sourceType: string) => void; onRemove: (label: string) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / SOURCES" title={<>Choose what <span className="title-accent">OX listens to.</span></>} description="A deliberate source mix produces stronger research and more relevant content." action={<Badge variant="outline">{sourceList.length} selected</Badge>} />
     <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Add an HTTPS RSS or Atom feed URL to enable feed ingestion.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
