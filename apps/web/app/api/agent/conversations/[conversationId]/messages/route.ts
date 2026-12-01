@@ -9,11 +9,14 @@ import {
   workspaceAgentRuns,
   researchSources,
   contentDrafts,
+  workspaceAgentPreferences,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { processDemoRun } from "@/lib/agent/demo-provider";
+import { processGatewayRun } from "@/lib/agent/gateway-provider";
+import type { ModelSelection } from "@/lib/agent/model-gateways";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,6 +114,22 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const result = await getDb().transaction(async (tx) => {
+    const [savedPreference] = await tx
+      .select({
+        modelGateway: workspaceAgentPreferences.modelGateway,
+        modelProvider: workspaceAgentPreferences.modelProvider,
+        modelId: workspaceAgentPreferences.modelId,
+      })
+      .from(workspaceAgentPreferences)
+      .where(eq(workspaceAgentPreferences.workspaceId, conversation.workspaceId))
+      .limit(1);
+
+    const modelSelection = {
+      gatewayId: savedPreference?.modelGateway ?? "demo",
+      providerId: savedPreference?.modelProvider ?? "ox",
+      modelId: savedPreference?.modelId ?? "ox-deterministic-demo-v1",
+    };
+
     const [createdRun] = await tx
       .insert(workspaceAgentRuns)
       .values({
@@ -118,7 +137,7 @@ export async function POST(request: Request, context: RouteContext) {
         conversationId: conversation.id,
         requestedBy: session.user.id,
         idempotencyKey,
-        inputSnapshot: { message: content },
+        inputSnapshot: { message: content, modelSelection },
       })
       .onConflictDoNothing({
         target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.conversationId, workspaceAgentRuns.idempotencyKey],
@@ -167,7 +186,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     await tx
       .update(workspaceAgentRuns)
-      .set({ inputSnapshot: { messageId: message.id, message: content }, updatedAt: new Date() })
+      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection }, updatedAt: new Date() })
       .where(eq(workspaceAgentRuns.id, createdRun.id));
 
     await tx.insert(workspaceAgentRunEvents).values({
@@ -204,28 +223,54 @@ export async function POST(request: Request, context: RouteContext) {
     }, { status: 409 });
   }
 
-  let execution: Awaited<ReturnType<typeof processDemoRun>> | null = null;
+  const snapshot = result.run.inputSnapshot;
+  const storedSelection = snapshot.modelSelection && typeof snapshot.modelSelection === "object"
+    ? snapshot.modelSelection as Record<string, unknown>
+    : {};
+  const gatewayId = storedSelection.gatewayId === "vercel" || storedSelection.gatewayId === "cloudflare"
+    ? storedSelection.gatewayId
+    : "demo";
+  const modelSelection: ModelSelection = {
+    gatewayId,
+    providerId: typeof storedSelection.providerId === "string" ? storedSelection.providerId : "ox",
+    modelId: typeof storedSelection.modelId === "string" ? storedSelection.modelId : "ox-deterministic-demo-v1",
+  };
+
+  let execution: Awaited<ReturnType<typeof processDemoRun>> | Awaited<ReturnType<typeof processGatewayRun>> | null = null;
   if (result.run.status === "queued") {
     try {
-      const [sourceSummary] = await getDb()
-        .select({ total: count() })
-        .from(researchSources)
-        .where(eq(researchSources.workspaceId, conversation.workspaceId));
-      const [draftSummary] = await getDb()
-        .select({ total: count() })
-        .from(contentDrafts)
-        .where(eq(contentDrafts.workspaceId, conversation.workspaceId));
+      if (modelSelection.gatewayId === "demo") {
+        const [sourceSummary] = await getDb()
+          .select({ total: count() })
+          .from(researchSources)
+          .where(eq(researchSources.workspaceId, conversation.workspaceId));
+        const [draftSummary] = await getDb()
+          .select({ total: count() })
+          .from(contentDrafts)
+          .where(eq(contentDrafts.workspaceId, conversation.workspaceId));
 
-      execution = await processDemoRun({
-        runId: result.run.id,
-        workspaceId: conversation.workspaceId,
-        sourceCount: sourceSummary?.total ?? 0,
-        draftCount: draftSummary?.total ?? 0,
-      });
+        execution = await processDemoRun({
+          runId: result.run.id,
+          workspaceId: conversation.workspaceId,
+          sourceCount: sourceSummary?.total ?? 0,
+          draftCount: draftSummary?.total ?? 0,
+        });
+      } else {
+        execution = await processGatewayRun({
+          runId: result.run.id,
+          workspaceId: conversation.workspaceId,
+        });
+      }
     } catch {
-      // The run remains durably recorded. A future worker can recover queued work.
+      // The durable run remains available for a future worker to recover.
     }
   }
+
+  const dispatch = execution?.status === "succeeded"
+    ? "completed"
+    : execution?.status === "failed"
+      ? "failed"
+      : "queued";
 
   return NextResponse.json({
     run: {
@@ -235,7 +280,9 @@ export async function POST(request: Request, context: RouteContext) {
     message: result.message,
     assistantMessage: execution && "assistantMessage" in execution ? execution.assistantMessage : null,
     duplicate: result.duplicate,
-    provider: "demo",
-    dispatch: execution?.status === "succeeded" ? "completed" : "queued",
+    gateway: modelSelection.gatewayId,
+    provider: modelSelection.providerId,
+    model: modelSelection.modelId,
+    dispatch,
   }, { status: result.duplicate ? 200 : 202 });
 }
