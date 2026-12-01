@@ -56,7 +56,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Model-assisted findings with supporting/contradicting/contextual/insufficient assessments through the saved workspace gateway.
 - [x] Persist model selection, source excerpts, synthesis, findings and limitations for each generated research analysis.
 - [x] Validate model citations against exact retained feed excerpts before persistence; unverified quotations are discarded.
-- [ ] Semantic relevance ranking and broader source-quality assessment.
+- [x] Model-assisted semantic relevance ranking through the saved workspace gateway, with bounded scores, evidence-ID validation, rationales and persisted source snapshots.\n- [x] Transparent evidence metadata-completeness indicators based on retained text and provenance fields; explicitly not a credibility or accuracy rating.\n- [ ] Broader source-quality assessment grounded in independently verifiable publisher, methodology and corroboration signals.
 - [x] Persist RSS ingestion run history and outcomes.
 - [ ] General research run lifecycle, retries and cancellation.
 - [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
