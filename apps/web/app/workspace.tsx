@@ -953,13 +953,13 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
               {brief.summary && <p>{brief.summary}</p>}
               <div className="draft-meta"><span>{brief.evidence.length} evidence item(s)</span><span className="meta-dot" /><span>Updated {new Date(brief.updatedAt).toLocaleString()}</span></div>
               <Button size="sm" variant="outline" className="mt-2" onClick={() => setEditingBrief(brief)}>Edit summary and status</Button>
-              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null}>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null || rankingBriefId !== null || synthesizingBriefId !== null}>
                 <Sparkles size={13} /> {analyzingBriefId === brief.id ? "Ranking evidence…" : "Analyze evidence"}
               </Button>
               <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void rankBriefSemantically(brief.id)} disabled={rankingBriefId !== null || synthesizingBriefId !== null || analyzingBriefId !== null}>
                 <Sparkles size={13} /> {rankingBriefId === brief.id ? "Semantic ranking…" : "Semantic rerank"}
               </Button>
-              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void synthesizeBrief(brief.id)} disabled={synthesizingBriefId !== null || analyzingBriefId !== null}>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void synthesizeBrief(brief.id)} disabled={synthesizingBriefId !== null || analyzingBriefId !== null || rankingBriefId !== null}>
                 <WandSparkles size={13} /> {synthesizingBriefId === brief.id ? "Generating synthesis…" : "Generate AI synthesis"}
               </Button>
               {analysis && <div className="evidence-analysis-panel">
