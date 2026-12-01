@@ -23,6 +23,10 @@ export type EvidenceInput = {
   sourceLabel: string;
   publishedAt: Date | string | null;
   extractionStatus?: "feed_excerpt" | "extracted" | "failed";
+  description?: string | null;
+  author?: string | null;
+  canonicalUrl?: string | null;
+  contentHash?: string | null;
 };
 
 export type EvidenceAnalysis = EvidenceInput & {
@@ -32,6 +36,8 @@ export type EvidenceAnalysis = EvidenceInput & {
   assessment: "unassessed";
   assessmentNote: string;
   excerptBasis: "feed_excerpt" | "article_text" | "title_only";
+  metadataCompleteness: number;
+  completenessSignals: string[];
 };
 
 function passageScore(passage: string, queryTerms: string[]) {
@@ -63,6 +69,15 @@ export function analyzeEvidence(question: string, evidence: EvidenceInput[]): Ev
       .sort((a, b) => b.score - a.score || a.index - b.index)
       .slice(0, 3)
       .map((entry) => entry.passage.slice(0, 700));
+    const completenessSignals: string[] = [];
+    let metadataCompleteness = 0;
+    if (item.summary.trim().length >= 200) { metadataCompleteness += item.extractionStatus === "extracted" ? 45 : 30; completenessSignals.push(item.extractionStatus === "extracted" ? "Article text extracted" : "Feed excerpt retained"); }
+    if (item.author?.trim()) { metadataCompleteness += 10; completenessSignals.push("Author metadata"); }
+    if (item.publishedAt) { metadataCompleteness += 10; completenessSignals.push("Publication date"); }
+    if (item.description?.trim()) { metadataCompleteness += 10; completenessSignals.push("Description metadata"); }
+    if (item.canonicalUrl?.trim()) { metadataCompleteness += 10; completenessSignals.push("Canonical URL"); }
+    if (item.contentHash?.trim()) { metadataCompleteness += 5; completenessSignals.push("Content hash"); }
+    if (item.title.trim()) { metadataCompleteness += 10; completenessSignals.push("Title metadata"); }
     return {
       ...item,
       relevanceScore: Math.round(weightedCoverage * 100),
@@ -71,6 +86,8 @@ export function analyzeEvidence(question: string, evidence: EvidenceInput[]): Ev
       assessment: "unassessed" as const,
       assessmentNote: "Lexical overlap cannot establish whether this source supports or contradicts the research question.",
       excerptBasis: !item.summary.trim() ? "title_only" as const : item.extractionStatus === "extracted" ? "article_text" as const : "feed_excerpt" as const,
+      metadataCompleteness: Math.min(100, metadataCompleteness),
+      completenessSignals,
     };
   }).sort((a, b) => b.relevanceScore - a.relevanceScore || a.id - b.id);
 }
