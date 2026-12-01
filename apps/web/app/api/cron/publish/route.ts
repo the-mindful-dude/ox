@@ -28,15 +28,16 @@ async function claimJob() {
       .orderBy(asc(publishingJobs.availableAt), asc(publishingJobs.id))
       .limit(1).for("update", { skipLocked: true });
     if (!candidate) return null;
+    const leaseToken = randomUUID();
     const [claimed] = await tx.update(publishingJobs).set({
       status: "publishing",
-      leaseToken: randomUUID(),
+      leaseToken,
       leaseExpiresAt: new Date(Date.now() + LEASE_MS),
       attemptCount: sql`${publishingJobs.attemptCount}+1`,
       startedAt: new Date(),
     }).where(and(eq(publishingJobs.id, candidate.id), eq(publishingJobs.status, "queued")))
       .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, leaseToken: publishingJobs.leaseToken });
-    return claimed ?? null;
+    return claimed ? { ...claimed, leaseToken } : null;
   });
 }
 
@@ -60,10 +61,8 @@ async function finishFailure(input: {
     )).returning({ id: publishingJobs.id });
     if (!updated) return;
     if (!retry && !uncertain) {
-      await tx.update(contentDrafts).set({ status: "failed", updatedAt: now }).where(and(
-        eq(contentDrafts.id, input.draftId), eq(contentDrafts.workspaceId, input.workspaceId),
-        eq(contentDrafts.status, "publishing"),
-      ));
+      await tx.execute(sql`UPDATE content_drafts SET status='failed',updated_at=${now}
+        WHERE id=${input.draftId} AND workspace_id=${input.workspaceId} AND status IN ('scheduled','publishing')`);
     } else if (retry) {
       await tx.update(contentDrafts).set({ status: "scheduled", updatedAt: now }).where(and(
         eq(contentDrafts.id, input.draftId), eq(contentDrafts.workspaceId, input.workspaceId),
@@ -136,21 +135,35 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     return "failed";
   }
 
+  let published: { providerPostId: string; canonicalUrl: string | null; metadata: Record<string, unknown> };
   try {
     const accessToken = await getValidSocialAccessToken({
       workspaceId: job.workspaceId, accountId: job.accountId, provider: job.platform,
     });
-    const published = await publishSocialPost({
+    published = await publishSocialPost({
       provider: job.platform, accessToken, handle: job.handle,
       providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
     });
+  } catch (error) {
+    const failure = error instanceof SocialPublishError
+      ? error
+      : new SocialPublishError("Provider request outcome is unknown.", error instanceof Error ? error.message : "provider_outcome_unknown", false, true);
+    await finishFailure({
+      id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
+      code: failure.code, retryable: failure.retryable, ambiguous: failure.ambiguous,
+      attempt: job.attempt, maxAttempts: job.maxAttempts,
+    });
+    return failure.ambiguous ? "uncertain" : failure.retryable ? "retry" : "failed";
+  }
+
+  try {
     const now = new Date();
     await getDb().transaction(async (tx) => {
       const [locked] = await tx.select({ id: publishingJobs.id }).from(publishingJobs).where(and(
         eq(publishingJobs.id, job.id), eq(publishingJobs.workspaceId, job.workspaceId),
         eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, claim.leaseToken),
       )).for("update").limit(1);
-      if (!locked) return;
+      if (!locked) throw new Error("publishing_lease_lost_after_provider_success");
       await tx.insert(publishedPosts).values({
         workspaceId: job.workspaceId, draftId: job.draftId, socialAccountId: job.accountId,
         providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl,
@@ -172,16 +185,15 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
       });
     });
     return "published";
-  } catch (error) {
-    const failure = error instanceof SocialPublishError
-      ? error
-      : new SocialPublishError("Publishing could not be completed.", error instanceof Error ? error.message : "publishing_failed", false, false);
+  } catch {
+    // The provider has confirmed creation. A local persistence failure must never
+    // be treated as a failed post or retried automatically.
     await finishFailure({
       id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
-      code: failure.code, retryable: failure.retryable, ambiguous: failure.ambiguous,
+      code: "provider_succeeded_persistence_failed", retryable: false, ambiguous: true,
       attempt: job.attempt, maxAttempts: job.maxAttempts,
     });
-    return failure.ambiguous ? "uncertain" : failure.retryable ? "retry" : "failed";
+    return "uncertain";
   }
 }
 

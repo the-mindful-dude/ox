@@ -22,6 +22,6 @@ ALTER TABLE publishing_jobs
  ADD COLUMN IF NOT EXISTS lease_token TEXT,
  ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ,
  ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 5;
-UPDATE publishing_jobs SET available_at=COALESCE(scheduled_at,created_at) WHERE available_at IS NULL OR available_at<created_at;
+UPDATE publishing_jobs SET available_at=COALESCE(scheduled_at,created_at);
 CREATE INDEX IF NOT EXISTS publishing_jobs_due_claim_idx ON publishing_jobs(status,available_at,id) WHERE status='queued';
 CREATE INDEX IF NOT EXISTS publishing_jobs_expired_lease_idx ON publishing_jobs(lease_expires_at) WHERE status='publishing';

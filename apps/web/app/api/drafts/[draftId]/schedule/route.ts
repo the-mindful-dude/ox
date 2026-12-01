@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -37,6 +38,7 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
     return NextResponse.json({ error: "Scheduling timezone must match the workspace timezone." }, { status: 400 });
   }
 
+  const idempotencyKey = randomUUID();
   const result = await getDb().execute(sql`
     WITH eligible_account AS (
       SELECT id, platform
@@ -76,8 +78,8 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
         workspace_id, draft_id, approval_id, target_account_id, idempotency_key, status, scheduled_at
       )
       SELECT ${workspace.id}, updated.id, eligible_draft.approval_id, ${accountId},
-        concat('schedule:', updated.id, ':', updated.revision, ':', ${accountId}, ':', extract(epoch from updated.scheduled_at)),
-        'queued', updated.scheduled_at
+        ${idempotencyKey},
+        'queued', updated.scheduled_at, updated.scheduled_at
       FROM updated
       INNER JOIN eligible_draft ON eligible_draft.id = updated.id
       RETURNING id, draft_id
