@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { GatewayOption, ModelCatalogEntry, ModelGatewayId } from "@/lib/agent/model-gateways";
@@ -25,6 +26,7 @@ export function AgentModelSettings() {
   const [gatewayId, setGatewayId] = useState<ModelGatewayId>("demo");
   const [providerId, setProviderId] = useState("ox");
   const [modelId, setModelId] = useState("ox-deterministic-demo-v1");
+  const [customModelId, setCustomModelId] = useState("");
   const [gateways, setGateways] = useState<GatewayOption[]>([]);
   const [models, setModels] = useState<ModelCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,6 +61,18 @@ export function AgentModelSettings() {
       }
 
       setModels(payload.models);
+      const isSavedCloudflareCustomModel = nextGateway === "cloudflare"
+        && Boolean(preferredModel)
+        && !payload.models.some((model) => model.id === preferredModel)
+        && /^[a-z0-9][a-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:/+-]{0,159}$/i.test(preferredModel ?? "");
+
+      if (isSavedCloudflareCustomModel && preferredModel) {
+        setProviderId("custom");
+        setModelId("__custom__");
+        setCustomModelId(preferredModel);
+        return;
+      }
+
       const nextProvider = preferredProvider && payload.models.some((model) => model.providerId === preferredProvider)
         ? preferredProvider
         : payload.models[0]?.providerId ?? "";
@@ -67,6 +81,7 @@ export function AgentModelSettings() {
         ? preferredModel
         : payload.models.find((model) => model.providerId === nextProvider)?.id ?? "";
       setModelId(nextModel);
+      if (nextModel !== "__custom__") setCustomModelId("");
     } catch (loadError) {
       setModels([]);
       setModelId("");
@@ -118,8 +133,11 @@ export function AgentModelSettings() {
     await loadModels(nextGateway);
   }
 
+  const usesCustomCloudflareModel = gatewayId === "cloudflare" && modelId === "__custom__";
+  const effectiveModelId = usesCustomCloudflareModel ? customModelId.trim() : modelId;
+
   async function savePreference() {
-    if (!modelId || saving) return;
+    if (!effectiveModelId || saving) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -127,7 +145,7 @@ export function AgentModelSettings() {
       const response = await fetch("/api/agent/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gatewayId, modelId }),
+        body: JSON.stringify({ gatewayId, modelId: effectiveModelId }),
       });
       const payload = await response.json() as { preference?: Preference; error?: string };
       if (!response.ok || !payload.preference) {
@@ -144,7 +162,7 @@ export function AgentModelSettings() {
 
   const selectedGateway = gateways.find((gateway) => gateway.id === gatewayId);
   const selectionChanged = preference.modelGateway !== gatewayId
-    || preference.modelId !== modelId;
+    || preference.modelId !== effectiveModelId;
 
   return (
     <Card className="settings-card">
@@ -196,6 +214,20 @@ export function AgentModelSettings() {
           </div>
         </div>
 
+        {usesCustomCloudflareModel && (
+          <div className="max-w-xl space-y-2">
+            <Label htmlFor="agent-custom-model">Third-party model ID</Label>
+            <Input
+              id="agent-custom-model"
+              value={customModelId}
+              onChange={(event) => setCustomModelId(event.target.value)}
+              placeholder="e.g. openai/gpt-4.1"
+              autoComplete="off"
+            />
+            <p className="text-xs text-muted-foreground">Enter the exact provider/model ID supported by Cloudflare AI Gateway. Cloudflare's account model search currently lists Workers AI models; third-party IDs are entered explicitly.</p>
+          </div>
+        )}
+
         <div className="rounded-lg border border-border/70 bg-muted/20 p-3 text-sm text-muted-foreground">
           {loading ? "Loading workspace model settings…" : loadingModels ? "Loading the selected gateway's model catalog…" : selectedGateway?.description}
           <p className="mt-2">Gateway credentials are managed by the OX deployment. They are never sent to the browser or stored in workspace preferences.</p>
@@ -208,7 +240,7 @@ export function AgentModelSettings() {
           <p className="text-xs text-muted-foreground">
             This selection applies to new conversations and runs. Existing runs retain their original model snapshot.
           </p>
-          <Button onClick={savePreference} disabled={loading || loadingModels || saving || !modelId || !selectionChanged}>
+          <Button onClick={savePreference} disabled={loading || loadingModels || saving || !effectiveModelId || !selectionChanged}>
             {saving ? "Saving…" : "Save model preference"}
           </Button>
         </div>
