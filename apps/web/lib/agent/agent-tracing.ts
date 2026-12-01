@@ -21,7 +21,8 @@ function safeAttributes(input: Record<string, unknown> = {}) {
 export async function startAgentTraceSpan(input: {
   traceId: string;
   workspaceId: number;
-  runId: number;
+  runId?: number | null;
+  publishingJobId?: number | null;
   parentSpanId?: string | null;
   name: string;
   kind: AgentTraceSpanKind;
@@ -31,7 +32,8 @@ export async function startAgentTraceSpan(input: {
   const [span] = await getDb().insert(workspaceAgentTraceSpans).values({
     traceId: input.traceId,
     workspaceId: input.workspaceId,
-    runId: input.runId,
+    runId: input.runId ?? null,
+    publishingJobId: input.publishingJobId ?? null,
     parentSpanId: input.parentSpanId ?? null,
     spanName: input.name.slice(0, 120),
     spanKind: input.kind,
