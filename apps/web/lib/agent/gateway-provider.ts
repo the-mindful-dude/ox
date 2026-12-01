@@ -95,7 +95,7 @@ async function generateCheckpointed(input: {
     };
   }
 
-  const startedAtMs = Date.now();
+  let startedAtMs = Date.now();
   let attemptId: number | null = null;
   try {
     attemptId = await startAgentModelAttempt({
@@ -109,6 +109,7 @@ async function generateCheckpointed(input: {
   } catch {
     // Telemetry is best-effort and must never prevent an otherwise valid model request.
   }
+  startedAtMs = Date.now();
 
   let generated: GeneratedCompletion;
   try {
