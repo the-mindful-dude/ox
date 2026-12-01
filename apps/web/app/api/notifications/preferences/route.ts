@@ -8,7 +8,6 @@ import { isSameOriginRequest } from "@/lib/http-security";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   parseNotificationPreferenceUpdate,
-  type NotificationCategory,
 } from "@/lib/notifications/notification-preferences";
 
 export const runtime = "nodejs";
@@ -47,18 +46,19 @@ export async function PATCH(request: Request) {
   if (!parsed.ok) return NextResponse.json({ error: "Choose a supported category and boolean enabled value." }, { status: 400 });
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
-  const db = getDb();
-  const values = {
+  const updatedAt = new Date();
+  const set = parsed.category === "content" ? { content: parsed.enabled, updatedAt }
+    : parsed.category === "publishing" ? { publishing: parsed.enabled, updatedAt }
+    : parsed.category === "agent" ? { agent: parsed.enabled, updatedAt }
+    : parsed.category === "research" ? { research: parsed.enabled, updatedAt }
+    : { system: parsed.enabled, updatedAt };
+
+  await getDb().insert(workspaceNotificationPreferences).values({
     workspaceId: workspace.id,
     userId: session.user.id,
-    [parsed.category]: parsed.enabled,
-    updatedAt: new Date(),
-  };
-  const update = { [parsed.category]: parsed.enabled, updatedAt: new Date() } as Partial<Record<NotificationCategory, boolean>> & { updatedAt: Date };
-
-  await db.insert(workspaceNotificationPreferences).values(values).onConflictDoUpdate({
+  }).onConflictDoUpdate({
     target: [workspaceNotificationPreferences.workspaceId, workspaceNotificationPreferences.userId],
-    set: update,
+    set,
   });
 
   return NextResponse.json({ category: parsed.category, enabled: parsed.enabled });
