@@ -359,7 +359,7 @@ export const workspaceAgentModelAttempts = pgTable("workspace_agent_model_attemp
   gatewayId: text("gateway_id").notNull(),
   providerId: text("provider_id").notNull(),
   modelId: text("model_id").notNull(),
-  status: text("status", { enum: ["running", "succeeded", "failed"] }).notNull().default("running"),
+  status: text("status", { enum: ["running", "succeeded", "failed", "abandoned"] }).notNull().default("running"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   durationMs: bigint("duration_ms", { mode: "number" }),
