@@ -51,7 +51,7 @@ OX exposes gateway and model selection at workspace level. Gateway credentials a
 - Check Gateway credits, upstream provider configuration, usage and budgets in Vercel before enabling this gateway for users.
 
 **Cloudflare AI Gateway**
-- Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. The token must have Workers AI Read permission for the account AI model and inference API. Add AI Gateway permissions when using account-level Gateway management or observability APIs.
+- Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Grant the token **Workers AI Read** for Workers AI model discovery/inference and **AI Gateway Run** for third-party gateway inference. Add the relevant AI Gateway read/edit permissions only if you later use account-level gateway configuration or observability APIs.
 - `CLOUDFLARE_AI_GATEWAY_ID` is optional and defaults to `default`.
 - The selector lists Workers AI models from Cloudflare's account model-search endpoint. Cloudflare AI Gateway also routes third-party `provider/model` IDs; those IDs can be entered explicitly in OX because the account model-search endpoint lists Workers AI models rather than the complete third-party catalog.
 - Confirm Cloudflare Unified Billing or stored BYOK provider keys and account credits before sending production traffic.
