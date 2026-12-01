@@ -52,43 +52,46 @@ export async function GET(request: Request, context: { params: Promise<{ provide
       publish: hasPublishScope(provider, scopes),
     };
     const metadata = { ...profile.metadata, imageUrl: profile.imageUrl };
-    const account = await getDb().execute(sql`
-      INSERT INTO social_accounts (
-        workspace_id,platform,provider_account_id,handle,display_name,status,capabilities,
-        provider_metadata,connected_at,last_synced_at,updated_at
-      ) VALUES (
-        ${row.workspace_id},${provider},${profile.id},${profile.handle},${profile.displayName},
-        'connected',${JSON.stringify(capabilities)}::jsonb,${JSON.stringify(metadata)}::jsonb,now(),now(),now()
-      )
-      ON CONFLICT (workspace_id,platform,provider_account_id) DO UPDATE SET
-        handle=EXCLUDED.handle,display_name=EXCLUDED.display_name,status='connected',
-        capabilities=EXCLUDED.capabilities,provider_metadata=EXCLUDED.provider_metadata,
-        connected_at=now(),last_synced_at=now(),updated_at=now()
-      RETURNING id
-    `);
-    const accountId = Number((account.rows[0] as { id: number }).id);
     const encrypted = encryptCredential({
       accessToken: tokens.access_token, refreshToken: tokens.refresh_token ?? null,
       tokenType: tokens.token_type ?? "Bearer", scopes,
-    }, `social-credential:${row.workspace_id}:${provider}:${accountId}`);
+    }, `social-credential:${row.workspace_id}:${provider}:${profile.id}`);
     const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
-    await getDb().execute(sql`
-      INSERT INTO integration_credentials (
-        workspace_id,social_account_id,provider,encrypted_payload,key_version,scopes,expires_at,revoked_at,updated_at
-      ) VALUES (
-        ${row.workspace_id},${accountId},${provider},${encrypted},${CREDENTIAL_KEY_VERSION},
-        ${JSON.stringify(scopes)}::jsonb,${expiresAt},NULL,now()
-      )
-      ON CONFLICT (workspace_id,social_account_id,provider)
-      WHERE revoked_at IS NULL AND social_account_id IS NOT NULL
-      DO UPDATE SET encrypted_payload=EXCLUDED.encrypted_payload,key_version=EXCLUDED.key_version,
-        scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,revoked_at=NULL,updated_at=now()
-    `);
-    await getDb().execute(sql`
-      INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
-      VALUES(${row.workspace_id},${session.user.id},'social_account.connected','social_account',${String(accountId)},
-        'Social account connected',${JSON.stringify({ provider, capabilities, scopes })}::jsonb)
-    `);
+    const accountId = await getDb().transaction(async (tx) => {
+      const account = await tx.execute(sql`
+        INSERT INTO social_accounts (
+          workspace_id,platform,provider_account_id,handle,display_name,status,capabilities,
+          provider_metadata,connected_at,last_synced_at,updated_at
+        ) VALUES (
+          ${row.workspace_id},${provider},${profile.id},${profile.handle},${profile.displayName},
+          'connected',${JSON.stringify(capabilities)}::jsonb,${JSON.stringify(metadata)}::jsonb,now(),now(),now()
+        )
+        ON CONFLICT (workspace_id,platform,provider_account_id) DO UPDATE SET
+          handle=EXCLUDED.handle,display_name=EXCLUDED.display_name,status='connected',
+          capabilities=EXCLUDED.capabilities,provider_metadata=EXCLUDED.provider_metadata,
+          connected_at=now(),last_synced_at=now(),updated_at=now()
+        RETURNING id
+      `);
+      const id = Number((account.rows[0] as { id: number }).id);
+      await tx.execute(sql`
+        INSERT INTO integration_credentials (
+          workspace_id,social_account_id,provider,encrypted_payload,key_version,scopes,expires_at,revoked_at,updated_at
+        ) VALUES (
+          ${row.workspace_id},${id},${provider},${encrypted},${CREDENTIAL_KEY_VERSION},
+          ${JSON.stringify(scopes)}::jsonb,${expiresAt},NULL,now()
+        )
+        ON CONFLICT (workspace_id,social_account_id,provider)
+        WHERE revoked_at IS NULL AND social_account_id IS NOT NULL
+        DO UPDATE SET encrypted_payload=EXCLUDED.encrypted_payload,key_version=EXCLUDED.key_version,
+          scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,revoked_at=NULL,updated_at=now()
+      `);
+      await tx.execute(sql`
+        INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+        VALUES(${row.workspace_id},${session.user.id},'social_account.connected','social_account',${String(id)},
+          'Social account connected',${JSON.stringify({ provider, capabilities, scopes })}::jsonb)
+      `);
+      return id;
+    });
     return redirect(request, capabilities.publish ? "connected" : "connected_read_only");
   } catch {
     return redirect(request, "connection_failed");

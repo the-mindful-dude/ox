@@ -210,6 +210,9 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
 export async function GET(request: Request) {
   if (!process.env.CRON_SECRET) return NextResponse.json({ error: "Publishing worker is not configured." }, { status: 503 });
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  if (process.env.OX_ENABLE_LIVE_PUBLISHING !== "1") {
+    return NextResponse.json({ error: "Live publishing is disabled by the deployment safety gate." }, { status: 503 });
+  }
 
   // An expired in-flight lease may already have reached the provider. Quarantine it
   // rather than replaying a non-idempotent external write and risking a duplicate.

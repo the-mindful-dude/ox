@@ -97,20 +97,28 @@ This checklist records implementation state. Do not mark an item complete becaus
 ## Phase 5 — Content and approvals
 
 - [ ] Shared content idea and platform-specific variant model.
-- [ ] Revision history and immutable revision binding for approvals.
+- [x] Revision history and immutable revision binding for approvals.
 - [ ] Content editing, regeneration and platform constraints.
 - [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
-- [ ] Enforce approval server-side; never trust client state.
+- [x] Enforce approval and revision checks server-side before scheduling and immediately before publishing.
 - [x] Calendar read model and timezone-aware scheduling API; scheduling requires a current revision approval and a connected account with publish capability.
 - [x] Revision-request decision with required reviewer comment and immutable approval audit record.
 - [x] Prevent updates to immutable content revision and approval audit rows.
 
 ## Phase 6 — Publishing and analytics
 
-- [ ] Provider-specific publishing adapters and capability checks.
-- [ ] Idempotent publish operation and provider reconciliation.
-- [ ] Explicit approval and revision verification at publish time.
-- [ ] Retry policy for transient provider errors only.
+- [x] Add durable publishing jobs with scheduled availability, bounded claims, lease fencing, attempt limits and audit events.
+- [x] Add OAuth-backed X and LinkedIn member account connections with encrypted tokens, capability checks and local disconnect.
+- [x] Add a server-side publishing worker for X text posts and LinkedIn organic text posts; media uploads and organization-page publishing remain unsupported.
+- [x] Add a deployment safety gate: live provider writes remain disabled unless OX_ENABLE_LIVE_PUBLISHING=1.
+- [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in the deployment environment.
+- [ ] Run live OAuth and text-post verification using dedicated test accounts before enabling the publishing safety gate.
+- [ ] Upgrade the Vercel Hobby daily cron fallback to a higher-frequency scheduler before promising exact-time delivery.
+
+- [x] Provider-specific X API v2 and LinkedIn Posts API text adapters with publish-scope capability checks.
+- [ ] External provider writes do not expose a universal idempotency key. Local jobs are claimed once; ambiguous outcomes are quarantined for manual reconciliation before retry.
+- [x] Explicit approval, immutable approval record and current-revision verification at publish time.
+- [x] Retry only explicit provider 429 responses with bounded backoff; quarantine 5xx, network and post-success persistence ambiguity rather than risk duplicate writes.
 - [ ] Provider-backed analytics with source and freshness metadata.
 - [ ] Delivery notifications and unified activity timeline.
 
