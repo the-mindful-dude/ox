@@ -278,3 +278,35 @@ export const workspaceAgentOutbox = pgTable("workspace_agent_outbox", {
   uniqueIndex("workspace_agent_outbox_run_event_unique").on(table.runId, table.eventType),
   index("workspace_agent_outbox_due_idx").on(table.availableAt, table.id).where(sql`completed_at IS NULL`),
 ]);
+
+
+export const researchRuns = pgTable("research_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  status: text("status", { enum: ["running", "succeeded", "failed"] }).notNull().default("running"),
+  itemsFound: integer("items_found").notNull().default(0),
+  errorCode: text("error_code"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (table) => [index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt)]);
+
+export const researchItems = pgTable("research_items", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).references(() => researchRuns.id, { onDelete: "set null" }),
+  externalId: text("external_id").notNull(),
+  title: text("title").notNull(),
+  url: text("url").notNull(),
+  summary: text("summary").notNull().default(""),
+  author: text("author"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("research_items_source_external_unique").on(table.workspaceId, table.sourceId, table.externalId),
+  index("research_items_workspace_recent_idx").on(table.workspaceId, table.publishedAt, table.fetchedAt),
+  index("research_items_source_idx").on(table.workspaceId, table.sourceId, table.fetchedAt),
+]);
