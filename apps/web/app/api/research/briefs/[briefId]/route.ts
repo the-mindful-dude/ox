@@ -69,7 +69,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ brief
     }
 
     const nextSummary = summary ?? current.summary;
-    const nextStatus = status === undefined ? undefined : String(status);
+    const nextStatus = status === undefined ? undefined : status as "draft" | "ready" | "archived";
     if (nextStatus === "ready" && !nextSummary) return { kind: "summary-required" as const };
 
     const [updated] = await tx.update(researchBriefs).set({
