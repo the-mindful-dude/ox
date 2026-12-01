@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
@@ -10,6 +10,7 @@ import {
   workspaceAgentRunEvents,
   workspaceAgentRuns,
   workspaceAgentPreferences,
+  workspaceAgentBudgets,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -112,6 +113,43 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const result = await getDb().transaction(async (tx) => {
+    const [idempotentRun] = await tx.select({ id: workspaceAgentRuns.id })
+      .from(workspaceAgentRuns)
+      .where(and(
+        eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+        eq(workspaceAgentRuns.conversationId, conversation.id),
+        eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
+      )).limit(1);
+
+    if (!idempotentRun) {
+      await tx.execute(sql`select pg_advisory_xact_lock(${conversation.workspaceId}::bigint)`);
+      await tx.insert(workspaceAgentBudgets).values({ workspaceId: conversation.workspaceId })
+        .onConflictDoNothing();
+      const [budget] = await tx.select({
+        dailyRunLimit: workspaceAgentBudgets.dailyRunLimit,
+        concurrentRunLimit: workspaceAgentBudgets.concurrentRunLimit,
+      }).from(workspaceAgentBudgets)
+        .where(eq(workspaceAgentBudgets.workspaceId, conversation.workspaceId))
+        .limit(1);
+      const [daily] = await tx.select({ value: sql<number>`count(*)::int` })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          gte(workspaceAgentRuns.createdAt, sql`date_trunc('day', now())`),
+        ));
+      const [active] = await tx.select({ value: sql<number>`count(*)::int` })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          inArray(workspaceAgentRuns.status, ["queued", "running"]),
+        ));
+      if ((daily?.value ?? 0) >= (budget?.dailyRunLimit ?? 50)) {
+        return { run: null, duplicate: false, message: null, payloadMismatch: false, budgetExceeded: "daily" as const };
+      }
+      if ((active?.value ?? 0) >= (budget?.concurrentRunLimit ?? 3)) {
+        return { run: null, duplicate: false, message: null, payloadMismatch: false, budgetExceeded: "concurrent" as const };
+      }
+    }
     const [savedPreference] = await tx
       .select({
         modelGateway: workspaceAgentPreferences.modelGateway,
@@ -215,6 +253,14 @@ export async function POST(request: Request, context: RouteContext) {
     return { run: createdRun, duplicate: false, message, payloadMismatch: false };
   });
 
+  if ("budgetExceeded" in result && result.budgetExceeded) {
+    return NextResponse.json({
+      error: result.budgetExceeded === "daily"
+        ? "This workspace has reached its daily agent run limit."
+        : "This workspace has reached its concurrent agent run limit.",
+      code: result.budgetExceeded === "daily" ? "agent_daily_budget_exceeded" : "agent_concurrency_limit",
+    }, { status: 429, headers: { "Retry-After": result.budgetExceeded === "daily" ? "3600" : "60" } });
+  }
   if (!result.run) {
     return NextResponse.json({ error: "Unable to resolve the idempotent run." }, { status: 500 });
   }
