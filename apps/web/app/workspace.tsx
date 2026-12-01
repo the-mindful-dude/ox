@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { AgentModelSettings } from "@/components/agent/model-settings";
@@ -605,6 +605,8 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, 
 }
 
 function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate: (input: { platform: string; body: string }) => Promise<boolean> }) {
+  const platformId = useId();
+  const contentId = useId();
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState("linkedin");
   const [body, setBody] = useState(content);
@@ -640,9 +642,9 @@ function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate
         </DialogHeader>
         <form className="auth-form" onSubmit={submit}>
           <div className="auth-field">
-            <Label htmlFor="agent-draft-platform">Publishing platform</Label>
+            <Label htmlFor={platformId}>Publishing platform</Label>
             <Select value={platform} onValueChange={setPlatform}>
-              <SelectTrigger id="agent-draft-platform"><SelectValue placeholder="Choose a platform" /></SelectTrigger>
+              <SelectTrigger id={platformId}><SelectValue placeholder="Choose a platform" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="linkedin">LinkedIn</SelectItem>
                 <SelectItem value="x">X</SelectItem>
@@ -652,8 +654,8 @@ function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate
             </Select>
           </div>
           <div className="auth-field">
-            <Label htmlFor="agent-draft-content">Draft content</Label>
-            <Textarea id="agent-draft-content" value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} rows={8} required />
+            <Label htmlFor={contentId}>Draft content</Label>
+            <Textarea id={contentId} value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} rows={8} required />
           </div>
           {error && <div className="auth-error" role="alert">{error}</div>}
           <Button type="submit" disabled={pending || !body.trim()}>{pending ? "Saving draft…" : "Save draft for review"}</Button>
