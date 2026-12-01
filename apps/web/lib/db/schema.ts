@@ -123,6 +123,7 @@ export const researchSources = pgTable("research_sources", {
   isEnabled: boolean("is_enabled").notNull().default(true),
   pollIntervalMinutes: integer("poll_interval_minutes").notNull().default(360),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
