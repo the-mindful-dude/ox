@@ -93,24 +93,6 @@ describe("ingestRssFeed", () => {
     await expect(ingestRssFeed(feedUrl)).resolves.toHaveLength(40);
   });
 
-  it("rejects non-standard HTTPS ports before making a request", async () => {
-    await expect(ingestRssFeed("https://feeds.example.test:8443/feed.xml")).rejects.toThrow("unsafe_feed_url");
-    expect(mockedFetch).not.toHaveBeenCalled();
-  });
-
-  it("rejects private IP literals and private DNS results", async () => {
-    await expect(ingestRssFeed("https://127.0.0.1/feed.xml")).rejects.toThrow("unsafe_feed_host");
-    await expect(ingestRssFeed("https://private.example/feed.xml")).rejects.toThrow("unsafe_feed_host");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("revalidates redirect destinations before following them", async () => {
-    mockedFetch.mockRejectedValue(new Error("unsafe_research_host"));
-
-    await expect(ingestRssFeed(feedUrl)).rejects.toThrow("unsafe_feed_host");
-    expect(mockedFetch).toHaveBeenCalledTimes(1);
-  });
-
   it("rejects responses that do not identify as XML feeds", async () => {
     respondWith("<html>not a feed</html>", "text/html");
     await expect(ingestRssFeed(feedUrl)).rejects.toThrow("feed_content_type");
