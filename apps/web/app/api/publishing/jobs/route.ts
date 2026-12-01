@@ -14,6 +14,7 @@ export async function GET() {
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const jobs = await getDb().select({
     id: publishingJobs.id,
+    traceId: publishingJobs.traceId,
     status: publishingJobs.status,
     scheduledAt: publishingJobs.scheduledAt,
     availableAt: publishingJobs.availableAt,
