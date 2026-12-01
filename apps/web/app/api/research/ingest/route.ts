@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { ingestRssFeed } from "@/lib/research/rss";
+import { ingestWebsiteArticle } from "@/lib/research/website";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,8 +34,8 @@ export async function POST(request: Request) {
     eq(researchSources.isEnabled, true),
   )).limit(1);
   if (!source) return NextResponse.json({ error: "Enabled source not found in this workspace." }, { status: 404 });
-  if (source.sourceType !== "rss" || !source.sourceUrl) {
-    return NextResponse.json({ error: "Only RSS sources with a feed URL can be ingested in this release." }, { status: 422 });
+  if (!["rss", "website"].includes(source.sourceType) || !source.sourceUrl) {
+    return NextResponse.json({ error: "Only RSS feeds and individual HTTPS website URLs can be ingested in this release." }, { status: 422 });
   }
 
   const [run] = await getDb().insert(researchRuns).values({
@@ -43,18 +44,28 @@ export async function POST(request: Request) {
   if (!run) return NextResponse.json({ error: "Unable to create research run." }, { status: 500 });
 
   try {
-    const entries = await ingestRssFeed(source.sourceUrl);
+    const entries = source.sourceType === "rss"
+      ? (await ingestRssFeed(source.sourceUrl)).map((entry) => ({
+          ...entry, canonicalUrl: null, description: "", contentHash: null,
+          extractionStatus: "feed_excerpt" as const, extractionError: null,
+        }))
+      : [await ingestWebsiteArticle(source.sourceUrl)];
     let saved = 0;
     for (const entry of entries) {
       await getDb().insert(researchItems).values({
         workspaceId: workspace.id, sourceId: source.id, runId: run.id,
         externalId: entry.externalId, title: entry.title, url: entry.url,
-        summary: entry.summary, author: entry.author, publishedAt: entry.publishedAt,
+        canonicalUrl: entry.canonicalUrl, description: entry.description,
+        contentHash: entry.contentHash, extractionStatus: entry.extractionStatus,
+        extractionError: entry.extractionError, summary: entry.summary,
+        author: entry.author, publishedAt: entry.publishedAt,
       }).onConflictDoUpdate({
         target: [researchItems.workspaceId, researchItems.sourceId, researchItems.externalId],
         set: {
-          runId: run.id, title: entry.title, url: entry.url, summary: entry.summary,
-          author: entry.author, publishedAt: entry.publishedAt, fetchedAt: new Date(),
+          runId: run.id, title: entry.title, url: entry.url, canonicalUrl: entry.canonicalUrl,
+          description: entry.description, contentHash: entry.contentHash,
+          extractionStatus: entry.extractionStatus, extractionError: entry.extractionError,
+          summary: entry.summary, author: entry.author, publishedAt: entry.publishedAt, fetchedAt: new Date(),
         },
       });
       saved += 1;
@@ -64,11 +75,11 @@ export async function POST(request: Request) {
       await tx.update(researchSources).set({ lastCheckedAt: new Date(), updatedAt: new Date() }).where(eq(researchSources.id, source.id));
       await tx.insert(activityEvents).values({
         workspaceId: workspace.id, actorUserId: session.user.id, eventType: "research.rss_ingested",
-        entityType: "research_run", entityId: String(run.id), summary: "RSS feed ingested",
+        entityType: "research_run", entityId: String(run.id), summary: source.sourceType === "rss" ? "RSS feed ingested" : "Website article ingested",
         metadata: { sourceId: source.id, sourceLabel: source.label, itemsFound: saved },
       });
     });
-    return NextResponse.json({ runId: run.id, itemsFound: saved });
+    return NextResponse.json({ runId: run.id, itemsFound: saved, sourceType: source.sourceType });
   } catch (error) {
     const errorCode = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : "feed_ingestion_failed";
     await getDb().update(researchRuns).set({ status: "failed", errorCode, finishedAt: new Date() }).where(eq(researchRuns.id, run.id));
