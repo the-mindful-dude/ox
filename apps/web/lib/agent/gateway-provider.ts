@@ -20,6 +20,7 @@ import {
 } from "@/lib/agent/tool-registry";
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
+import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
 import {
   hashCheckpointInput,
   readAgentCheckpoint,
@@ -74,11 +75,21 @@ async function generateCheckpointed(input: {
     if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
       throw new Error("checkpoint_payload_invalid");
     }
+    const usage = payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
+      ? payload.usage as Record<string, unknown> : null;
+    await recordAgentModelUsage({
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      modelRound: input.round,
+      gatewayId: input.selection.gatewayId,
+      providerId: input.selection.providerId,
+      modelId: input.selection.modelId,
+      usage,
+    });
     return {
       text: payload.text,
       requestId: typeof payload.requestId === "string" ? payload.requestId : null,
-      usage: payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
-        ? payload.usage as Record<string, unknown> : null,
+      usage,
       toolCalls: payload.toolCalls as GeneratedCompletion["toolCalls"],
     };
   }
@@ -107,11 +118,21 @@ async function generateCheckpointed(input: {
   if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
     throw new Error("checkpoint_payload_invalid");
   }
+  const usage = payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
+    ? payload.usage as Record<string, unknown> : null;
+  await recordAgentModelUsage({
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    modelRound: input.round,
+    gatewayId: input.selection.gatewayId,
+    providerId: input.selection.providerId,
+    modelId: input.selection.modelId,
+    usage,
+  });
   return {
     text: payload.text,
     requestId: typeof payload.requestId === "string" ? payload.requestId : null,
-    usage: payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
-      ? payload.usage as Record<string, unknown> : null,
+    usage,
     toolCalls: payload.toolCalls as GeneratedCompletion["toolCalls"],
   };
 }
