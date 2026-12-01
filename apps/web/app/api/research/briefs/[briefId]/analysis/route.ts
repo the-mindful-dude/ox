@@ -82,7 +82,15 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
 
   const evidence = await loadBriefEvidence(briefId, workspace.id);
   const analyzed = analyzeEvidence(brief.researchQuestion, evidence);
-  const [latestRanking, latestSynthesis] = await Promise.all([\n    getDb().select({\n      id: researchBriefRankings.id, rankings: researchBriefRankings.rankings,\n      modelGateway: researchBriefRankings.modelGateway, modelProvider: researchBriefRankings.modelProvider,\n      modelId: researchBriefRankings.modelId, createdAt: researchBriefRankings.createdAt,\n    }).from(researchBriefRankings).where(and(\n      eq(researchBriefRankings.briefId, briefId), eq(researchBriefRankings.workspaceId, workspace.id),\n    )).orderBy(desc(researchBriefRankings.createdAt)).limit(1).then((rows) => rows[0] ?? null),\n    getDb().select({
+  const [latestRanking, latestSynthesis] = await Promise.all([
+    getDb().select({
+      id: researchBriefRankings.id, rankings: researchBriefRankings.rankings,
+      modelGateway: researchBriefRankings.modelGateway, modelProvider: researchBriefRankings.modelProvider,
+      modelId: researchBriefRankings.modelId, createdAt: researchBriefRankings.createdAt,
+    }).from(researchBriefRankings).where(and(
+      eq(researchBriefRankings.briefId, briefId), eq(researchBriefRankings.workspaceId, workspace.id),
+    )).orderBy(desc(researchBriefRankings.createdAt)).limit(1).then((rows) => rows[0] ?? null),
+    getDb().select({
     id: researchBriefAnalyses.id,
     synthesis: researchBriefAnalyses.synthesis,
     findings: researchBriefAnalyses.findings,
@@ -94,7 +102,10 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
   }).from(researchBriefAnalyses).where(and(
     eq(researchBriefAnalyses.briefId, briefId),
     eq(researchBriefAnalyses.workspaceId, workspace.id),
-  )).orderBy(desc(researchBriefAnalyses.createdAt)).limit(1).then((rows) => rows[0] ?? null),\n  ]);\n\n  return NextResponse.json({
+  )).orderBy(desc(researchBriefAnalyses.createdAt)).limit(1).then((rows) => rows[0] ?? null),
+  ]);
+
+  return NextResponse.json({
     brief: { id: brief.id, title: brief.title, researchQuestion: brief.researchQuestion },
     analysis: {
       method: "lexical-v1",
@@ -103,7 +114,9 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
       sourceTextLimit: "Only retained RSS/Atom excerpts or extracted website article text are analyzed; no live page is fetched during analysis.",
       assessmentMeaning: "Support/contradiction assessment is unassessed until model-assisted synthesis is requested.",
     },
-    evidence: analyzed,\n    semanticRanking: latestRanking,\n    modelSynthesis: latestSynthesis,
+    evidence: analyzed,
+    semanticRanking: latestRanking,
+    modelSynthesis: latestSynthesis,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
