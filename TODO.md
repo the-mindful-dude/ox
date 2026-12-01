@@ -52,7 +52,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] RSS item deduplication, source provenance and publication timestamps.
 - [x] Transparent lexical relevance ranking for brief-linked RSS evidence, with matched-term explanations and deterministic ordering.
 - [x] Matching passage extraction from retained feed excerpts, with explicit excerpt-only provenance and unassessed support/contradiction state.
-- [ ] Semantic relevance ranking and model-assisted support/contradiction assessment through the configured model gateway.
+- [x] Model-assisted findings with supporting/contradicting/contextual/insufficient assessments through the saved workspace gateway.
+- [x] Persist model selection, source excerpts, synthesis, findings and limitations for each generated research analysis.
+- [x] Validate model citations against exact retained feed excerpts before persistence; unverified quotations are discarded.
+- [ ] Semantic relevance ranking and broader source-quality assessment.
 - [x] Persist RSS ingestion run history and outcomes.
 - [ ] General research run lifecycle, retries and cancellation.
 - [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
