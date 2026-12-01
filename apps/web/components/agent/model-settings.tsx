@@ -35,7 +35,6 @@ export function AgentModelSettings() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const configuredGateways = gateways.filter((gateway) => gateway.configured);
   const providers = useMemo(
     () => [...new Map(models.map((model) => [model.providerId, model.providerLabel])).entries()],
     [models],
@@ -182,8 +181,10 @@ export function AgentModelSettings() {
             <Select value={gatewayId} onValueChange={changeGateway} disabled={loading || saving}>
               <SelectTrigger id="agent-gateway"><SelectValue placeholder="Select a gateway" /></SelectTrigger>
               <SelectContent>
-                {configuredGateways.map((gateway) => (
-                  <SelectItem key={gateway.id} value={gateway.id}>{gateway.label}</SelectItem>
+                {gateways.map((gateway) => (
+                  <SelectItem key={gateway.id} value={gateway.id} disabled={!gateway.configured}>
+                    {gateway.configured ? gateway.label : gateway.label + " · not configured"}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -232,6 +233,7 @@ export function AgentModelSettings() {
           {loading ? "Loading workspace model settings…" : loadingModels ? "Loading the selected gateway's model catalog…" : selectedGateway?.description}
           <p className="mt-2">Gateway credentials are managed by the OX deployment. They are never sent to the browser or stored in workspace preferences.</p>
           <p className="mt-2">When you use a hosted model, conversation content is sent to the selected gateway and its upstream provider for inference. Review their data handling terms before enabling a gateway for a workspace.</p>
+          <p className="mt-2">To enable Vercel, configure AI_GATEWAY_API_KEY or deployment OIDC. To enable Cloudflare, configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN on the server, then redeploy.</p>
         </div>
 
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
