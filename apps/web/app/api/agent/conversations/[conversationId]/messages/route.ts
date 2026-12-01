@@ -146,6 +146,7 @@ export async function POST(request: Request, context: RouteContext) {
         id: workspaceAgentRuns.id,
         status: workspaceAgentRuns.status,
         createdAt: workspaceAgentRuns.createdAt,
+        inputSnapshot: workspaceAgentRuns.inputSnapshot,
       });
 
     if (!createdRun) {
