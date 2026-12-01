@@ -88,9 +88,22 @@ export async function PUT(request: Request) {
     }
 
     const catalog = await listModels(gatewayId);
-    const selectedModel = catalog.find((model) => model.id === modelId);
+    let selectedModel = catalog.find((model) => model.id === modelId);
+
+    if (!selectedModel && gatewayId === "cloudflare" && /^[a-z0-9][a-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:/+-]{0,159}$/i.test(modelId)) {
+      const providerId = modelId.split("/", 1)[0] ?? "unknown";
+      selectedModel = {
+        id: modelId,
+        providerId,
+        providerLabel: providerId.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
+        name: modelId,
+        description: "Third-party model routed through Cloudflare AI Gateway.",
+        contextLength: null,
+      };
+    }
+
     if (!selectedModel) {
-      return NextResponse.json({ error: "The selected model is not present in the gateway's current catalog." }, { status: 400 });
+      return NextResponse.json({ error: "The selected model must be listed by the gateway or use a valid third-party provider/model ID." }, { status: 400 });
     }
 
     const now = new Date();
