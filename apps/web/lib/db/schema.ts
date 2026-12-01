@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uuid,
   uniqueIndex,
   bigserial,
   integer,
@@ -314,6 +315,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
   workflowRunId: text("workflow_run_id"),
+  traceId: uuid("trace_id").notNull().defaultRandom(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -569,4 +571,23 @@ export const agentApiRateLimits = pgTable("agent_api_rate_limits", {
 }, (table) => [
   primaryKey({ columns: [table.bucketHash, table.windowStart] }),
   index("agent_api_rate_limits_window_idx").on(table.windowStart),
+]);
+
+ 
+export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
+  spanId: uuid("span_id").primaryKey().defaultRandom(),
+  traceId: uuid("trace_id").notNull(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  parentSpanId: uuid("parent_span_id"),
+  spanName: text("span_name").notNull(),
+  spanKind: text("span_kind", { enum: ["run", "model", "tool", "database", "workflow"] }).notNull(),
+  status: text("status", { enum: ["running", "succeeded", "failed", "cancelled"] }).notNull().default("running"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  durationMs: bigint("duration_ms", { mode: "number" }),
+  attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull().default({}),
+}, (table) => [
+  index("workspace_agent_trace_spans_trace_idx").on(table.workspaceId, table.traceId, table.startedAt),
+  index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
 ]);
