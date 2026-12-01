@@ -704,7 +704,10 @@ type BriefAnalysis = {
     relevanceScore: number; matchedTerms: string[]; matchedPassages: string[];
     assessment: "unassessed"; assessmentNote: string;
     excerptBasis: "feed_excerpt" | "article_text" | "title_only";
+    metadataCompleteness: number;
+    completenessSignals: string[];
   }>;
+  semanticRanking?: { id: number; rankings: Array<{ evidenceId: number; relevanceScore: number; rationale: string }>; modelGateway: string; modelProvider: string; modelId: string; createdAt: string } | null;
   modelSynthesis?: ModelSynthesis | null;
 };
 
@@ -726,6 +729,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
   const [analysisByBrief, setAnalysisByBrief] = useState<Record<number, BriefAnalysis>>({});
   const [analyzingBriefId, setAnalyzingBriefId] = useState<number | null>(null);
   const [synthesizingBriefId, setSynthesizingBriefId] = useState<number | null>(null);
+  const [rankingBriefId, setRankingBriefId] = useState<number | null>(null);
 
   async function refresh() {
     const [sourceResponse, researchResponse, briefResponse] = await Promise.all([
@@ -866,6 +870,28 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     }
   }
 
+  async function rankBriefSemantically(briefId: number) {
+    setRankingBriefId(briefId);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + briefId + "/ranking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Semantic evidence ranking failed.");
+      const refreshResponse = await fetch("/api/research/briefs/" + briefId + "/analysis", { cache: "no-store" });
+      const refreshed = await refreshResponse.json() as BriefAnalysis & { error?: string };
+      if (!refreshResponse.ok) throw new Error(refreshed.error || "Ranking was saved, but the evidence view could not be refreshed.");
+      setAnalysisByBrief((current) => ({ ...current, [briefId]: refreshed }));
+      setNotice("Model-assisted semantic ranking saved. Scores describe relevance, not source credibility.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Semantic evidence ranking failed.");
+    } finally {
+      setRankingBriefId(null);
+    }
+  }
+
   async function synthesizeBrief(briefId: number) {
     setSynthesizingBriefId(briefId);
     setError("");
@@ -930,6 +956,9 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
               <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null}>
                 <Sparkles size={13} /> {analyzingBriefId === brief.id ? "Ranking evidence…" : "Analyze evidence"}
               </Button>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void rankBriefSemantically(brief.id)} disabled={rankingBriefId !== null || synthesizingBriefId !== null || analyzingBriefId !== null}>
+                <Sparkles size={13} /> {rankingBriefId === brief.id ? "Semantic ranking…" : "Semantic rerank"}
+              </Button>
               <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void synthesizeBrief(brief.id)} disabled={synthesizingBriefId !== null || analyzingBriefId !== null}>
                 <WandSparkles size={13} /> {synthesizingBriefId === brief.id ? "Generating synthesis…" : "Generate AI synthesis"}
               </Button>
@@ -938,15 +967,15 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
                 <p>{analysis.analysis.methodDescription}</p>
                 <div className="draft-list">{analysis.evidence.map((item) => <div className="draft-row" key={item.id}>
                   <div className="draft-copy">
-                    <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical match</Badge></div>
+                    <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical</Badge><Badge variant={item.metadataCompleteness >= 70 ? "success" : item.metadataCompleteness >= 40 ? "warning" : "outline"}>{item.metadataCompleteness}% metadata</Badge>{analysis.semanticRanking?.rankings.find((rank) => rank.evidenceId === item.id) && <Badge variant="outline">{analysis.semanticRanking.rankings.find((rank) => rank.evidenceId === item.id)?.relevanceScore}% semantic</Badge>}</div>
                     <div className="draft-meta"><span>{item.sourceLabel}</span><span className="meta-dot" /><span>{item.excerptBasis === "article_text" ? "Extracted article text" : item.excerptBasis === "feed_excerpt" ? "Feed excerpt" : "Title only"}</span></div>
-                    {item.matchedTerms.length > 0 && <p>Matched terms: {item.matchedTerms.join(", ")}</p>}
+                    {item.matchedTerms.length > 0 && <p>Matched terms: {item.matchedTerms.join(", ")}</p>}{item.completenessSignals.length > 0 && <p>Record completeness: {item.completenessSignals.join(" · ")}</p>}{analysis.semanticRanking?.rankings.find((rank) => rank.evidenceId === item.id) && <p>{analysis.semanticRanking.rankings.find((rank) => rank.evidenceId === item.id)?.rationale}</p>}
                     {item.matchedPassages.map((passage, index) => <blockquote className="evidence-passage" key={index}>{passage}</blockquote>)}
                     <div className="draft-meta"><Badge variant="warning">Unassessed</Badge><span>{item.assessmentNote}</span></div>
                     <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={12} /></a>
                   </div>
                 </div>)}</div>
-                <p className="evidence-analysis-disclaimer">{analysis.analysis.scoreMeaning} {analysis.analysis.sourceTextLimit} {analysis.analysis.assessmentMeaning}</p>
+                <p className="evidence-analysis-disclaimer">{analysis.analysis.scoreMeaning} Metadata completeness measures how much provenance/content metadata is present; it is not a credibility or accuracy rating. {analysis.semanticRanking ? `Semantic relevance is model-assisted (${analysis.semanticRanking.modelProvider} / ${analysis.semanticRanking.modelId}) and is a heuristic, not a verified fact.` : "Semantic ranking has not been generated."} {analysis.analysis.sourceTextLimit} {analysis.analysis.assessmentMeaning}</p>
                 {analysis.modelSynthesis && <div className="model-synthesis-panel">
                   <div className="draft-title-line"><strong>Model-assisted synthesis</strong><Badge variant="outline">{analysis.modelSynthesis.modelProvider} / {analysis.modelSynthesis.modelId}</Badge></div>
                   <p className="model-synthesis-copy">{analysis.modelSynthesis.synthesis}</p>
