@@ -1,7 +1,7 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAgentBudgets, workspaceAgentRuns, workspaceAgentUsage } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentBudgets, workspaceAgentModelAttempts, workspaceAgentRuns, workspaceAgentUsage } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -46,6 +46,29 @@ export async function GET() {
     gte(workspaceAgentUsage.createdAt, monthStart),
   ));
 
+  const telemetrySince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const [attemptSummary] = await db.select({
+    total: sql<number>`count(*)::int`,
+    succeeded: sql<number>`count(*) filter (where ${workspaceAgentModelAttempts.status} = 'succeeded')::int`,
+    failed: sql<number>`count(*) filter (where ${workspaceAgentModelAttempts.status} = 'failed')::int`,
+    averageDurationMs: sql<number | null>`round(avg(${workspaceAgentModelAttempts.durationMs}))::int`,
+  }).from(workspaceAgentModelAttempts).where(and(
+    eq(workspaceAgentModelAttempts.workspaceId, workspace.id),
+    gte(workspaceAgentModelAttempts.startedAt, telemetrySince),
+  ));
+  const recentAttempts = await db.select({
+    id: workspaceAgentModelAttempts.id,
+    gatewayId: workspaceAgentModelAttempts.gatewayId,
+    providerId: workspaceAgentModelAttempts.providerId,
+    modelId: workspaceAgentModelAttempts.modelId,
+    modelRound: workspaceAgentModelAttempts.modelRound,
+    status: workspaceAgentModelAttempts.status,
+    startedAt: workspaceAgentModelAttempts.startedAt,
+    durationMs: workspaceAgentModelAttempts.durationMs,
+    errorCode: workspaceAgentModelAttempts.errorCode,
+  }).from(workspaceAgentModelAttempts).where(eq(workspaceAgentModelAttempts.workspaceId, workspace.id))
+    .orderBy(desc(workspaceAgentModelAttempts.startedAt)).limit(12);
+
   return NextResponse.json({
     period: { startsAt: monthStart.toISOString(), timezone: "UTC" },
     limits: {
@@ -65,6 +88,14 @@ export async function GET() {
       amount: null,
       currency: null,
       explanation: "Provider token usage is recorded where returned. Monetary cost is not estimated because provider pricing, discounts and billing terms are not authoritative in OX.",
+    },
+    modelTelemetry: {
+      periodDays: 30,
+      totalAttempts: attemptSummary?.total ?? 0,
+      succeededAttempts: attemptSummary?.succeeded ?? 0,
+      failedAttempts: attemptSummary?.failed ?? 0,
+      averageLatencyMs: attemptSummary?.averageDurationMs ?? null,
+      recentAttempts,
     },
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
