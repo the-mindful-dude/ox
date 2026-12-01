@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
+import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import {
   activityEvents,
   workspaceAgentMessages,
@@ -125,6 +126,7 @@ export async function processDemoRun(input: {
       id: workspaceAgentRuns.id,
       conversationId: workspaceAgentRuns.conversationId,
       inputSnapshot: workspaceAgentRuns.inputSnapshot,
+      traceId: workspaceAgentRuns.traceId,
     });
 
   if (!claimed) {
@@ -142,6 +144,18 @@ export async function processDemoRun(input: {
     return { processed: false, status: existing?.status ?? "not_found", result: existing?.resultSummary ?? null };
   }
 
+  let rootSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    rootSpan = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      name: "agent.run", kind: "run", attributes: { provider_mode: "demo" },
+    });
+  } catch { /* tracing is best-effort */ }
+  const finishRoot = async (status: "succeeded" | "failed" | "cancelled") => {
+    if (!rootSpan) return;
+    try { await finishAgentTraceSpan({ ...rootSpan, status }); } catch { /* best-effort */ }
+  };
+
   const message = typeof claimed.inputSnapshot.message === "string"
     ? claimed.inputSnapshot.message
     : "";
@@ -150,8 +164,16 @@ export async function processDemoRun(input: {
     ...(input.sourceCount !== undefined ? { sourceCount: input.sourceCount } : {}),
     ...(input.draftCount !== undefined ? { draftCount: input.draftCount } : {}),
   });
+  try {
+    const span = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      parentSpanId: rootSpan?.spanId ?? null, name: "model.demo_response", kind: "model",
+      attributes: { provider: "ox-demo" },
+    });
+    await finishAgentTraceSpan({ ...span, status: "succeeded" });
+  } catch { /* tracing is best-effort */ }
 
-  return await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [currentRun] = await tx.select({
       status: workspaceAgentRuns.status,
@@ -273,6 +295,8 @@ export async function processDemoRun(input: {
         isNull(workspaceAgentOutbox.completedAt),
       ));
 
-  return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
+    return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
   });
+  await finishRoot(result.status === "succeeded" ? "succeeded" : result.status === "cancelled" ? "cancelled" : "failed");
+  return result;
 }
