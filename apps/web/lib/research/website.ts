@@ -25,7 +25,7 @@ export function normalizeCanonicalUrl(input: string, base?: string) {
   const url = new URL(input, base);
   if (url.protocol !== "https:" || url.username || url.password || !url.hostname ||
       url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") ||
-      (url.port && url.port !== "443")) throw new Error("unsafe_website_url");
+      (url.port && url.port !== "443") || (isIP(url.hostname) !== 0 && isPrivateAddress(url.hostname))) throw new Error("unsafe_website_url");
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) if (TRACKING_PARAMS.test(key)) url.searchParams.delete(key);
   url.searchParams.sort();
@@ -110,7 +110,7 @@ function metaContent(html: string, key: string) {
   return "";
 }
 
-function extractArticle(html: string) {
+export function extractWebsiteArticle(html: string) {
   const title = metaContent(html, "og:title") ||
     decodeEntities(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/<[^>]*>/g, " ").trim();
   const description = metaContent(html, "description") || metaContent(html, "og:description");
@@ -157,7 +157,7 @@ export type WebsiteArticle = {
 export async function ingestWebsiteArticle(inputUrl: string): Promise<WebsiteArticle> {
   const initial = await validatePublicUrl(inputUrl);
   const { html, fetchedUrl } = await fetchHtml(initial.toString());
-  const article = extractArticle(html);
+  const article = extractWebsiteArticle(html);
   let canonicalUrl = normalizeCanonicalUrl(fetchedUrl);
   if (article.canonicalHref) {
     try {
