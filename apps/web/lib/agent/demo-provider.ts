@@ -296,7 +296,10 @@ export async function processDemoRun(input: {
       ));
 
     return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
+  }).catch(async (error) => {
+    await finishRoot("failed");
+    throw error;
   });
-  await finishRoot(result.status === "succeeded" ? "succeeded" : result.status === "cancelled" ? "cancelled" : "failed");
+  await finishRoot(result.status === "succeeded" ? "succeeded" : result.status === "failed" ? "failed" : "cancelled");
   return result;
 }
