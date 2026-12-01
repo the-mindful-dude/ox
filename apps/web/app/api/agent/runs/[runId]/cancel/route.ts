@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
@@ -32,6 +32,7 @@ export async function POST(request: Request, context: { params: Promise<{ runId:
   }
 
   const result = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${runId}::bigint)`);
     const [run] = await tx.select({
       status: workspaceAgentRuns.status,
       cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
