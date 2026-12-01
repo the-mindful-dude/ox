@@ -1,0 +1,130 @@
+import { sql } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function isCanonicalProviderUrl(provider: string, value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:") return false;
+    if (provider === "x") return url.hostname === "x.com" && /\/status\/\d+$/.test(url.pathname);
+    if (provider === "linkedin") return url.hostname === "www.linkedin.com" && url.pathname.startsWith("/feed/update/");
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function POST(request: Request, context: { params: Promise<{ jobId: string }> }) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { jobId: rawId } = await context.params;
+  const jobId = Number(rawId);
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) return NextResponse.json({ error: "Invalid publishing job ID." }, { status: 400 });
+
+  let payload: unknown;
+  try { payload = await request.json(); } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+  if (!payload || typeof payload !== "object") return NextResponse.json({ error: "A reconciliation decision is required." }, { status: 400 });
+  const input = payload as { decision?: unknown; comment?: unknown; providerPostId?: unknown; canonicalUrl?: unknown };
+  if (input.decision !== "published" && input.decision !== "not_published") {
+    return NextResponse.json({ error: "Decision must be published or not_published." }, { status: 400 });
+  }
+  const comment = typeof input.comment === "string" ? input.comment.trim() : "";
+  if (comment.length < 10 || comment.length > 500) return NextResponse.json({ error: "A reconciliation note between 10 and 500 characters is required." }, { status: 400 });
+
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin"].includes(workspace.role)) {
+    return NextResponse.json({ error: "Only workspace owners and admins can reconcile uncertain publishing jobs." }, { status: 403 });
+  }
+
+  const result = await getDb().transaction(async (tx) => {
+    const selected = await tx.execute(sql`
+      SELECT j.id,j.status,j.draft_id,j.target_account_id,j.approval_id,j.attempt_count,j.max_attempts,
+        d.status AS draft_status,d.revision,d.approved_revision,d.platform,
+        a.status AS account_status,a.capabilities,
+        ca.revision AS approval_revision,ca.decision AS approval_decision
+      FROM publishing_jobs j
+      INNER JOIN content_drafts d ON d.id=j.draft_id AND d.workspace_id=j.workspace_id
+      INNER JOIN social_accounts a ON a.id=j.target_account_id AND a.workspace_id=j.workspace_id
+      INNER JOIN content_approvals ca ON ca.id=j.approval_id AND ca.workspace_id=j.workspace_id AND ca.draft_id=j.draft_id
+      WHERE j.id=${jobId} AND j.workspace_id=${workspace.id}
+      FOR UPDATE OF j,d,a
+    `);
+    const job = selected.rows[0] as {
+      id: number; status: string; draft_id: number; target_account_id: number; approval_id: number;
+      attempt_count: number; max_attempts: number; draft_status: string; revision: number;
+      approved_revision: number | null; platform: string; account_status: string;
+      capabilities: Record<string, unknown>; approval_revision: number; approval_decision: string;
+    } | undefined;
+    if (!job) return { status: 404 as const, body: { error: "Publishing job not found." } };
+    if (job.status !== "uncertain") return { status: 409 as const, body: { error: "Only uncertain publishing jobs can be reconciled." } };
+    const currentApproval = job.revision === job.approved_revision
+      && job.revision === job.approval_revision
+      && job.approval_decision === "approved";
+    if (!currentApproval) return { status: 409 as const, body: { error: "The job no longer has a current approved revision. Do not replay it." } };
+
+    if (input.decision === "published") {
+      const providerPostId = typeof input.providerPostId === "string" ? input.providerPostId.trim() : "";
+      const canonicalUrl = typeof input.canonicalUrl === "string" ? input.canonicalUrl.trim() : "";
+      if (!providerPostId || providerPostId.length > 512 || !isCanonicalProviderUrl(job.platform, canonicalUrl)) {
+        return { status: 400 as const, body: { error: "A provider post ID and a canonical HTTPS URL for the correct platform are required." } };
+      }
+      const now = new Date();
+      await tx.execute(sql`
+        INSERT INTO published_posts (
+          workspace_id,draft_id,social_account_id,provider_post_id,canonical_url,published_at,provider_metadata
+        ) VALUES (
+          ${workspace.id},${job.draft_id},${job.target_account_id},${providerPostId},${canonicalUrl},${now},
+          ${JSON.stringify({ reconciled: true, actorUserId: session.user.id })}::jsonb
+        ) ON CONFLICT (social_account_id,provider_post_id) DO NOTHING
+      `);
+      await tx.execute(sql`
+        UPDATE publishing_jobs SET status='succeeded',provider_result=${JSON.stringify({ providerPostId, canonicalUrl, reconciled: true })}::jsonb,
+          error_code=NULL,finished_at=${now},lease_token=NULL,lease_expires_at=NULL
+        WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
+      `);
+      await tx.execute(sql`
+        UPDATE content_drafts SET status='published',published_at=${now},updated_at=${now}
+        WHERE id=${job.draft_id} AND workspace_id=${workspace.id} AND revision=${job.revision}
+      `);
+      await tx.execute(sql`
+        INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+        VALUES(${workspace.id},${session.user.id},'publishing.reconciled_published','publishing_job',${String(jobId)},
+          'Uncertain provider outcome reconciled as published',
+          ${JSON.stringify({ provider: job.platform, providerPostId, canonicalUrl, comment })}::jsonb)
+      `);
+      return { status: 200 as const, body: { reconciled: true, decision: "published", jobId } };
+    }
+
+    if (job.account_status !== "connected" || job.capabilities.publish !== true) {
+      return { status: 409 as const, body: { error: "The connected account no longer has publishing capability. Reconnect it before retrying." } };
+    }
+    const now = new Date();
+    await tx.execute(sql`
+      UPDATE publishing_jobs SET status='queued',available_at=${now},attempt_count=0,
+        error_code=NULL,finished_at=NULL,lease_token=NULL,lease_expires_at=NULL
+      WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
+    `);
+    await tx.execute(sql`
+      UPDATE content_drafts SET status='scheduled',updated_at=${now}
+      WHERE id=${job.draft_id} AND workspace_id=${workspace.id} AND revision=${job.revision}
+    `);
+    await tx.execute(sql`
+      INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+      VALUES(${workspace.id},${session.user.id},'publishing.reconciled_not_published','publishing_job',${String(jobId)},
+        'Uncertain provider outcome confirmed not published; job requeued',
+        ${JSON.stringify({ provider: job.platform, comment, attemptsReset: true })}::jsonb)
+    `);
+    return { status: 200 as const, body: { reconciled: true, decision: "not_published", jobId } };
+  });
+
+  return NextResponse.json(result.body, { status: result.status });
+}
