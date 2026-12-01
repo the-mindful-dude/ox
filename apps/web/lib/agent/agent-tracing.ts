@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { workspaceAgentTraceSpans } from "@/lib/db/schema";
+import { getDb } from "../db";
+import { workspaceAgentTraceSpans } from "../db/schema";
 
 export type AgentTraceSpanKind = "run" | "model" | "tool" | "database" | "workflow";
 export type AgentTraceSpanStatus = "succeeded" | "failed" | "cancelled";
