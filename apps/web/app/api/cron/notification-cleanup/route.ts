@@ -2,7 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 import { and, asc, inArray, isNotNull, lt } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceNotifications } from "@/lib/db/schema";
+import { workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
+import {
+  MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
+  getModelAttemptRetentionCutoff,
+} from "@/lib/agent/model-attempt-retention";
 import {
   NOTIFICATION_CLEANUP_BATCH_SIZE,
   getNotificationReadRetentionCutoff,
@@ -45,11 +49,28 @@ export async function GET(request: Request) {
     .where(inArray(workspaceNotifications.id, staleIds))
     .returning({ id: workspaceNotifications.id });
 
+  const modelAttemptCutoff = getModelAttemptRetentionCutoff(now);
+  const staleAttemptIds = db.select({ id: workspaceAgentModelAttempts.id })
+    .from(workspaceAgentModelAttempts)
+    .where(and(
+      inArray(workspaceAgentModelAttempts.status, ["succeeded", "failed"]),
+      lt(workspaceAgentModelAttempts.startedAt, modelAttemptCutoff),
+    ))
+    .orderBy(asc(workspaceAgentModelAttempts.startedAt), asc(workspaceAgentModelAttempts.id))
+    .limit(MODEL_ATTEMPT_CLEANUP_BATCH_SIZE);
+  const deletedAttempts = await db.delete(workspaceAgentModelAttempts)
+    .where(inArray(workspaceAgentModelAttempts.id, staleAttemptIds))
+    .returning({ id: workspaceAgentModelAttempts.id });
+
   return NextResponse.json({
     checkedAt: now.toISOString(),
     cutoff: cutoff.toISOString(),
     deletedInboxEntries: deleted.length,
-    batchLimitReached: deleted.length === NOTIFICATION_CLEANUP_BATCH_SIZE,
+    batchLimitReached: deleted.length === NOTIFICATION_CLEANUP_BATCH_SIZE
+      || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
+    deletedModelAttempts: deletedAttempts.length,
+    modelAttemptCutoff: modelAttemptCutoff.toISOString(),
+    modelAttemptBatchLimit: MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
     auditEventsPreserved: true,
   }, { headers: { "Cache-Control": "no-store" } });
 }
