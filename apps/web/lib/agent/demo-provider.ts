@@ -303,6 +303,6 @@ export async function processDemoRun(input: {
     await finishRoot("failed");
     throw error;
   });
-  await finishRoot(result.status === "succeeded" ? "succeeded" : result.status === "failed" ? "failed" : "cancelled");
+  await finishRoot(result.status === "succeeded" ? "succeeded" : "cancelled");
   return result;
 }
