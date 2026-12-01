@@ -23,7 +23,7 @@ async function fetchHtml(initialUrl: string) {
     const response = await fetchPublicHttps(initialUrl, {
       maxBytes: MAX_HTML_BYTES,
       timeoutMs: 12_000,
-      acceptContentType: /^(text\\/html|application\\/xhtml\\+xml)(?:;|$)/i,
+      acceptContentType: /^(text[/]html|application[/]xhtml[+]xml)(?:;|$)/i,
     });
     return { html: response.body, fetchedUrl: response.fetchedUrl };
   } catch (error) {
