@@ -23,6 +23,18 @@ export async function POST(request: Request, context: { params: Promise<{ provid
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin"].includes(workspace.role)) return NextResponse.json({ error: "Only workspace owners and admins can connect social accounts." }, { status: 403 });
 
+  const recent = await getDb().execute(sql`
+    SELECT count(*)::int AS count FROM integration_oauth_states
+    WHERE user_id=${session.user.id} AND created_at > now() - interval '10 minutes'
+  `);
+  if (Number((recent.rows[0] as { count: number }).count) >= 5) {
+    return NextResponse.json({ error: "Too many connection attempts. Try again in a few minutes." }, { status: 429 });
+  }
+  await getDb().execute(sql`
+    DELETE FROM integration_oauth_states
+    WHERE expires_at < now() OR consumed_at < now() - interval '1 day'
+  `);
+
   const state = randomBytes(32).toString("base64url");
   const stateHash = createHash("sha256").update(state).digest("hex");
   const verifier = randomBytes(48).toString("base64url");
