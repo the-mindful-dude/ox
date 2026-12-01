@@ -22,6 +22,7 @@ export type EvidenceInput = {
   url: string;
   sourceLabel: string;
   publishedAt: Date | string | null;
+  extractionStatus?: "feed_excerpt" | "extracted" | "failed";
 };
 
 export type EvidenceAnalysis = EvidenceInput & {
@@ -30,7 +31,7 @@ export type EvidenceAnalysis = EvidenceInput & {
   matchedPassages: string[];
   assessment: "unassessed";
   assessmentNote: string;
-  excerptBasis: "feed_excerpt" | "title_only";
+  excerptBasis: "feed_excerpt" | "article_text" | "title_only";
 };
 
 function passageScore(passage: string, queryTerms: string[]) {
@@ -69,7 +70,7 @@ export function analyzeEvidence(question: string, evidence: EvidenceInput[]): Ev
       matchedPassages,
       assessment: "unassessed" as const,
       assessmentNote: "Lexical overlap cannot establish whether this source supports or contradicts the research question.",
-      excerptBasis: item.summary.trim() ? "feed_excerpt" as const : "title_only" as const,
+      excerptBasis: !item.summary.trim() ? "title_only" as const : item.extractionStatus === "extracted" ? "article_text" as const : "feed_excerpt" as const,
     };
   }).sort((a, b) => b.relevanceScore - a.relevanceScore || a.id - b.id);
 }
