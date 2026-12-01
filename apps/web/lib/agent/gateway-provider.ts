@@ -270,49 +270,91 @@ export async function processGatewayRun(input: {
       );
     }
 
-    const assistantMessage = await db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(workspaceAgentMessages)
-        .values({
-          workspaceId: input.workspaceId,
-          conversationId: claimed.conversationId,
-          role: "assistant",
-          content: generated.text,
-          metadata: {
-            gateway: selection.gatewayId,
-            provider: selection.providerId,
-            model: selection.modelId,
-            requestId: generated.requestId,
-            ...(generated.usage ? { usage: generated.usage } : {}),
-          },
-        })
-        .returning({
-          id: workspaceAgentMessages.id,
-          role: workspaceAgentMessages.role,
-          content: workspaceAgentMessages.content,
-          createdAt: workspaceAgentMessages.createdAt,
-          metadata: workspaceAgentMessages.metadata,
-        });
+    const completion = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [current] = await tx.select({
+        status: workspaceAgentRuns.status,
+        cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      )).limit(1);
 
+      if (!current || current.status !== "running" || current.cancelRequestedAt) {
+        if (current?.status === "running") {
+          await tx.update(workspaceAgentRuns).set({
+            status: "cancelled",
+            finishedAt: new Date(),
+            updatedAt: new Date(),
+            leaseOwner: null,
+            leaseExpiresAt: null,
+          }).where(and(
+            eq(workspaceAgentRuns.id, input.runId),
+            eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+            eq(workspaceAgentRuns.status, "running"),
+          ));
+          const [lastEvent] = await tx.select({
+            sequence: workspaceAgentRunEvents.sequence,
+          }).from(workspaceAgentRunEvents).where(and(
+            eq(workspaceAgentRunEvents.runId, input.runId),
+            eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+          )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
+          await tx.insert(workspaceAgentRunEvents).values({
+            workspaceId: input.workspaceId,
+            runId: input.runId,
+            sequence: (lastEvent?.sequence ?? 0) + 1,
+            eventType: "run.cancelled",
+            payload: {},
+          }).onConflictDoNothing();
+        }
+        await tx.update(workspaceAgentOutbox).set({
+          completedAt: new Date(),
+          claimedAt: new Date(),
+          claimToken: "agent-workflow",
+        }).where(and(
+          eq(workspaceAgentOutbox.runId, input.runId),
+          eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
+          isNull(workspaceAgentOutbox.completedAt),
+        ));
+        return { cancelled: true as const, assistantMessage: null };
+      }
+
+      const [created] = await tx.insert(workspaceAgentMessages).values({
+        workspaceId: input.workspaceId,
+        conversationId: claimed.conversationId,
+        role: "assistant",
+        content: generated.text,
+        metadata: {
+          gateway: selection.gatewayId,
+          provider: selection.providerId,
+          model: selection.modelId,
+          requestId: generated.requestId,
+          ...(generated.usage ? { usage: generated.usage } : {}),
+        },
+      }).returning({
+        id: workspaceAgentMessages.id,
+        role: workspaceAgentMessages.role,
+        content: workspaceAgentMessages.content,
+        createdAt: workspaceAgentMessages.createdAt,
+        metadata: workspaceAgentMessages.metadata,
+      });
       if (!created) throw new Error("The assistant message was not persisted.");
 
-      await tx
-        .update(workspaceAgentRuns)
-        .set({
-          status: "succeeded",
-          resultSummary: generated.text.slice(0, 1000),
-          finishedAt: new Date(),
-          updatedAt: new Date(),
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        })
-        .where(and(
-          eq(workspaceAgentRuns.id, input.runId),
-          eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-          eq(workspaceAgentRuns.status, "running"),
-        ));
+      const [finished] = await tx.update(workspaceAgentRuns).set({
+        status: "succeeded",
+        resultSummary: generated.text.slice(0, 1000),
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      }).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+        eq(workspaceAgentRuns.status, "running"),
+        isNull(workspaceAgentRuns.cancelRequestedAt),
+      )).returning({ id: workspaceAgentRuns.id });
+      if (!finished) throw new Error("The agent run changed state before completion.");
 
-      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
       const [lastEvent] = await tx.select({
         sequence: workspaceAgentRunEvents.sequence,
       }).from(workspaceAgentRunEvents).where(and(
@@ -333,21 +375,22 @@ export async function processGatewayRun(input: {
         },
       });
 
-      await tx
-        .update(workspaceAgentOutbox)
-        .set({
-          completedAt: new Date(),
-          claimedAt: new Date(),
-          claimToken: "agent-workflow",
-        })
-        .where(and(
-          eq(workspaceAgentOutbox.runId, input.runId),
-          eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
-          isNull(workspaceAgentOutbox.completedAt),
-        ));
-
-      return created;
+      await tx.update(workspaceAgentOutbox).set({
+        completedAt: new Date(),
+        claimedAt: new Date(),
+        claimToken: "agent-workflow",
+      }).where(and(
+        eq(workspaceAgentOutbox.runId, input.runId),
+        eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+      return { cancelled: false as const, assistantMessage: created };
     });
+
+    if (completion.cancelled || !completion.assistantMessage) {
+      return { processed: true, status: "cancelled" as const, result: null };
+    }
+    const assistantMessage = completion.assistantMessage;
 
     return {
       processed: true,
@@ -359,10 +402,36 @@ export async function processGatewayRun(input: {
     const code = failureCode(error);
     const message = failureMessage(error);
 
-    await db.transaction(async (tx) => {
-      await tx
-        .update(workspaceAgentRuns)
-        .set({
+    const terminalStatus = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [current] = await tx.select({
+        status: workspaceAgentRuns.status,
+        cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      )).limit(1);
+
+      let nextStatus: "failed" | "cancelled" | "succeeded" = "failed";
+      if (!current || current.status === "cancelled") {
+        nextStatus = "cancelled";
+      } else if (current.status === "succeeded") {
+        nextStatus = "succeeded";
+      } else if (current.cancelRequestedAt) {
+        nextStatus = "cancelled";
+        await tx.update(workspaceAgentRuns).set({
+          status: "cancelled",
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+          leaseOwner: null,
+          leaseExpiresAt: null,
+        }).where(and(
+          eq(workspaceAgentRuns.id, input.runId),
+          eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+          eq(workspaceAgentRuns.status, "running"),
+        ));
+      } else if (current.status === "running" || current.status === "queued") {
+        await tx.update(workspaceAgentRuns).set({
           status: "failed",
           errorCode: code,
           resultSummary: message,
@@ -370,43 +439,44 @@ export async function processGatewayRun(input: {
           updatedAt: new Date(),
           leaseOwner: null,
           leaseExpiresAt: null,
-        })
-        .where(and(
+        }).where(and(
           eq(workspaceAgentRuns.id, input.runId),
           eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-          eq(workspaceAgentRuns.status, "running"),
+          eq(workspaceAgentRuns.status, current.status),
         ));
+      }
 
-      await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
-      const [lastEvent] = await tx.select({
-        sequence: workspaceAgentRunEvents.sequence,
-      }).from(workspaceAgentRunEvents).where(and(
-        eq(workspaceAgentRunEvents.runId, input.runId),
-        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
-      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
-      await tx.insert(workspaceAgentRunEvents).values({
-        workspaceId: input.workspaceId,
-        runId: input.runId,
-        sequence: (lastEvent?.sequence ?? 0) + 1,
-        eventType: "run.failed",
-        payload: { errorCode: code },
-      });
+      if (nextStatus !== "succeeded" && current?.status !== "cancelled") {
+        const [lastEvent] = await tx.select({
+          sequence: workspaceAgentRunEvents.sequence,
+        }).from(workspaceAgentRunEvents).where(and(
+          eq(workspaceAgentRunEvents.runId, input.runId),
+          eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+        )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
+        await tx.insert(workspaceAgentRunEvents).values({
+          workspaceId: input.workspaceId,
+          runId: input.runId,
+          sequence: (lastEvent?.sequence ?? 0) + 1,
+          eventType: nextStatus === "cancelled" ? "run.cancelled" : "run.failed",
+          payload: nextStatus === "failed" ? { errorCode: code } : {},
+        }).onConflictDoNothing();
+      }
 
-      await tx
-        .update(workspaceAgentOutbox)
-        .set({
-          completedAt: new Date(),
-          claimedAt: new Date(),
-          claimToken: "inline-model-gateway",
-          lastError: code,
-        })
-        .where(and(
-          eq(workspaceAgentOutbox.runId, input.runId),
-          eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
-          isNull(workspaceAgentOutbox.completedAt),
-        ));
+      await tx.update(workspaceAgentOutbox).set({
+        completedAt: new Date(),
+        claimedAt: new Date(),
+        claimToken: "agent-workflow",
+        ...(nextStatus === "failed" ? { lastError: code } : {}),
+      }).where(and(
+        eq(workspaceAgentOutbox.runId, input.runId),
+        eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+      return nextStatus;
     });
 
+    if (terminalStatus === "cancelled") return { processed: true, status: "cancelled" as const, result: null };
+    if (terminalStatus === "succeeded") return { processed: false, status: "succeeded" as const, result: message };
     return { processed: true, status: "failed" as const, result: message };
   }
 }
