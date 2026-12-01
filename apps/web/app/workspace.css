@@ -365,3 +365,8 @@
 .model-synthesis-limitations{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--ox-border);border-radius:8px;background:var(--ox-surface)}
 .model-synthesis-limitations strong{font-size:10px}
 .model-synthesis-limitations p{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.55}
+
+
+.evidence-provenance-panel{display:flex;flex-direction:column;gap:7px;padding:11px;border:1px solid var(--ox-border);border-radius:9px;background:var(--ox-surface)}
+.evidence-provenance-panel p,.evidence-provenance-panel small{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.6}
+.evidence-provenance-panel small{color:var(--ox-subtle)}
