@@ -35,17 +35,17 @@ export async function GET(request: Request) {
     sourceType: researchSources.sourceType,
     sourceUrl: researchSources.sourceUrl,
     pollIntervalMinutes: researchSources.pollIntervalMinutes,
-    lastCheckedAt: researchSources.lastCheckedAt,
+    lastAttemptAt: researchSources.lastAttemptAt,
   }).from(researchSources).where(and(
     eq(researchSources.isEnabled, true),
     inArray(researchSources.sourceType, ["rss", "website"]),
-  )).orderBy(researchSources.lastCheckedAt).limit(250);
+  )).orderBy(researchSources.lastAttemptAt).limit(250);
 
   const dueSources = sources.filter((source) => {
     if (!source.sourceUrl) return false;
-    if (!source.lastCheckedAt) return true;
+    if (!source.lastAttemptAt) return true;
     const intervalMs = Math.max(15, source.pollIntervalMinutes) * 60_000;
-    return now.getTime() - source.lastCheckedAt.getTime() >= intervalMs;
+    return now.getTime() - source.lastAttemptAt.getTime() >= intervalMs;
   }).slice(0, 25);
 
   let queued = 0;
@@ -73,7 +73,12 @@ export async function GET(request: Request) {
         requestedBy: null,
         status: "queued",
       }).returning({ id: researchRuns.id });
-      return created ?? null;
+      if (!created) return null;
+      await tx.update(researchSources).set({ lastAttemptAt: now, updatedAt: now }).where(and(
+        eq(researchSources.id, source.id),
+        eq(researchSources.workspaceId, source.workspaceId),
+      ));
+      return created;
     });
 
     if (!run) {
