@@ -837,7 +837,10 @@ export async function processGatewayRun(input: {
       return nextStatus;
     });
 
-    if (terminalStatus === "superseded") return { processed: false, status: "running" as const, result: null };
+    if (terminalStatus === "superseded") {
+      await finishRoot("cancelled");
+      return { processed: false, status: "running" as const, result: null };
+    }
     if (terminalStatus === "cancelled") {
       await finishRoot("cancelled");
       return { processed: true, status: "cancelled" as const, result: null };
