@@ -51,23 +51,6 @@ export async function GET(_request: Request, context: RouteContext) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const rateLimit = await consumeAgentMessageRateLimit({ userId: session.user.id, request });
-  if (!rateLimit.allowed) {
-    return NextResponse.json({
-      error: "Too many agent message requests. Wait for the current rate-limit window to reset.",
-      code: rateLimit.scope === "ip" ? "agent_ip_rate_limited" : "agent_user_rate_limited",
-      retryAfterSeconds: rateLimit.retryAfterSeconds,
-    }, {
-      status: 429,
-      headers: {
-        "Retry-After": String(rateLimit.retryAfterSeconds),
-        "RateLimit-Limit": String(rateLimit.limit),
-        "RateLimit-Remaining": "0",
-        "Cache-Control": "no-store",
-      },
-    });
-  }
-
   const { conversationId } = await context.params;
   const conversation = await resolveConversation(conversationId, session.user.id);
   if (!conversation) return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
@@ -98,6 +81,23 @@ export async function POST(request: Request, context: RouteContext) {
 
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rateLimit = await consumeAgentMessageRateLimit({ userId: session.user.id, request });
+  if (!rateLimit.allowed) {
+    return NextResponse.json({
+      error: "Too many agent message requests. Wait for the current rate-limit window to reset.",
+      code: rateLimit.scope === "ip" ? "agent_ip_rate_limited" : "agent_user_rate_limited",
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+    }, {
+      status: 429,
+      headers: {
+        "Retry-After": String(rateLimit.retryAfterSeconds),
+        "RateLimit-Limit": String(rateLimit.limit),
+        "RateLimit-Remaining": "0",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
 
   const { conversationId } = await context.params;
   const conversation = await resolveConversation(conversationId, session.user.id);
