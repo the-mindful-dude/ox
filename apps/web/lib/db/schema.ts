@@ -251,6 +251,16 @@ export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
   index("workspace_agent_run_events_timeline_idx").on(table.workspaceId, table.runId, table.sequence),
 ]);
 
+export const workspaceAgentPreferences = pgTable("workspace_agent_preferences", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  modelGateway: text("model_gateway", { enum: ["demo", "vercel", "cloudflare"] }).notNull().default("demo"),
+  modelProvider: text("model_provider").notNull().default("ox"),
+  modelId: text("model_id").notNull().default("ox-deterministic-demo-v1"),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const workspaceAgentOutbox = pgTable("workspace_agent_outbox", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
