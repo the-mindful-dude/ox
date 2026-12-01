@@ -44,7 +44,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 ## Phase 3 — Research operations
 
 - [x] Research question and saved brief domain model with draft/ready/archived states.
-- [x] Workspace-scoped RSS evidence records with source provenance and explicit brief-to-evidence links; generalized adapter ports remain pending.
+- [x] Workspace-scoped evidence records with source provenance and explicit brief-to-evidence links; ingestion uses a provider-neutral adapter registry.
 - [x] On-demand RSS/Atom feed ingestion with workspace-scoped records, source provenance and deduplication.
 - [x] On-demand website article ingestion with canonical URL normalization, bounded HTML extraction, metadata, content hashes and extraction provenance.
 - [x] Resolve every hostname, reject the request if any DNS answer is non-public, and pin each HTTPS socket to a checked address; manually validate every redirect and enforce response-size/time limits. Keep this adapter under security review.
@@ -63,7 +63,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Persist RSS ingestion run history and outcomes.
 - [x] Durable research ingestion through Vercel Workflow SDK with persisted workflow run IDs, queued/running/succeeded/failed/cancelled states, authenticated run history/status reads, page-reload recovery, cancellation and idempotent persistence.
 - [x] Retry transient transport timeouts through Workflow retryable steps; permanent validation/content errors fail without retry.
-- [ ] Verify a live Workflow run, retries and cancellation on a deployed environment after migration 0011 and deployment access are available.
+- [x] Daily scheduled refresh endpoint for enabled RSS/website sources, with bearer-secret authentication, bounded batches and per-source advisory locking; Vercel Cron configuration is committed.
+- [x] Provider-neutral source adapter contract and registry; unsupported providers are excluded from ingestion until their adapters are implemented and verified.
+- [ ] Apply migration 0012 and configure CRON_SECRET in the deployed environment; verify the scheduled invocation.
 - [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
 - [x] Research interface lists saved briefs, links selected source entries, and edits brief summaries/status.
 
