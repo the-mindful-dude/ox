@@ -41,5 +41,9 @@ export async function GET() {
     .where(eq(publishingJobs.workspaceId, workspace.id))
     .orderBy(desc(publishingJobs.createdAt))
     .limit(100);
-  return NextResponse.json({ jobs });
+  return NextResponse.json({
+    jobs,
+    publishingEnabled: process.env.OX_ENABLE_LIVE_PUBLISHING === "1",
+    schedulerCadence: "daily",
+  });
 }

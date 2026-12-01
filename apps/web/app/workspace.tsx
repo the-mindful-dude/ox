@@ -1618,6 +1618,7 @@ function DeliveryPage({ role }: { role: string }) {
     platform: string; accountHandle: string; accountStatus: string;
   };
   const [jobs, setJobs] = useState<DeliveryJob[]>([]);
+  const [publishingEnabled, setPublishingEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -1631,9 +1632,10 @@ function DeliveryPage({ role }: { role: string }) {
     setLoading(true);
     try {
       const response = await fetch("/api/publishing/jobs", { cache: "no-store" });
-      const payload = await response.json() as { jobs?: DeliveryJob[]; error?: string };
+      const payload = await response.json() as { jobs?: DeliveryJob[]; publishingEnabled?: boolean; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to load publishing jobs.");
       setJobs(payload.jobs ?? []);
+      setPublishingEnabled(payload.publishingEnabled === true);
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load publishing jobs.");
