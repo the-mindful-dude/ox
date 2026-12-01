@@ -74,3 +74,48 @@ export async function listAgentTraceSpans(input: { workspaceId: number; runId: n
     eq(workspaceAgentTraceSpans.runId, input.runId),
   )).orderBy(asc(workspaceAgentTraceSpans.startedAt), asc(workspaceAgentTraceSpans.spanId));
 }
+
+ 
+export async function withAgentTraceSpan<T>(input: {
+  traceId: string;
+  workspaceId: number;
+  runId?: number | null;
+  publishingJobId?: number | null;
+  parentSpanId?: string | null;
+  name: string;
+  kind: AgentTraceSpanKind;
+  attributes?: Record<string, unknown>;
+}, operation: () => Promise<T>): Promise<T> {
+  let span: { spanId: string; startedAtMs: number } | null = null;
+  try { span = await startAgentTraceSpan(input); } catch { /* tracing is best-effort */ }
+  try {
+    const result = await operation();
+    if (span) {
+      try { await finishAgentTraceSpan({ ...span, status: "succeeded" }); } catch { /* best-effort */ }
+    }
+    return result;
+  } catch (error) {
+    if (span) {
+      try { await finishAgentTraceSpan({ ...span, status: "failed", attributes: { operation_error: true } }); } catch { /* best-effort */ }
+    }
+    throw error;
+  }
+}
+
+export async function listPublishingTraceSpans(input: { workspaceId: number; publishingJobId: number }) {
+  return getDb().select({
+    spanId: workspaceAgentTraceSpans.spanId,
+    traceId: workspaceAgentTraceSpans.traceId,
+    parentSpanId: workspaceAgentTraceSpans.parentSpanId,
+    name: workspaceAgentTraceSpans.spanName,
+    kind: workspaceAgentTraceSpans.spanKind,
+    status: workspaceAgentTraceSpans.status,
+    startedAt: workspaceAgentTraceSpans.startedAt,
+    finishedAt: workspaceAgentTraceSpans.finishedAt,
+    durationMs: workspaceAgentTraceSpans.durationMs,
+    attributes: workspaceAgentTraceSpans.attributes,
+  }).from(workspaceAgentTraceSpans).where(and(
+    eq(workspaceAgentTraceSpans.workspaceId, input.workspaceId),
+    eq(workspaceAgentTraceSpans.publishingJobId, input.publishingJobId),
+  )).orderBy(asc(workspaceAgentTraceSpans.startedAt), asc(workspaceAgentTraceSpans.spanId));
+}
