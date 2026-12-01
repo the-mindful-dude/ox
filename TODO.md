@@ -61,7 +61,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Evidence provenance summary with publisher-host diversity and exact duplicate detection using canonical URLs, content hashes and identical retained text; no unsupported independence claims.
 - [x] Claim-level citation coverage endpoint reports distinct cited evidence, publisher-host spread, same-publisher concentration and exact repeated-URL signals; explicitly does not claim independent corroboration or source quality.
 - [x] Persist RSS ingestion run history and outcomes.
-- [x] Durable research ingestion through Vercel Workflow SDK with persisted workflow run IDs, queued/running/succeeded/failed/cancelled states, authenticated status reads, cancellation and idempotent persistence.
+- [x] Durable research ingestion through Vercel Workflow SDK with persisted workflow run IDs, queued/running/succeeded/failed/cancelled states, authenticated run history/status reads, page-reload recovery, cancellation and idempotent persistence.
 - [x] Retry transient transport timeouts through Workflow retryable steps; permanent validation/content errors fail without retry.
 - [ ] Verify a live Workflow run, retries and cancellation on a deployed environment after migration 0011 and deployment access are available.
 - [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
