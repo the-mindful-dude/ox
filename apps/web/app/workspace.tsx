@@ -436,7 +436,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
           </header>
 
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. Agent runs use the workspace model selection; research ingestion, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. RSS feed ingestion is available; live model research, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
@@ -669,18 +669,113 @@ function ContextRow({ label, value }: { label: string; value: string }) {
   return <div className="context-row"><span>{label}</span><strong>{value}</strong></div>;
 }
 
+type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
+type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; summary: string; author: string | null; publishedAt: string | null; fetchedAt: string };
+
 function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
-  return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Build evidence-backed briefs from the conversations and sources that matter." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
-    <div className="research-stat-grid"><MetricCard label="Monitored sources" value="0" note="No live providers connected" icon={Radio} /><MetricCard label="Signals collected" value="0" note="No research runs yet" icon={Activity} /><MetricCard label="Saved briefs" value="0" note="Your research library is empty" icon={Bookmark} /></div>
-    <Card className="research-start-card"><CardContent><div className="research-start-art"><div className="research-orbit orbit-one" /><div className="research-orbit orbit-two" /><div className="research-orbit orbit-three" /><div className="research-center"><Compass size={23} /></div><span className="orbit-node node-one"><Radio size={13} /></span><span className="orbit-node node-two"><MessageSquareText size={13} /></span><span className="orbit-node node-three"><Globe2 size={13} /></span></div><div className="research-start-copy"><Badge variant="outline">RESEARCH WORKSPACE</Badge><div className="research-start-title">Start with a question worth answering.</div><p>Choose your sources, define the topic and let OX organize the evidence into useful themes. Research execution is not connected in this preview.</p><Button variant="secondary" onClick={() => onNavigate("sources")}>Choose research sources <ArrowRight size={14} /></Button></div></CardContent></Card>
-    <Card><CardHeader><div className="section-kicker">RESEARCH WORKFLOW</div><CardTitle>From curiosity to clarity</CardTitle><CardDescription>A repeatable process for turning research into editorial direction.</CardDescription></CardHeader><CardContent className="workflow-steps"><div><span>01</span><strong>Frame the question</strong><small>Define the audience, time window and what you need to learn.</small></div><div><span>02</span><strong>Gather evidence</strong><small>Collect sources, deduplicate findings and preserve provenance.</small></div><div><span>03</span><strong>Find the pattern</strong><small>Separate repeated signals from isolated opinions.</small></div><div><span>04</span><strong>Turn insight into action</strong><small>Build a brief and prepare content for human review.</small></div></CardContent></Card>
+  const [feedSources, setFeedSources] = useState<ResearchFeedSource[]>([]);
+  const [items, setItems] = useState<ResearchItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [runningSourceId, setRunningSourceId] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    const [sourceResponse, researchResponse] = await Promise.all([
+      fetch("/api/sources", { cache: "no-store" }),
+      fetch("/api/research/items", { cache: "no-store" }),
+    ]);
+    if (!sourceResponse.ok || !researchResponse.ok) throw new Error("Research data could not be loaded.");
+    const sourcePayload = await sourceResponse.json() as { sources: ResearchFeedSource[] };
+    const researchPayload = await researchResponse.json() as { items: ResearchItem[] };
+    setFeedSources(sourcePayload.sources);
+    setItems(researchPayload.items);
+  }
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch("/api/sources", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("sources_unavailable");
+        return response.json() as Promise<{ sources: ResearchFeedSource[] }>;
+      }),
+      fetch("/api/research/items", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("research_unavailable");
+        return response.json() as Promise<{ items: ResearchItem[] }>;
+      }),
+    ]).then(([sourcePayload, researchPayload]) => {
+      if (!active) return;
+      setFeedSources(sourcePayload.sources);
+      setItems(researchPayload.items);
+    }).catch(() => {
+      if (active) setError("Research data is unavailable. Check the database and try again.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function ingest(sourceId: number) {
+    setRunningSourceId(sourceId);
+    setNotice("");
+    setError("");
+    try {
+      const response = await fetch("/api/research/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId }),
+      });
+      const payload = await response.json() as { itemsFound?: number; error?: string; code?: string };
+      if (!response.ok) throw new Error(payload.code || payload.error || "RSS ingestion failed.");
+      setNotice("Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "RSS ingestion failed.");
+    } finally {
+      setRunningSourceId(null);
+    }
+  }
+
+  const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
+  return <div className="page-stack">
+    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries with source URLs and publication metadata. Summaries and synthesis remain separate from observed source content." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
+    <div className="research-stat-grid">
+      <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />
+      <MetricCard label="Collected entries" value={String(items.length)} note="Latest 100 workspace items" icon={Activity} tone="accent" />
+      <MetricCard label="Available for review" value={String(items.filter((item) => item.summary).length)} note="Entries with source excerpts" icon={Bookmark} />
+    </div>
+    <Card>
+      <CardHeader><div className="section-kicker">RSS INGESTION</div><CardTitle>Workspace feeds</CardTitle><CardDescription>Fetch a feed on demand. Repeated entries are deduplicated by source and feed identifier.</CardDescription></CardHeader>
+      <CardContent className="page-stack">
+        {notice && <div className="auth-success" role="status">{notice}</div>}
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        {rssSources.length === 0 ? <div className="empty-inline"><div className="empty-inline-icon"><Rss size={19} /></div><strong>No RSS feed URLs configured</strong><span>Add an HTTPS RSS or Atom feed URL in Sources to begin collecting entries.</span><Button variant="outline" onClick={() => onNavigate("sources")}>Add a feed</Button></div> :
+          <div className="selected-source-list">{rssSources.map((source) => <div className="selected-source-row" key={source.id}>
+            <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
+            <Button size="sm" variant="outline" onClick={() => void ingest(source.id)} disabled={runningSourceId !== null}>{runningSourceId === source.id ? "Fetching…" : "Fetch feed"}</Button>
+          </div>)}</div>}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Original links and feed metadata are retained for traceability.</CardDescription></CardHeader>
+      <CardContent>
+        {loading ? <div className="empty-inline"><span>Loading research entries…</span></div> : items.length === 0 ? <div className="empty-inline"><strong>No entries collected yet</strong><span>Fetch one of your configured RSS feeds to populate this library.</span></div> :
+          <div className="draft-list">{items.map((item) => <article className="draft-row" key={item.id}>
+            <div className="source-icon"><Rss size={16} /></div>
+            <div className="draft-copy"><div className="draft-title-line"><strong>{item.title}</strong><Badge variant="outline">{item.sourceLabel}</Badge></div>
+              {item.summary && <p>{item.summary}</p>}
+              <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
+              <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a>
+            </div>
+          </article>)}</div>}
+      </CardContent>
+    </Card>
+    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Evidence is not interpretation.</strong><small>OX stores feed excerpts and original URLs as untrusted source material. It does not yet generate evidence-checked research briefs from these entries.</small></span></CardContent></Card>
   </div>;
 }
 
 function SourcesPage({ sourceName, setSourceName, sourceList, onAdd, onAddCatalog, onRemove }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; onAdd: () => void; onAddCatalog: (label: string, sourceType: string) => void; onRemove: (label: string) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / SOURCES" title={<>Choose what <span className="title-accent">OX listens to.</span></>} description="A deliberate source mix produces stronger research and more relevant content." action={<Badge variant="outline">{sourceList.length} selected</Badge>} />
-    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Provider ingestion will be enabled separately.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
-      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add a subreddit, feed or URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
+    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Add an HTTPS RSS or Atom feed URL to enable feed ingestion.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
+      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add an HTTPS RSS or Atom feed URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
     <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Source provenance is a first-class requirement.</strong><small>OX is designed to retain source references and distinguish observed evidence from generated interpretation.</small></span></CardContent></Card>
   </div>;
 }
