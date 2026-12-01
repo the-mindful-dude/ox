@@ -76,18 +76,22 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
 
 export async function failAgentRunStep(input: { runId: number; workspaceId: number; errorCode: string }) {
   "use step";
-  const [current] = await getDb().select({
-    status: workspaceAgentRuns.status,
-  }).from(workspaceAgentRuns).where(and(
-    eq(workspaceAgentRuns.id, input.runId),
-    eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-  )).limit(1);
-  if (!current || current.status === "cancelled" || current.status === "succeeded") return;
-
   await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+    const [current] = await tx.select({
+      status: workspaceAgentRuns.status,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+    )).limit(1);
+    if (!current || current.status === "cancelled" || current.status === "succeeded" || current.status === "failed") return;
+
+    const cancelled = Boolean(current.cancelRequestedAt);
+    const errorCode = /^[a-z0-9_]+$/.test(input.errorCode) ? input.errorCode : "agent_workflow_failed";
     await tx.update(workspaceAgentRuns).set({
-      status: "failed",
-      errorCode: /^[a-z0-9_]+$/.test(input.errorCode) ? input.errorCode : "agent_workflow_failed",
+      status: cancelled ? "cancelled" : "failed",
+      ...(cancelled ? {} : { errorCode }),
       finishedAt: new Date(),
       leaseOwner: null,
       leaseExpiresAt: null,
@@ -98,25 +102,23 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
       inArray(workspaceAgentRuns.status, ["queued", "running"]),
     ));
 
-    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [last] = await tx.select({
       sequence: workspaceAgentRunEvents.sequence,
     }).from(workspaceAgentRunEvents).where(and(
       eq(workspaceAgentRunEvents.runId, input.runId),
       eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
     )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
-    const maxSequence = last?.sequence ?? 1;
 
     await tx.insert(workspaceAgentRunEvents).values({
       workspaceId: input.workspaceId,
       runId: input.runId,
-      sequence: maxSequence + 1,
-      eventType: "run.failed",
-      payload: { errorCode: input.errorCode },
+      sequence: (last?.sequence ?? 0) + 1,
+      eventType: cancelled ? "run.cancelled" : "run.failed",
+      payload: cancelled ? {} : { errorCode },
     });
     await tx.update(workspaceAgentOutbox).set({
       completedAt: new Date(),
-      lastError: input.errorCode,
+      ...(cancelled ? {} : { lastError: errorCode }),
     }).where(and(
       eq(workspaceAgentOutbox.runId, input.runId),
       eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
