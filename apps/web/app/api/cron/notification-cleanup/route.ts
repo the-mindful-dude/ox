@@ -74,6 +74,18 @@ export async function GET(request: Request) {
     .where(inArray(workspaceAgentModelAttempts.id, staleAttemptIds))
     .returning({ id: workspaceAgentModelAttempts.id });
 
+  const rateLimitCleanup = await db.execute(sql`
+    DELETE FROM agent_api_rate_limits
+    WHERE (bucket_hash, window_start) IN (
+      SELECT bucket_hash, window_start
+      FROM agent_api_rate_limits
+      WHERE window_start < ${new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000)}
+      ORDER BY window_start ASC
+      LIMIT 2000
+    )
+    RETURNING bucket_hash
+  `);
+
   return NextResponse.json({
     checkedAt: now.toISOString(),
     cutoff: cutoff.toISOString(),
@@ -82,6 +94,8 @@ export async function GET(request: Request) {
       || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
     abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
+    deletedRateLimitBuckets: rateLimitCleanup.rows.length,
+    rateLimitRetentionDays: 2,
     modelAttemptCutoff: modelAttemptCutoff.toISOString(),
     modelAttemptBatchLimit: MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
     auditEventsPreserved: true,
