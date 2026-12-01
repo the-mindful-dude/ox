@@ -1,4 +1,4 @@
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { getDb } from "@/lib/db";
 import {
@@ -98,20 +98,14 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
       inArray(workspaceAgentRuns.status, ["queued", "running"]),
     ));
 
-    const [latest] = await tx.select({
-      sequence: workspaceAgentRunEvents.sequence,
-    }).from(workspaceAgentRunEvents).where(and(
-      eq(workspaceAgentRunEvents.runId, input.runId),
-      eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
-    )).orderBy(workspaceAgentRunEvents.sequence).limit(1);
-
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [last] = await tx.select({
       sequence: workspaceAgentRunEvents.sequence,
     }).from(workspaceAgentRunEvents).where(and(
       eq(workspaceAgentRunEvents.runId, input.runId),
       eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
-    )).orderBy(workspaceAgentRunEvents.sequence).limit(1);
-    const maxSequence = Math.max(latest?.sequence ?? 1, last?.sequence ?? 1);
+    )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
+    const maxSequence = last?.sequence ?? 1;
 
     await tx.insert(workspaceAgentRunEvents).values({
       workspaceId: input.workspaceId,
