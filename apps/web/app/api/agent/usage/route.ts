@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentBudgets, workspaceAgentRuns, workspaceAgentUsage } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentBudgets, workspaceAgentRuns, workspaceAgentUsage } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -96,20 +96,34 @@ export async function PATCH(request: Request) {
   }
 
   const db = getDb();
-  await db.insert(workspaceAgentBudgets).values({
-    workspaceId: workspace.id,
-    dailyRunLimit: dailyRunLimit as number,
-    concurrentRunLimit: concurrentRunLimit as number,
-    updatedBy: session.user.id,
-    updatedAt: new Date(),
-  }).onConflictDoUpdate({
-    target: workspaceAgentBudgets.workspaceId,
-    set: {
+  await db.transaction(async (tx) => {
+    await tx.insert(workspaceAgentBudgets).values({
+      workspaceId: workspace.id,
       dailyRunLimit: dailyRunLimit as number,
       concurrentRunLimit: concurrentRunLimit as number,
       updatedBy: session.user.id,
       updatedAt: new Date(),
-    },
+    }).onConflictDoUpdate({
+      target: workspaceAgentBudgets.workspaceId,
+      set: {
+        dailyRunLimit: dailyRunLimit as number,
+        concurrentRunLimit: concurrentRunLimit as number,
+        updatedBy: session.user.id,
+        updatedAt: new Date(),
+      },
+    });
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      eventType: "agent.budget.updated",
+      entityType: "workspace",
+      entityId: String(workspace.id),
+      summary: "Agent run budgets updated",
+      metadata: {
+        dailyRunLimit: dailyRunLimit as number,
+        concurrentRunLimit: concurrentRunLimit as number,
+      },
+    });
   });
   return NextResponse.json({ limits: { dailyRuns: dailyRunLimit, concurrentRuns: concurrentRunLimit } });
 }
