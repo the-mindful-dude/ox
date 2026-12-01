@@ -1,5 +1,5 @@
-import { ingestRssFeed } from "@/lib/research/rss";
-import { ingestWebsiteArticle } from "@/lib/research/website";
+import { ingestRssFeed } from "./rss";
+import { ingestWebsiteArticle } from "./website";
 
 export type SupportedResearchSourceType = "rss" | "website";
 
