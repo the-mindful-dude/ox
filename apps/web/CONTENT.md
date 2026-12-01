@@ -24,3 +24,15 @@ X uses weighted character accounting, including URL and Unicode handling. The lo
 - A revision change invalidates approval; approval and scheduling remain separate operations.
 - AI-assisted regeneration is not implemented. Future regeneration must retain provider/model provenance and save as a new revision only after explicit user action.
 - Shared content ideas with multiple platform variants are not implemented; each draft currently targets one platform.
+
+
+## Activity timeline and notifications
+
+- `activity_events` remains the canonical append-only workspace activity stream.
+- `GET /api/activity` returns workspace-scoped records in descending ID order, with cursor pagination (up to 50 records) and category filters for content, publishing, agent and research.
+- `workspace_notifications` stores per-user inbox state and references the source activity event. The source event is never copied into mutable notification payload fields.
+- Migration 0018 installs an after-insert trigger that fans out selected actionable lifecycle events to workspace members. Fan-out is idempotent on (user, activity event).
+- User-authored approval/rejection/scheduling events do not notify the actor; other workspace members are notified. Agent/research terminal events notify the requesting actor as well, so long-running work can be followed in personal workspaces. System-generated publishing outcomes notify workspace members.
+- `GET /api/notifications` returns the authenticated user latest 30 inbox items and unread count. `PATCH /api/notifications` marks one item or all items read, always scoped by authenticated user and workspace.
+- The top-bar bell polls the inbox every 30 seconds. The Activity section supports category filtering and cursor-based loading of older events.
+- Push/email delivery, user-configurable notification preferences, retention cleanup and a live multi-user workspace switcher are not implemented.

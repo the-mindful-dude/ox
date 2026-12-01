@@ -29,6 +29,7 @@ async function createFixture(status: "queued" | "running" = "running"): Promise<
     ["Agent Integration Test", slug, user.rows[0].id],
   );
   const workspaceId = Number(workspace.rows[0].id);
+  await pool.query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)", [workspaceId, userId, "owner"]);
   const conversation = await pool.query(
     "INSERT INTO workspace_agent_conversations (workspace_id, created_by) VALUES ($1, $2) RETURNING id",
     [workspaceId, userId],
@@ -221,5 +222,24 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     expect(replay.payload).toEqual(first.payload);
     await expect(writeAgentCheckpoint({ ...input, requestHash: "b".repeat(64) }))
       .rejects.toThrow("checkpoint_idempotency_conflict");
+  });
+  it("fans out system delivery events into the workspace notification inbox", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const event = await pool.query("INSERT INTO activity_events (workspace_id, event_type, entity_type, entity_id, summary) VALUES ($1, $2, $3, $4, $5) RETURNING id", [fixture.workspaceId, "publishing.uncertain", "publishing_job", "42", "Publishing needs reconciliation"]);
+    const notifications = await pool.query("SELECT user_id FROM workspace_notifications WHERE workspace_id = $1 AND activity_event_id = $2", [fixture.workspaceId, event.rows[0].id]);
+    expect(notifications.rowCount).toBe(1);
+    expect(notifications.rows[0].user_id).toBe(fixture.userId);
+  });
+
+  it("notifies the requester about agent completion but suppresses self-authored approval noise", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const agentEvent = await pool.query("INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id", [fixture.workspaceId, fixture.userId, "agent.run.succeeded", "agent_run", String(fixture.runId), "Agent run completed"]);
+    const agentNotification = await pool.query("SELECT id FROM workspace_notifications WHERE user_id = $1 AND activity_event_id = $2", [fixture.userId, agentEvent.rows[0].id]);
+    expect(agentNotification.rowCount).toBe(1);
+    const approvalEvent = await pool.query("INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id", [fixture.workspaceId, fixture.userId, "content.approved", "content_draft", "7", "Draft approved"]);
+    const approvalNotification = await pool.query("SELECT id FROM workspace_notifications WHERE user_id = $1 AND activity_event_id = $2", [fixture.userId, approvalEvent.rows[0].id]);
+    expect(approvalNotification.rowCount).toBe(0);
   });
 });
