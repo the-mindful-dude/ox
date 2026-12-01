@@ -1,5 +1,5 @@
 import type { SocialProvider } from "./provider-registry";
-import { validateDraftContent } from "@/lib/content/platform-constraints";
+import { validateDraftContent } from "../content/platform-constraints";
 
 export class SocialPublishError extends Error {
   constructor(message: string, readonly code: string, readonly retryable: boolean, readonly ambiguous: boolean) {
