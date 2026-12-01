@@ -1,31 +1,17 @@
-import { lookup } from "node:dns/promises";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { fetchPublicHttps, isPublicInternetAddress } from "./safe-http";
 
 const MAX_HTML_BYTES = 2_000_000;
 const MAX_REDIRECTS = 4;
 const MAX_TEXT_LENGTH = 24_000;
 const TRACKING_PARAMS = /^(utm_[a-z0-9_]+|fbclid|gclid|dclid|mc_cid|mc_eid|ref_src)$/i;
 
-function isPrivateAddress(address: string) {
-  if (isIP(address) === 4) {
-    const [a = 0, b = 0] = address.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168)) ||
-      (a === 198 && (b === 18 || b === 19 || b === 51)) || (a === 203 && b === 0);
-  }
-  const value = address.toLowerCase();
-  return value === "::" || value === "::1" || value.startsWith("fc") || value.startsWith("fd") ||
-    value.startsWith("fe8") || value.startsWith("fe9") || value.startsWith("fea") ||
-    value.startsWith("feb") || value.startsWith("::ffff:") || value.startsWith("2001:db8:") || value.startsWith("ff");
-}
-
 export function normalizeCanonicalUrl(input: string, base?: string) {
   const url = new URL(input, base);
   if (url.protocol !== "https:" || url.username || url.password || !url.hostname ||
       url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") ||
-      (url.port && url.port !== "443") || (isIP(url.hostname) !== 0 && isPrivateAddress(url.hostname))) throw new Error("unsafe_website_url");
+      (url.port && url.port !== "443") || (isIP(url.hostname) !== 0 && !isPublicInternetAddress(url.hostname))) throw new Error("unsafe_website_url");
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) if (TRACKING_PARAMS.test(key)) url.searchParams.delete(key);
   url.searchParams.sort();
@@ -33,57 +19,28 @@ export function normalizeCanonicalUrl(input: string, base?: string) {
   return url.toString();
 }
 
-async function validatePublicUrl(input: string) {
-  const canonical = normalizeCanonicalUrl(input);
-  const url = new URL(canonical);
-  const literal = isIP(url.hostname);
-  const addresses = literal ? [{ address: url.hostname }] :
-    await lookup(url.hostname, { all: true, verbatim: true }).catch(() => []);
-  if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) throw new Error("unsafe_website_host");
-  return url;
-}
-
 async function fetchHtml(initialUrl: string) {
-  let current = initialUrl;
-  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
-    const url = await validatePublicUrl(current);
-    const response = await fetch(url, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(12_000),
-      headers: {
-        accept: "text/html,application/xhtml+xml;q=0.9",
-        "user-agent": "OX-Research/0.1 (+https://ox-ebon.vercel.app)",
-      },
+  try {
+    const response = await fetchPublicHttps(initialUrl, {
+      maxBytes: MAX_HTML_BYTES,
+      timeoutMs: 12_000,
+      acceptContentType: /^(text\\/html|application\\/xhtml\\+xml)(?:;|$)/i,
     });
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      const location = response.headers.get("location");
-      await response.body?.cancel().catch(() => undefined);
-      if (!location || redirects === MAX_REDIRECTS) throw new Error("website_redirect_limit");
-      current = new URL(location, url).toString();
-      continue;
-    }
-    if (!response.ok) throw new Error("website_http_error");
-    const contentType = response.headers.get("content-type") || "";
-    if (!/^(text\/html|application\/xhtml\+xml)(?:;|$)/i.test(contentType)) throw new Error("website_content_type");
-    const declaredLength = Number(response.headers.get("content-length") || 0);
-    if (declaredLength > MAX_HTML_BYTES) throw new Error("website_too_large");
-    if (!response.body) throw new Error("website_empty");
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_HTML_BYTES) { await reader.cancel(); throw new Error("website_too_large"); }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    return { html: new TextDecoder().decode(bytes), fetchedUrl: url.toString() };
+    return { html: response.body, fetchedUrl: response.fetchedUrl };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    const mapped: Record<string, string> = {
+      invalid_research_url: "unsafe_website_url",
+      unsafe_research_url: "unsafe_website_url",
+      unsafe_research_host: "unsafe_website_host",
+      research_redirect_limit: "website_redirect_limit",
+      research_http_error: "website_http_error",
+      research_content_type: "website_content_type",
+      research_response_too_large: "website_too_large",
+      research_request_timeout: "website_timeout",
+    };
+    throw new Error(mapped[code] ?? "website_extraction_failed");
   }
-  throw new Error("website_redirect_limit");
 }
 
 function decodeEntities(value: string) {
@@ -155,8 +112,7 @@ export type WebsiteArticle = {
 };
 
 export async function ingestWebsiteArticle(inputUrl: string): Promise<WebsiteArticle> {
-  const initial = await validatePublicUrl(inputUrl);
-  const { html, fetchedUrl } = await fetchHtml(initial.toString());
+  const { html, fetchedUrl } = await fetchHtml(inputUrl);
   const article = extractWebsiteArticle(html);
   let canonicalUrl = normalizeCanonicalUrl(fetchedUrl);
   if (article.canonicalHref) {
