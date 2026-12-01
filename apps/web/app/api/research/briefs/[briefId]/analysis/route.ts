@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import {
   activityEvents,
   researchBriefAnalyses,
+  researchBriefRankings,
   researchBriefItems,
   researchBriefs,
   researchItems,
@@ -81,7 +82,7 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
 
   const evidence = await loadBriefEvidence(briefId, workspace.id);
   const analyzed = analyzeEvidence(brief.researchQuestion, evidence);
-  const [latestSynthesis] = await getDb().select({
+  const [latestRanking, latestSynthesis] = await Promise.all([\n    getDb().select({\n      id: researchBriefRankings.id, rankings: researchBriefRankings.rankings,\n      modelGateway: researchBriefRankings.modelGateway, modelProvider: researchBriefRankings.modelProvider,\n      modelId: researchBriefRankings.modelId, createdAt: researchBriefRankings.createdAt,\n    }).from(researchBriefRankings).where(and(\n      eq(researchBriefRankings.briefId, briefId), eq(researchBriefRankings.workspaceId, workspace.id),\n    )).orderBy(desc(researchBriefRankings.createdAt)).limit(1).then((rows) => rows[0] ?? null),\n    getDb().select({
     id: researchBriefAnalyses.id,
     synthesis: researchBriefAnalyses.synthesis,
     findings: researchBriefAnalyses.findings,
@@ -93,19 +94,16 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
   }).from(researchBriefAnalyses).where(and(
     eq(researchBriefAnalyses.briefId, briefId),
     eq(researchBriefAnalyses.workspaceId, workspace.id),
-  )).orderBy(desc(researchBriefAnalyses.createdAt)).limit(1);
-
-  return NextResponse.json({
+  )).orderBy(desc(researchBriefAnalyses.createdAt)).limit(1).then((rows) => rows[0] ?? null),\n  ]);\n\n  return NextResponse.json({
     brief: { id: brief.id, title: brief.title, researchQuestion: brief.researchQuestion },
     analysis: {
       method: "lexical-v1",
-      methodDescription: "Transparent term overlap baseline. Title matches count twice as much as feed-excerpt matches.",
+      methodDescription: "Transparent term overlap baseline. Title matches count twice as much as retained source text matches.",
       scoreMeaning: "A relative lexical relevance heuristic, not a probability, quality score, or factual assessment.",
       sourceTextLimit: "Only retained RSS/Atom excerpts or extracted website article text are analyzed; no live page is fetched during analysis.",
       assessmentMeaning: "Support/contradiction assessment is unassessed until model-assisted synthesis is requested.",
     },
-    evidence: analyzed,
-    modelSynthesis: latestSynthesis ?? null,
+    evidence: analyzed,\n    semanticRanking: latestRanking,\n    modelSynthesis: latestSynthesis,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
