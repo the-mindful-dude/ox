@@ -91,7 +91,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add PostgreSQL integration tests for concurrent run/outbox claims, stale worker writes, tool-effect replay and immutable checkpoint conflicts.
 - [ ] Run the recovery suite against the connected Neon environment and complete live worker-kill/restart drills before production enablement.
 - [ ] Add classified retry/backoff for transient non-model operations; keep automatic model inference retries disabled until duplicate billing and provider idempotency semantics are addressed.
-- [ ] Add model token/cost budgets, rate limits and distributed tracing.
+- [x] Add workspace run/token budgets and per-model-round usage accounting; monetary cost remains unavailable without authoritative provider billing data.
+- [x] Add privacy-safe model request latency/outcome telemetry and a workspace reliability view.
+- [ ] Add per-user/IP abuse throttles and distributed tracing across workflow, database and provider boundaries.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
