@@ -33,6 +33,9 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
   if (!["owner", "admin", "editor"].includes(workspace.role)) {
     return NextResponse.json({ error: "Your workspace role cannot schedule content." }, { status: 403 });
   }
+  if (parsed.timezone !== workspace.timezone) {
+    return NextResponse.json({ error: "Scheduling timezone must match the workspace timezone." }, { status: 400 });
+  }
 
   const result = await getDb().execute(sql`
     WITH eligible_account AS (

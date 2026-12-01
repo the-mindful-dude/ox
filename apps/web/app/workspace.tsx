@@ -28,7 +28,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
-type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected"; updated: string; kind: string };
+type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
@@ -297,7 +297,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
           title: draft.body.slice(0, 72) || "Untitled draft",
           body: draft.body,
-          status: draft.status === "approved" ? "Approved" : draft.status === "rejected" ? "Rejected" : "Needs review",
+          status: draft.status === "approved" ? "Approved" : draft.status === "rejected" ? "Rejected" : draft.status === "scheduled" ? "Scheduled" : "Needs review",
           updated: new Date(draft.updatedAt).toLocaleDateString(),
           kind: "Workspace draft",
         })));
@@ -659,7 +659,7 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   return <div className="draft-list">{drafts.map((draft) => (
     <div className="draft-row" key={draft.id}>
       <div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div>
-      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Rejected" ? "outline" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
+      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Scheduled" ? "outline" : draft.status === "Rejected" ? "outline" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
       {onEdit && <EditDraftDialog draft={draft} onSave={onEdit} />}
       {draft.status === "Needs review" && <div className="draft-review-actions">{onReject && <Button size="sm" variant="ghost" onClick={() => onReject(draft.id)}>Reject</Button>}<Button size="sm" variant="outline" className="draft-approve" onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</Button></div>}
     </div>
