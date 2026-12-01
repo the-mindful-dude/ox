@@ -93,8 +93,8 @@ describe("ingestRssFeed", () => {
     await expect(ingestRssFeed(feedUrl)).resolves.toHaveLength(40);
   });
 
-  it("rejects responses that do not identify as XML feeds", async () => {
-    respondWith("<html>not a feed</html>", "text/html");
+  it("maps transport content-type rejection to a feed error", async () => {
+    mockedFetch.mockRejectedValue(new Error("research_content_type"));
     await expect(ingestRssFeed(feedUrl)).rejects.toThrow("feed_content_type");
   });
 });
