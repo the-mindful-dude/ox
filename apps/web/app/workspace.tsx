@@ -244,9 +244,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
 
   function addSource() {
     const value = sourceName.trim();
-    if (!value) return;
-    const isUrl = /^https:\/\//i.test(value);
-    void persistSource(value, isUrl ? "website" : "custom", isUrl ? value : null);
+    if (!/^https:\/\//i.test(value)) return;
+    void persistSource(value, sourceTypeToAdd, value);
     setSourceName("");
   }
 
