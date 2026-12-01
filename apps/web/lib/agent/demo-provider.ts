@@ -107,6 +107,7 @@ export async function processDemoRun(input: {
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
       eq(workspaceAgentRuns.status, "queued"),
+      isNull(workspaceAgentRuns.cancelRequestedAt),
     ))
     .returning({
       id: workspaceAgentRuns.id,
@@ -140,6 +141,45 @@ export async function processDemoRun(input: {
 
   try {
     return await db.transaction(async (tx) => {
+    const [currentRun] = await tx.select({
+      status: workspaceAgentRuns.status,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+    )).limit(1);
+
+    if (currentRun?.cancelRequestedAt || currentRun?.status === "cancelled") {
+      await tx.update(workspaceAgentRuns).set({
+        status: "cancelled",
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      }).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+        eq(workspaceAgentRuns.status, "running"),
+      ));
+      await tx.insert(workspaceAgentRunEvents).values({
+        workspaceId: input.workspaceId,
+        runId: input.runId,
+        sequence: 2,
+        eventType: "run.cancelled",
+        payload: {},
+      }).onConflictDoNothing();
+      await tx.update(workspaceAgentOutbox).set({
+        completedAt: new Date(),
+        claimedAt: new Date(),
+        claimToken: "agent-workflow",
+      }).where(and(
+        eq(workspaceAgentOutbox.runId, input.runId),
+        eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+      return { processed: true, status: "cancelled" as const, result: null };
+    }
+
     const [assistantMessage] = await tx
       .insert(workspaceAgentMessages)
       .values({
