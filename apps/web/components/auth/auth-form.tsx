@@ -60,6 +60,11 @@ export function AuthForm({ githubConfigured }: { githubConfigured: boolean }) {
               {pending ? "Redirecting to GitHub…" : "Continue with GitHub"}
             </Button>
           </div>
+          {!githubConfigured && (
+            <div className="auth-error" role="status">
+              GitHub OAuth is not configured for this deployment. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to the Vercel environment, then redeploy.
+            </div>
+          )}
           <div className="auth-provider-note">
             <span className="auth-provider-dot" />
             GitHub is the only authentication provider
