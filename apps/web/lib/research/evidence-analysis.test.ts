@@ -51,4 +51,23 @@ describe("analyzeEvidence", () => {
     })));
     expect(result.map((item) => item.id)).toEqual([1, 2]);
   });
+
+  it("reports metadata completeness without presenting it as credibility", () => {
+    const [complete] = analyzeEvidence("solar health", [{
+      id: 8, title: "Solar energy and health", summary: "A".repeat(300), description: "A study description",
+      author: "Research team", canonicalUrl: "https://example.test/canonical",
+      contentHash: "abc123", extractionStatus: "extracted",
+      url: "https://example.test/source", sourceLabel: "Journal",
+      publishedAt: "2026-11-30T00:00:00.000Z",
+    }]);
+    const [sparse] = analyzeEvidence("solar health", [{
+      id: 9, title: "Solar energy and health", summary: "Short excerpt",
+      url: "https://example.test/source", sourceLabel: "Feed", publishedAt: null,
+    }]);
+    expect(complete?.metadataCompleteness).toBe(100);
+    expect(complete?.completenessSignals).toContain("Content hash");
+    expect(sparse?.metadataCompleteness).toBe(10);
+    expect(sparse?.completenessSignals).not.toContain("Author metadata");
+  });
+
 });
