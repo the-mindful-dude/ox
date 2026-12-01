@@ -69,7 +69,12 @@ export async function POST(request: Request) {
       requestedBy: session.user.id,
       status: "queued",
     }).returning({ id: researchRuns.id });
-    return { activeRunId: null, run: created ?? null };
+    if (!created) return { activeRunId: null, run: null };
+    await tx.update(researchSources).set({ lastAttemptAt: new Date(), updatedAt: new Date() }).where(and(
+      eq(researchSources.id, source.id),
+      eq(researchSources.workspaceId, workspace.id),
+    ));
+    return { activeRunId: null, run: created };
   });
 
   if (reservation.activeRunId) {
