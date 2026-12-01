@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
@@ -49,13 +49,37 @@ export async function POST(request: Request) {
     }, { status: 422 });
   }
 
-  const [run] = await getDb().insert(researchRuns).values({
-    workspaceId: workspace.id,
-    sourceId: source.id,
-    requestedBy: session.user.id,
-    status: "queued",
-  }).returning({ id: researchRuns.id });
+  const reservation = await getDb().transaction(async (tx) => {
+    // Use the same per-source lock as the scheduler so manual and scheduled
+    // ingestion cannot create overlapping active runs.
+    await tx.execute(sql`select pg_advisory_xact_lock(${source.id}::bigint)`);
+    const [active] = await tx.select({ id: researchRuns.id })
+      .from(researchRuns)
+      .where(and(
+        eq(researchRuns.workspaceId, workspace.id),
+        eq(researchRuns.sourceId, source.id),
+        inArray(researchRuns.status, ["queued", "running"]),
+      ))
+      .limit(1);
+    if (active) return { activeRunId: active.id, run: null };
 
+    const [created] = await tx.insert(researchRuns).values({
+      workspaceId: workspace.id,
+      sourceId: source.id,
+      requestedBy: session.user.id,
+      status: "queued",
+    }).returning({ id: researchRuns.id });
+    return { activeRunId: null, run: created ?? null };
+  });
+
+  if (reservation.activeRunId) {
+    return NextResponse.json({
+      error: "This source already has an active ingestion run.",
+      code: "research_run_already_active",
+      runId: reservation.activeRunId,
+    }, { status: 409 });
+  }
+  const run = reservation.run;
   if (!run) return NextResponse.json({ error: "Unable to create research run." }, { status: 500 });
 
   try {
