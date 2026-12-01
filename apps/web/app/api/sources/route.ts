@@ -19,7 +19,8 @@ export async function GET() {
   const rows = await getDb().select({
     id: researchSources.id, provider: researchSources.provider, sourceType: researchSources.sourceType,
     label: researchSources.label, sourceUrl: researchSources.sourceUrl, isEnabled: researchSources.isEnabled,
-    pollIntervalMinutes: researchSources.pollIntervalMinutes, createdAt: researchSources.createdAt,
+    pollIntervalMinutes: researchSources.pollIntervalMinutes, lastAttemptAt: researchSources.lastAttemptAt,
+    lastCheckedAt: researchSources.lastCheckedAt, createdAt: researchSources.createdAt,
   }).from(researchSources).where(eq(researchSources.workspaceId, workspace.id)).orderBy(desc(researchSources.createdAt));
   return NextResponse.json({ sources: rows });
 }
