@@ -81,3 +81,15 @@ Migration `0021_agent_budgets_and_usage.sql` adds workspace-scoped run budgets a
 - Token usage is stored once per run/model round, keyed by the existing checkpoint round, so workflow replay does not double-count.
 - Provider usage field aliases supported: `prompt_tokens`/`input_tokens`, `completion_tokens`/`output_tokens`, and `total_tokens`.
 - No monetary cost is fabricated. Exact billing requires authoritative provider pricing and billing data; the UI explicitly reports token usage rather than estimated currency.
+
+ 
+## Model request observability
+
+Migration `0022_agent_model_attempt_telemetry.sql` adds a workspace-scoped attempt ledger for actual gateway requests.
+
+- A new attempt is recorded immediately before a provider request and finalized with its outcome and elapsed milliseconds.
+- Checkpoint replays do not create new attempts; the ledger measures real outbound model requests rather than workflow replays.
+- The Settings usage panel reports 30-day request counts, successful/failed outcomes, average latency and the latest 12 attempts.
+- Only gateway/provider/model identifiers, round number, timestamps, duration and bounded machine-readable error codes are retained. Prompt text, tool arguments, provider response bodies, credentials and arbitrary error messages are excluded.
+- Telemetry persistence is best-effort and cannot block a model request or replace its original error.
+- A worker terminated before finalization can leave an attempt in `running`; these records are not silently counted as successes. Operational reconciliation for abandoned attempts remains a follow-up.
