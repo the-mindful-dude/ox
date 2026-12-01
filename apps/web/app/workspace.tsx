@@ -77,7 +77,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<AgentConversation[]>([]);
   const [sendingMessage, setSendingMessage] = useState(false);
-  const [sourceName, setSourceName] = useState("");\n  const [sourceTypeToAdd, setSourceTypeToAdd] = useState<"rss" | "website">("website");
+  const [sourceName, setSourceName] = useState("");
+  const [sourceTypeToAdd, setSourceTypeToAdd] = useState<"rss" | "website">("website");
   const [sourceList, setSourceList] = useState<string[]>([]);
   const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
