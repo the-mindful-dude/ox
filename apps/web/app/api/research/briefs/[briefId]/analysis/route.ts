@@ -15,6 +15,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { analyzeEvidence } from "@/lib/research/evidence-analysis";
+import { analyzeEvidenceProvenance } from "@/lib/research/evidence-provenance";
 import { validateModelSynthesis } from "@/lib/research/model-synthesis";
 import {
   generateChatCompletion,
@@ -82,6 +83,7 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
 
   const evidence = await loadBriefEvidence(briefId, workspace.id);
   const analyzed = analyzeEvidence(brief.researchQuestion, evidence);
+  const provenance = analyzeEvidenceProvenance(evidence);
   const [latestRanking, latestSynthesis] = await Promise.all([
     getDb().select({
       id: researchBriefRankings.id, rankings: researchBriefRankings.rankings,
@@ -115,6 +117,7 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
       assessmentMeaning: "Support/contradiction assessment is unassessed until model-assisted synthesis is requested.",
     },
     evidence: analyzed,
+    provenance,
     semanticRanking: latestRanking,
     modelSynthesis: latestSynthesis,
   }, { headers: { "Cache-Control": "private, no-store" } });
