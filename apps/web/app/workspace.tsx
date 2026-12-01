@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { getPlatformPolicy, validateDraftContent } from "@/lib/content/platform-constraints";
 import { AgentModelSettings } from "@/components/agent/model-settings";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark,
@@ -10,7 +11,7 @@ import {
   Clock3, Command, Compass, FileText, Filter, Globe2, Hash, Inbox, Layers3,
   LayoutDashboard, ListFilter, MessageSquareText, Moon, MoreHorizontal, Plus,
   Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Sun, Target, TrendingUp,
-  Users, WandSparkles, Zap, Rss, X, LogOut,
+  Users, WandSparkles, Zap, Rss, X, LogOut, History,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -1282,17 +1283,17 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
   const [body, setBody] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const policy = getPlatformPolicy(platform);
+  const preflight = validateDraftContent(platform, body);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!preflight.ok) { setError(preflight.error ?? "Review the platform content limits."); return; }
     setPending(true);
     setError("");
     try {
       const created = await onCreate({ platform, body });
-      if (!created) {
-        setError("The draft could not be saved. Check your connection and workspace setup.");
-        return;
-      }
+      if (!created) { setError("The draft could not be saved. Check your connection and workspace setup."); return; }
       setBody("");
       setOpen(false);
     } catch {
@@ -1313,22 +1314,24 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
         <form className="auth-form" onSubmit={submit}>
           <div className="auth-field">
             <Label htmlFor="draft-platform">Publishing platform</Label>
-            <Select value={platform} onValueChange={setPlatform}>
+            <Select value={platform} onValueChange={(value) => { setPlatform(value); setError(""); }}>
               <SelectTrigger id="draft-platform"><SelectValue placeholder="Choose a platform" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="linkedin">LinkedIn</SelectItem>
                 <SelectItem value="x">X</SelectItem>
-                <SelectItem value="facebook_page">Facebook Page</SelectItem>
-                <SelectItem value="daily_dev">daily.dev</SelectItem>
+                <SelectItem value="facebook_page">Facebook Page · Draft only</SelectItem>
+                <SelectItem value="daily_dev">daily.dev · Draft only</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="auth-field">
-            <Label htmlFor="new-draft-body">Draft content</Label>
-            <Textarea id="new-draft-body" value={body} onChange={(event) => setBody(event.target.value)} placeholder="Write your draft…" maxLength={20000} required />
+            <div className="draft-title-line"><Label htmlFor="new-draft-body">Draft content</Label><Badge variant={policy?.publishSupported ? "success" : "outline"}>{policy?.publishSupported ? "Publisher available" : "Draft only"}</Badge></div>
+            <Textarea id="new-draft-body" value={body} onChange={(event) => { setBody(event.target.value); setError(""); }} placeholder="Write your draft…" maxLength={20000} required />
+            <div className="draft-meta"><span>{preflight.count.toLocaleString()} / {policy?.maxCharacters.toLocaleString() ?? "—"} characters</span><span className="meta-dot" /><span>{preflight.remaining.toLocaleString()} remaining</span></div>
+            <small>{policy?.authoringNote ?? "Choose a supported platform."}</small>
           </div>
           {error && <div className="auth-error" role="alert">{error}</div>}
-          <Button type="submit" disabled={pending || !body.trim()}>{pending ? "Saving…" : "Save draft"}</Button>
+          <Button type="submit" disabled={pending || !preflight.ok}>{pending ? "Saving…" : "Save draft"}</Button>
         </form>
       </DialogContent>
     </Dialog>
@@ -1340,23 +1343,44 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   const [body, setBody] = useState(draft.body);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<Array<{ id: number; revision: number; body: string; changeSummary: string; createdAt: string }>>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const platformId = draft.platform === "LinkedIn" ? "linkedin" : draft.platform === "Facebook" ? "facebook_page" : draft.platform === "daily.dev" ? "daily_dev" : "x";
+  const policy = getPlatformPolicy(platformId);
+  const preflight = validateDraftContent(platformId, body);
 
   function openEditor() {
     setBody(draft.body);
     setError("");
+    setHistory([]);
+    setHistoryError("");
     setOpen(true);
+  }
+
+  async function loadHistory() {
+    setLoadingHistory(true);
+    setHistoryError("");
+    try {
+      const response = await fetch("/api/drafts/" + draft.id + "/revisions", { cache: "no-store" });
+      const payload = await response.json() as { revisions?: typeof history; error?: string };
+      if (!response.ok || !payload.revisions) throw new Error(payload.error || "Revision history could not be loaded.");
+      setHistory(payload.revisions);
+    } catch (caught) {
+      setHistoryError(caught instanceof Error ? caught.message : "Revision history could not be loaded.");
+    } finally {
+      setLoadingHistory(false);
+    }
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!preflight.ok) { setError(preflight.error ?? "Review the platform content limits."); return; }
     setPending(true);
     setError("");
     try {
       const saved = await onSave(draft, body);
-      if (!saved) {
-        setError("This draft could not be saved. It may have changed in another session; reload and try again.");
-        return;
-      }
+      if (!saved) { setError("This draft could not be saved. It may have changed in another session; reload and try again."); return; }
       setOpen(false);
     } catch {
       setError("Unable to save the draft. Check your connection and try again.");
@@ -1371,15 +1395,28 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit {draft.platform} draft</DialogTitle>
-          <DialogDescription>Saving creates a new revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
+          <DialogDescription>Saving creates a new immutable revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
         </DialogHeader>
         <form className="auth-form" onSubmit={submit}>
           <div className="auth-field">
-            <Label htmlFor={"edit-draft-" + draft.id}>Content</Label>
-            <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} required />
+            <div className="draft-title-line"><Label htmlFor={"edit-draft-" + draft.id}>Content</Label><Badge variant={policy?.publishSupported ? "success" : "outline"}>{policy?.publishSupported ? "Publisher available" : "Draft only"}</Badge></div>
+            <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => { setBody(event.target.value); setError(""); }} maxLength={20000} required />
+            <div className="draft-meta"><span>{preflight.count.toLocaleString()} / {policy?.maxCharacters.toLocaleString() ?? "—"} characters</span><span className="meta-dot" /><span>{preflight.remaining.toLocaleString()} remaining</span></div>
+            <small>{policy?.authoringNote}</small>
+          </div>
+          <div className="auth-field">
+            <Button type="button" size="sm" variant="outline" onClick={() => void loadHistory()} disabled={loadingHistory}><History size={14} /> {loadingHistory ? "Loading history…" : "View revision history"}</Button>
+            {historyError && <div className="auth-error" role="alert">{historyError}</div>}
+            {history.length > 0 && <div className="selected-source-list">{history.map((revision) => (
+              <div className="selected-source-row" key={revision.id}>
+                <span><strong>Revision {revision.revision}</strong><small>{revision.changeSummary || "No change summary"} · {new Date(revision.createdAt).toLocaleString()}</small></span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setBody(revision.body); setError(""); }}>Use</Button>
+              </div>
+            ))}</div>}
+            {history.length > 0 && <small>Using an older revision here only copies its content into the editor. Saving creates a new revision; the historical record remains unchanged.</small>}
           </div>
           {error && <div className="auth-error" role="alert">{error}</div>}
-          <Button type="submit" disabled={pending || !body.trim() || body === draft.body}>{pending ? "Saving…" : "Save new revision"}</Button>
+          <Button type="submit" disabled={pending || !preflight.ok || body === draft.body}>{pending ? "Saving…" : "Save new revision"}</Button>
         </form>
       </DialogContent>
     </Dialog>
