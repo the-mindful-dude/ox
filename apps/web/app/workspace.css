@@ -448,3 +448,14 @@
 .notification-preference-row strong { color:hsl(var(--foreground)); font-size:12px; font-weight:600; }
 .notification-preference-row p { margin:0; color:hsl(var(--muted-foreground)); font-size:11px; line-height:1.5; }
 @media(max-width:520px) { .notification-preference-row { align-items:flex-start; } .notification-preference-row>button { flex:0 0 auto; } }
+
+
+.agent-usage-content { display:grid; gap:18px; }
+.agent-usage-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.agent-usage-metrics>div { display:grid; gap:6px; padding:13px; border:1px solid hsl(var(--border)); border-radius:10px; min-width:0; }
+.agent-usage-metrics span { color:hsl(var(--muted-foreground)); font-size:11px; }
+.agent-usage-metrics strong { color:hsl(var(--foreground)); font-size:15px; overflow-wrap:anywhere; }
+.agent-usage-note { margin:0; color:hsl(var(--muted-foreground)); font-size:11px; line-height:1.6; }
+.agent-budget-editor { display:flex; align-items:end; flex-wrap:wrap; gap:12px; padding-top:14px; border-top:1px solid hsl(var(--border)); }
+.agent-budget-editor>div { display:grid; gap:7px; min-width:150px; }
+@media(max-width:700px) { .agent-usage-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
