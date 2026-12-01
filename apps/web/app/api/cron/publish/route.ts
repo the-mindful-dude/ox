@@ -105,7 +105,7 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     .where(and(
       eq(publishingJobs.id, claim.id), eq(publishingJobs.workspaceId, claim.workspaceId),
       eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, claim.leaseToken),
-    )).limit(1);
+    )).limit(1).for("share", { of: socialAccounts });
   if (!job) return "lost_lease";
 
   if (!isSocialProvider(job.platform) || job.draftStatus !== "scheduled"
