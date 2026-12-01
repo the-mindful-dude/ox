@@ -13,13 +13,17 @@ OX remains authoritative for conversations, messages, workspace ownership, run s
 
 ## Initial tool surface
 
-The server supplies one function tool to compatible chat-completion models:
+The server supplies three function tools to compatible chat-completion models:
 
-- `research_search_saved_evidence`: read-only search over research items and sources belonging to the current workspace.
+- `research_search_saved_evidence`: read-only search over research items and sources belonging to the current workspace. It does not browse the public web.
+- `research_create_brief`: creates a draft research brief and optionally attaches up to ten existing evidence item IDs from the same workspace.
+- `content_create_draft`: creates a supported-platform content draft with status `needs_review`, an initial immutable revision, optional saved-evidence references and an activity event.
 
-The executor checks the workspace role and tool allowlist independently of the model. Arguments are JSON-parsed and bounded. Search uses parameterized database predicates, escaped LIKE metacharacters and a small result cap. No client-supplied workspace ID is accepted.
+The executor checks the workspace role and tool allowlist independently of the model. Owners, admins and editors may create briefs/drafts; reviewer/member roles are read-only. Arguments are JSON-parsed, strict-key checked and bounded. No client- or model-supplied workspace ID is accepted. Evidence IDs are revalidated against the current workspace inside the write transaction.
 
-Tool calls are limited to five calls and three model/tool rounds per run. Result text is capped. Tool events store tool name, outcome and returned evidence IDs rather than source text or arbitrary model arguments.
+Workspace writes are atomic with their audit event. Each write takes the run-scoped PostgreSQL advisory lock and records a `tool.effect_committed` event containing the model tool-call ID and bounded result envelope. A repeated tool-call ID in the same run replays the stored result instead of creating a second brief or draft. This protects the write itself against workflow-step replay; it does not make model inference idempotent or prevent duplicate provider charges.
+
+Tool calls are limited to five calls and three model/tool rounds per run. Result text is capped. Tool audit events record tool name, outcome and bounded entity/evidence identifiers rather than arbitrary model arguments or retained source text.
 
 ## Untrusted research material
 
