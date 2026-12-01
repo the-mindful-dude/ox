@@ -301,6 +301,11 @@ export const researchItems = pgTable("research_items", {
   title: text("title").notNull(),
   url: text("url").notNull(),
   summary: text("summary").notNull().default(""),
+  description: text("description").notNull().default(""),
+  canonicalUrl: text("canonical_url"),
+  contentHash: text("content_hash"),
+  extractionStatus: text("extraction_status", { enum: ["feed_excerpt", "extracted", "failed"] }).notNull().default("feed_excerpt"),
+  extractionError: text("extraction_error"),
   author: text("author"),
   publishedAt: timestamp("published_at", { withTimezone: true }),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
@@ -309,6 +314,8 @@ export const researchItems = pgTable("research_items", {
   uniqueIndex("research_items_source_external_unique").on(table.workspaceId, table.sourceId, table.externalId),
   index("research_items_workspace_recent_idx").on(table.workspaceId, table.publishedAt, table.fetchedAt),
   index("research_items_source_idx").on(table.workspaceId, table.sourceId, table.fetchedAt),
+  index("research_items_workspace_canonical_idx").on(table.workspaceId, table.canonicalUrl),
+  index("research_items_content_hash_idx").on(table.workspaceId, table.contentHash),
 ]);
 
 export const researchBriefs = pgTable("research_briefs", {
