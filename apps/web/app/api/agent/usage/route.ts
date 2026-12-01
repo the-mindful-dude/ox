@@ -57,6 +57,15 @@ export async function GET() {
     eq(workspaceAgentModelAttempts.workspaceId, workspace.id),
     gte(workspaceAgentModelAttempts.startedAt, telemetrySince),
   ));
+  const recentRuns = await db.select({
+    id: workspaceAgentRuns.id,
+    traceId: workspaceAgentRuns.traceId,
+    status: workspaceAgentRuns.status,
+    createdAt: workspaceAgentRuns.createdAt,
+    startedAt: workspaceAgentRuns.startedAt,
+    finishedAt: workspaceAgentRuns.finishedAt,
+  }).from(workspaceAgentRuns).where(eq(workspaceAgentRuns.workspaceId, workspace.id))
+    .orderBy(desc(workspaceAgentRuns.createdAt)).limit(8);
   const recentAttempts = await db.select({
     id: workspaceAgentModelAttempts.id,
     gatewayId: workspaceAgentModelAttempts.gatewayId,
@@ -90,6 +99,7 @@ export async function GET() {
       currency: null,
       explanation: "Provider token usage is recorded where returned. Monetary cost is not estimated because provider pricing, discounts and billing terms are not authoritative in OX.",
     },
+    traces: { recentRuns },
     modelTelemetry: {
       periodDays: 30,
       totalAttempts: attemptSummary?.total ?? 0,
