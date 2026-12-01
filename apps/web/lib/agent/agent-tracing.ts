@@ -7,10 +7,10 @@ export type AgentTraceSpanStatus = "succeeded" | "failed" | "cancelled";
 
 const SAFE_ATTRIBUTE_KEY = /^[a-z][a-z0-9_.-]{0,63}$/;
 
-function safeAttributes(input: Record<string, unknown> = {}) {
+export function sanitizeAgentTraceAttributes(input: Record<string, unknown> = {}) {
   const output: Record<string, string | number | boolean | null> = {};
   for (const [key, value] of Object.entries(input).slice(0, 24)) {
-    if (!SAFE_ATTRIBUTE_KEY.test(key)) continue;
+    if (!SAFE_ATTRIBUTE_KEY.test(key) || /token|secret|password|prompt|content|argument|credential|response|body|email|user/i.test(key)) continue;
     if (typeof value === "string") output[key] = value.slice(0, 160);
     else if (typeof value === "number" && Number.isFinite(value)) output[key] = value;
     else if (typeof value === "boolean" || value === null) output[key] = value;
@@ -37,7 +37,7 @@ export async function startAgentTraceSpan(input: {
     parentSpanId: input.parentSpanId ?? null,
     spanName: input.name.slice(0, 120),
     spanKind: input.kind,
-    attributes: safeAttributes(input.attributes),
+    attributes: sanitizeAgentTraceAttributes(input.attributes),
   }).returning({ spanId: workspaceAgentTraceSpans.spanId });
   if (!span) throw new Error("agent_trace_span_insert_failed");
   return { spanId: span.spanId, startedAtMs };
@@ -53,7 +53,7 @@ export async function finishAgentTraceSpan(input: {
     status: input.status,
     finishedAt: new Date(),
     durationMs: Math.max(0, Date.now() - input.startedAtMs),
-    ...(input.attributes ? { attributes: safeAttributes(input.attributes) } : {}),
+    ...(input.attributes ? { attributes: sanitizeAgentTraceAttributes(input.attributes) } : {}),
   }).where(and(eq(workspaceAgentTraceSpans.spanId, input.spanId), eq(workspaceAgentTraceSpans.status, "running")));
 }
 
