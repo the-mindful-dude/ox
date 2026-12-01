@@ -26,7 +26,7 @@ function isPrivateAddress(address: string) {
 async function validatePublicHttpsUrl(input: string) {
   let url: URL;
   try { url = new URL(input); } catch { throw new Error("invalid_feed_url"); }
-  if (url.protocol !== "https:" || url.username || url.password || !url.hostname ||
+  if (url.protocol !== "https:" || (url.port && url.port !== "443") || url.username || url.password || !url.hostname ||
       url.hostname === "localhost" || url.hostname.endsWith(".localhost") ||
       url.hostname.endsWith(".local")) throw new Error("unsafe_feed_url");
   const literalIp = isIP(url.hostname);
