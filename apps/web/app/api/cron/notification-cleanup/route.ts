@@ -14,7 +14,7 @@ export const maxDuration = 30;
 
 function hasValidCronSecret(request: Request) {
   const configured = process.env.CRON_SECRET;
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "");
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!configured || !supplied) return false;
   const expected = Buffer.from(configured);
   const actual = Buffer.from(supplied);
