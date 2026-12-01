@@ -219,6 +219,9 @@ async function createResearchBrief(
       )).limit(1);
     if (prior) {
       const payload = prior.payload;
+      if (payload.toolName !== call.name) {
+        return { ok: false, content: "This tool-call ID was already used for a different action.", metadata: { code: "idempotency_conflict" } };
+      }
       return {
         ok: payload.ok === true,
         content: typeof payload.resultContent === "string" ? payload.resultContent : "The previous tool result was recorded.",
@@ -270,7 +273,11 @@ async function createResearchBrief(
     });
 
     const resultMetadata = { briefId: brief.id, evidenceCount: evidenceIds.length };
-    const resultContent = JSON.stringify({ created: true, brief, evidenceItemIds: evidenceIds });
+    const resultContent = JSON.stringify({
+      created: true,
+      brief: { id: brief.id, title: brief.title, researchQuestion: brief.researchQuestion, status: brief.status },
+      evidenceItemIds: evidenceIds,
+    });
     const [last] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, context.workspaceId),
@@ -310,6 +317,9 @@ async function createContentDraft(
       )).limit(1);
     if (prior) {
       const payload = prior.payload;
+      if (payload.toolName !== call.name) {
+        return { ok: false, content: "This tool-call ID was already used for a different action.", metadata: { code: "idempotency_conflict" } };
+      }
       return {
         ok: payload.ok === true,
         content: typeof payload.resultContent === "string" ? payload.resultContent : "The previous tool result was recorded.",
@@ -380,7 +390,7 @@ async function createContentDraft(
     });
 
     const resultMetadata = { draftId: draft.id, platform: draft.platform, status: draft.status, revision: draft.revision };
-    const resultContent = JSON.stringify({ created: true, draft, sourceReferences });
+    const resultContent = JSON.stringify({ created: true, draft, sourceReferenceCount: sourceReferences.length });
     const [last] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, context.workspaceId),
