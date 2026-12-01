@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, asc, inArray, isNotNull, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
@@ -49,11 +49,23 @@ export async function GET(request: Request) {
     .where(inArray(workspaceNotifications.id, staleIds))
     .returning({ id: workspaceNotifications.id });
 
+  const abandonedBefore = new Date(now.getTime() - 15 * 60 * 1000);
+  const abandonedAttempts = await db.update(workspaceAgentModelAttempts).set({
+    status: "abandoned",
+    completedAt: now,
+    durationMs: sql`greatest(0, floor(extract(epoch from (${now}::timestamptz - ${workspaceAgentModelAttempts.startedAt})) * 1000))::bigint`,
+    errorCode: "worker_interrupted",
+  }).where(and(
+    eq(workspaceAgentModelAttempts.status, "running"),
+    isNull(workspaceAgentModelAttempts.completedAt),
+    lt(workspaceAgentModelAttempts.startedAt, abandonedBefore),
+  )).returning({ id: workspaceAgentModelAttempts.id });
+
   const modelAttemptCutoff = getModelAttemptRetentionCutoff(now);
   const staleAttemptIds = db.select({ id: workspaceAgentModelAttempts.id })
     .from(workspaceAgentModelAttempts)
     .where(and(
-      inArray(workspaceAgentModelAttempts.status, ["succeeded", "failed"]),
+      inArray(workspaceAgentModelAttempts.status, ["succeeded", "failed", "abandoned"]),
       lt(workspaceAgentModelAttempts.startedAt, modelAttemptCutoff),
     ))
     .orderBy(asc(workspaceAgentModelAttempts.startedAt), asc(workspaceAgentModelAttempts.id))
@@ -68,6 +80,7 @@ export async function GET(request: Request) {
     deletedInboxEntries: deleted.length,
     batchLimitReached: deleted.length === NOTIFICATION_CLEANUP_BATCH_SIZE
       || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
+    abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
     modelAttemptCutoff: modelAttemptCutoff.toISOString(),
     modelAttemptBatchLimit: MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
