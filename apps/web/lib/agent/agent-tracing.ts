@@ -1,0 +1,74 @@
+import { and, asc, eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { workspaceAgentTraceSpans } from "@/lib/db/schema";
+
+export type AgentTraceSpanKind = "run" | "model" | "tool" | "database" | "workflow";
+export type AgentTraceSpanStatus = "succeeded" | "failed" | "cancelled";
+
+const SAFE_ATTRIBUTE_KEY = /^[a-z][a-z0-9_.-]{0,63}$/;
+
+function safeAttributes(input: Record<string, unknown> = {}) {
+  const output: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(input).slice(0, 24)) {
+    if (!SAFE_ATTRIBUTE_KEY.test(key)) continue;
+    if (typeof value === "string") output[key] = value.slice(0, 160);
+    else if (typeof value === "number" && Number.isFinite(value)) output[key] = value;
+    else if (typeof value === "boolean" || value === null) output[key] = value;
+  }
+  return output;
+}
+
+export async function startAgentTraceSpan(input: {
+  traceId: string;
+  workspaceId: number;
+  runId: number;
+  parentSpanId?: string | null;
+  name: string;
+  kind: AgentTraceSpanKind;
+  attributes?: Record<string, unknown>;
+}): Promise<{ spanId: string; startedAtMs: number }> {
+  const startedAtMs = Date.now();
+  const [span] = await getDb().insert(workspaceAgentTraceSpans).values({
+    traceId: input.traceId,
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    parentSpanId: input.parentSpanId ?? null,
+    spanName: input.name.slice(0, 120),
+    spanKind: input.kind,
+    attributes: safeAttributes(input.attributes),
+  }).returning({ spanId: workspaceAgentTraceSpans.spanId });
+  if (!span) throw new Error("agent_trace_span_insert_failed");
+  return { spanId: span.spanId, startedAtMs };
+}
+
+export async function finishAgentTraceSpan(input: {
+  spanId: string;
+  startedAtMs: number;
+  status: AgentTraceSpanStatus;
+  attributes?: Record<string, unknown>;
+}): Promise<void> {
+  await getDb().update(workspaceAgentTraceSpans).set({
+    status: input.status,
+    finishedAt: new Date(),
+    durationMs: Math.max(0, Date.now() - input.startedAtMs),
+    ...(input.attributes ? { attributes: safeAttributes(input.attributes) } : {}),
+  }).where(and(eq(workspaceAgentTraceSpans.spanId, input.spanId), eq(workspaceAgentTraceSpans.status, "running")));
+}
+
+export async function listAgentTraceSpans(input: { workspaceId: number; runId: number }) {
+  return getDb().select({
+    spanId: workspaceAgentTraceSpans.spanId,
+    traceId: workspaceAgentTraceSpans.traceId,
+    parentSpanId: workspaceAgentTraceSpans.parentSpanId,
+    name: workspaceAgentTraceSpans.spanName,
+    kind: workspaceAgentTraceSpans.spanKind,
+    status: workspaceAgentTraceSpans.status,
+    startedAt: workspaceAgentTraceSpans.startedAt,
+    finishedAt: workspaceAgentTraceSpans.finishedAt,
+    durationMs: workspaceAgentTraceSpans.durationMs,
+    attributes: workspaceAgentTraceSpans.attributes,
+  }).from(workspaceAgentTraceSpans).where(and(
+    eq(workspaceAgentTraceSpans.workspaceId, input.workspaceId),
+    eq(workspaceAgentTraceSpans.runId, input.runId),
+  )).orderBy(asc(workspaceAgentTraceSpans.startedAt), asc(workspaceAgentTraceSpans.spanId));
+}
