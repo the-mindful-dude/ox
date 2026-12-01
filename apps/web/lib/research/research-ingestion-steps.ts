@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { FatalError, RetryableError } from "workflow";
 import { getDb } from "@/lib/db";
 import {
@@ -61,13 +61,15 @@ export async function loadResearchRunSource(runId: number): Promise<ResearchRunS
     throw new FatalError("unsupported_research_source");
   }
 
-  await getDb().update(researchRuns).set({
+  const [claimed] = await getDb().update(researchRuns).set({
     status: "running",
     startedAt: new Date(),
   }).where(and(
     eq(researchRuns.id, runId),
     eq(researchRuns.workspaceId, record.workspaceId),
-  ));
+    inArray(researchRuns.status, ["queued", "running"]),
+  )).returning({ id: researchRuns.id });
+  if (!claimed) throw new FatalError("research_run_cancelled");
 
   return {
     runId: record.runId,
@@ -116,7 +118,10 @@ export async function persistResearchEntries(
 ) {
   "use step";
   return getDb().transaction(async (tx) => {
-    const [run] = await tx.select({ status: researchRuns.status })
+    const [run] = await tx.select({
+      status: researchRuns.status,
+      itemsFound: researchRuns.itemsFound,
+    })
       .from(researchRuns)
       .where(and(
         eq(researchRuns.id, source.runId),
@@ -127,6 +132,10 @@ export async function persistResearchEntries(
     if (!run || run.status === "cancelled") {
       return { runId: source.runId, status: "cancelled" as const, itemsFound: 0 };
     }
+    if (run.status === "succeeded") {
+      return { runId: source.runId, status: "succeeded" as const, itemsFound: run.itemsFound };
+    }
+    if (run.status !== "running") throw new FatalError("research_run_not_active");
 
     for (const entry of entries) {
       await tx.insert(researchItems).values({
@@ -163,7 +172,7 @@ export async function persistResearchEntries(
       });
     }
 
-    await tx.update(researchRuns).set({
+    const [completed] = await tx.update(researchRuns).set({
       status: "succeeded",
       itemsFound: entries.length,
       errorCode: null,
@@ -171,7 +180,9 @@ export async function persistResearchEntries(
     }).where(and(
       eq(researchRuns.id, source.runId),
       eq(researchRuns.workspaceId, source.workspaceId),
-    ));
+      eq(researchRuns.status, "running"),
+    )).returning({ id: researchRuns.id });
+    if (!completed) throw new FatalError("research_run_cancelled");
     await tx.update(researchSources).set({
       lastCheckedAt: new Date(),
       updatedAt: new Date(),
