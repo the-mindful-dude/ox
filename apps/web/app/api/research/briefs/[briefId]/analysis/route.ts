@@ -253,7 +253,16 @@ export async function POST(request: Request, context: { params: Promise<{ briefI
     });
 
     return NextResponse.json({
+      brief: { id: brief.id, title: brief.title, researchQuestion: brief.researchQuestion },
       analysis: {
+        method: "lexical-v1",
+        methodDescription: "Transparent term overlap baseline. Title matches count twice as much as feed-excerpt matches.",
+        scoreMeaning: "A relative lexical relevance heuristic, not a probability, quality score, or factual assessment.",
+        sourceTextLimit: "Only RSS/Atom feed excerpts retained at ingestion are analyzed; original article pages are not fetched.",
+        assessmentMeaning: "Model assessments are interpretations of retained excerpts, not independently verified facts.",
+      },
+      evidence: ranked,
+      modelSynthesis: {
         ...saved,
         synthesis: validated.synthesis,
         findings: validated.findings,
