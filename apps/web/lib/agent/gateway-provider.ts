@@ -65,7 +65,7 @@ export async function processGatewayRun(input: {
       attemptCount: sql.raw("attempt_count + 1"),
       startedAt: new Date(),
       updatedAt: new Date(),
-      leaseOwner: "inline-model-gateway",
+      leaseOwner: "agent-workflow",
       leaseExpiresAt: new Date(Date.now() + 60_000),
     })
     .where(and(
@@ -338,7 +338,7 @@ export async function processGatewayRun(input: {
         .set({
           completedAt: new Date(),
           claimedAt: new Date(),
-          claimToken: "inline-model-gateway",
+          claimToken: "agent-workflow",
         })
         .where(and(
           eq(workspaceAgentOutbox.runId, input.runId),
