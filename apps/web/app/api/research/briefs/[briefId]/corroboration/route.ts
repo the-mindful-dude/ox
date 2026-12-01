@@ -72,7 +72,7 @@ export async function GET(_request: Request, context: { params: Promise<{ briefI
         .map((value) => asRecord(value) as SavedCitation | null)
         .filter((value): value is SavedCitation => !!value)
         .flatMap((citation) => typeof citation.evidenceId === "number"
-          ? [{ evidenceId: citation.evidenceId, stance: typeof citation.stance === "string" ? citation.stance : undefined }]
+          ? [{ evidenceId: citation.evidenceId }]
           : []),
     }));
 
