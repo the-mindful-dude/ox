@@ -2077,6 +2077,87 @@ function NotificationPreferencesPanel() {
   </Card>;
 }
 
+function AgentUsagePanel({ role }: { role: string }) {
+  const [usage, setUsage] = useState<{
+    limits: { dailyRuns: number; concurrentRuns: number };
+    usage: { dailyRuns: number; activeRuns: number; inputTokens: string; outputTokens: string; totalTokens: string; measuredModelRounds: number; roundsWithoutProviderUsage: number };
+    cost: { amount: number | null; currency: string | null; explanation: string };
+  } | null>(null);
+  const [dailyLimit, setDailyLimit] = useState("50");
+  const [concurrentLimit, setConcurrentLimit] = useState("3");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const canManage = role === "owner" || role === "admin";
+
+  async function refresh() {
+    const response = await fetch("/api/agent/usage", { cache: "no-store" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to load agent usage.");
+    setUsage(payload);
+    setDailyLimit(String(payload.limits.dailyRuns));
+    setConcurrentLimit(String(payload.limits.concurrentRuns));
+  }
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/agent/usage", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Unable to load agent usage.");
+        if (active) {
+          setUsage(payload);
+          setDailyLimit(String(payload.limits.dailyRuns));
+          setConcurrentLimit(String(payload.limits.concurrentRuns));
+        }
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load agent usage."); });
+    return () => { active = false; };
+  }, []);
+
+  async function save() {
+    setSaving(true); setError(""); setSaved(false);
+    try {
+      const response = await fetch("/api/agent/usage", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dailyRunLimit: Number(dailyLimit), concurrentRunLimit: Number(concurrentLimit) }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to save agent limits.");
+      await refresh();
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save agent limits.");
+    } finally { setSaving(false); }
+  }
+
+  return <Card>
+    <CardHeader><CardTitle>Agent usage and limits</CardTitle>
+      <CardDescription>Workspace run budgets and provider-reported token consumption. Token counts are usage measurements, not monetary billing estimates.</CardDescription>
+    </CardHeader>
+    <CardContent className="agent-usage-content">
+      {error && <p className="connection-error" role="alert">{error}</p>}
+      {usage ? <>
+        <div className="agent-usage-metrics">
+          <div><span>Runs today</span><strong>{usage.usage.dailyRuns} / {usage.limits.dailyRuns}</strong></div>
+          <div><span>Active runs</span><strong>{usage.usage.activeRuns} / {usage.limits.concurrentRuns}</strong></div>
+          <div><span>Input tokens this month</span><strong>{Number(usage.usage.inputTokens).toLocaleString()}</strong></div>
+          <div><span>Output tokens this month</span><strong>{Number(usage.usage.outputTokens).toLocaleString()}</strong></div>
+          <div><span>Total tokens this month</span><strong>{Number(usage.usage.totalTokens).toLocaleString()}</strong></div>
+          <div><span>Usage reporting</span><strong>{usage.usage.measuredModelRounds} measured / {usage.usage.roundsWithoutProviderUsage} unavailable</strong></div>
+        </div>
+        <p className="agent-usage-note">{usage.cost.explanation}</p>
+        {canManage && <div className="agent-budget-editor">
+          <div><Label htmlFor="agent-daily-limit">Daily run limit</Label><Input id="agent-daily-limit" inputMode="numeric" type="number" min={1} max={10000} value={dailyLimit} onChange={(event) => setDailyLimit(event.target.value)} /></div>
+          <div><Label htmlFor="agent-concurrent-limit">Concurrent run limit</Label><Input id="agent-concurrent-limit" inputMode="numeric" type="number" min={1} max={100} value={concurrentLimit} onChange={(event) => setConcurrentLimit(event.target.value)} /></div>
+          <Button onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save limits"}</Button>
+          {saved && <span className="connection-muted">Limits updated.</span>}
+        </div>}
+      </> : <p className="connection-muted">Loading usage…</p>}
+    </CardContent>
+  </Card>;
+}
+
 function SettingsPage({ workspaceName, role }: { workspaceName: string; role: string }) {
   const settings = [
     { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
@@ -2087,6 +2168,7 @@ function SettingsPage({ workspaceName, role }: { workspaceName: string; role: st
     <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>OX</AvatarFallback></Avatar><span><strong>{workspaceName}</strong><small>Personal workspace · {role}</small></span><Badge variant="outline">Workspace active</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
     <BrandProfileEditor />
     <AgentModelSettings />
+    <AgentUsagePanel role={role} />
     <NotificationPreferencesPanel />
     <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
   </div>;
