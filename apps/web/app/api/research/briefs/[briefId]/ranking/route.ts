@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { analyzeEvidence } from "@/lib/research/evidence-analysis";
+import { validateSemanticRanking } from "@/lib/research/semantic-ranking";
 import {
   generateChatCompletion,
   getGatewayOptions,
@@ -43,26 +44,7 @@ async function loadEvidence(briefId: number, workspaceId: number) {
   return { brief, evidence };
 }
 
-function parseRanking(raw: string, allowedIds: Set<number>) {
-  const normalized = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  const parsed = JSON.parse(normalized) as { rankings?: unknown };
-  if (!parsed || !Array.isArray(parsed.rankings)) throw new Error("invalid_ranking_shape");
-  const seen = new Set<number>();
-  const rankings = parsed.rankings.map((entry) => {
-    if (!entry || typeof entry !== "object") throw new Error("invalid_ranking_entry");
-    const value = entry as Record<string, unknown>;
-    const evidenceId = Number(value.evidenceId);
-    const relevanceScore = Number(value.relevanceScore);
-    const rationale = typeof value.rationale === "string" ? value.rationale.trim().slice(0, 500) : "";
-    if (!Number.isSafeInteger(evidenceId) || !allowedIds.has(evidenceId) || seen.has(evidenceId) ||
-        !Number.isFinite(relevanceScore) || relevanceScore < 0 || relevanceScore > 100 ||
-        !Number.isInteger(relevanceScore) || !rationale) throw new Error("invalid_ranking_entry");
-    seen.add(evidenceId);
-    return { evidenceId, relevanceScore, rationale };
-  });
-  if (seen.size !== allowedIds.size) throw new Error("incomplete_ranking");
-  return rankings.sort((a, b) => b.relevanceScore - a.relevanceScore || a.evidenceId - b.evidenceId);
-}
+
 
 export async function GET(_request: Request, context: { params: Promise<{ briefId: string }> }) {
   const session = await getCurrentSession();
@@ -138,7 +120,7 @@ export async function POST(request: Request, context: { params: Promise<{ briefI
 
   try {
     const generated = await generateChatCompletion({ selection, messages });
-    const rankings = parseRanking(generated.text, allowedIds);
+    const rankings = validateSemanticRanking(generated.text, [...allowedIds]);
     const snapshot = usable.map((item) => ({
       evidenceId: item.id, title: item.title, sourceLabel: item.sourceLabel,
       url: item.url, excerpt: item.summary.slice(0, 1800), publishedAt: item.publishedAt,
