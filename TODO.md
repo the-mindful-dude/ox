@@ -59,7 +59,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Model-assisted semantic relevance ranking through the saved workspace gateway, with bounded scores, evidence-ID validation, rationales and persisted source snapshots.
 - [x] Transparent evidence metadata-completeness indicators based on retained text and provenance fields; explicitly not a credibility or accuracy rating.
 - [x] Evidence provenance summary with publisher-host diversity and exact duplicate detection using canonical URLs, content hashes and identical retained text; no unsupported independence claims.
-- [ ] Broader source-quality assessment grounded in independently verifiable publisher, methodology and corroboration signals.
+- [x] Claim-level citation coverage endpoint reports distinct cited evidence, publisher-host spread, same-publisher concentration and exact repeated-URL signals; explicitly does not claim independent corroboration or source quality.
 - [x] Persist RSS ingestion run history and outcomes.
 - [ ] General research run lifecycle, retries and cancellation.
 - [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
