@@ -490,6 +490,20 @@ export const researchBriefRankings = pgTable("research_brief_rankings", {
 ]);
 
 
+export const workspaceNotificationPreferences = pgTable("workspace_notification_preferences", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  content: boolean("content").notNull().default(true),
+  publishing: boolean("publishing").notNull().default(true),
+  agent: boolean("agent").notNull().default(true),
+  research: boolean("research").notNull().default(true),
+  system: boolean("system").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.userId] }),
+  index("workspace_notification_preferences_user_idx").on(table.userId, table.workspaceId),
+]);
+
 export const workspaceNotifications = pgTable("workspace_notifications", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
