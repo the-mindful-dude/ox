@@ -99,38 +99,45 @@ const MAX_TOOL_CALLS_PER_TURN = 5;
 const MAX_RESULT_CHARS = 8_000;
 const platforms = new Set(["x", "linkedin", "facebook_page", "daily_dev"]);
 
+class ToolArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ToolArgumentError";
+  }
+}
+
 function parseArguments(raw: string): Record<string, unknown> {
-  if (raw.length > 4_096) throw new Error("Tool arguments exceed the allowed size.");
+  if (raw.length > 4_096) throw new ToolArgumentError("Tool arguments exceed the allowed size.");
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error("Tool arguments must be valid JSON.");
+    throw new ToolArgumentError("Tool arguments must be valid JSON.");
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Tool arguments must be a JSON object.");
+    throw new ToolArgumentError("Tool arguments must be a JSON object.");
   }
   return parsed as Record<string, unknown>;
 }
 
 function assertOnlyKeys(args: Record<string, unknown>, allowed: string[]) {
   if (Object.keys(args).some((key) => !allowed.includes(key))) {
-    throw new Error("The tool received unsupported arguments.");
+    throw new ToolArgumentError("The tool received unsupported arguments.");
   }
 }
 
 function parseEvidenceIds(value: unknown): number[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 10) {
-    throw new Error("Evidence must contain at most 10 item IDs.");
+    throw new ToolArgumentError("Evidence must contain at most 10 item IDs.");
   }
   const ids = value.map((item) => {
     if (typeof item !== "number" || !Number.isSafeInteger(item) || item <= 0) {
-      throw new Error("Evidence item IDs must be positive integers.");
+      throw new ToolArgumentError("Evidence item IDs must be positive integers.");
     }
     return item;
   });
-  if (new Set(ids).size !== ids.length) throw new Error("Evidence item IDs must be unique.");
+  if (new Set(ids).size !== ids.length) throw new ToolArgumentError("Evidence item IDs must be unique.");
   return ids;
 }
 
@@ -143,11 +150,11 @@ async function searchSavedEvidence(context: AgentToolContext, args: Record<strin
   const query = typeof args.query === "string" ? args.query.trim() : "";
   if (args.limit !== undefined &&
       (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 4)) {
-    throw new Error("The research search result limit must be an integer between 1 and 4.");
+    throw new ToolArgumentError("The research search result limit must be an integer between 1 and 4.");
   }
   const limit = typeof args.limit === "number" ? args.limit : 4;
   if (query.length < 2 || query.length > 200) {
-    throw new Error("The research search query must contain 2–200 characters.");
+    throw new ToolArgumentError("The research search query must contain 2–200 characters.");
   }
   const pattern = `%${escapeLike(query)}%`;
   const rows = await getDb().select({
@@ -204,9 +211,9 @@ async function createResearchBrief(
   const researchQuestion = typeof args.researchQuestion === "string" ? args.researchQuestion.trim() : "";
   const summary = typeof args.summary === "string" ? args.summary.trim() : "";
   const evidenceIds = parseEvidenceIds(args.evidenceItemIds);
-  if (title.length < 2 || title.length > 160) throw new Error("Brief title must contain 2–160 characters.");
-  if (researchQuestion.length < 5 || researchQuestion.length > 2_000) throw new Error("Research question must contain 5–2,000 characters.");
-  if (summary.length > 12_000) throw new Error("Brief summary cannot exceed 12,000 characters.");
+  if (title.length < 2 || title.length > 160) throw new ToolArgumentError("Brief title must contain 2–160 characters.");
+  if (researchQuestion.length < 5 || researchQuestion.length > 2_000) throw new ToolArgumentError("Research question must contain 5–2,000 characters.");
+  if (summary.length > 12_000) throw new ToolArgumentError("Brief summary cannot exceed 12,000 characters.");
 
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${context.runId}::bigint)`);
@@ -303,8 +310,8 @@ async function createContentDraft(
   const platform = typeof args.platform === "string" ? args.platform : "";
   const body = typeof args.body === "string" ? args.body.trim() : "";
   const evidenceIds = parseEvidenceIds(args.evidenceItemIds);
-  if (!platforms.has(platform)) throw new Error("Unsupported publishing platform.");
-  if (!body || body.length > 20_000) throw new Error("Draft content must contain 1–20,000 characters.");
+  if (!platforms.has(platform)) throw new ToolArgumentError("Unsupported publishing platform.");
+  if (!body || body.length > 20_000) throw new ToolArgumentError("Draft content must contain 1–20,000 characters.");
 
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${context.runId}::bigint)`);
@@ -451,11 +458,17 @@ export async function executeAgentTool(
     if (toolName === "research_create_brief") return await createResearchBrief(call, context, args);
     return await createContentDraft(call, context, args);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "The tool could not complete.";
+    if (error instanceof ToolArgumentError) {
+      return {
+        ok: false,
+        content: error.message.slice(0, 500),
+        metadata: { code: "invalid_tool_arguments" },
+      };
+    }
     return {
       ok: false,
-      content: message.slice(0, 500),
-      metadata: { code: "invalid_tool_arguments" },
+      content: "The requested OX action could not be completed. No success should be assumed.",
+      metadata: { code: "tool_execution_failed" },
     };
   }
 }
