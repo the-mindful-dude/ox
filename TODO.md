@@ -95,7 +95,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add privacy-safe model request latency/outcome telemetry and a workspace reliability view.
 - [x] Retain completed model telemetry for 90 days with bounded daily cleanup and reconcile abandoned requests after 15 minutes.
 - [x] Add persistent per-user and trusted-IP fixed-window throttles for agent message submissions, with bounded cleanup.
-- [ ] Add distributed tracing across workflow, database and provider boundaries.
+- [x] Add workspace-scoped distributed trace IDs and structured spans for agent runs, model requests, tools, checkpoint database operations, workflow dispatch and publishing provider calls; expose trace inspection APIs and Settings UI.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
@@ -136,7 +136,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 - [ ] Android client consumes the same authenticated API and shared domain contracts.
 - [ ] Push notifications for approvals, run completion and failures.
-- [ ] Rate limiting, abuse controls and cost budgets.
+- [x] Add persistent rate limiting, abuse controls and workspace run/token usage budgets; authoritative monetary cost accounting remains deferred.
 - [ ] Backup/restore drills, incident response and retention policy.
 - [ ] Security review and production release checklist.
 - [ ] Domain, legal/provider terms review and app distribution preparation.
