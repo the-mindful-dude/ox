@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyModelAttemptError } from "./model-attempt-telemetry";
+import { classifyModelAttemptError } from "./model-attempt-classification";
 
 describe("model attempt telemetry", () => {
   it("retains bounded machine-readable provider error codes", () => {
