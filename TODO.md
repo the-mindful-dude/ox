@@ -123,7 +123,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Workspace activity timeline with cursor pagination and category filters, backed by the existing activity audit stream.
 - [x] Persistent per-user notification inbox, unread counts, mark-one/all-read actions and database-triggered fan-out for actionable lifecycle events.
 - [x] Emit agent run success/failure/cancellation into the shared activity stream; notify the requesting user on terminal run outcomes.
-- [ ] Add notification preferences, per-channel delivery and retention/cleanup policy.
+- [x] Add workspace- and user-scoped in-app notification preferences with database-level inbox fan-out enforcement; audit events remain intact.
+- [ ] Add per-channel delivery and retention/cleanup policy.
 - [ ] Upgrade the Vercel Hobby daily cron fallback to a higher-frequency scheduler before promising exact-time delivery.
 
 ## Phase 7 — Android and production operations
