@@ -91,7 +91,8 @@ export async function GET(request: Request) {
     cutoff: cutoff.toISOString(),
     deletedInboxEntries: deleted.length,
     batchLimitReached: deleted.length === NOTIFICATION_CLEANUP_BATCH_SIZE
-      || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
+      || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE
+      || rateLimitCleanup.rows.length === 2000,
     abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
     deletedRateLimitBuckets: rateLimitCleanup.rows.length,
