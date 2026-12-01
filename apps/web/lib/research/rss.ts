@@ -2,7 +2,6 @@ import { fetchPublicHttps } from "./safe-http";
 
 const MAX_FEED_BYTES = 1_500_000;
 const MAX_ITEMS = 40;
-const MAX_REDIRECTS = 3;
 
 async function fetchFeed(initialUrl: string) {
   try {
