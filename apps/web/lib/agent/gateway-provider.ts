@@ -224,6 +224,7 @@ export async function processGatewayRun(input: {
         });
 
         const result = await executeAgentTool(call, {
+          runId: input.runId,
           workspaceId: input.workspaceId,
           userId: input.userId,
           role: input.role,
