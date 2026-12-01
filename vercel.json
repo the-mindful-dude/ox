@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/publish",
       "schedule": "10 4 * * *"
+    },
+    {
+      "path": "/api/cron/notification-cleanup",
+      "schedule": "20 4 * * *"
     }
   ]
 }
