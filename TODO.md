@@ -54,7 +54,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 ## Phase 4 — Agent runtime
 
 - [x] Tenant-scoped conversation and message persistence APIs.
-- [ ] Model provider abstraction and per-workspace model configuration.
+- [x] Provider-neutral model gateway abstraction for Vercel AI Gateway and Cloudflare AI Gateway.
+- [x] Workspace-level provider/model preferences, authenticated catalog APIs and run-level immutable model snapshots.
+- [x] Settings UI for gateway, provider and model selection; Cloudflare third-party IDs can be entered explicitly.
 - [ ] Server-side tool registry, schemas, allowlists and permission checks.
 - [ ] Prompt-injection handling for untrusted source material.
 - [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
@@ -123,6 +125,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a deterministic local demo provider that claims queued runs and persists assistant messages/results.
 - [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
 - [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
-- [ ] Replace inline demo execution with a separately scheduled worker, durable leases, retry policy and cancellation.
-- [ ] Add a real free-tier model adapter (provider credentials and rate limits still need configuration).
+- [ ] Replace inline demo/gateway execution with a separately scheduled worker, atomic outbox claiming, durable leases, retry/backoff, cancellation and lease recovery.
+- [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
+- [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
+- [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
 - [ ] Add streaming run events, server-side tool registry and authorization policies.
