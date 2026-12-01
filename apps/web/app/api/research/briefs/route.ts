@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     let validEvidence: { id: number }[] = [];
     if (evidenceIds.length) {
       validEvidence = await tx.select({ id: researchItems.id }).from(researchItems)
-        .where(inArray(researchItems.id, evidenceIds).and(eq(researchItems.workspaceId, workspace.id)));
+        .where(and(inArray(researchItems.id, evidenceIds), eq(researchItems.workspaceId, workspace.id)));
       if (validEvidence.length !== evidenceIds.length) return null;
     }
     const [created] = await tx.insert(researchBriefs).values({
