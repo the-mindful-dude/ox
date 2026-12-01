@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
+import { workspaceAgentModelAttempts, workspaceAgentTraceSpans, workspaceNotifications } from "@/lib/db/schema";
 import {
   MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
   getModelAttemptRetentionCutoff,
@@ -74,6 +74,19 @@ export async function GET(request: Request) {
     .where(inArray(workspaceAgentModelAttempts.id, staleAttemptIds))
     .returning({ id: workspaceAgentModelAttempts.id });
 
+  const traceSpanCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const traceSpanCleanup = await db.execute(sql`
+    DELETE FROM workspace_agent_trace_spans
+    WHERE span_id IN (
+      SELECT span_id
+      FROM workspace_agent_trace_spans
+      WHERE status <> 'running' AND started_at < ${traceSpanCutoff}
+      ORDER BY started_at ASC, span_id ASC
+      LIMIT 2000
+    )
+    RETURNING span_id
+  `);
+
   const rateLimitCleanup = await db.execute(sql`
     DELETE FROM agent_api_rate_limits
     WHERE (bucket_hash, window_start) IN (
@@ -92,11 +105,14 @@ export async function GET(request: Request) {
     deletedInboxEntries: deleted.length,
     batchLimitReached: deleted.length === NOTIFICATION_CLEANUP_BATCH_SIZE
       || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE
-      || rateLimitCleanup.rows.length === 2000,
+      || rateLimitCleanup.rows.length === 2000
+      || traceSpanCleanup.rows.length === 2000,
     abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
     deletedRateLimitBuckets: rateLimitCleanup.rows.length,
     rateLimitRetentionDays: 2,
+    deletedTraceSpans: traceSpanCleanup.rows.length,
+    traceSpanRetentionDays: 90,
     modelAttemptCutoff: modelAttemptCutoff.toISOString(),
     modelAttemptBatchLimit: MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
     auditEventsPreserved: true,
