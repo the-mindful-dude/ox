@@ -36,6 +36,7 @@ async function loadBriefEvidence(briefId: number, workspaceId: number) {
     url: researchItems.url,
     sourceLabel: researchSources.label,
     publishedAt: researchItems.publishedAt,
+    extractionStatus: researchItems.extractionStatus,
   }).from(researchBriefItems)
     .innerJoin(researchItems, eq(researchBriefItems.researchItemId, researchItems.id))
     .innerJoin(researchSources, eq(researchItems.sourceId, researchSources.id))
