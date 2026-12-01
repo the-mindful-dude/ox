@@ -147,7 +147,12 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
   } catch (error) {
     const failure = error instanceof SocialPublishError
       ? error
-      : new SocialPublishError("Provider request outcome is unknown.", error instanceof Error ? error.message : "provider_outcome_unknown", false, true);
+      : new SocialPublishError(
+        "Credentials could not be prepared for publishing.",
+        error instanceof Error ? error.message : "credential_refresh_failed",
+        error instanceof Error && ["oauth_rate_limited", "oauth_provider_unavailable"].includes(error.message),
+        false,
+      );
     await finishFailure({
       id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
       code: failure.code, retryable: failure.retryable, ambiguous: failure.ambiguous,

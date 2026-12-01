@@ -75,7 +75,7 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
     ),
     inserted_job AS (
       INSERT INTO publishing_jobs (
-        workspace_id, draft_id, approval_id, target_account_id, idempotency_key, status, scheduled_at
+        workspace_id, draft_id, approval_id, target_account_id, idempotency_key, status, scheduled_at, available_at
       )
       SELECT ${workspace.id}, updated.id, eligible_draft.approval_id, ${accountId},
         ${idempotencyKey},

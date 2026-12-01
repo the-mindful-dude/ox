@@ -28,7 +28,6 @@ export async function getValidSocialAccessToken(input: {
     const expiry = row.expires_at ? new Date(row.expires_at).getTime() : null;
     if (expiry === null || expiry > Date.now() + 120_000) return tokens.accessToken;
     if (!tokens.refreshToken) {
-      await tx.execute(sql`UPDATE social_accounts SET status='expired',updated_at=now() WHERE id=${input.accountId} AND workspace_id=${input.workspaceId}`);
       throw new Error("social_credential_expired");
     }
     const config = getOAuthProvider(input.provider);
