@@ -6,7 +6,7 @@ import { authClient } from "@/lib/auth-client";
 import { getPlatformPolicy, validateDraftContent } from "@/lib/content/platform-constraints";
 import { AgentModelSettings } from "@/components/agent/model-settings";
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark,
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark, CheckCheck,
   CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp,
   Clock3, Command, Compass, FileText, Filter, Globe2, Hash, Inbox, Layers3,
   LayoutDashboard, ListFilter, MessageSquareText, Moon, MoreHorizontal, Plus,
@@ -28,13 +28,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import "./workspace.css";
 
-type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
+type Section = "overview" | "activity" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "activity", label: "Activity", icon: Activity },
     { id: "agent", label: "OX agent", icon: Sparkles },
   ] },
   { group: "INTELLIGENCE", items: [
@@ -541,7 +542,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
             <div className="topbar-actions">
               <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace"><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace</TooltipContent></Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Notifications"><Bell size={17} /></Button></TooltipTrigger><TooltipContent>Notifications</TooltipContent></Tooltip>
+              <NotificationMenu onNavigate={setSection} />
               <Separator orientation="vertical" className="topbar-separator" />
               <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</Button></TooltipTrigger><TooltipContent>Switch to {theme === "dark" ? "light" : "dark"} mode</TooltipContent></Tooltip>
               <Button variant="secondary" size="sm" className="help-button" onClick={() => setSection("settings")}><CircleHelp size={15} /> Help</Button>
@@ -552,6 +553,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
+              {section === "activity" && <ActivityPage />}
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
@@ -569,6 +571,175 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         </div>
       </div>
     </TooltipProvider>
+  );
+}
+
+type NotificationRecord = {
+  id: number; activityEventId: number; eventType: string; summary: string;
+  entityType: string; entityId: string; createdAt: string; readAt: string | null;
+};
+
+function formatActivityType(value: string) {
+  return value.split(".").map((part) => part.replaceAll("_", " ")).join(" · ");
+}
+
+function formatRelativeTime(value: string) {
+  const date = new Date(value);
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return "Just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`;
+  return date.toLocaleDateString();
+}
+
+function NotificationMenu({ onNavigate }: { onNavigate: (section: Section) => void }) {
+  const [items, setItems] = useState<NotificationRecord[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  async function refresh() {
+    try {
+      const response = await fetch("/api/notifications", { cache: "no-store" });
+      if (!response.ok) return;
+      const payload = await response.json() as { notifications: NotificationRecord[]; unreadCount: number };
+      setItems(payload.notifications);
+      setUnreadCount(payload.unreadCount);
+    } catch {
+      // Keep the last confirmed inbox state visible if the network is unavailable.
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function markRead(id: number) {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/notifications", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notificationId: id }),
+      });
+      if (response.ok) await refresh();
+    } finally { setLoading(false); }
+  }
+
+  async function markAllRead() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/notifications", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAllRead: true }),
+      });
+      if (response.ok) await refresh();
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"} className="notification-trigger">
+          <Bell size={17} />
+          {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="notification-menu">
+        <div className="notification-menu-heading">
+          <DropdownMenuLabel>Notifications <Badge variant="outline">{unreadCount} unread</Badge></DropdownMenuLabel>
+          <Button size="sm" variant="ghost" disabled={loading || unreadCount === 0} onClick={() => void markAllRead()}><CheckCheck size={13} /> Mark all read</Button>
+        </div>
+        <DropdownMenuSeparator />
+        {items.length === 0 ? <div className="notification-empty">You’re all caught up. Important workspace updates will appear here.</div> : (
+          <div className="notification-items">
+            {items.slice(0, 8).map((item) => (
+              <DropdownMenuItem key={item.id} className={item.readAt ? "notification-item" : "notification-item notification-item-unread"} onSelect={() => {
+                if (!item.readAt) void markRead(item.id);
+                setOpen(false);
+                onNavigate("activity");
+              }}>
+                <span className="notification-item-indicator">{item.readAt ? <Check size={13} /> : <span />}</span>
+                <span className="notification-item-copy"><strong>{item.summary}</strong><small>{formatActivityType(item.eventType)} · {formatRelativeTime(item.createdAt)}</small></span>
+              </DropdownMenuItem>
+            ))}
+          </div>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => { setOpen(false); onNavigate("activity"); }}>View all activity <ArrowRight size={13} /></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type ActivityRecord = {
+  id: number; eventType: string; entityType: string; entityId: string; summary: string;
+  metadata: Record<string, unknown>; createdAt: string; actorName: string | null;
+};
+
+function ActivityPage() {
+  const [items, setItems] = useState<ActivityRecord[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("all");
+
+  async function load(nextCursor: number | null, append: boolean) {
+    if (append) setLoadingMore(true); else setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ limit: "30" });
+      if (nextCursor) params.set("cursor", String(nextCursor));
+      if (filter !== "all") params.set("category", filter);
+      const response = await fetch("/api/activity?" + params.toString(), { cache: "no-store" });
+      const payload = await response.json() as { events?: ActivityRecord[]; nextCursor?: number | null; hasMore?: boolean; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load workspace activity.");
+      setItems((current) => append ? [...current, ...(payload.events ?? [])] : payload.events ?? []);
+      setCursor(payload.nextCursor ?? null);
+      setHasMore(payload.hasMore === true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load workspace activity.");
+    } finally { setLoading(false); setLoadingMore(false); }
+  }
+
+  useEffect(() => { setCursor(null); void load(null, false); }, [filter]);
+
+  return (
+    <div className="page-stack">
+      <PageIntro eyebrow="WORKSPACE / ACTIVITY" title={<>A clear record of <span className="title-accent">what changed.</span></>} description="A workspace-scoped timeline of approvals, content changes, agent runs and publishing outcomes." action={<Button variant="outline" onClick={() => void load(null, false)}><Activity size={15} /> Refresh</Button>} />
+      <Card>
+        <CardHeader className="section-card-header">
+          <div><CardTitle>Workspace timeline</CardTitle><CardDescription>Events are retained as an audit trail. Newest activity appears first.</CardDescription></div>
+          <Select value={filter} onValueChange={setFilter}>
+            <SelectTrigger className="activity-filter"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All activity</SelectItem><SelectItem value="content">Content</SelectItem>
+              <SelectItem value="publishing">Publishing</SelectItem><SelectItem value="agent">Agent runs</SelectItem>
+              <SelectItem value="research">Research</SelectItem>
+            </SelectContent>
+          </Select>
+        </CardHeader>
+        <CardContent>
+          {error && <p className="connection-error">{error}</p>}
+          {loading ? <p className="connection-muted">Loading activity…</p> : items.length === 0 ? <div className="calendar-placeholder-copy"><div className="research-start-title">No activity in this view yet.</div><p>Workspace changes and operational outcomes will be recorded here.</p></div> : (
+            <div className="activity-timeline">
+              {items.map((item) => (
+                <div className="activity-timeline-row" key={item.id}>
+                  <span className="activity-timeline-marker"><Activity size={14} /></span>
+                  <div className="activity-timeline-copy"><div className="activity-timeline-heading"><strong>{item.summary}</strong><Badge variant="outline">{formatActivityType(item.eventType)}</Badge></div><p>{item.actorName ? `By ${item.actorName}` : "OX system event"} · {item.entityType.replaceAll("_", " ")} #{item.entityId}</p></div>
+                  <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                </div>
+              ))}
+            </div>
+          )}
+          {hasMore && <div className="activity-load-more"><Button variant="outline" disabled={loadingMore} onClick={() => void load(cursor, true)}>{loadingMore ? "Loading…" : "Load older activity"}</Button></div>}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

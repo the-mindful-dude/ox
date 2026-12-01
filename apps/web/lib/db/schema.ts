@@ -488,3 +488,16 @@ export const researchBriefRankings = pgTable("research_brief_rankings", {
 }, (table) => [
   index("research_brief_rankings_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
 ]);
+
+
+export const workspaceNotifications = pgTable("workspace_notifications", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  activityEventId: bigint("activity_event_id", { mode: "number" }).notNull().references(() => activityEvents.id, { onDelete: "cascade" }),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_notifications_user_event_unique").on(table.userId, table.activityEventId),
+  index("workspace_notifications_inbox_idx").on(table.workspaceId, table.userId, table.readAt, sql`${table.createdAt} DESC`),
+]);
