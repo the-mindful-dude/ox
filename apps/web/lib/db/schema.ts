@@ -592,5 +592,5 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
 }, (table) => [
   index("workspace_agent_trace_spans_trace_idx").on(table.workspaceId, table.traceId, table.startedAt),
   index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
-  index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt),
+  index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt).where(sql`publishing_job_id IS NOT NULL`),
 ]);
