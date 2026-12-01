@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCanonicalUrl } from "./website";
+import { extractWebsiteArticle, normalizeCanonicalUrl } from "./website";
 
 describe("normalizeCanonicalUrl", () => {
   it("removes fragments and common tracking parameters and sorts retained query parameters", () => {
@@ -25,5 +25,34 @@ describe("normalizeCanonicalUrl", () => {
   it("preserves meaningful query parameters and root paths", () => {
     expect(normalizeCanonicalUrl("https://example.com/?page=2&lang=en"))
       .toBe("https://example.com/?lang=en&page=2");
+  });
+});
+
+describe("extractWebsiteArticle", () => {
+  it("prefers article content and captures standard metadata", () => {
+    const html = `<!doctype html><html><head>
+      <title>Fallback title</title>
+      <meta property="og:title" content="A useful article">
+      <meta name="description" content="Article summary">
+      <meta name="author" content="Research Desk">
+      <meta property="article:published_time" content="2026-11-30T10:00:00Z">
+      <link rel="canonical" href="https://example.com/reports/article?utm_source=rss">
+    </head><body><nav>Navigation noise</nav><article><h1>Heading</h1>
+      <p>${"A substantial article paragraph about evidence and research. ".repeat(8)}</p>
+      <script>ignoreThis()</script></article><footer>Footer noise</footer></body></html>`;
+    const article = extractWebsiteArticle(html);
+    expect(article.title).toBe("A useful article");
+    expect(article.description).toBe("Article summary");
+    expect(article.author).toBe("Research Desk");
+    expect(article.text).toContain("substantial article paragraph");
+    expect(article.text).not.toContain("Navigation noise");
+    expect(article.text).not.toContain("ignoreThis");
+    expect(article.canonicalHref).toContain("example.com/reports/article");
+    expect(article.publishedAt?.toISOString()).toBe("2026-11-30T10:00:00.000Z");
+  });
+
+  it("rejects pages with too little extractable article text", () => {
+    expect(() => extractWebsiteArticle("<html><body><nav>Menu</nav><p>Short</p></body></html>"))
+      .toThrow("website_article_too_short");
   });
 });
