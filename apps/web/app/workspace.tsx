@@ -707,6 +707,7 @@ type BriefAnalysis = {
     metadataCompleteness: number;
     completenessSignals: string[];
   }>;
+  provenance?: { evidenceCount: number; publisherHostCount: number; duplicateGroups: Array<{ evidenceIds: number[]; basis: "canonical_url" | "content_hash" | "same_text" }>; notes: string[] };
   semanticRanking?: { id: number; rankings: Array<{ evidenceId: number; relevanceScore: number; rationale: string }>; modelGateway: string; modelProvider: string; modelId: string; createdAt: string } | null;
   modelSynthesis?: ModelSynthesis | null;
 };
@@ -965,6 +966,12 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
               {analysis && <div className="evidence-analysis-panel">
                 <div className="section-kicker">EVIDENCE INTELLIGENCE / {analysis.analysis.method}</div>
                 <p>{analysis.analysis.methodDescription}</p>
+                {analysis.provenance && <div className="evidence-provenance-panel">
+                  <div className="draft-title-line"><strong>Evidence provenance</strong><Badge variant="outline">{analysis.provenance.publisherHostCount} publisher host(s)</Badge><Badge variant={analysis.provenance.duplicateGroups.length ? "warning" : "success"}>{analysis.provenance.duplicateGroups.length} exact duplicate group(s)</Badge></div>
+                  <p>{analysis.provenance.evidenceCount} attached item(s) across {analysis.provenance.publisherHostCount} distinct host(s). Host diversity is descriptive and does not establish independent ownership or editorial review.</p>
+                  {analysis.provenance.duplicateGroups.map((group, index) => <p key={index}>Repeated evidence IDs {group.evidenceIds.join(", ")} · match basis: {group.basis.replace("_", " ")}</p>)}
+                  <small>{analysis.provenance.notes.join(" ")}</small>
+                </div>}
                 <div className="draft-list">{analysis.evidence.map((item) => <div className="draft-row" key={item.id}>
                   <div className="draft-copy">
                     <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical</Badge><Badge variant={item.metadataCompleteness >= 70 ? "success" : item.metadataCompleteness >= 40 ? "warning" : "outline"}>{item.metadataCompleteness}% metadata</Badge>{analysis.semanticRanking?.rankings.find((rank) => rank.evidenceId === item.id) && <Badge variant="outline">{analysis.semanticRanking.rankings.find((rank) => rank.evidenceId === item.id)?.relevanceScore}% semantic</Badge>}</div>
