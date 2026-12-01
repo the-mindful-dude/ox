@@ -473,3 +473,35 @@
 .agent-attempt-row span { color:hsl(var(--muted-foreground)); font-size:10px; line-height:1.5; overflow-wrap:anywhere; }
 .agent-attempt-row .agent-attempt-failed { color:hsl(var(--destructive)); }
 @media(max-width:520px) { .agent-attempt-row { flex-direction:column; } .agent-attempt-row>div:last-child { text-align:left; } }
+
+
+.agent-trace-id {
+  color: var(--muted-foreground);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.68rem;
+  overflow-wrap: anywhere;
+}
+.agent-trace-detail {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--card) 75%, transparent);
+}
+.agent-trace-span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.agent-trace-span:last-child { border-bottom: 0; }
+.agent-trace-span > div { display: grid; gap: 0.2rem; }
+.agent-trace-span span, .agent-trace-span small {
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.agent-trace-span small { grid-column: 1 / -1; font-size: 0.7rem; }
