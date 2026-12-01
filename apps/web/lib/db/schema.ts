@@ -351,6 +351,24 @@ export const workspaceAgentUsage = pgTable("workspace_agent_usage", {
   index("workspace_agent_usage_workspace_recent_idx").on(table.workspaceId, table.createdAt),
 ]);
 
+export const workspaceAgentModelAttempts = pgTable("workspace_agent_model_attempts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  modelRound: integer("model_round").notNull(),
+  gatewayId: text("gateway_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  modelId: text("model_id").notNull(),
+  status: text("status", { enum: ["running", "succeeded", "failed"] }).notNull().default("running"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  durationMs: bigint("duration_ms", { mode: "number" }),
+  errorCode: text("error_code"),
+}, (table) => [
+  index("workspace_agent_model_attempts_workspace_recent_idx").on(table.workspaceId, table.startedAt),
+  index("workspace_agent_model_attempts_run_round_idx").on(table.runId, table.modelRound, table.startedAt),
+]);
+
 export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
