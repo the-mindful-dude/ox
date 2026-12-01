@@ -20,6 +20,7 @@ function respondWith(xml: string, headers: Record<string, string> = { "content-t
 describe("ingestRssFeed", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn());
     vi.mocked(lookup).mockResolvedValue(publicAddress);
   });
 
