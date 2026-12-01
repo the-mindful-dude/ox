@@ -95,3 +95,16 @@ Migration `0022_agent_model_attempt_telemetry.sql` adds a workspace-scoped attem
 - The authenticated daily cleanup job marks attempts still `running` after 15 minutes as `abandoned` with a bounded `worker_interrupted` code. Abandoned attempts are reported separately from provider failures and are eligible for the same 90-day retention window.
 
 - Completed model-attempt telemetry is retained for 90 days and pruned in bounded batches by the existing authenticated daily cleanup job. Running attempts are never deleted by this policy; notification and activity audit retention remain separate.
+
+ 
+## Agent API abuse controls
+
+Migration `0025_agent_api_rate_limits.sql` adds persistent fixed-window request buckets for agent message submissions.
+
+- Authenticated users are limited to 12 message submissions per minute across their account.
+- When the deployment supplies a trusted `x-real-ip` header and `RATE_LIMIT_HASH_SECRET` (or the Better Auth secret fallback), requests are also limited to 60 per IP per minute. The application does not trust arbitrary `x-forwarded-for` chains.
+- User and IP identifiers are stored only as keyed SHA-256 HMAC bucket hashes; raw IP addresses and user identifiers are not persisted in the rate-limit table.
+- Bucket increments use PostgreSQL upserts in a transaction, so concurrent requests share the same counter across server instances.
+- Rate-limited responses return HTTP 429 and `Retry-After`. Existing workspace daily/concurrent run budgets remain a separate control.
+- The authenticated daily cleanup job removes expired rate-limit buckets older than two days in batches of at most 2,000 rows.
+- If a trusted client IP or hashing secret is unavailable, the per-user limiter remains active and the IP limiter is skipped; the endpoint does not trust client-supplied forwarding chains.
