@@ -94,7 +94,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add workspace run/token budgets and per-model-round usage accounting; monetary cost remains unavailable without authoritative provider billing data.
 - [x] Add privacy-safe model request latency/outcome telemetry and a workspace reliability view.
 - [x] Retain completed model telemetry for 90 days with bounded daily cleanup and reconcile abandoned requests after 15 minutes.
-- [ ] Add per-user/IP abuse throttles and distributed tracing across workflow, database and provider boundaries.
+- [x] Add persistent per-user and trusted-IP fixed-window throttles for agent message submissions, with bounded cleanup.
+- [ ] Add distributed tracing across workflow, database and provider boundaries.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
