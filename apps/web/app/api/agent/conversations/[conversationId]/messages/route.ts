@@ -44,7 +44,7 @@ async function resolveConversation(conversationIdValue: string, userId: string) 
     ))
     .limit(1);
 
-  return conversation ?? null;
+  return conversation ? { ...conversation, role: workspace.role } : null;
 }
 
 export async function GET(_request: Request, context: RouteContext) {
@@ -260,6 +260,8 @@ export async function POST(request: Request, context: RouteContext) {
         execution = await processGatewayRun({
           runId: result.run.id,
           workspaceId: conversation.workspaceId,
+          userId: session.user.id,
+          role: conversation.role,
         });
       }
     } catch {
