@@ -96,9 +96,11 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 ## Phase 5 — Content and approvals
 
-- [ ] Shared content idea and platform-specific variant model.
+- [ ] Shared content idea and platform-specific variant model; current records remain one platform per draft.
 - [x] Revision history and immutable revision binding for approvals.
-- [ ] Content editing, regeneration and platform constraints.
+- [x] Content editing with optimistic revision checks and immutable revision history.
+- [x] Platform-aware authoring preflight for X and LinkedIn; explicitly label Facebook Page and daily.dev as draft-only until delivery adapters exist.
+- [ ] AI-assisted regeneration with model/provider provenance, user-controlled prompts and explicit save-as-new-revision behavior.
 - [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
 - [x] Enforce approval and revision checks server-side before scheduling and immediately before publishing.
 - [x] Calendar read model and timezone-aware scheduling API; scheduling requires a current revision approval and a connected account with publish capability.

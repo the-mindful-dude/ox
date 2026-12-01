@@ -1,4 +1,5 @@
 import type { SocialProvider } from "./provider-registry";
+import { validateDraftContent } from "@/lib/content/platform-constraints";
 
 export class SocialPublishError extends Error {
   constructor(message: string, readonly code: string, readonly retryable: boolean, readonly ambiguous: boolean) {
@@ -18,6 +19,8 @@ export async function publishSocialPost(input: {
   providerMetadata: Record<string, unknown>; body: string;
 }): Promise<{ providerPostId: string; canonicalUrl: string | null; metadata: Record<string, unknown> }> {
   try {
+    const preflight = validateDraftContent(input.provider, input.body);
+    if (!preflight.ok) throw new SocialPublishError(preflight.error ?? "Platform content validation failed.", "content_platform_limit_exceeded", false, false);
     if (input.provider === "x") {
       const response = await fetch("https://api.x.com/2/tweets", {
         method: "POST", headers: { authorization: `Bearer ${input.accessToken}`, "content-type": "application/json" },

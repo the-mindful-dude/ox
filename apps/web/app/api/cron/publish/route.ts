@@ -6,6 +6,7 @@ import { activityEvents, contentApprovals, contentDrafts, publishedPosts, publis
 import { getValidSocialAccessToken } from "@/lib/integrations/credential-store";
 import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social-publishers";
 import { isSocialProvider } from "@/lib/integrations/provider-registry";
+import { validateDraftContent } from "@/lib/content/platform-constraints";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,6 +138,8 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
 
   let published: { providerPostId: string; canonicalUrl: string | null; metadata: Record<string, unknown> };
   try {
+    const preflight = validateDraftContent(job.platform, job.body);
+    if (!preflight.ok) throw new SocialPublishError(preflight.error ?? "Platform content validation failed.", "content_platform_limit_exceeded", false, false);
     const accessToken = await getValidSocialAccessToken({
       workspaceId: job.workspaceId, accountId: job.accountId, provider: job.platform,
     });
