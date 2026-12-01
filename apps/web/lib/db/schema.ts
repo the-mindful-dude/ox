@@ -229,13 +229,14 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   leaseOwner: text("lease_owner"),
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
-  workflowRunId: text("workflow_run_id").unique(),
+  workflowRunId: text("workflow_run_id"),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
+  uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
 ]);
