@@ -71,6 +71,7 @@ export async function processGatewayRun(input: {
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
       eq(workspaceAgentRuns.status, "queued"),
+      isNull(workspaceAgentRuns.cancelRequestedAt),
     ))
     .returning({
       id: workspaceAgentRuns.id,
@@ -98,6 +99,50 @@ export async function processGatewayRun(input: {
   }
 
   let eventSequence = 1;
+  async function finishCancelled() {
+    await db.transaction(async (tx) => {
+      await tx.update(workspaceAgentRuns).set({
+        status: "cancelled",
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      }).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+        eq(workspaceAgentRuns.status, "running"),
+      ));
+      await tx.insert(workspaceAgentRunEvents).values({
+        workspaceId: input.workspaceId,
+        runId: input.runId,
+        sequence: eventSequence + 1,
+        eventType: "run.cancelled",
+        payload: {},
+      }).onConflictDoNothing();
+      await tx.update(workspaceAgentOutbox).set({
+        completedAt: new Date(),
+        claimedAt: new Date(),
+        claimToken: "agent-workflow",
+      }).where(and(
+        eq(workspaceAgentOutbox.runId, input.runId),
+        eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+    });
+    return { processed: true, status: "cancelled" as const, result: null };
+  }
+
+  async function cancellationRequested() {
+    const [current] = await db.select({
+      status: workspaceAgentRuns.status,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+    )).limit(1);
+    return current?.status === "cancelled" || Boolean(current?.cancelRequestedAt);
+  }
+
   try {
     const selection = readSelection(claimed.inputSnapshot);
     if (!selection) {
@@ -136,11 +181,14 @@ export async function processGatewayRun(input: {
       }),
     ];
 
+    if (await cancellationRequested()) return await finishCancelled();
+
     let generated = await generateChatCompletion({
       selection,
       messages,
       tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
     });
+    if (await cancellationRequested()) return await finishCancelled();
     let toolRounds = 0;
     let toolCallsExecuted = 0;
 
@@ -160,6 +208,7 @@ export async function processGatewayRun(input: {
       });
 
       for (const call of calls) {
+        if (await cancellationRequested()) return await finishCancelled();
         eventSequence += 1;
         await db.insert(workspaceAgentRunEvents).values({
           workspaceId: input.workspaceId,
@@ -206,9 +255,11 @@ export async function processGatewayRun(input: {
           tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
         }),
       });
+      if (await cancellationRequested()) return await finishCancelled();
       if (budgetExhausted) break;
     }
 
+    if (await cancellationRequested()) return await finishCancelled();
     if (!generated.text.trim()) {
       throw new ModelGatewayError(
         "agent_tool_budget_exhausted",
