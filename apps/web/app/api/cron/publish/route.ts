@@ -7,6 +7,7 @@ import { getValidSocialAccessToken } from "@/lib/integrations/credential-store";
 import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social-publishers";
 import { isSocialProvider } from "@/lib/integrations/provider-registry";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
+import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +38,7 @@ async function claimJob() {
       attemptCount: sql`${publishingJobs.attemptCount}+1`,
       startedAt: new Date(),
     }).where(and(eq(publishingJobs.id, candidate.id), eq(publishingJobs.status, "queued")))
-      .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, leaseToken: publishingJobs.leaseToken });
+      .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, leaseToken: publishingJobs.leaseToken, traceId: publishingJobs.traceId });
     return claimed ? { ...claimed, leaseToken } : null;
   });
 }
@@ -80,7 +81,7 @@ async function finishFailure(input: {
   });
 }
 
-async function processJob(claim: { id: number; workspaceId: number; leaseToken: string }) {
+async function processJob(claim: { id: number; workspaceId: number; leaseToken: string; traceId: string }) {
   const [job] = await getDb().select({
     id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, draftId: publishingJobs.draftId,
     accountId: publishingJobs.targetAccountId, attempt: publishingJobs.attemptCount,
@@ -152,10 +153,38 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
       || (refreshedAccount.capabilities as Record<string, unknown>).publish !== true) {
       throw new SocialPublishError("The refreshed token no longer has publish permission.", "social_publish_scope_missing", false, false);
     }
-    published = await publishSocialPost({
-      provider: job.platform, accessToken, handle: job.handle,
-      providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
-    });
+    let providerSpan: { spanId: string; startedAtMs: number } | null = null;
+    try {
+      providerSpan = await startAgentTraceSpan({
+        traceId: claim.traceId,
+        workspaceId: job.workspaceId,
+        publishingJobId: job.id,
+        name: "publishing.provider_request",
+        kind: "workflow",
+        attributes: { provider: job.platform, attempt: job.attempt },
+      });
+    } catch { /* tracing is best-effort */ }
+    try {
+      published = await publishSocialPost({
+        provider: job.platform, accessToken, handle: job.handle,
+        providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
+      });
+      if (providerSpan) {
+        try { await finishAgentTraceSpan({ ...providerSpan, status: "succeeded" }); } catch { /* best-effort */ }
+      }
+    } catch (providerError) {
+      if (providerSpan) {
+        try { await finishAgentTraceSpan({
+          ...providerSpan,
+          status: "failed",
+          attributes: {
+            provider: job.platform,
+            error_code: providerError instanceof SocialPublishError ? providerError.code : "provider_request_failed",
+          },
+        }); } catch { /* best-effort */ }
+      }
+      throw providerError;
+    }
   } catch (error) {
     if (error instanceof Error && ["social_credential_expired", "social_credential_missing", "social_credential_decryption_failed", "social_credential_key_version_unsupported", "oauth_provider_rejected", "provider_authorization_failed"].includes(error.message)) {
       await getDb().update(socialAccounts).set({
