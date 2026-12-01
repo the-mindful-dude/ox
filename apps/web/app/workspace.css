@@ -370,3 +370,6 @@
 .evidence-provenance-panel{display:flex;flex-direction:column;gap:7px;padding:11px;border:1px solid var(--ox-border);border-radius:9px;background:var(--ox-surface)}
 .evidence-provenance-panel p,.evidence-provenance-panel small{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.6}
 .evidence-provenance-panel small{color:var(--ox-subtle)}
+
+
+.research-run-status{display:flex;align-items:center;justify-content:space-between;gap:14px}.research-run-status>div{display:flex;min-width:0;flex-direction:column;gap:5px}.research-run-status strong{font-size:12px}.research-run-status p{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.5}@media(max-width:520px){.research-run-status{align-items:flex-start;flex-direction:column}}
