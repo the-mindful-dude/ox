@@ -703,7 +703,7 @@ type BriefAnalysis = {
     id: number; title: string; url: string; sourceLabel: string;
     relevanceScore: number; matchedTerms: string[]; matchedPassages: string[];
     assessment: "unassessed"; assessmentNote: string;
-    excerptBasis: "feed_excerpt" | "title_only";
+    excerptBasis: "feed_excerpt" | "article_text" | "title_only";
   }>;
   modelSynthesis?: ModelSynthesis | null;
 };
@@ -939,7 +939,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
                 <div className="draft-list">{analysis.evidence.map((item) => <div className="draft-row" key={item.id}>
                   <div className="draft-copy">
                     <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical match</Badge></div>
-                    <div className="draft-meta"><span>{item.sourceLabel}</span><span className="meta-dot" /><span>{item.excerptBasis === "feed_excerpt" ? "Feed excerpt" : "Title only"}</span></div>
+                    <div className="draft-meta"><span>{item.sourceLabel}</span><span className="meta-dot" /><span>{item.excerptBasis === "article_text" ? "Extracted article text" : item.excerptBasis === "feed_excerpt" ? "Feed excerpt" : "Title only"}</span></div>
                     {item.matchedTerms.length > 0 && <p>Matched terms: {item.matchedTerms.join(", ")}</p>}
                     {item.matchedPassages.map((passage, index) => <blockquote className="evidence-passage" key={index}>{passage}</blockquote>)}
                     <div className="draft-meta"><Badge variant="warning">Unassessed</Badge><span>{item.assessmentNote}</span></div>
@@ -980,7 +980,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
           <div className="draft-list">{items.map((item) => <article className="draft-row" key={item.id}>
             <div className="source-icon"><Rss size={16} /></div>
             <div className="draft-copy"><div className="draft-title-line"><strong>{item.title}</strong><Badge variant="outline">{item.sourceLabel}</Badge></div>
-              {item.summary && <p>{item.summary}</p>}
+              {item.summary && <p>{item.summary.slice(0, 1200)}{item.summary.length > 1200 ? "…" : ""}</p>}
               <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.canonicalUrl ? "Canonical URL retained" : "Original URL retained"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
               <div className="draft-actions"><a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a><Button size="sm" variant={selectedEvidence.includes(item.id) ? "secondary" : "outline"} onClick={() => toggleEvidence(item.id)}>{selectedEvidence.includes(item.id) ? <><Check size={13} /> Selected</> : <><Plus size={13} /> Add to brief</>}</Button></div>
             </div>
