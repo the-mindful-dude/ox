@@ -873,7 +873,9 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       <CardHeader className="section-card-header"><div><div className="section-kicker">RESEARCH WORKSPACE</div><CardTitle>Saved briefs</CardTitle><CardDescription>Turn collected source material into a structured, editable research record. Summaries are authored by you until an AI synthesis provider is connected.</CardDescription></div><Button onClick={() => { setError(""); setCreateOpen(true); }} disabled={items.length === 0}><Plus size={15} /> New brief</Button></CardHeader>
       <CardContent>
         {loading ? <div className="empty-inline">Loading research briefs…</div> : briefs.length === 0 ? <div className="empty-inline"><FileText size={20} /><strong>No saved briefs yet</strong><span>Collect entries, select relevant evidence below, then create a brief.</span></div> :
-          <div className="draft-list">{briefs.map((brief) => <article className="draft-row" key={brief.id}>
+          <div className="draft-list">{briefs.map((brief) => {
+            const analysis = analysisByBrief[brief.id];
+            return <article className="draft-row" key={brief.id}>
             <div className="source-icon"><FileText size={16} /></div>
             <div className="draft-copy"><div className="draft-title-line"><strong>{brief.title}</strong><Badge variant={brief.status === "ready" ? "success" : brief.status === "archived" ? "outline" : "warning"}>{brief.status}</Badge></div>
               <p>{brief.researchQuestion}</p>
@@ -883,10 +885,10 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
               <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null}>
                 <Sparkles size={13} /> {analyzingBriefId === brief.id ? "Ranking evidence…" : "Analyze evidence"}
               </Button>
-              {analysisByBrief[brief.id] && <div className="evidence-analysis-panel">
-                <div className="section-kicker">EVIDENCE INTELLIGENCE / {analysisByBrief[brief.id].analysis.method}</div>
-                <p>{analysisByBrief[brief.id].analysis.methodDescription}</p>
-                <div className="draft-list">{analysisByBrief[brief.id].evidence.map((item) => <div className="draft-row" key={item.id}>
+              {analysis && <div className="evidence-analysis-panel">
+                <div className="section-kicker">EVIDENCE INTELLIGENCE / {analysis.analysis.method}</div>
+                <p>{analysis.analysis.methodDescription}</p>
+                <div className="draft-list">{analysis.evidence.map((item) => <div className="draft-row" key={item.id}>
                   <div className="draft-copy">
                     <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical match</Badge></div>
                     <div className="draft-meta"><span>{item.sourceLabel}</span><span className="meta-dot" /><span>{item.excerptBasis === "feed_excerpt" ? "Feed excerpt" : "Title only"}</span></div>
@@ -896,11 +898,12 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
                     <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={12} /></a>
                   </div>
                 </div>)}</div>
-                <p className="evidence-analysis-disclaimer">{analysisByBrief[brief.id].analysis.scoreMeaning} {analysisByBrief[brief.id].analysis.sourceTextLimit} {analysisByBrief[brief.id].analysis.assessmentMeaning}</p>
+                <p className="evidence-analysis-disclaimer">{analysis.analysis.scoreMeaning} {analysis.analysis.sourceTextLimit} {analysis.analysis.assessmentMeaning}</p>
               </div>}
               {brief.evidence.length > 0 && <div className="selected-source-list">{brief.evidence.map((evidence) => <div className="selected-source-row" key={evidence.id}><span><strong>{evidence.title}</strong><small>{evidence.sourceLabel}</small></span><a href={evidence.url} target="_blank" rel="noreferrer" className="research-source-link">Source <ArrowUpRight size={12} /></a></div>)}</div>}
             </div>
-          </article>)}</div>}
+          </article>;
+          })}</div>}
       </CardContent>
     </Card>
     <Card>
