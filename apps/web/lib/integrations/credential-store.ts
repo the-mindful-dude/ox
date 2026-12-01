@@ -24,7 +24,12 @@ export async function getValidSocialAccessToken(input: {
     if (!row) throw new Error("social_credential_missing");
     if (row.key_version !== CREDENTIAL_KEY_VERSION) throw new Error("social_credential_key_version_unsupported");
     const key = context(input.workspaceId, input.provider, String(input.accountId));
-    const tokens = decryptCredential<StoredTokens>(Buffer.from(row.encrypted_payload), key);
+    let tokens: StoredTokens;
+    try {
+      tokens = decryptCredential<StoredTokens>(Buffer.from(row.encrypted_payload), key);
+    } catch {
+      throw new Error("social_credential_decryption_failed");
+    }
     const expiry = row.expires_at ? new Date(row.expires_at).getTime() : null;
     if (expiry === null || expiry > Date.now() + 120_000) return tokens.accessToken;
     if (!tokens.refreshToken) {

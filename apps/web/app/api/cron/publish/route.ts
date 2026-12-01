@@ -145,7 +145,7 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
       providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
     });
   } catch (error) {
-    if (error instanceof Error && ["social_credential_expired", "social_credential_missing", "provider_authorization_failed"].includes(error.message)) {
+    if (error instanceof Error && ["social_credential_expired", "social_credential_missing", "social_credential_decryption_failed", "social_credential_key_version_unsupported", "oauth_provider_rejected", "provider_authorization_failed"].includes(error.message)) {
       await getDb().update(socialAccounts).set({
         status: "expired", capabilities: { read: false, publish: false }, updatedAt: new Date(),
       }).where(and(eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId)));
