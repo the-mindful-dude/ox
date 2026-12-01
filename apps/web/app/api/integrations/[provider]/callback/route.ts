@@ -52,10 +52,6 @@ export async function GET(request: Request, context: { params: Promise<{ provide
       publish: hasPublishScope(provider, scopes),
     };
     const metadata = { ...profile.metadata, imageUrl: profile.imageUrl };
-    const encrypted = encryptCredential({
-      accessToken: tokens.access_token, refreshToken: tokens.refresh_token ?? null,
-      tokenType: tokens.token_type ?? "Bearer", scopes,
-    }, `social-credential:${row.workspace_id}:${provider}:${profile.id}`);
     const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
     const accountId = await getDb().transaction(async (tx) => {
       const account = await tx.execute(sql`
@@ -73,6 +69,10 @@ export async function GET(request: Request, context: { params: Promise<{ provide
         RETURNING id
       `);
       const id = Number((account.rows[0] as { id: number }).id);
+      const encrypted = encryptCredential({
+        accessToken: tokens.access_token, refreshToken: tokens.refresh_token ?? null,
+        tokenType: tokens.token_type ?? "Bearer", scopes,
+      }, `social-credential:${row.workspace_id}:${provider}:${id}`);
       await tx.execute(sql`
         INSERT INTO integration_credentials (
           workspace_id,social_account_id,provider,encrypted_payload,key_version,scopes,expires_at,revoked_at,updated_at
