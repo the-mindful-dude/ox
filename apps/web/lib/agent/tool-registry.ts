@@ -390,7 +390,11 @@ async function createContentDraft(
     });
 
     const resultMetadata = { draftId: draft.id, platform: draft.platform, status: draft.status, revision: draft.revision };
-    const resultContent = JSON.stringify({ created: true, draft, sourceReferenceCount: sourceReferences.length });
+    const resultContent = JSON.stringify({
+      created: true,
+      draft: { id: draft.id, platform: draft.platform, status: draft.status, revision: draft.revision },
+      sourceReferenceCount: sourceReferences.length,
+    });
     const [last] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, context.workspaceId),
