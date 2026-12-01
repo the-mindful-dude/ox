@@ -670,7 +670,7 @@ function ContextRow({ label, value }: { label: string; value: string }) {
 }
 
 type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
-type ActiveResearchRun = { runId: number; workflowRunId: string; sourceId: number; sourceLabel: string; sourceType: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; itemsFound: number; errorCode: string | null };
+type ActiveResearchRun = { runId: number; workflowRunId: string | null; sourceId: number; sourceLabel: string; sourceType: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; itemsFound: number; errorCode: string | null };
 type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; canonicalUrl: string | null; summary: string; description: string; contentHash: string | null; extractionStatus: "feed_excerpt" | "extracted" | "failed"; extractionError: string | null; author: string | null; publishedAt: string | null; fetchedAt: string };
 type ResearchBrief = {
   id: number; title: string; researchQuestion: string; summary: string;
@@ -764,11 +764,26 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
         if (!response.ok) throw new Error("briefs_unavailable");
         return response.json() as Promise<{ briefs: ResearchBrief[] }>;
       }),
-    ]).then(([sourcePayload, researchPayload, briefPayload]) => {
+      fetch("/api/research/runs", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("research_runs_unavailable");
+        return response.json() as Promise<{ runs: Array<{
+          runId: number; workflowRunId: string | null; sourceId: number;
+          sourceLabel: string; sourceType: string;
+          status: ActiveResearchRun["status"]; itemsFound: number; errorCode: string | null;
+        }> }>;
+      }),
+    ]).then(([sourcePayload, researchPayload, briefPayload, runPayload]) => {
       if (!active) return;
       setFeedSources(sourcePayload.sources);
       setItems(researchPayload.items);
       setBriefs(briefPayload.briefs);
+      const latestRun = runPayload.runs[0];
+      if (latestRun) {
+        setActiveRun({ ...latestRun, workflowRunId: latestRun.workflowRunId });
+        if (latestRun.status === "queued" || latestRun.status === "running") {
+          setRunningSourceId(latestRun.sourceId);
+        }
+      }
     }).catch(() => {
       if (active) setError("Research data is unavailable. Confirm migrations 0006 through 0011 have been applied, then retry.");
     }).finally(() => { if (active) setLoading(false); });
