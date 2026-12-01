@@ -45,11 +45,11 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 - [ ] Research question and brief domain model.
 - [ ] Source adapter ports and normalized source/evidence schema.
-- [ ] RSS and website ingestion with canonical URL normalization.
+- [x] On-demand RSS/Atom feed ingestion with workspace-scoped records, source provenance and deduplication.\n- [ ] Website ingestion with canonical URL normalization and a hardened fetch adapter.
 - [ ] Reddit adapter after API capability and policy verification.
 - [ ] daily.dev adapter after API capability verification.
-- [ ] Deduplication, provenance, publication timestamps and relevance ranking.
-- [ ] Research run lifecycle, retries, cancellation and saved briefs.
+- [x] RSS item deduplication, source provenance and publication timestamps.\n- [ ] Relevance ranking across normalized research sources.
+- [x] Persist RSS ingestion run history and outcomes.\n- [ ] General research run lifecycle, retries, cancellation and saved briefs.
 
 ## Phase 4 — Agent runtime
 
