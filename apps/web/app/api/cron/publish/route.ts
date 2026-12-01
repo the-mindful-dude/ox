@@ -1,0 +1,220 @@
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { activityEvents, contentApprovals, contentDrafts, publishedPosts, publishingJobs, socialAccounts } from "@/lib/db/schema";
+import { getValidSocialAccessToken } from "@/lib/integrations/credential-store";
+import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social-publishers";
+import { isSocialProvider } from "@/lib/integrations/provider-registry";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+const BATCH_SIZE = 5;
+const LEASE_MS = 90_000;
+
+function authorized(request: Request) {
+  const expected = process.env.CRON_SECRET;
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "");
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(expected), b = Buffer.from(supplied);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function claimJob() {
+  return getDb().transaction(async (tx) => {
+    const [candidate] = await tx.select({ id: publishingJobs.id }).from(publishingJobs)
+      .where(and(eq(publishingJobs.status, "queued"), lte(publishingJobs.availableAt, new Date())))
+      .orderBy(asc(publishingJobs.availableAt), asc(publishingJobs.id))
+      .limit(1).for("update", { skipLocked: true });
+    if (!candidate) return null;
+    const [claimed] = await tx.update(publishingJobs).set({
+      status: "publishing",
+      leaseToken: randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + LEASE_MS),
+      attemptCount: sql`${publishingJobs.attemptCount}+1`,
+      startedAt: new Date(),
+    }).where(and(eq(publishingJobs.id, candidate.id), eq(publishingJobs.status, "queued")))
+      .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, leaseToken: publishingJobs.leaseToken });
+    return claimed ?? null;
+  });
+}
+
+async function finishFailure(input: {
+  id: number; workspaceId: number; draftId: number; token: string;
+  code: string; retryable: boolean; ambiguous: boolean; attempt: number; maxAttempts: number;
+}) {
+  const retry = input.retryable && input.attempt < input.maxAttempts;
+  const uncertain = input.ambiguous;
+  const status = uncertain ? "uncertain" : retry ? "queued" : "failed";
+  const delay = Math.min(60, 2 ** Math.max(1, input.attempt));
+  const now = new Date();
+  await getDb().transaction(async (tx) => {
+    const [updated] = await tx.update(publishingJobs).set({
+      status, errorCode: input.code,
+      availableAt: retry ? new Date(now.getTime() + delay * 60_000) : now,
+      leaseToken: null, leaseExpiresAt: null, ...(!retry ? { finishedAt: now } : {}),
+    }).where(and(
+      eq(publishingJobs.id, input.id), eq(publishingJobs.workspaceId, input.workspaceId),
+      eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, input.token),
+    )).returning({ id: publishingJobs.id });
+    if (!updated) return;
+    if (!retry && !uncertain) {
+      await tx.update(contentDrafts).set({ status: "failed", updatedAt: now }).where(and(
+        eq(contentDrafts.id, input.draftId), eq(contentDrafts.workspaceId, input.workspaceId),
+        eq(contentDrafts.status, "publishing"),
+      ));
+    } else if (retry) {
+      await tx.update(contentDrafts).set({ status: "scheduled", updatedAt: now }).where(and(
+        eq(contentDrafts.id, input.draftId), eq(contentDrafts.workspaceId, input.workspaceId),
+        eq(contentDrafts.status, "publishing"),
+      ));
+    }
+    await tx.insert(activityEvents).values({
+      workspaceId: input.workspaceId,
+      eventType: uncertain ? "publishing.uncertain" : retry ? "publishing.retry_scheduled" : "publishing.failed",
+      entityType: "publishing_job", entityId: String(input.id),
+      summary: uncertain ? "Publishing outcome requires reconciliation" : retry ? "Publishing retry scheduled" : "Publishing failed",
+      metadata: { code: input.code, attempt: input.attempt, retryDelayMinutes: retry ? delay : null },
+    });
+  });
+}
+
+async function processJob(claim: { id: number; workspaceId: number; leaseToken: string }) {
+  const [job] = await getDb().select({
+    id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, draftId: publishingJobs.draftId,
+    accountId: publishingJobs.targetAccountId, attempt: publishingJobs.attemptCount,
+    maxAttempts: publishingJobs.maxAttempts, draftStatus: contentDrafts.status,
+    revision: contentDrafts.revision, approvedRevision: contentDrafts.approvedRevision,
+    platform: contentDrafts.platform, body: contentDrafts.body,
+    approvalRevision: contentApprovals.revision, decision: contentApprovals.decision,
+    providerAccountId: socialAccounts.providerAccountId, handle: socialAccounts.handle,
+    providerMetadata: socialAccounts.providerMetadata, capabilities: socialAccounts.capabilities,
+    accountStatus: socialAccounts.status,
+  }).from(publishingJobs)
+    .innerJoin(contentDrafts, and(
+      eq(contentDrafts.id, publishingJobs.draftId), eq(contentDrafts.workspaceId, publishingJobs.workspaceId),
+    ))
+    .innerJoin(contentApprovals, and(
+      eq(contentApprovals.id, publishingJobs.approvalId),
+      eq(contentApprovals.workspaceId, publishingJobs.workspaceId),
+      eq(contentApprovals.draftId, publishingJobs.draftId),
+    ))
+    .innerJoin(socialAccounts, and(
+      eq(socialAccounts.id, publishingJobs.targetAccountId), eq(socialAccounts.workspaceId, publishingJobs.workspaceId),
+    ))
+    .where(and(
+      eq(publishingJobs.id, claim.id), eq(publishingJobs.workspaceId, claim.workspaceId),
+      eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, claim.leaseToken),
+    )).limit(1);
+  if (!job) return "lost_lease";
+
+  if (!isSocialProvider(job.platform) || job.draftStatus !== "scheduled"
+    || job.revision !== job.approvedRevision || job.approvalRevision !== job.revision
+    || job.decision !== "approved" || job.accountStatus !== "connected"
+    || (job.capabilities as Record<string, unknown>).publish !== true) {
+    await finishFailure({
+      id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
+      code: "publishing_precondition_failed", retryable: false, ambiguous: false,
+      attempt: job.attempt, maxAttempts: job.maxAttempts,
+    });
+    return "failed";
+  }
+
+  const [transition] = await getDb().update(contentDrafts).set({ status: "publishing", updatedAt: new Date() })
+    .where(and(
+      eq(contentDrafts.id, job.draftId), eq(contentDrafts.workspaceId, job.workspaceId),
+      eq(contentDrafts.status, "scheduled"), eq(contentDrafts.revision, job.revision),
+      eq(contentDrafts.approvedRevision, job.revision),
+    )).returning({ id: contentDrafts.id });
+  if (!transition) {
+    await finishFailure({
+      id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
+      code: "publishing_draft_transition_conflict", retryable: false, ambiguous: false,
+      attempt: job.attempt, maxAttempts: job.maxAttempts,
+    });
+    return "failed";
+  }
+
+  try {
+    const accessToken = await getValidSocialAccessToken({
+      workspaceId: job.workspaceId, accountId: job.accountId, provider: job.platform,
+    });
+    const published = await publishSocialPost({
+      provider: job.platform, accessToken, handle: job.handle,
+      providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
+    });
+    const now = new Date();
+    await getDb().transaction(async (tx) => {
+      const [locked] = await tx.select({ id: publishingJobs.id }).from(publishingJobs).where(and(
+        eq(publishingJobs.id, job.id), eq(publishingJobs.workspaceId, job.workspaceId),
+        eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, claim.leaseToken),
+      )).for("update").limit(1);
+      if (!locked) return;
+      await tx.insert(publishedPosts).values({
+        workspaceId: job.workspaceId, draftId: job.draftId, socialAccountId: job.accountId,
+        providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl,
+        publishedAt: now, providerMetadata: published.metadata,
+      }).onConflictDoNothing();
+      await tx.update(publishingJobs).set({
+        status: "succeeded",
+        providerResult: { providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl },
+        errorCode: null, finishedAt: now, leaseToken: null, leaseExpiresAt: null,
+      }).where(and(eq(publishingJobs.id, job.id), eq(publishingJobs.leaseToken, claim.leaseToken)));
+      await tx.update(contentDrafts).set({ status: "published", publishedAt: now, updatedAt: now }).where(and(
+        eq(contentDrafts.id, job.draftId), eq(contentDrafts.workspaceId, job.workspaceId),
+        eq(contentDrafts.revision, job.revision), eq(contentDrafts.status, "publishing"),
+      ));
+      await tx.insert(activityEvents).values({
+        workspaceId: job.workspaceId, eventType: "content.published", entityType: "content_draft",
+        entityId: String(job.draftId), summary: "Approved content published",
+        metadata: { provider: job.platform, publishingJobId: job.id, providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl },
+      });
+    });
+    return "published";
+  } catch (error) {
+    const failure = error instanceof SocialPublishError
+      ? error
+      : new SocialPublishError("Publishing could not be completed.", error instanceof Error ? error.message : "publishing_failed", false, false);
+    await finishFailure({
+      id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
+      code: failure.code, retryable: failure.retryable, ambiguous: failure.ambiguous,
+      attempt: job.attempt, maxAttempts: job.maxAttempts,
+    });
+    return failure.ambiguous ? "uncertain" : failure.retryable ? "retry" : "failed";
+  }
+}
+
+export async function GET(request: Request) {
+  if (!process.env.CRON_SECRET) return NextResponse.json({ error: "Publishing worker is not configured." }, { status: 503 });
+  if (!authorized(request)) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+
+  // An expired in-flight lease may already have reached the provider. Quarantine it
+  // rather than replaying a non-idempotent external write and risking a duplicate.
+  const stale = await getDb().update(publishingJobs).set({
+    status: "uncertain", errorCode: "publishing_lease_expired",
+    leaseToken: null, leaseExpiresAt: null, finishedAt: new Date(),
+  }).where(and(eq(publishingJobs.status, "publishing"), lte(publishingJobs.leaseExpiresAt, new Date())))
+    .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId });
+  for (const job of stale) {
+    await getDb().insert(activityEvents).values({
+      workspaceId: job.workspaceId, eventType: "publishing.uncertain", entityType: "publishing_job",
+      entityId: String(job.id), summary: "Publishing lease expired; provider outcome needs reconciliation",
+      metadata: { code: "publishing_lease_expired" },
+    });
+  }
+
+  const outcomes: string[] = [];
+  for (let index = 0; index < BATCH_SIZE; index += 1) {
+    const claim = await claimJob();
+    if (!claim) break;
+    outcomes.push(await processJob(claim));
+  }
+  return NextResponse.json({
+    claimed: outcomes.length,
+    published: outcomes.filter((value) => value === "published").length,
+    failed: outcomes.filter((value) => value === "failed").length,
+    retryScheduled: outcomes.filter((value) => value === "retry").length,
+    uncertain: outcomes.filter((value) => value === "uncertain").length,
+  });
+}
