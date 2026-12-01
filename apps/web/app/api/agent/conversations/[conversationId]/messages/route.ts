@@ -211,6 +211,7 @@ export async function POST(request: Request, context: RouteContext) {
         createdAt: workspaceAgentRuns.createdAt,
         inputSnapshot: workspaceAgentRuns.inputSnapshot,
         workflowRunId: workspaceAgentRuns.workflowRunId,
+        traceId: workspaceAgentRuns.traceId,
       });
 
     if (!createdRun) {
@@ -221,6 +222,7 @@ export async function POST(request: Request, context: RouteContext) {
           createdAt: workspaceAgentRuns.createdAt,
           inputSnapshot: workspaceAgentRuns.inputSnapshot,
           workflowRunId: workspaceAgentRuns.workflowRunId,
+          traceId: workspaceAgentRuns.traceId,
         })
         .from(workspaceAgentRuns)
         .where(and(
