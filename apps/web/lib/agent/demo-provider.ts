@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import {
+  activityEvents,
   workspaceAgentMessages,
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
@@ -189,6 +190,15 @@ export async function processDemoRun(input: {
         eventType: "run.cancelled",
         payload: {},
       }).onConflictDoNothing();
+      await tx.insert(activityEvents).values({
+        workspaceId: input.workspaceId,
+        actorUserId: input.userId,
+        eventType: "agent.run.cancelled",
+        entityType: "agent_run",
+        entityId: String(input.runId),
+        summary: "Agent run cancelled",
+        metadata: {},
+      });
       await tx.update(workspaceAgentOutbox).set({
         completedAt: new Date(),
         claimedAt: new Date(),
@@ -242,6 +252,15 @@ export async function processDemoRun(input: {
       sequence: 2,
       eventType: "run.succeeded",
       payload: { messageId: assistantMessage.id, provider: "demo" },
+    });
+    await tx.insert(activityEvents).values({
+      workspaceId: input.workspaceId,
+      actorUserId: input.userId,
+      eventType: "agent.run.succeeded",
+      entityType: "agent_run",
+      entityId: String(input.runId),
+      summary: "Agent run completed",
+      metadata: { provider: "demo" },
     });
 
     await tx

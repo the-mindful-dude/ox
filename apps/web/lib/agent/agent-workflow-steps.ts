@@ -2,6 +2,7 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { getDb } from "@/lib/db";
 import {
+  activityEvents,
   contentDrafts,
   researchSources,
   workspaceAgentOutbox,
@@ -70,6 +71,15 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
         eventType: "run.cancelled",
         payload: {},
       }).onConflictDoNothing();
+      await tx.insert(activityEvents).values({
+        workspaceId: input.workspaceId,
+        actorUserId: input.userId,
+        eventType: "agent.run.cancelled",
+        entityType: "agent_run",
+        entityId: String(input.runId),
+        summary: "Agent run cancelled",
+        metadata: {},
+      });
       await tx.update(workspaceAgentOutbox).set({ completedAt: now, lastError: "cancelled" }).where(and(
         eq(workspaceAgentOutbox.runId, input.runId),
         eq(workspaceAgentOutbox.workspaceId, input.workspaceId),

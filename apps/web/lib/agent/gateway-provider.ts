@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
+  activityEvents,
   workspaceAgentMessages,
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
@@ -516,6 +517,15 @@ export async function processGatewayRun(input: {
             eventType: "run.cancelled",
             payload: {},
           }).onConflictDoNothing();
+          await tx.insert(activityEvents).values({
+            workspaceId: input.workspaceId,
+            actorUserId: input.userId,
+            eventType: "agent.run.cancelled",
+            entityType: "agent_run",
+            entityId: String(input.runId),
+            summary: "Agent run cancelled",
+            metadata: {},
+          });
         }
         await tx.update(workspaceAgentOutbox).set({
           completedAt: new Date(),
@@ -585,6 +595,15 @@ export async function processGatewayRun(input: {
           model: selection.modelId,
           ...(generated.requestId ? { requestId: generated.requestId } : {}),
         },
+      });
+      await tx.insert(activityEvents).values({
+        workspaceId: input.workspaceId,
+        actorUserId: input.userId,
+        eventType: "agent.run.succeeded",
+        entityType: "agent_run",
+        entityId: String(input.runId),
+        summary: "Agent run completed",
+        metadata: { gateway: selection.gatewayId, provider: selection.providerId, model: selection.modelId },
       });
 
       await tx.update(workspaceAgentOutbox).set({
@@ -679,6 +698,15 @@ export async function processGatewayRun(input: {
           eventType: nextStatus === "cancelled" ? "run.cancelled" : "run.failed",
           payload: nextStatus === "failed" ? { errorCode: code } : {},
         }).onConflictDoNothing();
+        await tx.insert(activityEvents).values({
+          workspaceId: input.workspaceId,
+          actorUserId: input.userId,
+          eventType: nextStatus === "cancelled" ? "agent.run.cancelled" : "agent.run.failed",
+          entityType: "agent_run",
+          entityId: String(input.runId),
+          summary: nextStatus === "cancelled" ? "Agent run cancelled" : "Agent run failed",
+          metadata: nextStatus === "failed" ? { errorCode: code } : {},
+        });
       }
 
       await tx.update(workspaceAgentOutbox).set({

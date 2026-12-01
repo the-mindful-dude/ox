@@ -19,7 +19,8 @@ BEGIN
   IF NEW.event_type NOT IN (
     'content.approved', 'content.rejected', 'content.revision_requested',
     'content.scheduled', 'content.published', 'publishing.failed',
-    'publishing.uncertain', 'agent.run.succeeded', 'agent.run.failed',
+    'publishing.uncertain', 'publishing.reconciled_published',
+    'publishing.reconciled_not_published', 'agent.run.succeeded', 'agent.run.failed',
     'agent.run.cancelled', 'research.run.succeeded', 'research.run.failed'
   ) THEN
     RETURN NEW;

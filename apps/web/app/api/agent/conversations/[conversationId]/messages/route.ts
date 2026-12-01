@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import {
+  activityEvents,
   workspaceAgentConversations,
   workspaceAgentMessages,
   workspaceAgentOutbox,
@@ -260,6 +261,15 @@ export async function POST(request: Request, context: RouteContext) {
           eventType: "run.failed",
           payload: { errorCode: "workflow_enqueue_failed" },
         }).onConflictDoNothing();
+        await tx.insert(activityEvents).values({
+          workspaceId: conversation.workspaceId,
+          actorUserId: session.user.id,
+          eventType: "agent.run.failed",
+          entityType: "agent_run",
+          entityId: String(result.run!.id),
+          summary: "Agent workflow could not be started",
+          metadata: { errorCode: "workflow_enqueue_failed" },
+        });
         await tx.update(workspaceAgentOutbox).set({
           completedAt: new Date(),
           lastError: "workflow_enqueue_failed",
