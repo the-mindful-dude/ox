@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { workspaceAgentBudgets, workspaceAgentRuns, workspaceAgentUsage } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
@@ -66,4 +67,49 @@ export async function GET() {
       explanation: "Provider token usage is recorded where returned. Monetary cost is not estimated because provider pricing, discounts and billing terms are not authoritative in OX.",
     },
   }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function PATCH(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (workspace.role !== "owner" && workspace.role !== "admin") {
+    return NextResponse.json({ error: "Only workspace owners and admins can change agent limits." }, { status: 403 });
+  }
+
+  let payload: unknown;
+  try { payload = await request.json(); } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return NextResponse.json({ error: "A budget object is required." }, { status: 400 });
+  }
+  const input = payload as Record<string, unknown>;
+  const dailyRunLimit = input.dailyRunLimit;
+  const concurrentRunLimit = input.concurrentRunLimit;
+  if (!Number.isSafeInteger(dailyRunLimit) || (dailyRunLimit as number) < 1 || (dailyRunLimit as number) > 10000
+    || !Number.isSafeInteger(concurrentRunLimit) || (concurrentRunLimit as number) < 1 || (concurrentRunLimit as number) > 100) {
+    return NextResponse.json({ error: "Daily runs must be 1–10,000 and concurrent runs must be 1–100." }, { status: 400 });
+  }
+
+  const db = getDb();
+  await db.insert(workspaceAgentBudgets).values({
+    workspaceId: workspace.id,
+    dailyRunLimit: dailyRunLimit as number,
+    concurrentRunLimit: concurrentRunLimit as number,
+    updatedBy: session.user.id,
+    updatedAt: new Date(),
+  }).onConflictDoUpdate({
+    target: workspaceAgentBudgets.workspaceId,
+    set: {
+      dailyRunLimit: dailyRunLimit as number,
+      concurrentRunLimit: concurrentRunLimit as number,
+      updatedBy: session.user.id,
+      updatedAt: new Date(),
+    },
+  });
+  return NextResponse.json({ limits: { dailyRuns: dailyRunLimit, concurrentRuns: concurrentRunLimit } });
 }
