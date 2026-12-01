@@ -412,7 +412,7 @@ export async function processGatewayRun(input: {
       ));
       return true;
     });
-    if (finalized) await finishRoot("cancelled");
+    await finishRoot("cancelled");
     return finalized
       ? { processed: true, status: "cancelled" as const, result: null }
       : { processed: false, status: "running" as const, result: null };
