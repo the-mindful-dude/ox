@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { getPlatformPolicy, validateDraftContent } from "@/lib/content/platform-constraints";
 import { AgentModelSettings } from "@/components/agent/model-settings";
+import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationCategory, type NotificationPreferences } from "@/lib/notifications/notification-preferences";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark, CheckCheck,
   CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp,
@@ -2004,17 +2005,89 @@ function ConnectionsPage({ role }: { role: string }) {
   </div>;
 }
 
+function NotificationPreferencesPanel() {
+  const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<NotificationCategory | null>(null);
+  const [error, setError] = useState("");
+
+  const categories: Array<{ id: NotificationCategory; label: string; description: string }> = [
+    { id: "content", label: "Content and approvals", description: "Draft creation, edits, review decisions and revision requests." },
+    { id: "publishing", label: "Publishing and delivery", description: "Scheduled posts, delivery outcomes and reconciliation." },
+    { id: "agent", label: "OX agent runs", description: "Agent completion, failure and cancellation updates." },
+    { id: "research", label: "Research activity", description: "Source ingestion and saved research brief updates." },
+    { id: "system", label: "Workspace updates", description: "Other operational and administrative events." },
+  ];
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/notifications/preferences", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json() as { preferences?: NotificationPreferences; error?: string };
+        if (!response.ok) throw new Error(payload.error || "Unable to load notification preferences.");
+        if (active && payload.preferences) setPreferences(payload.preferences);
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load notification preferences."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function toggle(category: NotificationCategory) {
+    if (saving) return;
+    const enabled = !preferences[category];
+    setSaving(category);
+    setError("");
+    try {
+      const response = await fetch("/api/notifications/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, enabled }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to save notification preference.");
+      setPreferences((current) => ({ ...current, [category]: enabled }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save notification preference.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return <Card>
+    <CardHeader>
+      <CardTitle>Notification preferences</CardTitle>
+      <CardDescription>Choose which operational events appear in your personal inbox. Audit activity remains recorded even when inbox notifications are disabled.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      {error && <p className="connection-error" role="alert">{error}</p>}
+      {loading ? <p className="connection-muted">Loading preferences…</p> : <div className="notification-preference-list">
+        {categories.map((category) => <div className="notification-preference-row" key={category.id}>
+          <div><strong>{category.label}</strong><p>{category.description}</p></div>
+          <Button
+            type="button"
+            size="sm"
+            variant={preferences[category.id] ? "default" : "outline"}
+            aria-pressed={preferences[category.id]}
+            disabled={saving !== null}
+            onClick={() => void toggle(category.id)}
+          >{saving === category.id ? "Saving…" : preferences[category.id] ? "Enabled" : "Muted"}</Button>
+        </div>)}
+      </div>}
+    </CardContent>
+  </Card>;
+}
+
 function SettingsPage({ workspaceName, role }: { workspaceName: string; role: string }) {
   const settings = [
     { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
     { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
-    { title: "Notifications", description: "Choose when to receive updates about research runs, approvals and publishing.", icon: Bell, status: "Defaults" },
     { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
   ];
   return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
     <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>OX</AvatarFallback></Avatar><span><strong>{workspaceName}</strong><small>Personal workspace · {role}</small></span><Badge variant="outline">Workspace active</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
     <BrandProfileEditor />
     <AgentModelSettings />
+    <NotificationPreferencesPanel />
     <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
   </div>;
 }
