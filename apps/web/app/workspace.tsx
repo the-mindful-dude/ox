@@ -225,6 +225,65 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
 
   useEffect(() => {
     let active = true;
+    void fetch("/api/agent/runs", { cache: "no-store" })
+      .then(async (response) => response.ok
+        ? await response.json() as { runs: Array<{ id: number; status: string }> }
+        : null)
+      .then((payload) => {
+        const run = payload?.runs[0];
+        if (active && run) {
+          setActiveAgentRunId(run.id);
+          setAgentRunStatus(run.status);
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (activeAgentRunId === null || sendingMessage) return;
+    let active = true;
+    async function pollActiveRun() {
+      while (active) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1_200));
+        if (!active) return;
+        try {
+          const response = await fetch("/api/agent/runs/" + activeAgentRunId, { cache: "no-store" });
+          if (!response.ok) continue;
+          const payload = await response.json() as {
+            run: { status: string; conversationId: number; resultSummary: string | null };
+          };
+          setAgentRunStatus(payload.run.status);
+          if (!["succeeded", "failed", "cancelled"].includes(payload.run.status)) continue;
+
+          const historyResponse = await fetch("/api/agent/conversations/" + payload.run.conversationId + "/messages", { cache: "no-store" });
+          if (historyResponse.ok) {
+            const history = await historyResponse.json() as { messages: Array<{ role: string; content: string }> };
+            const restored = history.messages.map((message) => ({
+              role: message.role === "user" ? "You" : "OX",
+              text: message.content,
+            }));
+            if (payload.run.status === "failed") {
+              restored.push({ role: "OX", text: payload.run.resultSummary || "The agent run failed." });
+            } else if (payload.run.status === "cancelled") {
+              restored.push({ role: "OX", text: "The agent run was cancelled." });
+            }
+            setConversationId(payload.run.conversationId);
+            setMessages(restored);
+          }
+          setActiveAgentRunId(null);
+          return;
+        } catch {
+          // Keep polling while the durable run remains active.
+        }
+      }
+    }
+    void pollActiveRun();
+    return () => { active = false; };
+  }, [activeAgentRunId, sendingMessage]);
+
+  useEffect(() => {
+    let active = true;
     async function loadWorkspaceData() {
       try {
         const [draftResponse, sourceResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources")]);
