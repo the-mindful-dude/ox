@@ -32,7 +32,10 @@ export function getOAuthProvider(provider: SocialProvider): OAuthProviderConfig 
   return { ...definition, clientId, clientSecret };
 }
 export function getApplicationBaseUrl(): string {
-  const configured = process.env.BETTER_AUTH_URL || process.env.APP_BASE_URL;
+  const previewOrigin = process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : null;
+  const configured = process.env.SOCIAL_OAUTH_BASE_URL || previewOrigin || process.env.BETTER_AUTH_URL || process.env.APP_BASE_URL;
   const value = configured || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
   const url = new URL(value);
   if (process.env.NODE_ENV === "production" && url.protocol !== "https:") throw new Error("oauth_application_origin_must_use_https");

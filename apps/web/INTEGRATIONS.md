@@ -20,11 +20,11 @@ Register these exact callback URLs in each provider application:
 - X: `https://YOUR_OX_HOST/api/integrations/x/callback`
 - LinkedIn: `https://YOUR_OX_HOST/api/integrations/linkedin/callback`
 
-The same host must be configured as `BETTER_AUTH_URL` (or `APP_BASE_URL`). Preview and production provider applications should use separate callback registrations and credentials.
+The same host must be configured as `SOCIAL_OAUTH_BASE_URL`, `BETTER_AUTH_URL` or `APP_BASE_URL`. On Vercel Preview, OX uses the deployment's `VERCEL_URL` unless `SOCIAL_OAUTH_BASE_URL` is explicitly set. Preview and production provider applications should use separate callback registrations and credentials.
 
 OX requests these scopes:
 
-- X: `tweet.read`, `tweet.write`, `users.read`, `offline.access`. X uses authorization-code PKCE and confidential-client authentication.
+- X: `tweet.read`, `tweet.write`, `users.read`, `offline.access`. X uses authorization-code PKCE and confidential-client authentication. LinkedIn's standard web flow does not send PKCE parameters; its separately documented PKCE flow is for native clients and requires enablement.
 - LinkedIn: `openid`, `profile`, `w_member_social`. The standard server-side three-legged OAuth flow is used; LinkedIn's documented PKCE flow is specifically for native clients and requires separate enablement.
 
 Provider access to a scope depends on the products and permissions enabled for the developer application. OX marks an account publish-capable only when the returned scope set includes the relevant write permission.
