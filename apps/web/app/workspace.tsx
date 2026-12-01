@@ -2083,11 +2083,11 @@ function AgentUsagePanel({ role }: { role: string }) {
     usage: { dailyRuns: number; activeRuns: number; inputTokens: string; outputTokens: string; totalTokens: string; measuredModelRounds: number; roundsWithoutProviderUsage: number };
     cost: { amount: number | null; currency: string | null; explanation: string };
     modelTelemetry: {
-      periodDays: number; totalAttempts: number; succeededAttempts: number; failedAttempts: number;
+      periodDays: number; totalAttempts: number; succeededAttempts: number; failedAttempts: number; abandonedAttempts: number;
       averageLatencyMs: number | null;
       recentAttempts: Array<{
         id: number; gatewayId: string; providerId: string; modelId: string; modelRound: number;
-        status: "running" | "succeeded" | "failed"; startedAt: string; durationMs: number | null; errorCode: string | null;
+        status: "running" | "succeeded" | "failed" | "abandoned"; startedAt: string; durationMs: number | null; errorCode: string | null;
       }>;
     };
   } | null>(null);
@@ -2163,12 +2163,13 @@ function AgentUsagePanel({ role }: { role: string }) {
             <div><span>Provider requests</span><strong>{usage.modelTelemetry.totalAttempts.toLocaleString()}</strong></div>
             <div><span>Successful requests</span><strong>{usage.modelTelemetry.succeededAttempts.toLocaleString()}</strong></div>
             <div><span>Failed requests</span><strong>{usage.modelTelemetry.failedAttempts.toLocaleString()}</strong></div>
+            <div><span>Interrupted requests</span><strong>{usage.modelTelemetry.abandonedAttempts.toLocaleString()}</strong></div>
             <div><span>Average latency</span><strong>{usage.modelTelemetry.averageLatencyMs === null ? "—" : usage.modelTelemetry.averageLatencyMs.toLocaleString() + " ms"}</strong></div>
           </div>
           <div className="agent-attempt-list">
             {usage.modelTelemetry.recentAttempts.length ? usage.modelTelemetry.recentAttempts.map((attempt) => <div className="agent-attempt-row" key={attempt.id}>
               <div><strong>{attempt.providerId} / {attempt.modelId}</strong><span>{attempt.gatewayId} · round {attempt.modelRound + 1} · {new Date(attempt.startedAt).toLocaleString()}</span></div>
-              <div><strong className={attempt.status === "failed" ? "agent-attempt-failed" : ""}>{attempt.status}</strong><span>{attempt.durationMs === null ? "In progress" : attempt.durationMs.toLocaleString() + " ms"}{attempt.errorCode ? " · " + attempt.errorCode : ""}</span></div>
+              <div><strong className={attempt.status === "failed" || attempt.status === "abandoned" ? "agent-attempt-failed" : ""}>{attempt.status}</strong><span>{attempt.durationMs === null ? "In progress" : attempt.durationMs.toLocaleString() + " ms"}{attempt.errorCode ? " · " + attempt.errorCode : ""}</span></div>
             </div>) : <p className="connection-muted">No model requests recorded yet.</p>}
           </div>
         </div>
