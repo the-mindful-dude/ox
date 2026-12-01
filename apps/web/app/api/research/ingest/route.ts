@@ -74,15 +74,15 @@ export async function POST(request: Request) {
       await tx.update(researchRuns).set({ status: "succeeded", itemsFound: saved, finishedAt: new Date() }).where(eq(researchRuns.id, run.id));
       await tx.update(researchSources).set({ lastCheckedAt: new Date(), updatedAt: new Date() }).where(eq(researchSources.id, source.id));
       await tx.insert(activityEvents).values({
-        workspaceId: workspace.id, actorUserId: session.user.id, eventType: "research.rss_ingested",
+        workspaceId: workspace.id, actorUserId: session.user.id, eventType: source.sourceType === "rss" ? "research.rss_ingested" : "research.website_ingested",
         entityType: "research_run", entityId: String(run.id), summary: source.sourceType === "rss" ? "RSS feed ingested" : "Website article ingested",
         metadata: { sourceId: source.id, sourceLabel: source.label, itemsFound: saved },
       });
     });
     return NextResponse.json({ runId: run.id, itemsFound: saved, sourceType: source.sourceType });
   } catch (error) {
-    const errorCode = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : "feed_ingestion_failed";
+    const errorCode = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : source.sourceType === "rss" ? "feed_ingestion_failed" : "website_extraction_failed";
     await getDb().update(researchRuns).set({ status: "failed", errorCode, finishedAt: new Date() }).where(eq(researchRuns.id, run.id));
-    return NextResponse.json({ error: "RSS ingestion failed.", code: errorCode, runId: run.id }, { status: 422 });
+    return NextResponse.json({ error: source.sourceType === "rss" ? "RSS ingestion failed." : "Website article extraction failed.", code: errorCode, runId: run.id }, { status: 422 });
   }
 }
