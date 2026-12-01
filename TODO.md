@@ -61,7 +61,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Prompt-injection handling for untrusted source material.
 - [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
 - [ ] Usage budgets, audit events and observability.
-- [ ] Agent UI connected to real conversation/run APIs.
+- [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
 
