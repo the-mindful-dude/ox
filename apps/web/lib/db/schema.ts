@@ -325,6 +325,32 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
 ]);
 
+export const workspaceAgentBudgets = pgTable("workspace_agent_budgets", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  dailyRunLimit: integer("daily_run_limit").notNull().default(50),
+  concurrentRunLimit: integer("concurrent_run_limit").notNull().default(3),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const workspaceAgentUsage = pgTable("workspace_agent_usage", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  runId: bigint("run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  modelRound: integer("model_round").notNull(),
+  gatewayId: text("gateway_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  modelId: text("model_id").notNull(),
+  inputTokens: bigint("input_tokens", { mode: "number" }).notNull().default(0),
+  outputTokens: bigint("output_tokens", { mode: "number" }).notNull().default(0),
+  totalTokens: bigint("total_tokens", { mode: "number" }).notNull().default(0),
+  usageReported: boolean("usage_reported").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_agent_usage_round_unique").on(table.runId, table.modelRound),
+  index("workspace_agent_usage_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+]);
+
 export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
