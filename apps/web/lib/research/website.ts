@@ -3,7 +3,6 @@ import { isIP } from "node:net";
 import { fetchPublicHttps, isPublicInternetAddress } from "./safe-http";
 
 const MAX_HTML_BYTES = 2_000_000;
-const MAX_REDIRECTS = 4;
 const MAX_TEXT_LENGTH = 24_000;
 const TRACKING_PARAMS = /^(utm_[a-z0-9_]+|fbclid|gclid|dclid|mc_cid|mc_eid|ref_src)$/i;
 
