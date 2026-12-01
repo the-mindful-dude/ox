@@ -99,3 +99,24 @@ The request flow is:
 6. Approval state changes, approval records and audit events are committed in one PostgreSQL statement.
 
 proxy.ts performs only a fast session-cookie presence check. It is not an authorization boundary; server pages and route handlers perform the actual Better Auth session lookup. This avoids database calls in Next.js request interception.
+
+
+## Agent runtime and model gateway boundaries
+
+OX distinguishes the agent runtime from the model gateway and the model provider:
+
+OX application, policy and persistence
+  -> Agent runtime port (eve candidate, Cloudflare runtime, or own worker)
+  -> Model gateway adapter (Vercel AI Gateway or Cloudflare AI Gateway)
+  -> Upstream model provider (OpenAI, Anthropic, Google, Workers AI and others)
+
+- OX owns product state: workspace authorization, conversations, messages, run identity, idempotency, approvals, activity and content records remain in OX PostgreSQL.
+- Agent runtime owns execution mechanics: tool loop, checkpoints, workflow resumption, schedules and channels. A runtime adapter must carry OX workspace/principal/run correlation and call OX application services for every privileged action.
+- Model gateway owns inference routing: catalog resolution, credentials, upstream routing, billing, gateway-specific telemetry and optional provider fallback.
+- Model provider/model is a per-workspace selection: it is resolved and validated server-side. The provider/model selection is copied into the run input snapshot, so an in-flight or historical run never changes when workspace defaults change.
+
+The current gateway adapters use Vercel AI Gateway's OpenAI-compatible model catalog/completions API and Cloudflare AI Gateway's OpenAI-compatible chat completions API. Cloudflare's account model search is a Workers AI catalog; third-party model IDs can be selected through an explicit provider/model identifier. This catalog difference is deliberate and visible in the settings UI.
+
+Deployment credentials are shared server-side gateway credentials in the current implementation. OX does not yet provide per-user BYOK. No gateway key, provider token or OIDC token is stored in PostgreSQL workspace preferences or returned to browser clients.
+
+Vercel eve is being evaluated as an agent-runtime option because it offers durable sessions, tools, skills, subagents and schedules. It must not become a source of truth parallel to OX. The integration decision is gated on a spike proving that OX conversations/runs remain authoritative, all tools use OX authorization, gateway choice is resolved from the OX run snapshot, and cancellation/recovery/observability meet OX's requirements. Cloudflare Agents/Workflows and a custom worker remain viable alternatives.
