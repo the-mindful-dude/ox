@@ -367,3 +367,22 @@ export const researchBriefAnalyses = pgTable("research_brief_analyses", {
 }, (table) => [
   index("research_brief_analyses_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
 ]);
+
+
+export const researchBriefRankings = pgTable("research_brief_rankings", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  briefId: bigint("brief_id", { mode: "number" }).notNull().references(() => researchBriefs.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  modelGateway: text("model_gateway", { enum: ["vercel", "cloudflare"] }).notNull(),
+  modelProvider: text("model_provider").notNull(),
+  modelId: text("model_id").notNull(),
+  promptVersion: text("prompt_version").notNull(),
+  rankings: jsonb("rankings").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  sourceSnapshot: jsonb("source_snapshot").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  requestId: text("request_id"),
+  usage: jsonb("usage").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("research_brief_rankings_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
+]);
