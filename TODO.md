@@ -52,7 +52,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] RSS item deduplication, source provenance and publication timestamps.
 - [ ] Relevance ranking across normalized research sources.
 - [x] Persist RSS ingestion run history and outcomes.
-- [ ] General research run lifecycle, retries and cancellation.\n- [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
+- [ ] General research run lifecycle, retries and cancellation.
+- [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
+- [x] Research interface lists saved briefs, links selected source entries, and edits brief summaries/status.
 
 ## Phase 4 — Agent runtime
 
