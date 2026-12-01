@@ -93,6 +93,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Add classified retry/backoff for transient non-model operations; keep automatic model inference retries disabled until duplicate billing and provider idempotency semantics are addressed.
 - [x] Add workspace run/token budgets and per-model-round usage accounting; monetary cost remains unavailable without authoritative provider billing data.
 - [x] Add privacy-safe model request latency/outcome telemetry and a workspace reliability view.
+- [x] Retain completed model telemetry for 90 days with bounded daily cleanup.
 - [ ] Add per-user/IP abuse throttles and distributed tracing across workflow, database and provider boundaries.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
