@@ -9,10 +9,15 @@ export type CorroborationFinding = {
   citations: Array<{ evidenceId: number; stance?: string }>;
 };
 
+function stripWww(hostname: string) {
+  const host = hostname.toLowerCase();
+  return host.startsWith("www.") ? host.slice(4) : host;
+}
+
 function hostOf(value: string): string | null {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" ? url.hostname.toLowerCase().replace(/^www\\./, "") : null;
+    return url.protocol === "https:" ? stripWww(url.hostname) : null;
   } catch {
     return null;
   }
@@ -23,8 +28,10 @@ function normalizedUrl(value: string): string | null {
     const url = new URL(value);
     if (url.protocol !== "https:") return null;
     url.hash = "";
-    url.hostname = url.hostname.toLowerCase().replace(/^www\\./, "");
-    url.pathname = url.pathname.replace(/\\/$/, "") || "/";
+    url.hostname = stripWww(url.hostname);
+    if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+      url.pathname = url.pathname.slice(0, -1);
+    }
     return url.toString();
   } catch {
     return null;
