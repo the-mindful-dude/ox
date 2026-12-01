@@ -57,4 +57,30 @@ describe("agent tool registry", () => {
     expect(result.ok).toBe(false);
     expect(result.metadata.code).toBe("invalid_tool_arguments");
   });
+
+  it("rejects unknown properties and out-of-range result limits", async () => {
+    const unknownProperty = await executeAgentTool({
+      id: "call_124",
+      name: "research_search_saved_evidence",
+      arguments: JSON.stringify({ query: "market", workspaceId: 999 }),
+    }, {
+      workspaceId: 1,
+      userId: "user_1",
+      role: "viewer",
+    });
+    const invalidLimit = await executeAgentTool({
+      id: "call_125",
+      name: "research_search_saved_evidence",
+      arguments: JSON.stringify({ query: "market", limit: 100 }),
+    }, {
+      workspaceId: 1,
+      userId: "user_1",
+      role: "viewer",
+    });
+
+    expect(unknownProperty.ok).toBe(false);
+    expect(invalidLimit.ok).toBe(false);
+    expect(unknownProperty.metadata.code).toBe("invalid_tool_arguments");
+    expect(invalidLimit.metadata.code).toBe("invalid_tool_arguments");
+  });
 });
