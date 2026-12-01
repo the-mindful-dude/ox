@@ -240,7 +240,14 @@ export async function listModels(gatewayId: ModelGatewayId): Promise<ModelCatalo
     Accept: "application/json",
   });
   const models = mapCloudflareModels(payload);
-  if (!models.length) throw new ModelGatewayError("catalog_empty", "Cloudflare did not return selectable text-generation models.");
+  models.push({
+    id: "__custom__",
+    providerId: "custom",
+    providerLabel: "Third-party provider",
+    name: "Enter a third-party model ID",
+    description: "Use the exact provider/model identifier supported by Cloudflare AI Gateway.",
+    contextLength: null,
+  });
   return models;
 }
 
