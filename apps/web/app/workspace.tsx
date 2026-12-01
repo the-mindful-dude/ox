@@ -908,7 +908,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       </CardContent>
     </Card>
     <Card>
-      <CardHeader className="section-card-header"><div><div className="section-kicker">RESEARCH WORKSPACE</div><CardTitle>Saved briefs</CardTitle><CardDescription>Turn collected source material into a structured, editable research record. Summaries are authored by you until an AI synthesis provider is connected.</CardDescription></div><Button onClick={() => { setError(""); setCreateOpen(true); }} disabled={items.length === 0}><Plus size={15} /> New brief</Button></CardHeader>
+      <CardHeader className="section-card-header"><div><div className="section-kicker">RESEARCH WORKSPACE</div><CardTitle>Saved briefs</CardTitle><CardDescription>Turn collected source material into an editable research record. Generate a separately saved, source-cited synthesis through the workspace model gateway.</CardDescription></div><Button onClick={() => { setError(""); setCreateOpen(true); }} disabled={items.length === 0}><Plus size={15} /> New brief</Button></CardHeader>
       <CardContent>
         {loading ? <div className="empty-inline">Loading research briefs…</div> : briefs.length === 0 ? <div className="empty-inline"><FileText size={20} /><strong>No saved briefs yet</strong><span>Collect entries, select relevant evidence below, then create a brief.</span></div> :
           <div className="draft-list">{briefs.map((brief) => {
