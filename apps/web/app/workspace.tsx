@@ -677,6 +677,20 @@ type ResearchBrief = {
   evidence: Array<{ id: number; title: string; url: string; summary: string; sourceLabel: string; note: string }>;
 };
 
+type ModelSynthesis = {
+  id: number;
+  synthesis: string;
+  findings: Array<{
+    claim: string;
+    assessment: "supporting" | "contradicting" | "mixed" | "insufficient";
+    citations: Array<{ evidenceId: number; quote: string; stance: "supporting" | "contradicting" | "contextual"; verified: true }>;
+  }>;
+  limitations: string[];
+  modelGateway: string;
+  modelProvider: string;
+  modelId: string;
+  createdAt: string;
+};
 type BriefAnalysis = {
   analysis: {
     method: string;
@@ -691,6 +705,7 @@ type BriefAnalysis = {
     assessment: "unassessed"; assessmentNote: string;
     excerptBasis: "feed_excerpt" | "title_only";
   }>;
+  modelSynthesis?: ModelSynthesis | null;
 };
 
 function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
@@ -710,6 +725,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
   const [editingBrief, setEditingBrief] = useState<ResearchBrief | null>(null);
   const [analysisByBrief, setAnalysisByBrief] = useState<Record<number, BriefAnalysis>>({});
   const [analyzingBriefId, setAnalyzingBriefId] = useState<number | null>(null);
+  const [synthesizingBriefId, setSynthesizingBriefId] = useState<number | null>(null);
 
   async function refresh() {
     const [sourceResponse, researchResponse, briefResponse] = await Promise.all([
@@ -849,6 +865,28 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     }
   }
 
+  async function synthesizeBrief(briefId: number) {
+    setSynthesizingBriefId(briefId);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + briefId + "/analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Research synthesis failed.");
+      const refreshResponse = await fetch("/api/research/briefs/" + briefId + "/analysis", { cache: "no-store" });
+      const refreshed = await refreshResponse.json() as BriefAnalysis & { error?: string };
+      if (!refreshResponse.ok) throw new Error(refreshed.error || "Synthesis was saved, but the analysis view could not be refreshed.");
+      setAnalysisByBrief((current) => ({ ...current, [briefId]: refreshed }));
+      setNotice("Model-assisted synthesis saved with source-verified quotations.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Research synthesis failed.");
+    } finally {
+      setSynthesizingBriefId(null);
+    }
+  }
+
   const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
   return <div className="page-stack">
     <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries, preserve their provenance, and organize selected evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
@@ -885,6 +923,9 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
               <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null}>
                 <Sparkles size={13} /> {analyzingBriefId === brief.id ? "Ranking evidence…" : "Analyze evidence"}
               </Button>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void synthesizeBrief(brief.id)} disabled={synthesizingBriefId !== null || analyzingBriefId !== null}>
+                <WandSparkles size={13} /> {synthesizingBriefId === brief.id ? "Generating synthesis…" : "Generate AI synthesis"}
+              </Button>
               {analysis && <div className="evidence-analysis-panel">
                 <div className="section-kicker">EVIDENCE INTELLIGENCE / {analysis.analysis.method}</div>
                 <p>{analysis.analysis.methodDescription}</p>
@@ -899,6 +940,25 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
                   </div>
                 </div>)}</div>
                 <p className="evidence-analysis-disclaimer">{analysis.analysis.scoreMeaning} {analysis.analysis.sourceTextLimit} {analysis.analysis.assessmentMeaning}</p>
+                {analysis.modelSynthesis && <div className="model-synthesis-panel">
+                  <div className="draft-title-line"><strong>Model-assisted synthesis</strong><Badge variant="outline">{analysis.modelSynthesis.modelProvider} / {analysis.modelSynthesis.modelId}</Badge></div>
+                  <p className="model-synthesis-copy">{analysis.modelSynthesis.synthesis}</p>
+                  <div className="section-kicker">FINDINGS AND SOURCE ASSESSMENTS</div>
+                  {analysis.modelSynthesis.findings.map((finding, index) => <div className="model-finding" key={index}>
+                    <div className="draft-title-line"><strong>{finding.claim}</strong><Badge variant={finding.assessment === "supporting" ? "success" : finding.assessment === "contradicting" ? "warning" : "outline"}>{finding.assessment}</Badge></div>
+                    {finding.citations.map((citation, citationIndex) => {
+                      const source = analysis.evidence.find((item) => item.id === citation.evidenceId);
+                      return <blockquote className="evidence-passage" key={citationIndex}>
+                        <span>{citation.quote}</span>
+                        <small>{source?.sourceLabel ?? "Source"} · {citation.stance} · quotation verified against stored excerpt</small>
+                        {source && <a href={source.url} target="_blank" rel="noreferrer" className="research-source-link">Open cited source <ArrowUpRight size={12} /></a>}
+                      </blockquote>;
+                    })}
+                    {finding.citations.length === 0 && <p className="evidence-analysis-disclaimer">No verifiable source quotation was returned; this finding is treated as insufficient.</p>}
+                  </div>)}
+                  {analysis.modelSynthesis.limitations.length > 0 && <div className="model-synthesis-limitations"><strong>Evidence limitations</strong>{analysis.modelSynthesis.limitations.map((limitation, index) => <p key={index}>{limitation}</p>)}</div>}
+                  <p className="evidence-analysis-disclaimer">Saved {new Date(analysis.modelSynthesis.createdAt).toLocaleString()}. Model classifications are interpretations, not independent verification. Exact quotations are checked against the retained feed excerpts; original articles are not fetched.</p>
+                </div>}
               </div>}
               {brief.evidence.length > 0 && <div className="selected-source-list">{brief.evidence.map((evidence) => <div className="selected-source-row" key={evidence.id}><span><strong>{evidence.title}</strong><small>{evidence.sourceLabel}</small></span><a href={evidence.url} target="_blank" rel="noreferrer" className="research-source-link">Source <ArrowUpRight size={12} /></a></div>)}</div>}
             </div>
