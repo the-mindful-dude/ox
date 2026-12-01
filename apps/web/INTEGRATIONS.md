@@ -44,7 +44,7 @@ Disconnect revokes OX's local credential record and cancels queued jobs. It does
 - Workspace owners/admins can reconcile uncertain jobs from the Delivery screen: confirm a provider post with its canonical ID/URL, or explicitly confirm no post exists before requeueing. Every decision requires a note and creates an audit event.
 - If the provider confirms a post but local persistence fails, the job is also quarantined. This is at-least-once orchestration with duplicate-avoidance safeguards, not exactly-once delivery.
 - Only text posts are supported. X uses `POST /2/tweets`. LinkedIn uses the versioned `POST /rest/posts` member-post API.
-- The Vercel Hobby cron fallback is daily. It is not suitable for minute-accurate scheduled delivery. Configure a higher-frequency scheduler before making exact-time publishing promises.
+- The Vercel Hobby cron minimum interval is once per day and its invocation precision is per-hour (up to ±59 minutes). It is not suitable for time-sensitive scheduled delivery. Configure a higher-frequency scheduler before making exact-time publishing promises.
 
 ## Release gates
 
