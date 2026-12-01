@@ -441,7 +441,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           <ScrollArea className="page-scroll">
             <main className="page-content">
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
-              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
@@ -557,12 +557,21 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   ))}</div>;
 }
 
-function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void }) {
+function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
   return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
         <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="success">Demo provider</Badge></div>
-        <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}><Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar><div className="message-content"><div className="message-author">{message.role}<span>{index === 0 ? "Welcome" : "Just now"}</span></div><div className="message-bubble">{message.text}</div></div></div>)}</div></ScrollArea>
+        <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => (
+          <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}>
+            <Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
+            <div className="message-content">
+              <div className="message-author">{message.role}<span>{index === 0 ? "Welcome" : "Just now"}</span></div>
+              <div className="message-bubble">{message.text}</div>
+              {message.role !== "You" && index > 0 && <SaveAgentDraftDialog content={message.text} onCreate={onCreateDraft} />}
+            </div>
+          </div>
+        ))}</div></ScrollArea>
         <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div>
       </Card>
       <div className="agent-side-stack">
@@ -593,6 +602,65 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, 
       </div>
     </div>
   </div>;
+}
+
+function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate: (input: { platform: string; body: string }) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState("linkedin");
+  const [body, setBody] = useState(content);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!body.trim() || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const saved = await onCreate({ platform, body: body.trim() });
+      if (!saved) {
+        setError("The draft could not be saved. Check the workspace and try again.");
+        return;
+      }
+      setOpen(false);
+    } catch {
+      setError("Unable to save this response as a draft.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { setBody(content); setError(""); } }}>
+      <Button size="sm" variant="outline" className="agent-save-draft" onClick={() => setOpen(true)}><FileText size={13} /> Save to content</Button>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Save assistant response</DialogTitle>
+          <DialogDescription>Choose a destination platform and edit the response before adding it to your content review queue.</DialogDescription>
+        </DialogHeader>
+        <form className="auth-form" onSubmit={submit}>
+          <div className="auth-field">
+            <Label htmlFor="agent-draft-platform">Publishing platform</Label>
+            <Select value={platform} onValueChange={setPlatform}>
+              <SelectTrigger id="agent-draft-platform"><SelectValue placeholder="Choose a platform" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="linkedin">LinkedIn</SelectItem>
+                <SelectItem value="x">X</SelectItem>
+                <SelectItem value="facebook_page">Facebook Page</SelectItem>
+                <SelectItem value="daily_dev">daily.dev</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="auth-field">
+            <Label htmlFor="agent-draft-content">Draft content</Label>
+            <Textarea id="agent-draft-content" value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} rows={8} required />
+          </div>
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          <Button type="submit" disabled={pending || !body.trim()}>{pending ? "Saving draft…" : "Save draft for review"}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function ContextRow({ label, value }: { label: string; value: string }) {
