@@ -11,8 +11,6 @@ import { lookup } from "node:dns/promises";
 import { ingestRssFeed } from "./rss";
 
 const feedUrl = "https://feeds.example.test/research.xml";
-const publicAddress = [{ address: "93.184.216.34", family: 4 as const }];
-
 function respondWith(xml: string, headers: Record<string, string> = { "content-type": "application/rss+xml" }) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(xml, { status: 200, headers })));
 }
@@ -21,7 +19,6 @@ describe("ingestRssFeed", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn());
-    vi.mocked(lookup).mockResolvedValue(publicAddress);
   });
 
   it("parses RSS items, CDATA summaries, publication dates and stable GUIDs", async () => {
