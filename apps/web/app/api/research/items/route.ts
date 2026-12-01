@@ -15,7 +15,9 @@ export async function GET() {
   const [items, runs] = await Promise.all([
     getDb().select({
       id: researchItems.id, sourceId: researchItems.sourceId, sourceLabel: researchSources.label,
-      title: researchItems.title, url: researchItems.url, summary: researchItems.summary,
+      title: researchItems.title, url: researchItems.url, canonicalUrl: researchItems.canonicalUrl,
+      summary: researchItems.summary, description: researchItems.description, contentHash: researchItems.contentHash,
+      extractionStatus: researchItems.extractionStatus, extractionError: researchItems.extractionError,
       author: researchItems.author, publishedAt: researchItems.publishedAt, fetchedAt: researchItems.fetchedAt,
     }).from(researchItems)
       .innerJoin(researchSources, eq(researchItems.sourceId, researchSources.id))
