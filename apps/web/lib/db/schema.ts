@@ -11,7 +11,10 @@ import {
   bigserial,
   integer,
   primaryKey,
+  customType,
 } from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -148,6 +151,34 @@ export const socialAccounts = pgTable("social_accounts", {
   index("social_accounts_workspace_status_idx").on(table.workspaceId, table.platform, table.status),
 ]);
 
+export const integrationCredentials = pgTable("integration_credentials", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  socialAccountId: bigint("social_account_id", { mode: "number" }).references(() => socialAccounts.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  encryptedPayload: bytea("encrypted_payload").notNull(),
+  keyVersion: text("key_version").notNull(),
+  scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("integration_credentials_workspace_idx").on(table.workspaceId, table.provider)]);
+
+export const integrationOAuthStates = pgTable("integration_oauth_states", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  stateHash: text("state_hash").notNull().unique(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  encryptedCodeVerifier: bytea("encrypted_code_verifier").notNull(),
+  keyVersion: text("key_version").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("integration_oauth_states_expiry_idx").on(table.expiresAt)]);
+
 export const contentDrafts = pgTable("content_drafts", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
@@ -205,6 +236,10 @@ export const publishingJobs = pgTable("publishing_jobs", {
   status: text("status").notNull().default("queued"),
   scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
   attemptCount: integer("attempt_count").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(5),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  leaseToken: text("lease_token"),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   providerResult: jsonb("provider_result").$type<Record<string, unknown>>(),
   errorCode: text("error_code"),
   startedAt: timestamp("started_at", { withTimezone: true }),

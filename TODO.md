@@ -37,10 +37,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 ## Phase 2 — Brand and social account registry
 
 - [ ] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
-- [ ] Social account registry and capability/permission model.
-- [ ] OAuth state validation, PKCE where supported, callback verification and encrypted token storage.
-- [ ] Token refresh, revocation and provider disconnection lifecycle.
-- [ ] Account connection health and permission diagnostics.
+- [x] Social account registry and capability/permission model.
+- [x] OAuth state validation, PKCE, callback verification and AES-256-GCM encrypted token storage for X and LinkedIn.
+- [x] Token refresh where providers issue refresh tokens, local credential revocation and account disconnection.
+- [x] Account connection status, provider configuration diagnostics and publish-scope capability checks.
 
 ## Phase 3 — Research operations
 

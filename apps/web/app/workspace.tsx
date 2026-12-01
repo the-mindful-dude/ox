@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import "./workspace.css";
 
-type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
+type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "analytics" | "settings";
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 
@@ -44,6 +44,7 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
     { id: "content", label: "Content studio", icon: Layers3 },
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
+    { id: "connections", label: "Social accounts", icon: Users },
   ] },
   { group: "INSIGHTS", items: [
     { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -556,6 +557,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
+              {section === "connections" && <ConnectionsPage />}
               {section === "analytics" && <AnalyticsPage />}
               {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
             </main>
@@ -1602,6 +1604,68 @@ function BrandProfileEditor() {
       </Dialog>
     </Card>
   );
+}
+
+function ConnectionsPage() {
+  type Account = { id: number; platform: string; handle: string; displayName: string; status: string; capabilities: { read?: boolean; publish?: boolean }; connectedAt: string | null };
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [providers, setProviders] = useState<Array<{ id: "x" | "linkedin"; configured: boolean }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/integrations/accounts", { cache: "no-store" });
+      const payload = await response.json() as { accounts?: Account[]; providers?: typeof providers; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load social accounts.");
+      setAccounts(payload.accounts ?? []);
+      setProviders(payload.providers ?? []);
+      setError("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load social accounts."); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+
+  async function connect(provider: "x" | "linkedin") {
+    setBusy(provider); setError("");
+    try {
+      const response = await fetch(`/api/integrations/${provider}/connect`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const payload = await response.json() as { authorizationUrl?: string; error?: string };
+      if (!response.ok || !payload.authorizationUrl) throw new Error(payload.error || "Unable to start provider authorization.");
+      window.location.assign(payload.authorizationUrl);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to connect provider."); setBusy(null); }
+  }
+  async function disconnect(id: number) {
+    setBusy(String(id)); setError("");
+    try {
+      const response = await fetch(`/api/integrations/accounts/${id}`, { method: "DELETE" });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to disconnect account.");
+      await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to disconnect account."); }
+    finally { setBusy(null); }
+  }
+  return <div className="page-stack">
+    <PageIntro eyebrow="PUBLISHING / SOCIAL ACCOUNTS" title={<>Bring your channels <span className="title-accent">into OX.</span></>} description="Connect accounts through OAuth. Access tokens are encrypted server-side and never exposed to the browser." action={<Button variant="outline" onClick={() => void refresh()}><Activity size={15} /> Refresh status</Button>} />
+    {error && <Card><CardContent><p className="connection-error">{error}</p></CardContent></Card>}
+    <div className="connections-grid">
+      {(["x", "linkedin"] as const).map((provider) => {
+        const configured = providers.find((item) => item.id === provider)?.configured ?? false;
+        const list = accounts.filter((account) => account.platform === provider);
+        const label = provider === "x" ? "X" : "LinkedIn";
+        return <Card className="connection-card" key={provider}>
+          <CardHeader><div className="connection-card-heading"><div><CardTitle>{label}</CardTitle><CardDescription>{provider === "x" ? "Profile and post access through X API v2." : "Member profile and organic text posts through LinkedIn."}</CardDescription></div><Badge variant={configured ? "success" : "outline"}>{configured ? "Configured" : "Setup required"}</Badge></div></CardHeader>
+          <CardContent>
+            {loading ? <p className="connection-muted">Loading account status…</p> : list.length ? <div className="connection-account-list">{list.map((account) => <div className="connection-account" key={account.id}><div><strong>{account.displayName || account.handle}</strong><span>@{account.handle.replace(/^@/, "")} · {account.status}</span><small>{account.capabilities.publish ? "Publishing permission granted" : "Read-only or missing publishing permission"}</small></div><Button size="sm" variant="outline" disabled={busy === String(account.id)} onClick={() => void disconnect(account.id)}>{busy === String(account.id) ? "Disconnecting…" : "Disconnect"}</Button></div>)}</div> : <p className="connection-muted">No {label} accounts connected.</p>}
+            <div className="connection-card-footer"><Button disabled={!configured || busy === provider} onClick={() => void connect(provider)}>{busy === provider ? "Connecting…" : `Connect ${label}`} <ArrowUpRight size={14} /></Button><span>{list.length} connected</span></div>
+          </CardContent>
+        </Card>;
+      })}
+    </div>
+    <Card><CardContent><div className="connection-security"><ShieldCheck size={18} /><div><strong>Credential and publishing controls</strong><p>OAuth state is single-use and PKCE-protected. Tokens are encrypted with AES-256-GCM and bound to workspace, provider and account. Disconnecting disables local access and cancels queued jobs; revoke OX from the provider's connected-app settings to revoke provider-side consent.</p></div></div></CardContent></Card>
+  </div>;
 }
 
 function SettingsPage({ workspaceName, role }: { workspaceName: string; role: string }) {
