@@ -22,7 +22,7 @@ import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
 import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
-import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import { startAgentTraceSpan, finishAgentTraceSpan, withAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import {
   hashCheckpointInput,
   readAgentCheckpoint,
@@ -66,11 +66,12 @@ async function generateCheckpointed(input: {
     tools: input.includeTools ? AGENT_TOOL_DEFINITIONS : [],
   };
   const requestHash = hashCheckpointInput(request);
-  const existing = await readAgentCheckpoint({
-    workspaceId: input.workspaceId,
-    runId: input.runId,
-    checkpointKey,
-  });
+  const existing = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.checkpoint.read", kind: "database",
+  }, () => readAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+  }));
   if (existing) {
     if (existing.checkpointType !== "model_round" || existing.requestHash !== requestHash) {
       throw new Error("checkpoint_idempotency_conflict");
@@ -159,19 +160,14 @@ async function generateCheckpointed(input: {
     }
     throw error;
   }
-  const stored = await writeAgentCheckpoint({
-    workspaceId: input.workspaceId,
-    runId: input.runId,
-    checkpointKey,
-    checkpointType: "model_round",
-    requestHash,
-    payload: {
-      text: generated.text,
-      requestId: generated.requestId,
-      usage: generated.usage,
-      toolCalls: generated.toolCalls,
-    },
-  });
+  const stored = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.checkpoint.write", kind: "database",
+  }, () => writeAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+    checkpointType: "model_round", requestHash,
+    payload: { text: generated.text, requestId: generated.requestId, usage: generated.usage, toolCalls: generated.toolCalls },
+  }));
   const payload = stored.payload;
   if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
     throw new Error("checkpoint_payload_invalid");
@@ -213,11 +209,12 @@ async function executeToolCheckpointed(input: {
     workspaceId: input.workspaceId,
     runId: input.runId,
   });
-  const existing = await readAgentCheckpoint({
-    workspaceId: input.workspaceId,
-    runId: input.runId,
-    checkpointKey,
-  });
+  const existing = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.tool_checkpoint.read", kind: "database",
+  }, () => readAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+  }));
   if (existing) {
     if (existing.checkpointType !== "tool_result" || existing.requestHash !== requestHash) {
       throw new Error("checkpoint_idempotency_conflict");
@@ -260,18 +257,14 @@ async function executeToolCheckpointed(input: {
     }
     throw error;
   }
-  const stored = await writeAgentCheckpoint({
-    workspaceId: input.workspaceId,
-    runId: input.runId,
-    checkpointKey,
-    checkpointType: "tool_result",
-    requestHash,
-    payload: {
-      ok: result.ok,
-      content: result.content,
-      metadata: result.metadata,
-    },
-  });
+  const stored = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.tool_checkpoint.write", kind: "database",
+  }, () => writeAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+    checkpointType: "tool_result", requestHash,
+    payload: { ok: result.ok, content: result.content, metadata: result.metadata },
+  }));
   const payload = stored.payload;
   if (typeof payload.ok !== "boolean" || typeof payload.content !== "string") {
     throw new Error("checkpoint_payload_invalid");
