@@ -1,39 +1,67 @@
 # OX design system
 
-## Visual identity
+## Product character
 
-OX is an editorial operations workspace: composed, intelligent and quietly capable. It should feel like a mature professional product rather than a terminal, gaming interface or generic AI template.
+OX is a premium operations workspace for research and content work. Its interface should feel deliberate, precise and editorial—not like a generic AI chat template, a social-media scheduler or a gaming dashboard.
 
-## Color
+The visual language uses restrained surfaces, clear hierarchy, dense but breathable information, quiet borders and purposeful accent color. Avoid decorative gradients, excessive glass effects, oversized empty cards and ornamental animation.
 
-- Signature accent: restrained lilac-purple.
-- Light mode: soft neutral-lavender canvas, white cards, dark ink text, clear borders.
-- Dark mode: deep plum-charcoal canvas, lifted purple-tinted surfaces, near-white text and soft lilac accent.
-- Status colors are semantic and must be paired with text/icons.
+## Color tokens
 
-Maintain WCAG AA contrast for normal text (4.5:1) and large text (3:1). Muted text must remain readable; never lower opacity to the point that labels disappear. Focus rings must be visible in both themes.
+The shared source of truth is packages/design-tokens/src/tokens.css.
+
+| Token | Dark value | Purpose |
+|---|---|---|
+| --ox-bg | #050506 | Black-void application canvas |
+| --ox-surface | #0b0b0e | Primary surface and sidebar |
+| --ox-surface-raised | #111115 | Elevated cards, menus and inputs |
+| --ox-surface-hover | #18181e | Hover and active surface |
+| --ox-fg | #f1f0f4 | Primary text |
+| --ox-muted | #92909b | Secondary text |
+| --ox-border | #202027 | Subtle separation |
+| --ox-accent | #8874cf | Signature lilac accent |
+| --ox-accent-soft | #211c32 | Accent-tinted selection surfaces |
+
+The accent is identical in light and dark modes. Dark mode must remain genuinely black/charcoal; do not shift the full canvas toward purple. Status colors are semantic and must be paired with text or icons.
+
+Maintain WCAG AA contrast for normal text (4.5:1) and large text (3:1). Check actual foreground/background pairs in both themes. Never hide disabled, placeholder or metadata text through excessive opacity.
+
+## Component system
+
+apps/web/components/ui is the source-controlled shadcn/ui component layer. Components use Radix primitives for accessible interaction and CVA for variants.
+
+Current shared primitives:
+- Button, Card, Badge, Input, Textarea
+- Select, ScrollArea, Separator, Avatar
+- DropdownMenu, Tabs, Dialog and Tooltip
+
+Rules:
+- Feature pages consume shared components; do not implement one-off browser-native controls.
+- Do not use native select, button, input or textarea directly in feature UI.
+- Keep Radix-backed keyboard behavior, focus management, screen-reader semantics and disabled states.
+- Extend the shared component when a pattern is reused; do not fork near-identical versions.
+- Use cn() for class composition.
+- Avoid visible native scrollbars. Use the shared ScrollArea for bounded regions.
+- Keep layout composition in feature styles and primitive styling in the shared component layer/global styles.
 
 ## Typography
 
-- **IBM Plex Sans:** primary UI typography.
-- **Instrument Serif:** restrained editorial display headings.
-- **IBM Plex Mono:** timestamps, identifiers and compact numerical metadata only.
+Use a clean UI sans-serif for navigation, controls and body content. Use a restrained display treatment for page titles. Reserve monospace for identifiers, timestamps and technical metadata. Avoid all-caps overload and excessive tracking.
 
-Avoid monospaced body text, all-caps microcopy overload and excessive letter spacing.
+## Interaction and motion
 
-## Interaction
-
-- Keyboard-visible focus.
-- Accessible labels and touch targets.
-- Loading, empty, error, disabled and success states.
-- Confirmation for destructive or externally visible actions.
+- Keyboard-visible focus and accessible names are mandatory.
+- Provide loading, empty, error, disabled and success states.
+- Confirm destructive or externally visible actions.
 - Status must not rely on color alone.
-- Motion is restrained and respects reduced-motion preferences.
+- Use motion to clarify state or hierarchy, not as decoration.
+- Respect prefers-reduced-motion.
+- No live operation is implied by a preview control or mock state.
 
 ## Responsive behavior
 
-Web layouts adapt from desktop to mobile. Android uses the same tokens and domain semantics with native navigation, safe-area handling, back behavior and push notification entry points.
+Support desktop, tablet and narrow mobile layouts. Navigation may collapse to icon-only on tablet and must remain discoverable with accessible labels/tooltips. Avoid horizontal page overflow. Scrollable regions must use the shared scroll component and remain keyboard accessible.
 
 ## Design QA
 
-Review all key screens in light and dark themes at narrow mobile, tablet and desktop widths. Check body text, muted labels, disabled controls, badges, chart labels, input placeholders, focus states and overlays. Use contrast checks on actual rendered color pairs, not only token values.
+Review the overview, agent, research, sources, content, approvals, calendar, analytics and settings views at mobile, tablet and desktop widths. Check light and dark themes, text contrast, badges, focus states, dialogs, menus, select popovers, custom scrollbars and reduced-motion behavior. Use an actual browser for visual verification; a successful build is not a substitute for visual QA.

@@ -1,0 +1,132 @@
+# OX delivery checklist
+
+This checklist records implementation state. Do not mark an item complete because it is planned, mocked or represented in the UI.
+
+## Phase 0 — Repository and interface foundation
+
+- [x] GitHub repository is the source of truth; Floot is not part of the development workflow.
+- [x] pnpm monorepo and shared domain/application package boundaries.
+- [x] Initial SQL migrations and CI typecheck/test/build workflow.
+- [x] Next.js App Router web application deployed to Vercel.
+- [x] shadcn/ui component foundation using Radix primitives, CVA and shared class utility.
+- [x] Reusable Button, Card, Badge, Input, Textarea, Select, ScrollArea, Separator, Avatar, DropdownMenu, Tabs, Dialog and Tooltip components.
+- [x] Shared design tokens with near-black void dark mode and consistent lilac accent.
+- [x] Rebuilt responsive workspace shell and core preview pages.
+- [ ] Generate and commit a pnpm lockfile; make CI use frozen installs.
+- [ ] Add component tests and Playwright smoke tests for navigation, theme, source editing and approval interactions.
+- [ ] Verify desktop, tablet and mobile layouts and accessibility with an actual browser session.
+- [ ] Confirm Vercel project root, install command and build settings are correct for the monorepo.
+
+## Phase 1 — Identity, workspace and persistence
+
+- [x] Select Better Auth and document the authentication threat model.
+- [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
+- [x] Personal workspace bootstrap, owner membership and initial role checks.
+- [ ] Team workspace creation, invitations and full membership administration.
+- [x] Enforce workspace scope in source and draft API operations.
+- [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
+- [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
+- [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
+- [x] Add typed Drizzle persistence for workspaces, sources, drafts, approvals and activity.
+- [ ] Complete typed adapters for remaining research, social and agent-runtime tables.
+- [x] Persist source registry, drafts, revision-bound approvals and activity events.
+- [x] Add workspace-scoped brand profile editing with optimistic version checks.
+- [ ] Add tenant-isolation and authorization tests before onboarding real users.
+
+## Phase 2 — Brand and social account registry
+
+- [ ] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
+- [ ] Social account registry and capability/permission model.
+- [ ] OAuth state validation, PKCE where supported, callback verification and encrypted token storage.
+- [ ] Token refresh, revocation and provider disconnection lifecycle.
+- [ ] Account connection health and permission diagnostics.
+
+## Phase 3 — Research operations
+
+- [ ] Research question and brief domain model.
+- [ ] Source adapter ports and normalized source/evidence schema.
+- [ ] RSS and website ingestion with canonical URL normalization.
+- [ ] Reddit adapter after API capability and policy verification.
+- [ ] daily.dev adapter after API capability verification.
+- [ ] Deduplication, provenance, publication timestamps and relevance ranking.
+- [ ] Research run lifecycle, retries, cancellation and saved briefs.
+
+## Phase 4 — Agent runtime
+
+- [x] Tenant-scoped conversation and message persistence APIs.
+- [x] Provider-neutral model gateway abstraction for Vercel AI Gateway and Cloudflare AI Gateway.
+- [x] Workspace-level provider/model preferences, authenticated catalog APIs and run-level immutable model snapshots.
+- [x] Settings UI for gateway, provider and model selection; Cloudflare third-party IDs can be entered explicitly.
+- [ ] Server-side tool registry, schemas, allowlists and permission checks.
+- [ ] Prompt-injection handling for untrusted source material.
+- [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
+- [ ] Usage budgets, audit events and observability.
+- [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
+
+## Phase 5 — Content and approvals
+
+- [ ] Shared content idea and platform-specific variant model.
+- [ ] Revision history and immutable revision binding for approvals.
+- [ ] Content editing, regeneration and platform constraints.
+- [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
+- [ ] Enforce approval server-side; never trust client state.
+- [ ] Calendar and timezone-aware scheduling.
+
+## Phase 6 — Publishing and analytics
+
+- [ ] Provider-specific publishing adapters and capability checks.
+- [ ] Idempotent publish operation and provider reconciliation.
+- [ ] Explicit approval and revision verification at publish time.
+- [ ] Retry policy for transient provider errors only.
+- [ ] Provider-backed analytics with source and freshness metadata.
+- [ ] Delivery notifications and unified activity timeline.
+
+## Phase 7 — Android and production operations
+
+- [ ] Android client consumes the same authenticated API and shared domain contracts.
+- [ ] Push notifications for approvals, run completion and failures.
+- [ ] Rate limiting, abuse controls and cost budgets.
+- [ ] Backup/restore drills, incident response and retention policy.
+- [ ] Security review and production release checklist.
+- [ ] Domain, legal/provider terms review and app distribution preparation.
+
+## Release gates
+
+No live publishing release until tenant isolation, encrypted credentials, revision-bound approval, idempotency and provider permission checks pass automated tests. No agent execution with external tools until authorization, prompt-injection boundaries, auditability, cancellation and usage limits are verified.
+
+
+## Phase 1 — Identity, workspace and persistence (implementation update)
+
+- [x] Select Better Auth, Neon PostgreSQL and Drizzle ORM.
+- [x] Implement Better Auth email/password route handler and sign-in/sign-up screens.
+- [x] Configure database-backed authentication rate limits and 12-character minimum passwords.
+- [x] Add server-side session resolution and cookie-only Next.js proxy check.
+- [x] Provision a personal workspace and owner membership on first authenticated access.
+- [x] Use text Better Auth user IDs and BIGINT workspace IDs consistently in the schema and SQL migrations.
+- [x] Add a checksum-verified, transactionally applied SQL migration runner.
+- [x] Add workspace-scoped source and draft APIs.
+- [x] Enforce same-origin mutation checks and workspace role checks.
+- [x] Bind the sources and content studio UI to persistent API operations.
+- [ ] Create Neon databases/branches for Preview and Production and configure DATABASE_URL.
+- [ ] Apply the SQL migrations to both Neon environments.
+- [ ] Verify sign-up, sign-in, sign-out, session expiry and concurrent first-workspace provisioning against Neon.
+- [ ] Add tenant-isolation integration tests against PostgreSQL and test concurrent brand-profile provisioning.
+- [ ] Configure transactional email and enable email verification before public onboarding.
+- [ ] Implement workspace switching, invitations, team membership and complete role administration.
+- [ ] Add full typed Drizzle models for all legacy research, social, publishing and agent-runtime tables.
+- [ ] Generate and commit pnpm lockfile; switch CI to frozen installs.
+
+## Phase 4 — Agent runtime (implementation update)
+
+- [x] Add workspace-scoped conversation and message tables with typed Drizzle models.
+- [x] Add authenticated conversation list/create and message history APIs.
+- [x] Create queued run records, ordered initial run events and transactional outbox entries when a message is submitted.
+- [x] Require an idempotency key for message submission to prevent duplicate run/message creation on retries.
+- [x] Add a deterministic local demo provider that claims queued runs and persists assistant messages/results.
+- [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
+- [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
+- [ ] Replace inline demo/gateway execution with a separately scheduled worker, atomic outbox claiming, durable leases, retry/backoff, cancellation and lease recovery.
+- [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
+- [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
+- [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
+- [ ] Add streaming run events, server-side tool registry and authorization policies.

@@ -1,19 +1,21 @@
 -- OX workspace and social operations schema.
--- Assumes the authentication resource has created public.users(id integer).
+-- Requires 0000_better_auth.sql to have created the Better Auth user table.
 
 CREATE TABLE IF NOT EXISTS workspaces (
   id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
-  owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  owner_user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE RESTRICT,
+  is_personal BOOLEAN NOT NULL DEFAULT true,
   timezone TEXT NOT NULL DEFAULT 'UTC',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS workspaces_personal_owner_unique ON workspaces(owner_user_id) WHERE is_personal = true;
 
 CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner','admin','editor','reviewer','member')),
   joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, user_id)
@@ -82,7 +84,7 @@ CREATE TABLE IF NOT EXISTS research_sources (
   is_enabled BOOLEAN NOT NULL DEFAULT true,
   poll_interval_minutes INTEGER NOT NULL DEFAULT 360 CHECK (poll_interval_minutes >= 30),
   last_checked_at TIMESTAMPTZ,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by TEXT REFERENCES "user"(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -108,7 +110,7 @@ CREATE INDEX IF NOT EXISTS idx_source_documents_workspace_date ON source_documen
 CREATE TABLE IF NOT EXISTS research_jobs (
   id BIGSERIAL PRIMARY KEY,
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by TEXT REFERENCES "user"(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('one_time','recurring')),
   cron_expression TEXT,
@@ -126,7 +128,7 @@ CREATE TABLE IF NOT EXISTS research_runs (
   id BIGSERIAL PRIMARY KEY,
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   job_id BIGINT REFERENCES research_jobs(id) ON DELETE SET NULL,
-  requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  requested_by TEXT REFERENCES "user"(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
   query_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
   summary TEXT,
@@ -166,7 +168,7 @@ CREATE TABLE IF NOT EXISTS content_drafts (
   generation_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   scheduled_at TIMESTAMPTZ,
   published_at TIMESTAMPTZ,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by TEXT REFERENCES "user"(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -177,7 +179,7 @@ CREATE TABLE IF NOT EXISTS content_approvals (
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   draft_id BIGINT NOT NULL REFERENCES content_drafts(id) ON DELETE CASCADE,
   revision INTEGER NOT NULL,
-  reviewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  reviewer_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE RESTRICT,
   decision TEXT NOT NULL CHECK (decision IN ('approved','rejected','revision_requested')),
   comment TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -218,7 +220,7 @@ CREATE TABLE IF NOT EXISTS published_posts (
 CREATE TABLE IF NOT EXISTS activity_events (
   id BIGSERIAL PRIMARY KEY,
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_user_id TEXT REFERENCES "user"(id) ON DELETE SET NULL,
   event_type TEXT NOT NULL,
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
@@ -231,7 +233,7 @@ CREATE INDEX IF NOT EXISTS idx_activity_events_workspace ON activity_events(work
 CREATE TABLE IF NOT EXISTS agent_runs (
   id BIGSERIAL PRIMARY KEY,
   workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  requested_by TEXT REFERENCES "user"(id) ON DELETE SET NULL,
   conversation_id BIGINT,
   kind TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_for_approval','succeeded','failed','cancelled')),

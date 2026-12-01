@@ -41,7 +41,7 @@ The web and Android clients must not independently implement content generation,
 
 ## Architecture
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/AGENT-RUNTIME.md](docs/AGENT-RUNTIME.md), [docs/DATA-MODEL.md](docs/DATA-MODEL.md), and [docs/SECURITY.md](docs/SECURITY.md).
+See docs/ARCHITECTURE.md, docs/AGENT-RUNTIME.md, docs/DATA-MODEL.md and docs/SECURITY.md.
 
 Target repository layout:
 
@@ -63,18 +63,20 @@ docs/
   product/             Product requirements and workflows
 ```
 
-The repository is the intended source-control home. The repository is now the source of truth. Floot is no longer required for development. The Next.js web workspace is being implemented directly in `apps/web`.
+The repository is the source of truth. Floot is not part of the development workflow.
 
 ## Current implementation status
 
-- The GitHub repository is the source of truth; Floot is not required for development.
-- The Next.js web application now has a responsive OX workspace shell, navigation, light/dark theme switching, draft review interactions, source-list editing and preview agent conversation states.
-- The web application is explicitly in preview mode. Its data is in-memory demo data and resets on reload.
-- The health endpoint reports that authentication, persistent storage, live AI, live research providers and social publishing are not enabled.
-- Shared domain/application contracts, initial database migrations, design tokens and CI checks remain in the repository.
-- Production authentication, workspace isolation, persistent repositories, live model integration, research ingestion, OAuth, publishing, background scheduling and Android client are still to be implemented.
+- The GitHub repository is the source of truth.
+- The Next.js web application is deployed to Vercel and has a responsive workspace shell with overview, agent, research, sources, content, approvals, calendar, analytics and settings views.
+- The web UI uses a source-controlled shadcn/ui component layer backed by Radix primitives, CVA variants and shared design tokens.
+- Dark mode uses a black-void canvas with charcoal surfaces and the consistent lilac accent. Light mode remains available.
+- The web experience remains an early preview. Authentication and workspace-scoped source and draft persistence are implemented; some dashboard, agent, research and analytics views still use illustrative preview states.
+- The health endpoint reports whether Better Auth and the database are configured. Agent conversations/messages persist and the workspace UI restores conversation history. A deterministic local demo provider executes queued runs and persists assistant replies without external model credentials; it does not browse, ingest sources or verify claims. Research ingestion, social OAuth and publishing remain disabled.
+- Shared domain/application contracts, initial database migrations and CI checks remain in the repository.
+- Team workspace administration, email verification, complete persistence adapters, live model integration, research ingestion, OAuth, publishing, durable scheduling and Android client are still to be implemented. Neon environment provisioning and migration application remain required setup steps.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the delivery sequence.
+See docs/ROADMAP.md and TODO.md for the delivery sequence.
 
 ## Development principles
 
@@ -86,19 +88,27 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the delivery sequence.
 - Prefer explicit state machines for agent runs, content lifecycle and approvals.
 - Keep adapters replaceable and test use cases independently of external APIs.
 - Never let a background task infer approval from a draft status or user interface state.
+- Follow AGENTS.md for mandatory engineering and UI component standards.
 
 ## Documentation
 
-- [Product requirements](docs/PRODUCT.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Agent runtime](docs/AGENT-RUNTIME.md)
-- [Data model](docs/DATA-MODEL.md)
-- [Security and tenancy](docs/SECURITY.md)
-- [Integrations](docs/INTEGRATIONS.md)
-- [Design system](docs/DESIGN-SYSTEM.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Architecture decisions](docs/adr/)
+- Product requirements: docs/PRODUCT.md
+- Architecture: docs/ARCHITECTURE.md
+- Agent runtime: docs/AGENT-RUNTIME.md
+- Data model: docs/DATA-MODEL.md
+- Security and tenancy: docs/SECURITY.md
+- Integrations: docs/INTEGRATIONS.md
+- Design system: docs/DESIGN-SYSTEM.md
+- Roadmap: docs/ROADMAP.md
+- Architecture decisions: docs/adr/
 
 ## License
 
 No open-source license has been selected yet. Until a license is added, all rights are reserved by the repository owner.
+
+
+## Authentication and database setup
+
+The selected foundation is Better Auth + Neon PostgreSQL + Drizzle ORM. Better Auth manages identity and sessions; OX owns workspace membership, roles and tenant authorization. See docs/SETUP.md.
+
+The authenticated workspace provisions a personal tenant and exposes workspace-scoped brand profiles, research source records, content drafts, immutable draft revisions and revision-bound approval operations. Database provisioning, migration application and end-to-end auth verification remain setup tasks until the Neon connection is configured.
