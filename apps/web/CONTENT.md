@@ -11,12 +11,12 @@ The same server-side validator is used when drafts are created or edited and imm
 
 | Platform | Authoring cap | Delivery status |
 | --- | ---: | --- |
-| X | 280 Unicode code points (conservative preflight) | Text posts implemented |
+| X | 280 Unicode code points (authoring cap) | Text posts implemented |
 | LinkedIn | 3,000 Unicode code points | Text-only member posts implemented |
 | Facebook Page | 20,000 code points (workspace cap) | Draft-only; no adapter |
 | daily.dev | 20,000 code points (workspace cap) | Draft-only; no adapter |
 
-X uses weighted character accounting, including URL and Unicode handling. The local 280-code-point check is an authoring guard, not an exact replica of X's algorithm. The provider API remains authoritative and may still reject a post. LinkedIn media and organization-page publishing are not implemented. Facebook Page and daily.dev drafts are labelled draft-only.
+X uses weighted character accounting, including URL and Unicode handling. The local 280-code-point cap is not an exact replica of X's weighted algorithm. Emoji, CJK text and URLs may be counted differently, so the provider may still reject a draft that passes local preflight. The provider API remains authoritative and may still reject a post. LinkedIn media and organization-page publishing are not implemented. Facebook Page and daily.dev drafts are labelled draft-only.
 
 ## Safety boundaries
 - Platform validation is performed on the server; client counters are advisory.

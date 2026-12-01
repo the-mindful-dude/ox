@@ -5,7 +5,7 @@ export type PlatformPolicy = {
 };
 const POLICIES: Record<ContentPlatform, PlatformPolicy> = {
   x: { id: "x", label: "X", maxCharacters: 280, publishSupported: true,
-    authoringNote: "Conservative 280-code-point preflight. X applies weighted character accounting, including special handling for URLs and some Unicode, so its API remains authoritative." },
+    authoringNote: "280-code-point authoring cap. X applies weighted character accounting; emoji, CJK text and URLs may be counted differently, so its API remains authoritative. X applies weighted character accounting, including special handling for URLs and some Unicode, so its API remains authoritative." },
   linkedin: { id: "linkedin", label: "LinkedIn", maxCharacters: 3000, publishSupported: true,
     authoringNote: "Text-only member posts are supported. Media and organization-page publishing are not implemented." },
   facebook_page: { id: "facebook_page", label: "Facebook Page", maxCharacters: 20000, publishSupported: false,
@@ -27,7 +27,7 @@ export function validateDraftContent(platform: string, body: string): {
   const remaining = policy.maxCharacters - count;
   if (remaining < 0) return {
     ok: false,
-    error: policy.id === "x" ? "This draft exceeds the conservative 280-code-point X authoring cap."
+    error: policy.id === "x" ? "This draft exceeds X's 280-code-point authoring cap."
       : `This draft exceeds the ${policy.maxCharacters.toLocaleString()}-character ${policy.label} authoring limit.`,
     count, remaining, policy,
   };
