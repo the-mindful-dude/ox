@@ -172,6 +172,7 @@
 .composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; }
 .composer-footer > span { display: flex; align-items: center; gap: 5px; color: var(--ox-subtle); font-size: 8px; }
 .composer-footer .ui-button { min-height: 31px; font-size: 9px; }
+.composer-actions { display: flex; align-items: center; gap: 7px; }
 .agent-side-stack { display: flex; flex-direction: column; gap: 13px; }
 .agent-side-stack .ui-card-header { padding: 17px 17px 0; }
 .agent-side-stack .ui-card-content { padding: 14px 17px 17px; }
