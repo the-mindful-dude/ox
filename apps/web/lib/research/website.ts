@@ -150,6 +150,8 @@ export type WebsiteArticle = {
   author: string | null;
   publishedAt: Date | null;
   contentHash: string;
+  extractionStatus: "extracted";
+  extractionError: null;
 };
 
 export async function ingestWebsiteArticle(inputUrl: string): Promise<WebsiteArticle> {
@@ -176,5 +178,7 @@ export async function ingestWebsiteArticle(inputUrl: string): Promise<WebsiteArt
     author: article.author,
     publishedAt: article.publishedAt,
     contentHash,
+    extractionStatus: "extracted",
+    extractionError: null,
   };
 }
