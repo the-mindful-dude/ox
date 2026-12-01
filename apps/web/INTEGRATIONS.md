@@ -41,6 +41,7 @@ Disconnect revokes OX's local credential record and cancels queued jobs. It does
 - Jobs are claimed with row locks, a lease token and bounded attempts.
 - Explicit HTTP 429 responses may be retried with bounded exponential backoff.
 - Network failures and provider 5xx responses are ambiguous. They are quarantined as `uncertain`; OX does not blindly replay a potentially accepted post.
+- Workspace owners/admins can reconcile uncertain jobs from the Delivery screen: confirm a provider post with its canonical ID/URL, or explicitly confirm no post exists before requeueing. Every decision requires a note and creates an audit event.
 - If the provider confirms a post but local persistence fails, the job is also quarantined. This is at-least-once orchestration with duplicate-avoidance safeguards, not exactly-once delivery.
 - Only text posts are supported. X uses `POST /2/tweets`. LinkedIn uses the versioned `POST /rest/posts` member-post API.
 - The Vercel Hobby cron fallback is daily. It is not suitable for minute-accurate scheduled delivery. Configure a higher-frequency scheduler before making exact-time publishing promises.

@@ -113,7 +113,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add a deployment safety gate: live provider writes remain disabled unless OX_ENABLE_LIVE_PUBLISHING=1.
 - [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in deployment environments.
 - [ ] Run live OAuth and text-post verification using dedicated test accounts before enabling the publishing safety gate.
-- [ ] Add operator reconciliation for uncertain provider outcomes and provider-side revocation confirmation.
+- [x] Add owner/admin reconciliation for uncertain outcomes with provider post ID/URL confirmation or explicit not-published retry, both audited.
+- [ ] Confirm provider-side revocation and build a provider-credential rotation workflow.
 - [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
 - [ ] Provider-backed analytics with source and freshness metadata.
 - [ ] Delivery notifications and unified activity timeline.

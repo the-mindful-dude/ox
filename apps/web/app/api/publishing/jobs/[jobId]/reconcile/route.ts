@@ -78,14 +78,26 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
         return { status: 400 as const, body: { error: "A provider post ID and a canonical HTTPS URL for the correct platform are required." } };
       }
       const now = new Date();
-      await tx.execute(sql`
+      const insertedPost = await tx.execute(sql`
         INSERT INTO published_posts (
           workspace_id,draft_id,social_account_id,provider_post_id,canonical_url,published_at,provider_metadata
         ) VALUES (
           ${workspace.id},${job.draft_id},${job.target_account_id},${providerPostId},${canonicalUrl},${now},
           ${JSON.stringify({ reconciled: true, actorUserId: session.user.id })}::jsonb
         ) ON CONFLICT (social_account_id,provider_post_id) DO NOTHING
+        RETURNING id
       `);
+      if (!insertedPost.rows.length) {
+        const existing = await tx.execute(sql`
+          SELECT workspace_id,draft_id FROM published_posts
+          WHERE social_account_id=${job.target_account_id} AND provider_post_id=${providerPostId}
+          FOR UPDATE
+        `);
+        const prior = existing.rows[0] as { workspace_id: number; draft_id: number } | undefined;
+        if (!prior || Number(prior.workspace_id) !== workspace.id || Number(prior.draft_id) !== job.draft_id) {
+          return { status: 409 as const, body: { error: "That provider post ID is already associated with another OX draft." } };
+        }
+      }
       await tx.execute(sql`
         UPDATE publishing_jobs SET status='succeeded',provider_result=${JSON.stringify({ providerPostId, canonicalUrl, reconciled: true })}::jsonb,
           error_code=NULL,finished_at=${now},lease_token=NULL,lease_expires_at=NULL
