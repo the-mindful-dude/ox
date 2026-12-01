@@ -123,6 +123,14 @@ export async function POST(request: Request, context: RouteContext) {
 
     if (!idempotentRun) {
       await tx.execute(sql`select pg_advisory_xact_lock(${conversation.workspaceId}::bigint)`);
+      const [idempotentAfterLock] = await tx.select({ id: workspaceAgentRuns.id })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          eq(workspaceAgentRuns.conversationId, conversation.id),
+          eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
+        )).limit(1);
+      if (!idempotentAfterLock) {
       await tx.insert(workspaceAgentBudgets).values({ workspaceId: conversation.workspaceId })
         .onConflictDoNothing();
       const [budget] = await tx.select({
@@ -148,6 +156,7 @@ export async function POST(request: Request, context: RouteContext) {
       }
       if ((active?.value ?? 0) >= (budget?.concurrentRunLimit ?? 3)) {
         return { run: null, duplicate: false, message: null, payloadMismatch: false, budgetExceeded: "concurrent" as const };
+      }
       }
     }
     const [savedPreference] = await tx
