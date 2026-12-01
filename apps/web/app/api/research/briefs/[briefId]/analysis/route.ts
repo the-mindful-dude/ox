@@ -289,7 +289,7 @@ export async function POST(request: Request, context: { params: Promise<{ briefI
         modelId: selection.modelId,
       },
       sourceCount: sourceSet.length,
-      citationValidation: "Quotes are checked against the exact retained feed excerpts before persistence.",
+      citationValidation: "Quotes are checked against the exact retained source text before persistence.",
     }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof ModelGatewayError) {
