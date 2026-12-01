@@ -780,7 +780,8 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       });
       const payload = await response.json() as { itemsFound?: number; error?: string; code?: string };
       if (!response.ok) throw new Error(payload.code || payload.error || "RSS ingestion failed.");
-      const source = feedSources.find((item) => item.id === sourceId);\n      setNotice(source?.sourceType === "website" ? "Article extracted and saved." : "Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
+      const source = feedSources.find((item) => item.id === sourceId);
+      setNotice(source?.sourceType === "website" ? "Article extracted and saved." : "Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
       await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "RSS ingestion failed.");
@@ -887,11 +888,13 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     }
   }
 
-  const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);\n  const websiteSources = feedSources.filter((source) => source.sourceType === "website" && source.sourceUrl && source.isEnabled);
+  const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
+  const websiteSources = feedSources.filter((source) => source.sourceType === "website" && source.sourceUrl && source.isEnabled);
   return <div className="page-stack">
     <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect RSS entries and extract readable text from individual public web articles, preserve provenance, and organize evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
     <div className="research-stat-grid">
-      <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />\n      <MetricCard label="Web pages" value={String(websiteSources.length)} note="On-demand article sources" icon={Globe2} />
+      <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />
+      <MetricCard label="Web pages" value={String(websiteSources.length)} note="On-demand article sources" icon={Globe2} />
       <MetricCard label="Collected entries" value={String(items.length)} note="Latest 100 workspace items" icon={Activity} tone="accent" />
       <MetricCard label="Saved briefs" value={String(briefs.length)} note="Workspace research records" icon={FileText} />
     </div>
