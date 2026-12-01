@@ -46,7 +46,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Research question and saved brief domain model with draft/ready/archived states.
 - [x] Workspace-scoped RSS evidence records with source provenance and explicit brief-to-evidence links; generalized adapter ports remain pending.
 - [x] On-demand RSS/Atom feed ingestion with workspace-scoped records, source provenance and deduplication.
-- [x] On-demand website article ingestion with canonical URL normalization, bounded HTML extraction, metadata, content hashes and extraction provenance.\n- [ ] Harden the fetch adapter further with DNS pinning/rebinding protection before treating arbitrary public-host fetches as production-hardened.
+- [x] On-demand website article ingestion with canonical URL normalization, bounded HTML extraction, metadata, content hashes and extraction provenance.
+- [ ] Harden the fetch adapter further with DNS pinning/rebinding protection before treating arbitrary public-host fetches as production-hardened.
 - [ ] Reddit adapter after API capability and policy verification.
 - [ ] daily.dev adapter after API capability verification.
 - [x] RSS item deduplication, source provenance and publication timestamps.
