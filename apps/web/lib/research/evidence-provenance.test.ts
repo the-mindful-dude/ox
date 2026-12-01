@@ -30,6 +30,6 @@ describe("analyzeEvidenceProvenance", () => {
     ]);
     expect(result.publisherHostCount).toBe(2);
     expect(result.duplicateGroups).toEqual([]);
-    expect(result.notes.join(" ")).toContain("does not prove editorial");
+    expect(result.notes.join(" ")).toContain("do not prove editorial");
   });
 });
