@@ -22,6 +22,7 @@ import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
 import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
+import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import {
   hashCheckpointInput,
   readAgentCheckpoint,
@@ -55,6 +56,8 @@ async function generateCheckpointed(input: {
   messages: ChatMessage[];
   round: number;
   includeTools: boolean;
+  traceId: string;
+  parentSpanId: string | null;
 }): Promise<GeneratedCompletion> {
   const checkpointKey = `model_round:${input.round}`;
   const request = {
@@ -112,14 +115,23 @@ async function generateCheckpointed(input: {
   startedAtMs = Date.now();
 
   let generated: GeneratedCompletion;
+  let modelSpan: { spanId: string; startedAtMs: number } | null = null;
   try {
+    try {
+      modelSpan = await startAgentTraceSpan({
+        traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+        parentSpanId: input.parentSpanId, name: "model.generate", kind: "model",
+        attributes: { gateway: input.selection.gatewayId, provider: input.selection.providerId,
+          model: input.selection.modelId, round: input.round, tools_enabled: input.includeTools },
+      });
+    } catch { /* tracing is best-effort */ }
     generated = await generateChatCompletion({
-      selection: input.selection,
-      messages: input.messages,
-      ...(input.includeTools ? {
-        tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
-      } : {}),
+      selection: input.selection, messages: input.messages,
+      ...(input.includeTools ? { tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>> } : {}),
     });
+    if (modelSpan) {
+      try { await finishAgentTraceSpan({ ...modelSpan, status: "succeeded" }); } catch { /* best-effort */ }
+    }
     if (attemptId !== null) {
       try {
         await finishAgentModelAttempt({ attemptId, startedAtMs, outcome: "succeeded" });
@@ -128,6 +140,11 @@ async function generateCheckpointed(input: {
       }
     }
   } catch (error) {
+    if (modelSpan) {
+      try { await finishAgentTraceSpan({ ...modelSpan, status: "failed", attributes: {
+        error_code: error instanceof ModelGatewayError ? error.code : "provider_request_failed",
+      } }); } catch { /* best-effort */ }
+    }
     if (attemptId !== null) {
       try {
         await finishAgentModelAttempt({
@@ -185,6 +202,8 @@ async function executeToolCheckpointed(input: {
   role: string;
   leaseToken: string;
   call: { id: string; name: string; arguments: string };
+  traceId: string;
+  parentSpanId: string | null;
 }) {
   const checkpointKey = `tool_result:${hashCheckpointInput(input.call.id).slice(0, 40)}`;
   const requestHash = hashCheckpointInput({
@@ -215,13 +234,32 @@ async function executeToolCheckpointed(input: {
     };
   }
 
-  const result = await executeAgentTool(input.call, {
-    runId: input.runId,
-    workspaceId: input.workspaceId,
-    userId: input.userId,
-    role: input.role,
-    leaseToken: input.leaseToken,
-  });
+  let toolSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    toolSpan = await startAgentTraceSpan({
+      traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      parentSpanId: input.parentSpanId, name: `tool.${input.call.name}`, kind: "tool",
+      attributes: { tool: input.call.name },
+    });
+  } catch { /* tracing is best-effort */ }
+  let result: Awaited<ReturnType<typeof executeAgentTool>>;
+  try {
+    result = await executeAgentTool(input.call, {
+      runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
+      role: input.role, leaseToken: input.leaseToken,
+    });
+    if (toolSpan) {
+      try { await finishAgentTraceSpan({ ...toolSpan, status: result.ok ? "succeeded" : "failed",
+        attributes: { tool: input.call.name, outcome: result.ok ? "ok" : "rejected",
+          ...(typeof result.metadata.code === "string" ? { error_code: result.metadata.code } : {}) } }); } catch { /* best-effort */ }
+    }
+  } catch (error) {
+    if (toolSpan) {
+      try { await finishAgentTraceSpan({ ...toolSpan, status: "failed",
+        attributes: { tool: input.call.name, error_code: "tool_execution_failed" } }); } catch { /* best-effort */ }
+    }
+    throw error;
+  }
   const stored = await writeAgentCheckpoint({
     workspaceId: input.workspaceId,
     runId: input.runId,
@@ -297,6 +335,7 @@ export async function processGatewayRun(input: {
       id: workspaceAgentRuns.id,
       conversationId: workspaceAgentRuns.conversationId,
       inputSnapshot: workspaceAgentRuns.inputSnapshot,
+      traceId: workspaceAgentRuns.traceId,
     });
 
   if (!claimed) {
@@ -316,6 +355,18 @@ export async function processGatewayRun(input: {
       status: existing?.status ?? "not_found",
       result: existing?.resultSummary ?? null,
     };
+  }
+
+  let rootSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    rootSpan = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      name: "agent.run", kind: "run", attributes: { attempt: "claimed" },
+    });
+  } catch { /* tracing is best-effort */ }
+  async function finishRoot(status: "succeeded" | "failed" | "cancelled") {
+    if (!rootSpan) return;
+    try { await finishAgentTraceSpan({ ...rootSpan, status }); } catch { /* tracing is best-effort */ }
   }
 
   async function finishCancelled() {
@@ -368,6 +419,7 @@ export async function processGatewayRun(input: {
       ));
       return true;
     });
+    if (finalized) await finishRoot("cancelled");
     return finalized
       ? { processed: true, status: "cancelled" as const, result: null }
       : { processed: false, status: "running" as const, result: null };
@@ -450,6 +502,8 @@ export async function processGatewayRun(input: {
       messages,
       round: modelRound,
       includeTools: true,
+      traceId: claimed.traceId,
+      parentSpanId: rootSpan?.spanId ?? null,
     });
     await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
@@ -489,6 +543,8 @@ export async function processGatewayRun(input: {
           role: input.role,
           leaseToken,
           call,
+          traceId: claimed.traceId,
+          parentSpanId: rootSpan?.spanId ?? null,
         });
 
         await appendAgentRunEvent({
@@ -523,6 +579,8 @@ export async function processGatewayRun(input: {
         messages,
         round: modelRound,
         includeTools: !budgetExhausted,
+        traceId: claimed.traceId,
+        parentSpanId: rootSpan?.spanId ?? null,
       });
       await renewLease();
       if (await cancellationRequested()) return await finishCancelled();
@@ -681,9 +739,11 @@ export async function processGatewayRun(input: {
     });
 
     if (completion.cancelled || !completion.assistantMessage) {
+      await finishRoot("cancelled");
       return { processed: true, status: "cancelled" as const, result: null };
     }
     const assistantMessage = completion.assistantMessage;
+    await finishRoot("succeeded");
 
     return {
       processed: true,
@@ -785,8 +845,15 @@ export async function processGatewayRun(input: {
     });
 
     if (terminalStatus === "superseded") return { processed: false, status: "running" as const, result: null };
-    if (terminalStatus === "cancelled") return { processed: true, status: "cancelled" as const, result: null };
-    if (terminalStatus === "succeeded") return { processed: false, status: "succeeded" as const, result: message };
+    if (terminalStatus === "cancelled") {
+      await finishRoot("cancelled");
+      return { processed: true, status: "cancelled" as const, result: null };
+    }
+    if (terminalStatus === "succeeded") {
+      await finishRoot("succeeded");
+      return { processed: false, status: "succeeded" as const, result: message };
+    }
+    await finishRoot("failed");
     return { processed: true, status: "failed" as const, result: message };
   }
 }
