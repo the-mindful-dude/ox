@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   workspaceAgentMessages,
@@ -141,6 +141,7 @@ export async function processDemoRun(input: {
 
   try {
     return await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [currentRun] = await tx.select({
       status: workspaceAgentRuns.status,
       cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
@@ -161,10 +162,16 @@ export async function processDemoRun(input: {
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
       ));
+      const [lastEvent] = await tx.select({
+        sequence: workspaceAgentRunEvents.sequence,
+      }).from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.runId, input.runId),
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
       await tx.insert(workspaceAgentRunEvents).values({
         workspaceId: input.workspaceId,
         runId: input.runId,
-        sequence: 2,
+        sequence: (lastEvent?.sequence ?? 0) + 1,
         eventType: "run.cancelled",
         payload: {},
       }).onConflictDoNothing();
@@ -198,21 +205,20 @@ export async function processDemoRun(input: {
 
     if (!assistantMessage) throw new Error("Demo provider did not persist an assistant message.");
 
-    await tx
-      .update(workspaceAgentRuns)
-      .set({
-        status: "succeeded",
-        resultSummary: response.slice(0, 1000),
-        finishedAt: new Date(),
-        updatedAt: new Date(),
-        leaseOwner: null,
-        leaseExpiresAt: null,
-      })
-      .where(and(
-        eq(workspaceAgentRuns.id, input.runId),
-        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-        eq(workspaceAgentRuns.status, "running"),
-      ));
+    const [finished] = await tx.update(workspaceAgentRuns).set({
+      status: "succeeded",
+      resultSummary: response.slice(0, 1000),
+      finishedAt: new Date(),
+      updatedAt: new Date(),
+      leaseOwner: null,
+      leaseExpiresAt: null,
+    }).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.status, "running"),
+      isNull(workspaceAgentRuns.cancelRequestedAt),
+    )).returning({ id: workspaceAgentRuns.id });
+    if (!finished) throw new Error("The agent run changed state before completion.");
 
     await tx.insert(workspaceAgentRunEvents).values({
       workspaceId: input.workspaceId,
@@ -224,7 +230,7 @@ export async function processDemoRun(input: {
 
     await tx
       .update(workspaceAgentOutbox)
-      .set({ completedAt: new Date(), claimedAt: new Date(), claimToken: "inline-demo-provider" })
+      .set({ completedAt: new Date(), claimedAt: new Date(), claimToken: "agent-workflow" })
       .where(and(
         eq(workspaceAgentOutbox.runId, input.runId),
         eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
