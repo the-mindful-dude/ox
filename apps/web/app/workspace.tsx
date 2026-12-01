@@ -679,6 +679,7 @@ type ResearchBrief = {
 
 type BriefAnalysis = {
   analysis: {
+    method: string;
     methodDescription: string;
     scoreMeaning: string;
     sourceTextLimit: string;
