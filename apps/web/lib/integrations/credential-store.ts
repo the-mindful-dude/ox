@@ -50,7 +50,14 @@ export async function getValidSocialAccessToken(input: {
         scopes=${JSON.stringify(next.scopes)}::jsonb,expires_at=${nextExpiry},updated_at=now()
       WHERE id=${row.id} AND workspace_id=${input.workspaceId}
     `);
-    await tx.execute(sql`UPDATE social_accounts SET status='connected',updated_at=now() WHERE id=${input.accountId} AND workspace_id=${input.workspaceId}`);
+    const capabilities = {
+      read: input.provider === "x" ? next.scopes.includes("users.read") : next.scopes.includes("openid"),
+      publish: input.provider === "x" ? next.scopes.includes("tweet.write") : next.scopes.includes("w_member_social"),
+    };
+    await tx.execute(sql`
+      UPDATE social_accounts SET status='connected',capabilities=${JSON.stringify(capabilities)}::jsonb,updated_at=now()
+      WHERE id=${input.accountId} AND workspace_id=${input.workspaceId}
+    `);
     return next.accessToken;
   });
 }

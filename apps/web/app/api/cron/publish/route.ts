@@ -140,6 +140,15 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     const accessToken = await getValidSocialAccessToken({
       workspaceId: job.workspaceId, accountId: job.accountId, provider: job.platform,
     });
+    const [refreshedAccount] = await getDb().select({
+      status: socialAccounts.status, capabilities: socialAccounts.capabilities,
+    }).from(socialAccounts).where(and(
+      eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId),
+    )).limit(1);
+    if (!refreshedAccount || refreshedAccount.status !== "connected"
+      || (refreshedAccount.capabilities as Record<string, unknown>).publish !== true) {
+      throw new SocialPublishError("The refreshed token no longer has publish permission.", "social_publish_scope_missing", false, false);
+    }
     published = await publishSocialPost({
       provider: job.platform, accessToken, handle: job.handle,
       providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
