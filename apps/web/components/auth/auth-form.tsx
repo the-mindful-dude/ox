@@ -2,45 +2,38 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowRight, LoaderCircle, ShieldCheck } from "lucide-react";
+import { Github, LoaderCircle, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 
-type AuthMode = "sign-in" | "sign-up";
-
-export function AuthForm({ mode }: { mode: AuthMode }) {
+export function AuthForm({ githubConfigured, initialError }: { githubConfigured: boolean; initialError?: string }) {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError ?? "");
   const [pending, setPending] = useState(false);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function continueWithGitHub() {
+    if (pending || !githubConfigured) return;
     setError("");
     setPending(true);
 
     try {
-      const result = mode === "sign-up"
-        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: "/" })
-        : await authClient.signIn.email({ email: email.trim(), password, callbackURL: "/" });
+      const result = await authClient.signIn.social({
+        provider: "github",
+        callbackURL: "/",
+        errorCallbackURL: "/sign-in?error=github_oauth",
+      });
 
       if (result.error) {
-        setError(result.error.message ?? "Authentication failed. Check your details and try again.");
+        setError(result.error.message ?? "GitHub authentication could not be started.");
+        setPending(false);
         return;
       }
 
-      router.replace("/");
       router.refresh();
     } catch {
-      setError("Unable to reach the authentication service. Check the database configuration and try again.");
-    } finally {
+      setError("Unable to start GitHub authentication. Check the OAuth configuration and try again.");
       setPending(false);
     }
   }
@@ -54,34 +47,27 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       <Card className="auth-card">
         <CardHeader>
           <div className="auth-icon"><ShieldCheck size={18} /></div>
-          <CardTitle>{mode === "sign-up" ? "Create your workspace" : "Welcome back"}</CardTitle>
-          <CardDescription>{mode === "sign-up" ? "Create your OX account. Your personal workspace will be provisioned automatically." : "Sign in to continue to your OX workspace."}</CardDescription>
+          <CardTitle>Sign in to OX</CardTitle>
+          <CardDescription>
+            Use your GitHub account to access your workspace. OX does not support password-based accounts.
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="auth-form" onSubmit={submit}>
-            {mode === "sign-up" && (
-              <div className="auth-field">
-                <Label htmlFor="auth-name">Full name</Label>
-                <Input id="auth-name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" required minLength={2} maxLength={80} />
-              </div>
-            )}
-            <div className="auth-field">
-              <Label htmlFor="auth-email">Email address</Label>
-              <Input id="auth-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required maxLength={254} />
-            </div>
-            <div className="auth-field">
-              <Label htmlFor="auth-password">Password</Label>
-              <Input id="auth-password" type="password" autoComplete={mode === "sign-up" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === "sign-up" ? "At least 12 characters" : "Your password"} required minLength={mode === "sign-up" ? 12 : 1} maxLength={128} />
-            </div>
+          <div className="auth-form">
             {error && <div className="auth-error" role="alert">{error}</div>}
-            <Button className="auth-submit" type="submit" disabled={pending}>
-              {pending ? <LoaderCircle className="auth-spinner" size={16} /> : mode === "sign-up" ? "Create account" : "Sign in"}
-              {!pending && <ArrowRight size={15} />}
+            <Button className="auth-submit auth-github-submit" type="button" onClick={continueWithGitHub} disabled={pending || !githubConfigured}>
+              {pending ? <LoaderCircle className="auth-spinner" size={16} /> : <Github size={17} />}
+              {pending ? "Redirecting to GitHub…" : "Continue with GitHub"}
             </Button>
-          </form>
-          <div className="auth-switch">
-            {mode === "sign-up" ? "Already have an account?" : "New to OX?"}
-            <Link href={mode === "sign-up" ? "/sign-in" : "/sign-up"}>{mode === "sign-up" ? "Sign in" : "Create an account"}</Link>
+          </div>
+          {!githubConfigured && (
+            <div className="auth-error" role="status">
+              GitHub OAuth is not configured for this deployment. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to the Vercel environment, then redeploy.
+            </div>
+          )}
+          <div className="auth-provider-note">
+            <span className="auth-provider-dot" />
+            GitHub is the only authentication provider
           </div>
         </CardContent>
       </Card>

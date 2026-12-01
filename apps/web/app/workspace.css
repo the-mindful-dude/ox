@@ -343,3 +343,7 @@
 .brand-profile-dialog{max-height:88vh;display:flex;flex-direction:column;overflow:hidden}.brand-profile-scroll{max-height:calc(88vh - 112px);padding-right:5px}.brand-profile-card .settings-card-icon{color:var(--ox-accent)}
 
 .draft-review-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}.draft-review-actions .draft-approve{margin-left:0}@media(max-width:640px){.draft-review-actions{margin-left:39px}}
+
+.agent-history-header{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px!important}.agent-history-list{display:flex;flex-direction:column;gap:5px;padding-top:0!important}.agent-history-item{display:flex;width:100%;height:auto;min-height:48px;justify-content:flex-start;gap:10px;overflow:hidden;padding:8px 9px;text-align:left}.agent-history-item>span{display:flex;min-width:0;flex:1;flex-direction:column;align-items:flex-start;gap:3px;overflow:hidden}.agent-history-item strong{width:100%;overflow:hidden;color:var(--ox-fg);font-size:11px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}.agent-history-item small{color:var(--ox-subtle);font-size:9px}.agent-history-item-active{border:1px solid color-mix(in srgb,var(--ox-accent) 28%,var(--ox-border));background:var(--ox-accent-soft)}.agent-history-empty{padding:8px 2px;color:var(--ox-subtle);font-size:11px;line-height:1.6}
+
+.agent-save-draft{display:inline-flex;align-items:center;gap:7px;margin-top:9px;font-size:10px}.agent-message-user .agent-save-draft{display:none}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { AgentModelSettings } from "@/components/agent/model-settings";
@@ -29,6 +29,7 @@ import "./workspace.css";
 
 type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected"; updated: string; kind: string };
+type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
@@ -71,9 +72,10 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Array<{ role: string; text: string }>>([
-    { role: "OX", text: "I'm running in demo mode. I can help structure a research question or content brief. Responses are generated locally by deterministic rules; no external model is connected." },
+    { role: "OX", text: "I can help structure a research question, clarify a decision or prepare a content brief. Choose the model gateway for this workspace in Settings." },
   ]);
   const [conversationId, setConversationId] = useState<number | null>(null);
+  const [conversations, setConversations] = useState<AgentConversation[]>([]);
   const [sendingMessage, setSendingMessage] = useState(false);
   const [sourceName, setSourceName] = useState("");
   const [sourceList, setSourceList] = useState<string[]>([]);
@@ -106,9 +108,10 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           body: JSON.stringify({ title: value.slice(0, 72) || "New conversation" }),
         });
         if (!createdResponse.ok) throw new Error("Unable to create a conversation.");
-        const createdPayload = await createdResponse.json() as { conversation: { id: number } };
+        const createdPayload = await createdResponse.json() as { conversation: AgentConversation };
         activeConversationId = createdPayload.conversation.id;
         setConversationId(activeConversationId);
+        setConversations((current) => [createdPayload.conversation, ...current.filter((item) => item.id !== activeConversationId)]);
       }
 
       const response = await fetch("/api/agent/conversations/" + activeConversationId + "/messages", {
@@ -133,6 +136,9 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         role: message.role === "user" ? "You" : "OX",
         text: message.content,
       })));
+      setConversations((current) => current.map((item) => item.id === activeConversationId
+        ? { ...item, lastMessageAt: new Date().toISOString() }
+        : item));
     } catch (error) {
       setMessages((current) => [...current, {
         role: "OX",
@@ -140,6 +146,29 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       }]);
     } finally {
       setSendingMessage(false);
+    }
+  }
+
+  function startNewConversation() {
+    if (sendingMessage) return;
+    setConversationId(null);
+    setMessages([{ role: "OX", text: "New conversation. Describe the question, decision or content you want to work on." }]);
+    setSection("agent");
+  }
+
+  async function openConversation(id: number) {
+    if (sendingMessage || id === conversationId) return;
+    try {
+      const response = await fetch("/api/agent/conversations/" + id + "/messages", { cache: "no-store" });
+      if (!response.ok) throw new Error("Unable to load this conversation.");
+      const history = await response.json() as { messages: Array<{ role: string; content: string }> };
+      setConversationId(id);
+      setMessages(history.messages.length
+        ? history.messages.map((message) => ({ role: message.role === "user" ? "You" : "OX", text: message.content }))
+        : [{ role: "OX", text: "This conversation is empty. Send a message to begin." }]);
+      setSection("agent");
+    } catch {
+      setMessages((current) => [...current, { role: "OX", text: "Unable to load this conversation. Try again." }]);
     }
   }
 
@@ -168,9 +197,10 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         const conversationsResponse = await fetch("/api/agent/conversations");
         if (conversationsResponse.ok) {
           const conversationPayload = await conversationsResponse.json() as {
-            conversations: Array<{ id: number }>;
+            conversations: AgentConversation[];
           };
-          const latestConversation = conversationPayload.conversations[0];
+          if (active) setConversations(conversationPayload.conversations);
+          const latestConversation = conversationPayload.conversations.find((item) => item.status === "active");
           if (latestConversation && active) {
             setConversationId(latestConversation.id);
             const historyResponse = await fetch("/api/agent/conversations/" + latestConversation.id + "/messages");
@@ -406,12 +436,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
           </header>
 
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. The local demo agent is available; live model providers, research ingestion, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. RSS feed ingestion is available; live model research, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
-              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
@@ -527,38 +557,225 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   ))}</div>;
 }
 
-function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number }) {
-  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Local demo runtime</Badge>} />
+function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
+  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
         <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="success">Demo provider</Badge></div>
-        <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}><Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar><div className="message-content"><div className="message-author">{message.role}<span>{index === 0 ? "Welcome" : "Just now"}</span></div><div className="message-bubble">{message.text}</div></div></div>)}</div></ScrollArea>
+        <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => (
+          <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}>
+            <Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
+            <div className="message-content">
+              <div className="message-author">{message.role}<span>{index === 0 ? "Welcome" : "Just now"}</span></div>
+              <div className="message-bubble">{message.text}</div>
+              {message.role !== "You" && index > 0 && <SaveAgentDraftDialog content={message.text} onCreate={onCreateDraft} />}
+            </div>
+          </div>
+        ))}</div></ScrollArea>
         <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div>
       </Card>
       <div className="agent-side-stack">
-        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Deterministic demo" /></CardContent></Card>
+        <Card className="agent-history-card">
+          <CardHeader className="agent-history-header">
+            <div><div className="section-kicker">HISTORY</div><CardTitle>Conversations</CardTitle></div>
+            <Button size="icon" variant="outline" aria-label="New conversation" onClick={onNewConversation}><Plus size={15} /></Button>
+          </CardHeader>
+          <CardContent className="agent-history-list">
+            {conversations.length === 0 ? (
+              <p className="agent-history-empty">Your saved conversations will appear here.</p>
+            ) : conversations.map((conversation) => (
+              <Button
+                key={conversation.id}
+                variant="ghost"
+                className={"agent-history-item" + (conversation.id === conversationId ? " agent-history-item-active" : "")}
+                onClick={() => onSelectConversation(conversation.id)}
+                disabled={sending}
+              >
+                <MessageSquareText size={15} />
+                <span><strong>{conversation.title}</strong><small>{conversation.lastMessageAt ? new Date(conversation.lastMessageAt).toLocaleDateString() : "No messages yet"}</small></span>
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+        <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Workspace model preference" /></CardContent></Card>
         <Card className="agent-capability-card"><CardHeader><div className="section-kicker">DESIGNED FOR</div><CardTitle>More than a chat box.</CardTitle></CardHeader><CardContent><div className="capability-item"><Compass size={16} /><span><strong>Research with evidence</strong><small>Source selection and provenance</small></span></div><div className="capability-item"><Layers3 size={16} /><span><strong>Platform-aware content</strong><small>Distinct drafts for each channel</small></span></div><div className="capability-item"><ShieldCheck size={16} /><span><strong>Human approval</strong><small>You retain publishing control</small></span></div></CardContent></Card>
       </div>
     </div>
   </div>;
 }
 
+function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate: (input: { platform: string; body: string }) => Promise<boolean> }) {
+  const platformId = useId();
+  const contentId = useId();
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState("linkedin");
+  const [body, setBody] = useState(content);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!body.trim() || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const saved = await onCreate({ platform, body: body.trim() });
+      if (!saved) {
+        setError("The draft could not be saved. Check the workspace and try again.");
+        return;
+      }
+      setOpen(false);
+    } catch {
+      setError("Unable to save this response as a draft.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { setBody(content); setError(""); } }}>
+      <Button size="sm" variant="outline" className="agent-save-draft" onClick={() => setOpen(true)}><FileText size={13} /> Save to content</Button>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Save assistant response</DialogTitle>
+          <DialogDescription>Choose a destination platform and edit the response before adding it to your content review queue.</DialogDescription>
+        </DialogHeader>
+        <form className="auth-form" onSubmit={submit}>
+          <div className="auth-field">
+            <Label htmlFor={platformId}>Publishing platform</Label>
+            <Select value={platform} onValueChange={setPlatform}>
+              <SelectTrigger id={platformId}><SelectValue placeholder="Choose a platform" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="linkedin">LinkedIn</SelectItem>
+                <SelectItem value="x">X</SelectItem>
+                <SelectItem value="facebook_page">Facebook Page</SelectItem>
+                <SelectItem value="daily_dev">daily.dev</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="auth-field">
+            <Label htmlFor={contentId}>Draft content</Label>
+            <Textarea id={contentId} value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} rows={8} required />
+          </div>
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          <Button type="submit" disabled={pending || !body.trim()}>{pending ? "Saving draft…" : "Save draft for review"}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ContextRow({ label, value }: { label: string; value: string }) {
   return <div className="context-row"><span>{label}</span><strong>{value}</strong></div>;
 }
 
+type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
+type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; summary: string; author: string | null; publishedAt: string | null; fetchedAt: string };
+
 function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
-  return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Build evidence-backed briefs from the conversations and sources that matter." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
-    <div className="research-stat-grid"><MetricCard label="Monitored sources" value="0" note="No live providers connected" icon={Radio} /><MetricCard label="Signals collected" value="0" note="No research runs yet" icon={Activity} /><MetricCard label="Saved briefs" value="0" note="Your research library is empty" icon={Bookmark} /></div>
-    <Card className="research-start-card"><CardContent><div className="research-start-art"><div className="research-orbit orbit-one" /><div className="research-orbit orbit-two" /><div className="research-orbit orbit-three" /><div className="research-center"><Compass size={23} /></div><span className="orbit-node node-one"><Radio size={13} /></span><span className="orbit-node node-two"><MessageSquareText size={13} /></span><span className="orbit-node node-three"><Globe2 size={13} /></span></div><div className="research-start-copy"><Badge variant="outline">RESEARCH WORKSPACE</Badge><div className="research-start-title">Start with a question worth answering.</div><p>Choose your sources, define the topic and let OX organize the evidence into useful themes. Research execution is not connected in this preview.</p><Button variant="secondary" onClick={() => onNavigate("sources")}>Choose research sources <ArrowRight size={14} /></Button></div></CardContent></Card>
-    <Card><CardHeader><div className="section-kicker">RESEARCH WORKFLOW</div><CardTitle>From curiosity to clarity</CardTitle><CardDescription>A repeatable process for turning research into editorial direction.</CardDescription></CardHeader><CardContent className="workflow-steps"><div><span>01</span><strong>Frame the question</strong><small>Define the audience, time window and what you need to learn.</small></div><div><span>02</span><strong>Gather evidence</strong><small>Collect sources, deduplicate findings and preserve provenance.</small></div><div><span>03</span><strong>Find the pattern</strong><small>Separate repeated signals from isolated opinions.</small></div><div><span>04</span><strong>Turn insight into action</strong><small>Build a brief and prepare content for human review.</small></div></CardContent></Card>
+  const [feedSources, setFeedSources] = useState<ResearchFeedSource[]>([]);
+  const [items, setItems] = useState<ResearchItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [runningSourceId, setRunningSourceId] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    const [sourceResponse, researchResponse] = await Promise.all([
+      fetch("/api/sources", { cache: "no-store" }),
+      fetch("/api/research/items", { cache: "no-store" }),
+    ]);
+    if (!sourceResponse.ok || !researchResponse.ok) throw new Error("Research data could not be loaded.");
+    const sourcePayload = await sourceResponse.json() as { sources: ResearchFeedSource[] };
+    const researchPayload = await researchResponse.json() as { items: ResearchItem[] };
+    setFeedSources(sourcePayload.sources);
+    setItems(researchPayload.items);
+  }
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch("/api/sources", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("sources_unavailable");
+        return response.json() as Promise<{ sources: ResearchFeedSource[] }>;
+      }),
+      fetch("/api/research/items", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("research_unavailable");
+        return response.json() as Promise<{ items: ResearchItem[] }>;
+      }),
+    ]).then(([sourcePayload, researchPayload]) => {
+      if (!active) return;
+      setFeedSources(sourcePayload.sources);
+      setItems(researchPayload.items);
+    }).catch(() => {
+      if (active) setError("Research data is unavailable. Check the database and try again.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function ingest(sourceId: number) {
+    setRunningSourceId(sourceId);
+    setNotice("");
+    setError("");
+    try {
+      const response = await fetch("/api/research/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId }),
+      });
+      const payload = await response.json() as { itemsFound?: number; error?: string; code?: string };
+      if (!response.ok) throw new Error(payload.code || payload.error || "RSS ingestion failed.");
+      setNotice("Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "RSS ingestion failed.");
+    } finally {
+      setRunningSourceId(null);
+    }
+  }
+
+  const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
+  return <div className="page-stack">
+    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries with source URLs and publication metadata. Summaries and synthesis remain separate from observed source content." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
+    <div className="research-stat-grid">
+      <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />
+      <MetricCard label="Collected entries" value={String(items.length)} note="Latest 100 workspace items" icon={Activity} tone="accent" />
+      <MetricCard label="Available for review" value={String(items.filter((item) => item.summary).length)} note="Entries with source excerpts" icon={Bookmark} />
+    </div>
+    <Card>
+      <CardHeader><div className="section-kicker">RSS INGESTION</div><CardTitle>Workspace feeds</CardTitle><CardDescription>Fetch a feed on demand. Repeated entries are deduplicated by source and feed identifier.</CardDescription></CardHeader>
+      <CardContent className="page-stack">
+        {notice && <div className="auth-success" role="status">{notice}</div>}
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        {rssSources.length === 0 ? <div className="empty-inline"><div className="empty-inline-icon"><Rss size={19} /></div><strong>No RSS feed URLs configured</strong><span>Add an HTTPS RSS or Atom feed URL in Sources to begin collecting entries.</span><Button variant="outline" onClick={() => onNavigate("sources")}>Add a feed</Button></div> :
+          <div className="selected-source-list">{rssSources.map((source) => <div className="selected-source-row" key={source.id}>
+            <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
+            <Button size="sm" variant="outline" onClick={() => void ingest(source.id)} disabled={runningSourceId !== null}>{runningSourceId === source.id ? "Fetching…" : "Fetch feed"}</Button>
+          </div>)}</div>}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Original links and feed metadata are retained for traceability.</CardDescription></CardHeader>
+      <CardContent>
+        {loading ? <div className="empty-inline"><span>Loading research entries…</span></div> : items.length === 0 ? <div className="empty-inline"><strong>No entries collected yet</strong><span>Fetch one of your configured RSS feeds to populate this library.</span></div> :
+          <div className="draft-list">{items.map((item) => <article className="draft-row" key={item.id}>
+            <div className="source-icon"><Rss size={16} /></div>
+            <div className="draft-copy"><div className="draft-title-line"><strong>{item.title}</strong><Badge variant="outline">{item.sourceLabel}</Badge></div>
+              {item.summary && <p>{item.summary}</p>}
+              <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
+              <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a>
+            </div>
+          </article>)}</div>}
+      </CardContent>
+    </Card>
+    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Evidence is not interpretation.</strong><small>OX stores feed excerpts and original URLs as untrusted source material. It does not yet generate evidence-checked research briefs from these entries.</small></span></CardContent></Card>
   </div>;
 }
 
 function SourcesPage({ sourceName, setSourceName, sourceList, onAdd, onAddCatalog, onRemove }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; onAdd: () => void; onAddCatalog: (label: string, sourceType: string) => void; onRemove: (label: string) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / SOURCES" title={<>Choose what <span className="title-accent">OX listens to.</span></>} description="A deliberate source mix produces stronger research and more relevant content." action={<Badge variant="outline">{sourceList.length} selected</Badge>} />
-    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Provider ingestion will be enabled separately.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
-      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add a subreddit, feed or URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
+    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Add an HTTPS RSS or Atom feed URL to enable feed ingestion.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
+      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add an HTTPS RSS or Atom feed URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
     <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Source provenance is a first-class requirement.</strong><small>OX is designed to retain source references and distinguish observed evidence from generated interpretation.</small></span></CardContent></Card>
   </div>;
 }

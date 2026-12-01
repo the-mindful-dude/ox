@@ -114,7 +114,7 @@ After the database migrations are applied:
 
 - Email verification is not enabled until a transactional email provider is configured.
 - No OAuth/social account integrations are active.
-- Research source records persist, but provider ingestion and research execution are not implemented.
+- RSS/Atom feed ingestion is implemented as an authenticated, on-demand operation. It stores feed entries with source provenance and run history. It is not scheduled, does not crawl arbitrary websites, and does not produce evidence-checked briefs.
 - Draft creation and approval persist; content generation and publishing are not implemented.
 - Agent conversations, messages and runs persist. The Agent UI restores conversation history across reloads.
 - A deterministic local demo gateway is the default. Optional Vercel AI Gateway and Cloudflare AI Gateway adapters, live model catalog APIs and workspace model selection are implemented in code; they are unavailable until their server credentials are configured.
