@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, or } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { researchItems, researchSources } from "@/lib/db/schema";
+import { getDb } from "../db";
+import { researchItems, researchSources } from "../db/schema";
 
 export type AgentToolRole = "owner" | "admin" | "editor" | "viewer";
 
