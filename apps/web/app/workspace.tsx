@@ -770,7 +770,7 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
       setItems(researchPayload.items);
       setBriefs(briefPayload.briefs);
     }).catch(() => {
-      if (active) setError("Research data is unavailable. Confirm migrations 0006 through 0009 have been applied, then retry.");
+      if (active) setError("Research data is unavailable. Confirm migrations 0006 through 0011 have been applied, then retry.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
