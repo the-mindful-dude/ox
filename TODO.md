@@ -63,6 +63,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Persist RSS ingestion run history and outcomes.
 - [x] Durable research ingestion through Vercel Workflow SDK with persisted workflow run IDs, queued/running/succeeded/failed/cancelled states, authenticated run history/status reads, page-reload recovery, cancellation and idempotent persistence.
 - [x] Retry transient transport timeouts through Workflow retryable steps; permanent validation/content errors fail without retry.
+- [ ] Verify a live Workflow run, retries, cancellation and scheduled refresh on a deployed environment after migrations 0011–0012 and deployment access are available.
 - [x] Daily scheduled refresh endpoint for enabled RSS/website sources, with bearer-secret authentication, bounded batches and per-source advisory locking; Vercel Cron configuration is committed.
 - [x] Provider-neutral source adapter contract and registry; unsupported providers are excluded from ingestion until their adapters are implemented and verified.
 - [ ] Apply migration 0012 and configure CRON_SECRET in the deployed environment; verify the scheduled invocation.
