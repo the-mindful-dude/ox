@@ -31,6 +31,16 @@ import "./workspace.css";
 type Section = "overview" | "activity" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
+type WorkspaceOverviewMetrics = {
+  connectedAccounts: number; researchSignals: number; draftsToReview: number;
+  publishedThisMonth: number; activeAgentRuns: number;
+};
+type WorkspaceOverview = {
+  metrics: WorkspaceOverviewMetrics;
+  activityByDay: Array<{ label: string; date: string; count: number }>;
+  timezone: string;
+  generatedAt: string;
+};
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
@@ -89,6 +99,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
 
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
   const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
@@ -290,11 +301,13 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     let active = true;
     async function loadWorkspaceData() {
       try {
-        const [draftResponse, sourceResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources")]);
+        const [draftResponse, sourceResponse, overviewResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources"), fetch("/api/workspace/overview", { cache: "no-store" })]);
         if (!draftResponse.ok || !sourceResponse.ok) return;
         const draftPayload = await draftResponse.json() as { drafts: Array<{ id: number; revision: number; platform: string; body: string; status: string; updatedAt: string }> };
         const sourcePayload = await sourceResponse.json() as { sources: Array<{ id: number; label: string }> };
+        const overviewPayload = overviewResponse.ok ? await overviewResponse.json() as WorkspaceOverview : null;
         if (!active) return;
+        if (overviewPayload) setOverview(overviewPayload);
         setDrafts(draftPayload.drafts.map((draft) => ({
           id: draft.id,
           revision: draft.revision,
@@ -554,7 +567,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           <ScrollArea className="page-scroll">
             <main className="page-content">
               {section === "activity" && <ActivityPage />}
-              {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
+              {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} overview={overview} onApprove={approve} onNavigate={setSection} />}
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
@@ -759,29 +772,37 @@ function MetricCard({ label, value, change, note, icon: Icon, tone = "default" }
   );
 }
 
-function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { drafts: Draft[]; pending: number; sources: string[]; onApprove: (id: number) => void; onNavigate: (section: Section) => void }) {
+function OverviewPage({ drafts, pending, sources, overview, onApprove, onNavigate }: {
+  drafts: Draft[]; pending: number; sources: string[]; overview: WorkspaceOverview | null;
+  onApprove: (id: number) => void; onNavigate: (section: Section) => void;
+}) {
+  const metrics = overview?.metrics;
+  const activity = overview?.activityByDay ?? [];
+  const peak = Math.max(1, ...activity.map((item) => item.count));
   return (
     <div className="page-stack">
       <PageIntro eyebrow="WORKSPACE / OVERVIEW" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your content operation, research signals and next decisions—together." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
       <div className="metric-grid">
-        <MetricCard label="Connected accounts" value="0" note="Connect your social channels" icon={Users} />
-        <MetricCard label="Research signals" value="—" note="Waiting for live sources" icon={Radio} tone="accent" />
-        <MetricCard label="Drafts to review" value={String(pending).padStart(2, "0")} note="Across your content pipeline" icon={FileText} tone="positive" />
-        <MetricCard label="Published this month" value="0" note="Publishing is not enabled" icon={CalendarClock} />
+        <MetricCard label="Connected accounts" value={metrics ? String(metrics.connectedAccounts) : "—"} note="Accounts ready for use" icon={Users} />
+        <MetricCard label="Research signals" value={metrics ? metrics.researchSignals.toLocaleString() : "—"} note="Items captured in the last 7 days" icon={Radio} tone="accent" />
+        <MetricCard label="Drafts to review" value={String(metrics?.draftsToReview ?? pending).padStart(2, "0")} note="Current review queue" icon={FileText} tone="positive" />
+        <MetricCard label="Published this month" value={metrics ? String(metrics.publishedThisMonth) : "—"} note="Confirmed provider posts" icon={CalendarClock} />
       </div>
 
       <div className="overview-main-grid">
         <Card className="signal-card">
           <CardHeader className="section-card-header">
-            <div><div className="section-kicker"><span className="live-indicator" /> WORKSPACE PULSE</div><CardTitle>Build momentum, not noise.</CardTitle><CardDescription>Your operation at a glance.</CardDescription></div>
-            <Badge variant="outline">Preview metrics</Badge>
+            <div><div className="section-kicker"><span className="live-indicator" /> WORKSPACE PULSE</div><CardTitle>Build momentum, not noise.</CardTitle><CardDescription>Recorded workspace activity across the last seven days.</CardDescription></div>
+            <Badge variant="outline">{overview?.timezone ?? "Workspace timezone"}</Badge>
           </CardHeader>
           <CardContent>
             <div className="pulse-visual">
-              <div className="pulse-chart-labels"><span>Activity</span><span>Last 7 days</span></div>
-              <div className="pulse-bars" aria-label="Illustrative activity chart">{[24, 38, 31, 54, 42, 68, 48, 78, 58, 88, 63, 74, 45, 61, 82, 56, 92, 69, 100, 76, 60, 84, 67, 94].map((height, index) => <span key={index} style={{ height: height + "%" }} />)}</div>
-              <div className="pulse-chart-axis"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div>
-              <div className="pulse-footnote"><span><span className="legend-dot" /> Illustrative activity pattern</span><span>Live analytics not connected</span></div>
+              <div className="pulse-chart-labels"><span>Activity events</span><span>Last 7 days</span></div>
+              {activity.length > 0 ? <>
+                <div className="pulse-bars" aria-label="Workspace activity over the last seven days">{activity.map((item) => <span key={item.date} title={item.label + ": " + item.count + " events"} style={{ height: Math.max(4, (item.count / peak) * 100) + "%" }} />)}</div>
+                <div className="pulse-chart-axis">{activity.map((item) => <span key={item.date}>{item.label.toUpperCase()}</span>)}</div>
+              </> : <div className="activity-empty"><strong>No activity has been recorded yet.</strong><p>Content changes, approvals, agent runs and delivery outcomes will appear here.</p></div>}
+              <div className="pulse-footnote"><span><span className="legend-dot" /> Persisted audit events</span><span>{overview ? "Updated " + new Date(overview.generatedAt).toLocaleTimeString() : "Loading live metrics"}</span></div>
             </div>
           </CardContent>
         </Card>
@@ -811,11 +832,11 @@ function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { dra
         </Card>
         <Card>
           <CardHeader className="section-card-header">
-            <div><div className="section-kicker">AGENT ACTIVITY</div><CardTitle>Nothing running yet</CardTitle><CardDescription>Your agent's work will show up here.</CardDescription></div>
+            <div><div className="section-kicker">AGENT ACTIVITY</div><CardTitle>{metrics?.activeAgentRuns ? metrics.activeAgentRuns + " active runs" : "No active runs"}</CardTitle><CardDescription>{metrics?.activeAgentRuns ? "Agent workflows currently queued or running." : "Completed runs are recorded in the activity timeline."}</CardDescription></div>
             <span className="activity-icon"><Activity size={17} /></span>
           </CardHeader>
           <CardContent>
-            <div className="activity-empty"><div className="activity-empty-art"><span /><span /><span /><Sparkles size={20} /></div><strong>Your next useful signal starts here.</strong><p>Ask OX to explore a topic, compare perspectives or prepare a research brief.</p><Button variant="outline" onClick={() => onNavigate("agent")}>Open OX agent <ArrowRight size={14} /></Button></div>
+            <div className="activity-empty"><div className="activity-empty-art"><span /><span /><span /><Sparkles size={20} /></div><strong>{metrics?.activeAgentRuns ? "OX is working through your queue." : "Your next useful signal starts here."}</strong><p>{metrics?.activeAgentRuns ? "Open the agent to follow the active conversation and run status." : "Ask OX to explore a topic, compare perspectives or prepare a research brief."}</p><Button variant="outline" onClick={() => onNavigate("agent")}>Open OX agent <ArrowRight size={14} /></Button></div>
           </CardContent>
         </Card>
       </div>
