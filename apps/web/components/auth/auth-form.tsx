@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-export function AuthForm({ githubConfigured }: { githubConfigured: boolean }) {
+export function AuthForm({ githubConfigured, initialError }: { githubConfigured: boolean; initialError?: string }) {
   const router = useRouter();
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError ?? "");
   const [pending, setPending] = useState(false);
 
   async function continueWithGitHub() {
