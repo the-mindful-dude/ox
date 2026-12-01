@@ -1841,7 +1841,7 @@ function BrandProfileEditor() {
 function DeliveryPage({ role }: { role: string }) {
   const canReconcile = role === "owner" || role === "admin";
   type DeliveryJob = {
-    id: number; status: string; scheduledAt: string | null; availableAt: string | null;
+    id: number; traceId: string; status: string; scheduledAt: string | null; availableAt: string | null;
     attemptCount: number; maxAttempts: number; errorCode: string | null;
     providerResult: Record<string, unknown> | null; createdAt: string;
     draftId: number; revision: number; draftStatus: string; body: string;
@@ -1857,6 +1857,8 @@ function DeliveryPage({ role }: { role: string }) {
   const [comment, setComment] = useState("");
   const [providerPostId, setProviderPostId] = useState("");
   const [canonicalUrl, setCanonicalUrl] = useState("");
+  const [publishingTrace, setPublishingTrace] = useState<{ jobId: number; traceId: string; spans: Array<{ spanId: string; name: string; kind: string; status: string; durationMs: number | null; attributes: Record<string, unknown> }> } | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
 
   async function refresh() {
     setLoading(true);
@@ -1872,6 +1874,18 @@ function DeliveryPage({ role }: { role: string }) {
     } finally { setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
+
+  async function inspectPublishingTrace(jobId: number) {
+    setTraceLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/publishing/jobs/${jobId}/trace`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to load publishing trace.");
+      setPublishingTrace({ jobId, traceId: payload.job.traceId, spans: payload.spans ?? [] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load publishing trace.");
+    } finally { setTraceLoading(false); }
+  }
 
   function openReconciliation(job: DeliveryJob, nextDecision: "published" | "not_published") {
     setSelected(job);
@@ -1919,12 +1933,21 @@ function DeliveryPage({ role }: { role: string }) {
             <p>{job.body}</p>
             <small>Draft #{job.draftId} · Revision {job.revision} · Attempt {job.attemptCount}/{job.maxAttempts}{job.errorCode ? ` · ${job.errorCode}` : ""}</small>
             {resultUrl && <a href={resultUrl} target="_blank" rel="noreferrer">Open published post <ArrowUpRight size={12} /></a>}
+            <Button variant="ghost" size="sm" disabled={traceLoading} onClick={() => void inspectPublishingTrace(job.id)}>Inspect trace</Button>
             {job.status === "uncertain" && canReconcile && <div className="delivery-reconcile-actions"><Button size="sm" onClick={() => openReconciliation(job, "published")}>Confirm published</Button><Button size="sm" variant="outline" onClick={() => openReconciliation(job, "not_published")}>Confirm not published & retry</Button></div>}
           </div>
           <div className="delivery-row-date">{job.scheduledAt ? new Date(job.scheduledAt).toLocaleString() : new Date(job.createdAt).toLocaleString()}</div>
         </div>;
       })}</div>}
     </CardContent></Card>
+    {publishingTrace && <Card className="agent-trace-detail">
+      <CardHeader><CardTitle>Publishing trace · Job #{publishingTrace.jobId}</CardTitle><CardDescription>{publishingTrace.traceId}</CardDescription></CardHeader>
+      <CardContent>{publishingTrace.spans.length ? publishingTrace.spans.map((span) => <div className="agent-trace-span" key={span.spanId}>
+        <div><strong>{span.name}</strong><span>{span.kind} · {span.status}</span></div>
+        <span>{span.durationMs === null ? "In progress" : span.durationMs.toLocaleString() + " ms"}</span>
+        {Object.keys(span.attributes).length > 0 && <small>{Object.entries(span.attributes).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</small>}
+      </div>) : <p className="connection-muted">No trace spans recorded for this job yet.</p>}</CardContent>
+    </Card>}
     <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }}>
       <DialogContent>
         <DialogHeader>
