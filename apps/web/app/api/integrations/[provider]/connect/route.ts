@@ -48,7 +48,9 @@ export async function POST(request: Request, context: { params: Promise<{ provid
   authorization.searchParams.set("redirect_uri", redirectUri);
   authorization.searchParams.set("scope", config.scopes.join(" "));
   authorization.searchParams.set("state", state);
-  authorization.searchParams.set("code_challenge", createPkceChallenge(verifier));
-  authorization.searchParams.set("code_challenge_method", "S256");
+  if (config.supportsPkce) {
+    authorization.searchParams.set("code_challenge", createPkceChallenge(verifier));
+    authorization.searchParams.set("code_challenge_method", "S256");
+  }
   return NextResponse.json({ authorizationUrl: authorization.toString(), expiresAt: expiresAt.toISOString() });
 }

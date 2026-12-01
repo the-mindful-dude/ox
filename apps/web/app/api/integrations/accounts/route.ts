@@ -19,6 +19,14 @@ export async function GET() {
     lastSyncedAt: socialAccounts.lastSyncedAt,
   }).from(socialAccounts).where(eq(socialAccounts.workspaceId, workspace.id))
     .orderBy(asc(socialAccounts.platform), asc(socialAccounts.handle));
-  const providers = (["x", "linkedin"] as SocialProvider[]).map((id) => ({ id, configured: Boolean(getOAuthProvider(id)) }));
+  const encryptionReady = (() => {
+    try { const key = process.env.OAUTH_ENCRYPTION_KEY; return Boolean(key && Buffer.from(key, "base64").length === 32); }
+    catch { return false; }
+  })();
+  const providers = (["x", "linkedin"] as SocialProvider[]).map((id) => ({
+    id,
+    configured: Boolean(getOAuthProvider(id)) && encryptionReady
+      && (id !== "linkedin" || /^20\\d{4}$/.test(process.env.LINKEDIN_API_VERSION ?? "")),
+  }));
   return NextResponse.json({ accounts, providers, workspaceTimezone: workspace.timezone });
 }

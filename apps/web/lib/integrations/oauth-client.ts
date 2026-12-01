@@ -35,10 +35,11 @@ async function tokenRequest(config: OAuthProviderConfig, body: URLSearchParams):
 export async function exchangeAuthorizationCode(input: {
   config: OAuthProviderConfig; code: string; redirectUri: string; codeVerifier: string;
 }): Promise<OAuthTokenSet> {
-  return tokenRequest(input.config, new URLSearchParams({
-    grant_type: "authorization_code", code: input.code,
-    redirect_uri: input.redirectUri, code_verifier: input.codeVerifier,
-  }));
+  const body = new URLSearchParams({
+    grant_type: "authorization_code", code: input.code, redirect_uri: input.redirectUri,
+  });
+  if (input.config.supportsPkce) body.set("code_verifier", input.codeVerifier);
+  return tokenRequest(input.config, body);
 }
 export async function refreshProviderToken(input: { config: OAuthProviderConfig; refreshToken: string }): Promise<OAuthTokenSet> {
   return tokenRequest(input.config, new URLSearchParams({ grant_type: "refresh_token", refresh_token: input.refreshToken }));

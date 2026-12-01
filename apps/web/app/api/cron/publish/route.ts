@@ -10,7 +10,7 @@ import { isSocialProvider } from "@/lib/integrations/provider-registry";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const BATCH_SIZE = 5;
+const BATCH_SIZE = 3;
 const LEASE_MS = 90_000;
 
 function authorized(request: Request) {
@@ -145,6 +145,11 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
       providerMetadata: job.providerMetadata as Record<string, unknown>, body: job.body,
     });
   } catch (error) {
+    if (error instanceof Error && ["social_credential_expired", "social_credential_missing", "provider_authorization_failed"].includes(error.message)) {
+      await getDb().update(socialAccounts).set({
+        status: "expired", capabilities: { read: false, publish: false }, updatedAt: new Date(),
+      }).where(and(eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId)));
+    }
     const failure = error instanceof SocialPublishError
       ? error
       : new SocialPublishError(

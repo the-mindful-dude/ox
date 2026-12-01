@@ -1,7 +1,7 @@
 export type SocialProvider = "x" | "linkedin";
 export type OAuthProviderConfig = {
   id: SocialProvider; label: string; clientId: string; clientSecret: string;
-  authorizationUrl: string; tokenUrl: string; profileUrl: string; scopes: string[];
+  authorizationUrl: string; tokenUrl: string; profileUrl: string; scopes: string[]; supportsPkce: boolean;
 };
 const definitions: Record<SocialProvider, Omit<OAuthProviderConfig, "clientId" | "clientSecret"> & {
   clientIdEnv: string; clientSecretEnv: string;
@@ -11,14 +11,14 @@ const definitions: Record<SocialProvider, Omit<OAuthProviderConfig, "clientId" |
     authorizationUrl: "https://twitter.com/i/oauth2/authorize",
     tokenUrl: "https://api.x.com/2/oauth2/token",
     profileUrl: "https://api.x.com/2/users/me?user.fields=name,username,profile_image_url",
-    scopes: ["tweet.read", "tweet.write", "users.read", "offline.access"],
+    scopes: ["tweet.read", "tweet.write", "users.read", "offline.access"], supportsPkce: true,
   },
   linkedin: {
     id: "linkedin", label: "LinkedIn", clientIdEnv: "LINKEDIN_CLIENT_ID", clientSecretEnv: "LINKEDIN_CLIENT_SECRET",
     authorizationUrl: "https://www.linkedin.com/oauth/v2/authorization",
     tokenUrl: "https://www.linkedin.com/oauth/v2/accessToken",
     profileUrl: "https://api.linkedin.com/v2/userinfo",
-    scopes: ["openid", "profile", "w_member_social"],
+    scopes: ["openid", "profile", "w_member_social"], supportsPkce: false,
   },
 };
 export function isSocialProvider(value: string): value is SocialProvider {

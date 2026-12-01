@@ -5,13 +5,13 @@ import { getDb } from "@/lib/db";
 import { getCurrentSession } from "@/lib/session";
 import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "@/lib/integrations/credential-vault";
 import { exchangeAuthorizationCode, fetchSocialProfile, hasPublishScope, normalizeScopes } from "@/lib/integrations/oauth-client";
-import { getOAuthCallbackUrl, getOAuthProvider, isSocialProvider } from "@/lib/integrations/provider-registry";
+import { getApplicationBaseUrl, getOAuthCallbackUrl, getOAuthProvider, isSocialProvider } from "@/lib/integrations/provider-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function redirect(request: Request, status: string) {
-  const url = new URL("/", request.url);
+  const url = new URL("/", getApplicationBaseUrl());
   url.searchParams.set("integration", status);
   return NextResponse.redirect(url);
 }
@@ -70,7 +70,7 @@ export async function GET(request: Request, context: { params: Promise<{ provide
     const encrypted = encryptCredential({
       accessToken: tokens.access_token, refreshToken: tokens.refresh_token ?? null,
       tokenType: tokens.token_type ?? "Bearer", scopes,
-    }, `social-credential:${row.workspace_id}:${provider}:${profile.id}`);
+    }, `social-credential:${row.workspace_id}:${provider}:${accountId}`);
     const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
     await getDb().execute(sql`
       INSERT INTO integration_credentials (
