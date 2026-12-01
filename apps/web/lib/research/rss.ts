@@ -13,13 +13,14 @@ function isPrivateAddress(address: string) {
       (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && (b === 0 || b === 168)) ||
-      (a === 198 && (b === 18 || b === 19));
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0);
   }
   const value = address.toLowerCase();
   return value === "::" || value === "::1" || value.startsWith("fc") ||
     value.startsWith("fd") || value.startsWith("fe8") || value.startsWith("fe9") ||
     value.startsWith("fea") || value.startsWith("feb") || value.startsWith("::ffff:") ||
-    value.startsWith("2001:db8:");
+    value.startsWith("2001:db8:") || value.startsWith("ff");
 }
 
 async function validatePublicHttpsUrl(input: string) {
@@ -107,7 +108,7 @@ export async function ingestRssFeed(feedUrl: string): Promise<ParsedFeedItem[]> 
     const dateText = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated");
     const parsedDate = dateText ? new Date(dateText) : null;
     let safeLink = "";
-    try { const parsed = new URL(link); if (parsed.protocol === "https:") safeLink = parsed.toString(); } catch { /* omit invalid item */ }
+    try { const parsed = new URL(link, feedUrl); if (parsed.protocol === "https:") safeLink = parsed.toString(); } catch { /* omit invalid item */ }
     return {
       externalId: (id || safeLink || title).slice(0, 1500),
       title: title || "Untitled feed item",
