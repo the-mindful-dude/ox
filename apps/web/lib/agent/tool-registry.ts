@@ -11,7 +11,7 @@ import {
   workspaceAgentRunEvents,
 } from "../db/schema";
 
-export type AgentToolRole = "owner" | "admin" | "editor" | "viewer";
+export type AgentToolRole = "owner" | "admin" | "editor" | "reviewer" | "member" | "viewer";
 
 export type AgentToolContext = {
   runId: number;
@@ -93,7 +93,7 @@ export const AGENT_TOOL_DEFINITIONS = [
   },
 ] as const;
 
-const READ_ROLES = new Set<AgentToolRole>(["owner", "admin", "editor", "viewer"]);
+const READ_ROLES = new Set<AgentToolRole>(["owner", "admin", "editor", "reviewer", "member", "viewer"]);
 const WRITE_ROLES = new Set<AgentToolRole>(["owner", "admin", "editor"]);
 const MAX_TOOL_CALLS_PER_TURN = 5;
 const MAX_RESULT_CHARS = 8_000;
