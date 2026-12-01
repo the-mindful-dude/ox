@@ -92,6 +92,6 @@ Migration `0022_agent_model_attempt_telemetry.sql` adds a workspace-scoped attem
 - The Settings usage panel reports 30-day request counts, successful/failed outcomes, average latency and the latest 12 attempts.
 - Only gateway/provider/model identifiers, round number, timestamps, duration and bounded machine-readable error codes are retained. Prompt text, tool arguments, provider response bodies, credentials and arbitrary error messages are excluded.
 - Telemetry persistence is best-effort and cannot block a model request or replace its original error.
-- A worker terminated before finalization can leave an attempt in `running`; these records are not silently counted as successes. Operational reconciliation for abandoned attempts remains a follow-up.
+- The authenticated daily cleanup job marks attempts still `running` after 15 minutes as `abandoned` with a bounded `worker_interrupted` code. Abandoned attempts are reported separately from provider failures and are eligible for the same 90-day retention window.
 
 - Completed model-attempt telemetry is retained for 90 days and pruned in bounded batches by the existing authenticated daily cleanup job. Running attempts are never deleted by this policy; notification and activity audit retention remain separate.
