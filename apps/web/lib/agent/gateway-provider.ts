@@ -21,6 +21,7 @@ import {
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
+import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
 import {
   hashCheckpointInput,
   readAgentCheckpoint,
@@ -94,13 +95,52 @@ async function generateCheckpointed(input: {
     };
   }
 
-  const generated = await generateChatCompletion({
-    selection: input.selection,
-    messages: input.messages,
-    ...(input.includeTools ? {
-      tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
-    } : {}),
-  });
+  const startedAtMs = Date.now();
+  let attemptId: number | null = null;
+  try {
+    attemptId = await startAgentModelAttempt({
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      modelRound: input.round,
+      gatewayId: input.selection.gatewayId,
+      providerId: input.selection.providerId,
+      modelId: input.selection.modelId,
+    });
+  } catch {
+    // Telemetry is best-effort and must never prevent an otherwise valid model request.
+  }
+
+  let generated: GeneratedCompletion;
+  try {
+    generated = await generateChatCompletion({
+      selection: input.selection,
+      messages: input.messages,
+      ...(input.includeTools ? {
+        tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
+      } : {}),
+    });
+    if (attemptId !== null) {
+      try {
+        await finishAgentModelAttempt({ attemptId, startedAtMs, outcome: "succeeded" });
+      } catch {
+        // A telemetry write failure must not discard a successful provider response.
+      }
+    }
+  } catch (error) {
+    if (attemptId !== null) {
+      try {
+        await finishAgentModelAttempt({
+          attemptId,
+          startedAtMs,
+          outcome: "failed",
+          errorCode: error instanceof ModelGatewayError ? error.code : "provider_request_failed",
+        });
+      } catch {
+        // Preserve the original provider error; telemetry is non-critical.
+      }
+    }
+    throw error;
+  }
   const stored = await writeAgentCheckpoint({
     workspaceId: input.workspaceId,
     runId: input.runId,
