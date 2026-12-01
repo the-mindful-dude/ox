@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import "./workspace.css";
 
-type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "analytics" | "settings";
+type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 
@@ -45,6 +45,7 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
     { id: "connections", label: "Social accounts", icon: Users },
+    { id: "delivery", label: "Delivery", icon: Send },
   ] },
   { group: "INSIGHTS", items: [
     { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -558,6 +559,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
               {section === "connections" && <ConnectionsPage />}
+              {section === "delivery" && <DeliveryPage />}
               {section === "analytics" && <AnalyticsPage />}
               {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
             </main>
@@ -1604,6 +1606,106 @@ function BrandProfileEditor() {
       </Dialog>
     </Card>
   );
+}
+
+function DeliveryPage() {
+  type DeliveryJob = {
+    id: number; status: string; scheduledAt: string | null; availableAt: string | null;
+    attemptCount: number; maxAttempts: number; errorCode: string | null;
+    providerResult: Record<string, unknown> | null; createdAt: string;
+    draftId: number; revision: number; draftStatus: string; body: string;
+    platform: string; accountHandle: string; accountStatus: string;
+  };
+  const [jobs, setJobs] = useState<DeliveryJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<DeliveryJob | null>(null);
+  const [decision, setDecision] = useState<"published" | "not_published">("published");
+  const [comment, setComment] = useState("");
+  const [providerPostId, setProviderPostId] = useState("");
+  const [canonicalUrl, setCanonicalUrl] = useState("");
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/publishing/jobs", { cache: "no-store" });
+      const payload = await response.json() as { jobs?: DeliveryJob[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load publishing jobs.");
+      setJobs(payload.jobs ?? []);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load publishing jobs.");
+    } finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+
+  function openReconciliation(job: DeliveryJob, nextDecision: "published" | "not_published") {
+    setSelected(job);
+    setDecision(nextDecision);
+    setComment("");
+    setProviderPostId("");
+    setCanonicalUrl("");
+  }
+  async function submitReconciliation() {
+    if (!selected || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/publishing/jobs/${selected.id}/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, comment, providerPostId, canonicalUrl }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to reconcile publishing job.");
+      setSelected(null);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reconcile publishing job.");
+    } finally { setSaving(false); }
+  }
+
+  const uncertain = jobs.filter((job) => job.status === "uncertain").length;
+  return <div className="page-stack">
+    <PageIntro eyebrow="PUBLISHING / DELIVERY" title={<>Know what <span className="title-accent">actually shipped.</span></>} description="Inspect queued jobs, confirmed posts, failures and provider outcomes that need a human decision." action={<Button variant="outline" onClick={() => void refresh()}><Activity size={15} /> Refresh</Button>} />
+    <div className="delivery-summary">
+      <Card><CardContent><span>Queued</span><strong>{jobs.filter((job) => job.status === "queued").length}</strong></CardContent></Card>
+      <Card><CardContent><span>Published</span><strong>{jobs.filter((job) => job.status === "succeeded").length}</strong></CardContent></Card>
+      <Card><CardContent><span>Needs reconciliation</span><strong>{uncertain}</strong></CardContent></Card>
+      <Card><CardContent><span>Failed</span><strong>{jobs.filter((job) => job.status === "failed").length}</strong></CardContent></Card>
+    </div>
+    {error && <Card><CardContent><p className="connection-error">{error}</p></CardContent></Card>}
+    <Card><CardHeader className="section-card-header"><div><CardTitle>Publishing job history</CardTitle><CardDescription>Most recent 100 jobs in this workspace.</CardDescription></div><Badge variant="outline">{jobs.length} jobs</Badge></CardHeader><CardContent>
+      {loading ? <p className="connection-muted">Loading delivery history…</p> : jobs.length === 0 ? <div className="calendar-placeholder-copy"><div className="research-start-title">No publishing jobs yet.</div><p>Approve a content revision, connect an account with publishing permission and schedule it to create a delivery job.</p></div> : <div className="delivery-list">{jobs.map((job) => {
+        const resultUrl = typeof job.providerResult?.canonicalUrl === "string" ? job.providerResult.canonicalUrl : null;
+        return <div className="delivery-row" key={job.id}>
+          <div className="delivery-row-main">
+            <div className="delivery-row-top"><strong>{job.platform.toUpperCase()} · @{job.accountHandle.replace(/^@/, "")}</strong><Badge variant={job.status === "succeeded" ? "success" : job.status === "uncertain" ? "warning" : "outline"}>{job.status.replaceAll("_", " ")}</Badge></div>
+            <p>{job.body}</p>
+            <small>Draft #{job.draftId} · Revision {job.revision} · Attempt {job.attemptCount}/{job.maxAttempts}{job.errorCode ? ` · ${job.errorCode}` : ""}</small>
+            {resultUrl && <a href={resultUrl} target="_blank" rel="noreferrer">Open published post <ArrowUpRight size={12} /></a>}
+            {job.status === "uncertain" && <div className="delivery-reconcile-actions"><Button size="sm" onClick={() => openReconciliation(job, "published")}>Confirm published</Button><Button size="sm" variant="outline" onClick={() => openReconciliation(job, "not_published")}>Confirm not published & retry</Button></div>}
+          </div>
+          <div className="delivery-row-date">{job.scheduledAt ? new Date(job.scheduledAt).toLocaleString() : new Date(job.createdAt).toLocaleString()}</div>
+        </div>;
+      })}</div>}
+    </CardContent></Card>
+    <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{decision === "published" ? "Confirm the provider post" : "Confirm no post was created"}</DialogTitle>
+          <DialogDescription>Job #{selected?.id}. This is an audited operator decision; check the provider account before continuing.</DialogDescription>
+        </DialogHeader>
+        {decision === "published" && <div className="delivery-dialog-fields">
+          <div><Label htmlFor="delivery-provider-post-id">Provider post ID</Label><Input id="delivery-provider-post-id" value={providerPostId} onChange={(event) => setProviderPostId(event.target.value)} placeholder="Provider post identifier" /></div>
+          <div><Label htmlFor="delivery-canonical-url">Canonical post URL</Label><Input id="delivery-canonical-url" value={canonicalUrl} onChange={(event) => setCanonicalUrl(event.target.value)} placeholder="https://…" /></div>
+        </div>}
+        <div className="delivery-dialog-fields"><div><Label htmlFor="delivery-reconciliation-note">Reconciliation note</Label><Textarea id="delivery-reconciliation-note" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="What did you verify in the provider account?" rows={3} /></div></div>
+        <div className="delivery-dialog-actions"><Button variant="outline" disabled={saving} onClick={() => setSelected(null)}>Cancel</Button><Button disabled={saving || comment.trim().length < 10 || (decision === "published" && (!providerPostId.trim() || !canonicalUrl.trim()))} onClick={() => void submitReconciliation()}>{saving ? "Saving…" : "Record decision"}</Button></div>
+      </DialogContent>
+    </Dialog>
+  </div>;
 }
 
 function ConnectionsPage() {
