@@ -40,11 +40,15 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
       FROM social_accounts
       WHERE id = ${accountId} AND workspace_id = ${workspace.id}
         AND status = 'connected'
-        AND COALESCE((capabilities->>'publish')::boolean, false) = true
+        AND capabilities->'publish' = 'true'::jsonb
       LIMIT 1
     ),
     eligible_draft AS (
-      SELECT d.id, d.workspace_id, d.revision, d.platform
+      SELECT d.id, d.workspace_id, d.revision, d.platform,
+        (SELECT ca.id FROM content_approvals ca
+          WHERE ca.workspace_id = d.workspace_id AND ca.draft_id = d.id
+            AND ca.revision = d.revision AND ca.decision = 'approved'
+          ORDER BY ca.created_at DESC, ca.id DESC LIMIT 1) AS approval_id
       FROM content_drafts d
       INNER JOIN eligible_account a ON a.id = ${accountId} AND a.platform = d.platform
       WHERE d.id = ${draftId} AND d.workspace_id = ${workspace.id}
@@ -64,13 +68,25 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
       WHERE d.id = e.id AND d.workspace_id = e.workspace_id
       RETURNING d.id, d.revision, d.scheduled_at, d.platform
     ),
+    inserted_job AS (
+      INSERT INTO publishing_jobs (
+        workspace_id, draft_id, approval_id, target_account_id, idempotency_key, status, scheduled_at
+      )
+      SELECT ${workspace.id}, updated.id, eligible_draft.approval_id, ${accountId},
+        concat('schedule:', updated.id, ':', updated.revision, ':', ${accountId}, ':', extract(epoch from updated.scheduled_at)),
+        'queued', updated.scheduled_at
+      FROM updated
+      INNER JOIN eligible_draft ON eligible_draft.id = updated.id
+      RETURNING id, draft_id
+    ),
     inserted_event AS (
       INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
       SELECT ${workspace.id}, ${session.user.id}, 'content.scheduled', 'content_draft', id::text,
         'Approved content scheduled', jsonb_build_object('revision', revision, 'scheduledAt', scheduled_at, 'timezone', ${parsed.timezone}, 'accountId', ${accountId})
       FROM updated RETURNING id
     )
-    SELECT id, revision, scheduled_at, platform FROM updated
+    SELECT updated.id, updated.revision, updated.scheduled_at, updated.platform, inserted_job.id AS publishing_job_id
+    FROM updated INNER JOIN inserted_job ON inserted_job.draft_id = updated.id
   `);
 
   if (!result.rows[0]) {
@@ -80,7 +96,8 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
     scheduled: true,
     draft: result.rows[0],
     timezone: parsed.timezone,
-    delivery: "queued_for_provider_adapter",
+    publishingJobId: result.rows[0].publishing_job_id,
+    delivery: "queued_waiting_for_provider_worker",
   }, { status: 202 });
 }
 
@@ -103,6 +120,13 @@ export async function DELETE(request: Request, context: { params: Promise<{ draf
       WHERE id = ${draftId} AND workspace_id = ${workspace.id}
         AND status = 'scheduled' AND approved_revision = revision
       RETURNING id, revision
+    ),
+    cancelled_jobs AS (
+      UPDATE publishing_jobs
+      SET status = 'cancelled', finished_at = now(), error_code = 'unscheduled'
+      WHERE draft_id IN (SELECT id FROM updated) AND workspace_id = ${workspace.id}
+        AND status = 'queued'
+      RETURNING id
     ),
     inserted_event AS (
       INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
