@@ -76,10 +76,12 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Provider-neutral model gateway abstraction for Vercel AI Gateway and Cloudflare AI Gateway.
 - [x] Workspace-level provider/model preferences, authenticated catalog APIs and run-level immutable model snapshots.
 - [x] Settings UI for gateway, provider and model selection; Cloudflare third-party IDs can be entered explicitly.
-- [ ] Server-side tool registry, schemas, allowlists and permission checks.
-- [ ] Prompt-injection handling for untrusted source material.
-- [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
-- [ ] Usage budgets, audit events and observability.
+- [x] Server-side tool registry, function schemas, explicit allowlist, argument validation and independent workspace-role checks; initial tool is read-only saved-evidence search.
+- [x] Prompt-injection boundary for retrieved research material: tool-role untrusted-data envelope, explicit system instructions and no source text promoted to system messages.
+- [x] Durable Workflow SDK orchestration with persisted workflow IDs, checkpointed run execution, status/event APIs, cancellation requests and page-reload recovery.
+- [x] Tool execution audit events with tool name, outcome and evidence IDs; per-turn tool-call, round and result-size limits.
+- [ ] Add per-tool durable checkpoints, safe retry/backoff policy, lease recovery and outbox reconciliation; do not automatically retry model calls until duplicate billing/side-effect behavior is addressed.
+- [ ] Add model token/cost budgets, rate limits and distributed tracing.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
@@ -144,8 +146,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a deterministic local demo provider that claims queued runs and persists assistant messages/results.
 - [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
 - [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
-- [ ] Replace inline demo/gateway execution with a separately scheduled worker, atomic outbox claiming, durable leases, retry/backoff, cancellation and lease recovery.
+- [x] Replace inline demo/gateway execution with Workflow SDK orchestration and a persisted workflow run ID; keep the transactional outbox record for recovery/audit.
+- [ ] Add a separately scheduled outbox dispatcher, atomic outbox claiming, lease expiry recovery, retry/backoff and per-tool checkpoints.
 - [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
 - [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
 - [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
-- [ ] Add streaming run events, server-side tool registry and authorization policies.
+- [x] Add bounded run/tool event records, server-side tool registry and independent authorization policies.
+- [ ] Add streaming run events and expand the read-only tool catalog only after each tool has a reviewed permission and side-effect policy.
