@@ -1003,6 +1003,21 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
     </div>
     {notice && <div className="auth-success" role="status">{notice}</div>}
     {error && <div className="auth-error" role="alert">{error}</div>}
+    {activeRun && <Card>
+      <CardContent className="research-run-status">
+        <div>
+          <div className="section-kicker">RESEARCH RUN #{activeRun.runId}</div>
+          <strong>{activeRun.sourceLabel}</strong>
+          <p>{activeRun.status === "queued" ? "Waiting for a workflow worker…" :
+            activeRun.status === "running" ? "Fetching and saving source evidence…" :
+            activeRun.status === "succeeded" ? activeRun.itemsFound + " evidence record(s) saved." :
+            activeRun.status === "cancelled" ? "The run was cancelled." :
+            "The run failed: " + (activeRun.errorCode ?? "unknown error").replaceAll("_", " ")}</p>
+        </div>
+        {(activeRun.status === "queued" || activeRun.status === "running") &&
+          <Button size="sm" variant="outline" onClick={() => void cancelResearchRun()}>Cancel run</Button>}
+      </CardContent>
+    </Card>}
     <Card>
       <CardHeader><div className="section-kicker">SOURCE INGESTION</div><CardTitle>Workspace sources</CardTitle><CardDescription>Fetch RSS feeds or extract an individual public article on demand. Website entries are deduplicated by canonical URL within each source.</CardDescription></CardHeader>
       <CardContent className="page-stack">
