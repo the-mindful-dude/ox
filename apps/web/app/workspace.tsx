@@ -77,7 +77,10 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<AgentConversation[]>([]);
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [activeAgentRunId, setActiveAgentRunId] = useState<number | null>(null);
+  const [agentRunStatus, setAgentRunStatus] = useState<string | null>(null);
   const [sourceName, setSourceName] = useState("");
+  const [sourceTypeToAdd, setSourceTypeToAdd] = useState<"rss" | "website">("website");
   const [sourceList, setSourceList] = useState<string[]>([]);
   const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
@@ -127,15 +130,47 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         throw new Error(payload.error || "The agent could not process this message.");
       }
 
-      const historyResponse = await fetch("/api/agent/conversations/" + activeConversationId + "/messages");
+      const submission = await response.json() as {
+        run?: { id: number; status: string };
+        dispatch?: string;
+      };
+      let latestRunStatus = submission.run?.status ?? "queued";
+      const runId = submission.run?.id ?? null;
+      if (runId !== null) {
+        setActiveAgentRunId(runId);
+        setAgentRunStatus(latestRunStatus);
+        for (let attempt = 0; attempt < 60 && !["succeeded", "failed", "cancelled"].includes(latestRunStatus); attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+          const statusResponse = await fetch("/api/agent/runs/" + runId, { cache: "no-store" });
+          if (!statusResponse.ok) continue;
+          const statusPayload = await statusResponse.json() as {
+            run: { status: string; resultSummary: string | null; errorCode: string | null };
+          };
+          latestRunStatus = statusPayload.run.status;
+          setAgentRunStatus(latestRunStatus);
+        }
+        if (["succeeded", "failed", "cancelled"].includes(latestRunStatus)) {
+          setActiveAgentRunId(null);
+        }
+      }
+
+      const historyResponse = await fetch("/api/agent/conversations/" + activeConversationId + "/messages", { cache: "no-store" });
       if (!historyResponse.ok) throw new Error("The message was saved, but history could not be refreshed.");
       const history = await historyResponse.json() as {
         messages: Array<{ role: string; content: string }>;
       };
-      setMessages(history.messages.map((message) => ({
+      const nextMessages = history.messages.map((message) => ({
         role: message.role === "user" ? "You" : "OX",
         text: message.content,
-      })));
+      }));
+      if (latestRunStatus === "failed") {
+        nextMessages.push({ role: "OX", text: "The agent run failed. Review the run status for its error details, then retry with a new message." });
+      } else if (latestRunStatus === "cancelled") {
+        nextMessages.push({ role: "OX", text: "The agent run was cancelled." });
+      } else if (!["succeeded", "failed", "cancelled"].includes(latestRunStatus)) {
+        nextMessages.push({ role: "OX", text: "The run is still processing. It remains saved in this conversation; you can cancel it or return later." });
+      }
+      setMessages(nextMessages);
       setConversations((current) => current.map((item) => item.id === activeConversationId
         ? { ...item, lastMessageAt: new Date().toISOString() }
         : item));
@@ -146,6 +181,22 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       }]);
     } finally {
       setSendingMessage(false);
+    }
+  }
+
+  async function cancelAgentRun() {
+    if (activeAgentRunId === null) return;
+    try {
+      const response = await fetch("/api/agent/runs/" + activeAgentRunId + "/cancel", { method: "POST" });
+      const payload = await response.json() as { status?: string; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to cancel this run.");
+      setAgentRunStatus(payload.status ?? "cancellation_requested");
+      if (payload.status === "cancelled") setActiveAgentRunId(null);
+    } catch (error) {
+      setMessages((current) => [...current, {
+        role: "OX",
+        text: error instanceof Error ? error.message : "Unable to cancel this run.",
+      }]);
     }
   }
 
@@ -171,6 +222,65 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
       setMessages((current) => [...current, { role: "OX", text: "Unable to load this conversation. Try again." }]);
     }
   }
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/agent/runs", { cache: "no-store" })
+      .then(async (response) => response.ok
+        ? await response.json() as { runs: Array<{ id: number; status: string }> }
+        : null)
+      .then((payload) => {
+        const run = payload?.runs[0];
+        if (active && run) {
+          setActiveAgentRunId(run.id);
+          setAgentRunStatus(run.status);
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (activeAgentRunId === null || sendingMessage) return;
+    let active = true;
+    async function pollActiveRun() {
+      while (active) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1_200));
+        if (!active) return;
+        try {
+          const response = await fetch("/api/agent/runs/" + activeAgentRunId, { cache: "no-store" });
+          if (!response.ok) continue;
+          const payload = await response.json() as {
+            run: { status: string; conversationId: number; resultSummary: string | null };
+          };
+          setAgentRunStatus(payload.run.status);
+          if (!["succeeded", "failed", "cancelled"].includes(payload.run.status)) continue;
+
+          const historyResponse = await fetch("/api/agent/conversations/" + payload.run.conversationId + "/messages", { cache: "no-store" });
+          if (historyResponse.ok) {
+            const history = await historyResponse.json() as { messages: Array<{ role: string; content: string }> };
+            const restored = history.messages.map((message) => ({
+              role: message.role === "user" ? "You" : "OX",
+              text: message.content,
+            }));
+            if (payload.run.status === "failed") {
+              restored.push({ role: "OX", text: payload.run.resultSummary || "The agent run failed." });
+            } else if (payload.run.status === "cancelled") {
+              restored.push({ role: "OX", text: "The agent run was cancelled." });
+            }
+            setConversationId(payload.run.conversationId);
+            setMessages(restored);
+          }
+          setActiveAgentRunId(null);
+          return;
+        } catch {
+          // Keep polling while the durable run remains active.
+        }
+      }
+    }
+    void pollActiveRun();
+    return () => { active = false; };
+  }, [activeAgentRunId, sendingMessage]);
 
   useEffect(() => {
     let active = true;
@@ -243,9 +353,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
 
   function addSource() {
     const value = sourceName.trim();
-    if (!value) return;
-    const isUrl = /^https:\/\//i.test(value);
-    void persistSource(value, isUrl ? "website" : "custom", isUrl ? value : null);
+    if (!/^https:\/\//i.test(value)) return;
+    void persistSource(value, sourceTypeToAdd, value);
     setSourceName("");
   }
 
@@ -441,9 +550,9 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           <ScrollArea className="page-scroll">
             <main className="page-content">
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
-              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
-              {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
+              {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
@@ -557,11 +666,11 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   ))}</div>;
 }
 
-function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
+function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, runStatus, onCancelRun, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; activeRunId: number | null; runStatus: string | null; onCancelRun: () => void; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
   return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
-        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant="success">Demo provider</Badge></div>
+        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant={activeRunId !== null ? "outline" : "success"}>{activeRunId !== null ? (runStatus === "cancellation_requested" ? "Stopping run" : runStatus === "running" ? "Running" : "Queued") : "Workspace model"}</Badge></div>
         <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => (
           <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}>
             <Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
@@ -572,7 +681,7 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, sourceCount, 
             </div>
           </div>
         ))}</div></ScrollArea>
-        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div>
+        <div className="agent-composer"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe what you want to research, understand or create…" rows={3} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onSend(); } }} /><div className="composer-footer"><span><Command size={12} /> Enter to send <span className="composer-hint">· Shift + Enter for a new line</span></span><div className="composer-actions">{activeRunId !== null && <Button variant="outline" size="sm" onClick={onCancelRun} disabled={runStatus === "cancellation_requested"}>Stop run <X size={13} /></Button>}<Button onClick={onSend} disabled={!prompt.trim() || sending}>{sending ? "Working…" : "Send message"} <Send size={14} /></Button></div></div></div>
       </Card>
       <div className="agent-side-stack">
         <Card className="agent-history-card">
@@ -670,26 +779,83 @@ function ContextRow({ label, value }: { label: string; value: string }) {
 }
 
 type ResearchFeedSource = { id: number; label: string; sourceType: string; sourceUrl: string | null; isEnabled: boolean };
-type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; summary: string; author: string | null; publishedAt: string | null; fetchedAt: string };
+type ActiveResearchRun = { runId: number; workflowRunId: string | null; sourceId: number; sourceLabel: string; sourceType: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; itemsFound: number; errorCode: string | null };
+type ResearchItem = { id: number; sourceId: number; sourceLabel: string; title: string; url: string; canonicalUrl: string | null; summary: string; description: string; contentHash: string | null; extractionStatus: "feed_excerpt" | "extracted" | "failed"; extractionError: string | null; author: string | null; publishedAt: string | null; fetchedAt: string };
+type ResearchBrief = {
+  id: number; title: string; researchQuestion: string; summary: string;
+  status: "draft" | "ready" | "archived"; updatedAt: string;
+  evidence: Array<{ id: number; title: string; url: string; summary: string; sourceLabel: string; note: string }>;
+};
+
+type ModelSynthesis = {
+  id: number;
+  synthesis: string;
+  findings: Array<{
+    claim: string;
+    assessment: "supporting" | "contradicting" | "mixed" | "insufficient";
+    citations: Array<{ evidenceId: number; quote: string; stance: "supporting" | "contradicting" | "contextual"; verified: true }>;
+  }>;
+  limitations: string[];
+  modelGateway: string;
+  modelProvider: string;
+  modelId: string;
+  createdAt: string;
+};
+type BriefAnalysis = {
+  analysis: {
+    method: string;
+    methodDescription: string;
+    scoreMeaning: string;
+    sourceTextLimit: string;
+    assessmentMeaning: string;
+  };
+  evidence: Array<{
+    id: number; title: string; url: string; sourceLabel: string;
+    relevanceScore: number; matchedTerms: string[]; matchedPassages: string[];
+    assessment: "unassessed"; assessmentNote: string;
+    excerptBasis: "feed_excerpt" | "article_text" | "title_only";
+    metadataCompleteness: number;
+    completenessSignals: string[];
+  }>;
+  provenance?: { evidenceCount: number; publisherHostCount: number; duplicateGroups: Array<{ evidenceIds: number[]; basis: "canonical_url" | "content_hash" | "same_text" }>; notes: string[] };
+  semanticRanking?: { id: number; rankings: Array<{ evidenceId: number; relevanceScore: number; rationale: string }>; modelGateway: string; modelProvider: string; modelId: string; createdAt: string } | null;
+  modelSynthesis?: ModelSynthesis | null;
+};
 
 function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }) {
   const [feedSources, setFeedSources] = useState<ResearchFeedSource[]>([]);
   const [items, setItems] = useState<ResearchItem[]>([]);
+  const [briefs, setBriefs] = useState<ResearchBrief[]>([]);
   const [loading, setLoading] = useState(true);
   const [runningSourceId, setRunningSourceId] = useState<number | null>(null);
+  const [activeRun, setActiveRun] = useState<ActiveResearchRun | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [briefTitle, setBriefTitle] = useState("");
+  const [researchQuestion, setResearchQuestion] = useState("");
+  const [briefSummary, setBriefSummary] = useState("");
+  const [selectedEvidence, setSelectedEvidence] = useState<number[]>([]);
+  const [savingBrief, setSavingBrief] = useState(false);
+  const [editingBrief, setEditingBrief] = useState<ResearchBrief | null>(null);
+  const [analysisByBrief, setAnalysisByBrief] = useState<Record<number, BriefAnalysis>>({});
+  const [analyzingBriefId, setAnalyzingBriefId] = useState<number | null>(null);
+  const [synthesizingBriefId, setSynthesizingBriefId] = useState<number | null>(null);
+  const [rankingBriefId, setRankingBriefId] = useState<number | null>(null);
 
   async function refresh() {
-    const [sourceResponse, researchResponse] = await Promise.all([
+    const [sourceResponse, researchResponse, briefResponse] = await Promise.all([
       fetch("/api/sources", { cache: "no-store" }),
       fetch("/api/research/items", { cache: "no-store" }),
+      fetch("/api/research/briefs", { cache: "no-store" }),
     ]);
-    if (!sourceResponse.ok || !researchResponse.ok) throw new Error("Research data could not be loaded.");
+    if (!sourceResponse.ok || !researchResponse.ok || !briefResponse.ok) throw new Error("Research data could not be loaded. The database migrations may still be pending.");
     const sourcePayload = await sourceResponse.json() as { sources: ResearchFeedSource[] };
     const researchPayload = await researchResponse.json() as { items: ResearchItem[] };
+    const briefPayload = await briefResponse.json() as { briefs: ResearchBrief[] };
     setFeedSources(sourcePayload.sources);
     setItems(researchPayload.items);
+    setBriefs(briefPayload.briefs);
   }
 
   useEffect(() => {
@@ -703,12 +869,32 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
         if (!response.ok) throw new Error("research_unavailable");
         return response.json() as Promise<{ items: ResearchItem[] }>;
       }),
-    ]).then(([sourcePayload, researchPayload]) => {
+      fetch("/api/research/briefs", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("briefs_unavailable");
+        return response.json() as Promise<{ briefs: ResearchBrief[] }>;
+      }),
+      fetch("/api/research/runs", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("research_runs_unavailable");
+        return response.json() as Promise<{ runs: Array<{
+          runId: number; workflowRunId: string | null; sourceId: number;
+          sourceLabel: string; sourceType: string;
+          status: ActiveResearchRun["status"]; itemsFound: number; errorCode: string | null;
+        }> }>;
+      }),
+    ]).then(([sourcePayload, researchPayload, briefPayload, runPayload]) => {
       if (!active) return;
       setFeedSources(sourcePayload.sources);
       setItems(researchPayload.items);
+      setBriefs(briefPayload.briefs);
+      const latestRun = runPayload.runs[0];
+      if (latestRun) {
+        setActiveRun({ ...latestRun, workflowRunId: latestRun.workflowRunId });
+        if (latestRun.status === "queued" || latestRun.status === "running") {
+          setRunningSourceId(latestRun.sourceId);
+        }
+      }
     }).catch(() => {
-      if (active) setError("Research data is unavailable. Check the database and try again.");
+      if (active) setError("Research data is unavailable. Confirm migrations 0006 through 0011 have been applied, then retry.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
@@ -723,59 +909,365 @@ function ResearchPage({ onNavigate }: { onNavigate: (section: Section) => void }
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sourceId }),
       });
-      const payload = await response.json() as { itemsFound?: number; error?: string; code?: string };
-      if (!response.ok) throw new Error(payload.code || payload.error || "RSS ingestion failed.");
-      setNotice("Feed checked. " + (payload.itemsFound ?? 0) + " entries saved or refreshed.");
+      const payload = await response.json() as {
+        runId?: number; workflowRunId?: string; status?: "queued";
+        error?: string; code?: string;
+      };
+      if (!response.ok || !payload.runId || !payload.workflowRunId) {
+        throw new Error(payload.code || payload.error || "Research ingestion could not be queued.");
+      }
+      const source = feedSources.find((item) => item.id === sourceId);
+      setActiveRun({
+        runId: payload.runId,
+        workflowRunId: payload.workflowRunId,
+        sourceId,
+        sourceLabel: source?.label ?? "Research source",
+        sourceType: source?.sourceType ?? "rss",
+        status: "queued",
+        itemsFound: 0,
+        errorCode: null,
+      });
+      setNotice("Research ingestion queued. You can leave this page while the workflow runs.");
+    } catch (caught) {
+      setRunningSourceId(null);
+      setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "Research ingestion failed.");
+    }
+  }
+
+  async function cancelResearchRun() {
+    if (!activeRun || (activeRun.status !== "queued" && activeRun.status !== "running")) return;
+    setError("");
+    try {
+      const response = await fetch("/api/research/runs/" + activeRun.runId + "/cancel", { method: "POST" });
+      const payload = await response.json() as { status?: "cancelled"; error?: string };
+      if (!response.ok) throw new Error(payload.error || "The research run could not be cancelled.");
+      setActiveRun((current) => current?.runId === activeRun.runId
+        ? { ...current, status: "cancelled" }
+        : current);
+      setRunningSourceId(null);
+      setNotice("Research ingestion cancelled.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The research run could not be cancelled.");
+    }
+  }
+
+  useEffect(() => {
+    if (!activeRun || (activeRun.status !== "queued" && activeRun.status !== "running")) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/research/runs/" + activeRun.runId, { cache: "no-store" });
+        if (!response.ok) throw new Error("Research run status is temporarily unavailable.");
+        const payload = await response.json() as {
+          status: ActiveResearchRun["status"];
+          itemsFound: number;
+          errorCode: string | null;
+        };
+        if (cancelled) return;
+        if (payload.status === "succeeded" || payload.status === "failed" || payload.status === "cancelled") {
+          setActiveRun((current) => current?.runId === activeRun.runId
+            ? { ...current, status: payload.status, itemsFound: payload.itemsFound, errorCode: payload.errorCode }
+            : current);
+          setRunningSourceId(null);
+          if (payload.status === "succeeded") {
+            setNotice(activeRun.sourceType === "website"
+              ? "Article extracted and saved."
+              : "Feed checked. " + payload.itemsFound + " entries saved or refreshed.");
+            void refresh().catch(() => setError("Ingestion completed, but the evidence list could not be refreshed."));
+          } else if (payload.status === "failed") {
+            setError((payload.errorCode || "research_workflow_failed").replaceAll("_", " "));
+          }
+          return;
+        }
+        setActiveRun((current) => current?.runId === activeRun.runId
+          ? { ...current, status: payload.status, itemsFound: payload.itemsFound, errorCode: payload.errorCode }
+          : current);
+      } catch {
+        // Retry status reads without interrupting a durable workflow.
+      }
+      if (!cancelled) timer = setTimeout(() => void poll(), 2000);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeRun?.runId, activeRun?.status]);
+
+  function toggleEvidence(id: number) {
+    setSelectedEvidence((current) => current.includes(id)
+      ? current.filter((item) => item !== id)
+      : current.length < 30 ? [...current, id] : current);
+  }
+
+  async function createBrief(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingBrief(true);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: briefTitle, researchQuestion, summary: briefSummary,
+          evidenceItemIds: selectedEvidence,
+        }),
+      });
+      const payload = await response.json() as { brief?: { id: number }; error?: string };
+      if (!response.ok || !payload.brief) throw new Error(payload.error || "The research brief could not be saved.");
+      setNotice("Research brief saved with " + selectedEvidence.length + " linked evidence item(s).");
+      setBriefTitle("");
+      setResearchQuestion("");
+      setBriefSummary("");
+      setSelectedEvidence([]);
+      setCreateOpen(false);
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message.replaceAll("_", " ") : "RSS ingestion failed.");
+      setError(caught instanceof Error ? caught.message : "Unable to save the research brief.");
     } finally {
-      setRunningSourceId(null);
+      setSavingBrief(false);
+    }
+  }
+
+  async function updateBrief(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingBrief) return;
+    setSavingBrief(true);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + editingBrief.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          summary: editingBrief.summary,
+          status: editingBrief.status,
+        }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "The brief could not be updated.");
+      setEditingBrief(null);
+      setNotice("Research brief updated.");
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update the brief.");
+    } finally {
+      setSavingBrief(false);
+    }
+  }
+
+  async function analyzeBrief(briefId: number) {
+    setAnalyzingBriefId(briefId);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + briefId + "/analysis", { cache: "no-store" });
+      const payload = await response.json() as BriefAnalysis & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Evidence analysis failed.");
+      setAnalysisByBrief((current) => ({ ...current, [briefId]: payload }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Evidence analysis failed.");
+    } finally {
+      setAnalyzingBriefId(null);
+    }
+  }
+
+  async function rankBriefSemantically(briefId: number) {
+    setRankingBriefId(briefId);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + briefId + "/ranking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Semantic evidence ranking failed.");
+      const refreshResponse = await fetch("/api/research/briefs/" + briefId + "/analysis", { cache: "no-store" });
+      const refreshed = await refreshResponse.json() as BriefAnalysis & { error?: string };
+      if (!refreshResponse.ok) throw new Error(refreshed.error || "Ranking was saved, but the evidence view could not be refreshed.");
+      setAnalysisByBrief((current) => ({ ...current, [briefId]: refreshed }));
+      setNotice("Model-assisted semantic ranking saved. Scores describe relevance, not source credibility.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Semantic evidence ranking failed.");
+    } finally {
+      setRankingBriefId(null);
+    }
+  }
+
+  async function synthesizeBrief(briefId: number) {
+    setSynthesizingBriefId(briefId);
+    setError("");
+    try {
+      const response = await fetch("/api/research/briefs/" + briefId + "/analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Research synthesis failed.");
+      const refreshResponse = await fetch("/api/research/briefs/" + briefId + "/analysis", { cache: "no-store" });
+      const refreshed = await refreshResponse.json() as BriefAnalysis & { error?: string };
+      if (!refreshResponse.ok) throw new Error(refreshed.error || "Synthesis was saved, but the analysis view could not be refreshed.");
+      setAnalysisByBrief((current) => ({ ...current, [briefId]: refreshed }));
+      setNotice("Model-assisted synthesis saved with source-verified quotations.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Research synthesis failed.");
+    } finally {
+      setSynthesizingBriefId(null);
     }
   }
 
   const rssSources = feedSources.filter((source) => source.sourceType === "rss" && source.sourceUrl && source.isEnabled);
+  const websiteSources = feedSources.filter((source) => source.sourceType === "website" && source.sourceUrl && source.isEnabled);
   return <div className="page-stack">
-    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect public RSS entries with source URLs and publication metadata. Summaries and synthesis remain separate from observed source content." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
+    <PageIntro eyebrow="INTELLIGENCE / RESEARCH" title={<>Find the signal <span className="title-accent">beneath the noise.</span></>} description="Collect RSS entries and extract readable text from individual public web articles, preserve provenance, and organize evidence into research briefs." action={<Button onClick={() => onNavigate("sources")}><Plus size={15} /> Configure sources</Button>} />
     <div className="research-stat-grid">
       <MetricCard label="RSS feeds" value={String(rssSources.length)} note="Enabled feed URLs" icon={Radio} />
+      <MetricCard label="Web pages" value={String(websiteSources.length)} note="On-demand article sources" icon={Globe2} />
       <MetricCard label="Collected entries" value={String(items.length)} note="Latest 100 workspace items" icon={Activity} tone="accent" />
-      <MetricCard label="Available for review" value={String(items.filter((item) => item.summary).length)} note="Entries with source excerpts" icon={Bookmark} />
+      <MetricCard label="Saved briefs" value={String(briefs.length)} note="Workspace research records" icon={FileText} />
     </div>
+    {notice && <div className="auth-success" role="status">{notice}</div>}
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    {activeRun && <Card>
+      <CardContent className="research-run-status">
+        <div>
+          <div className="section-kicker">RESEARCH RUN #{activeRun.runId}</div>
+          <strong>{activeRun.sourceLabel}</strong>
+          <p>{activeRun.status === "queued" ? "Waiting for a workflow worker…" :
+            activeRun.status === "running" ? "Fetching and saving source evidence…" :
+            activeRun.status === "succeeded" ? activeRun.itemsFound + " evidence record(s) saved." :
+            activeRun.status === "cancelled" ? "The run was cancelled." :
+            "The run failed: " + (activeRun.errorCode ?? "unknown error").replaceAll("_", " ")}</p>
+        </div>
+        {(activeRun.status === "queued" || activeRun.status === "running") &&
+          <Button size="sm" variant="outline" onClick={() => void cancelResearchRun()}>Cancel run</Button>}
+      </CardContent>
+    </Card>}
     <Card>
-      <CardHeader><div className="section-kicker">RSS INGESTION</div><CardTitle>Workspace feeds</CardTitle><CardDescription>Fetch a feed on demand. Repeated entries are deduplicated by source and feed identifier.</CardDescription></CardHeader>
+      <CardHeader><div className="section-kicker">SOURCE INGESTION</div><CardTitle>Workspace sources</CardTitle><CardDescription>Fetch RSS feeds or extract an individual public article on demand. Website entries are deduplicated by canonical URL within each source.</CardDescription></CardHeader>
       <CardContent className="page-stack">
-        {notice && <div className="auth-success" role="status">{notice}</div>}
-        {error && <div className="auth-error" role="alert">{error}</div>}
         {rssSources.length === 0 ? <div className="empty-inline"><div className="empty-inline-icon"><Rss size={19} /></div><strong>No RSS feed URLs configured</strong><span>Add an HTTPS RSS or Atom feed URL in Sources to begin collecting entries.</span><Button variant="outline" onClick={() => onNavigate("sources")}>Add a feed</Button></div> :
           <div className="selected-source-list">{rssSources.map((source) => <div className="selected-source-row" key={source.id}>
             <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
             <Button size="sm" variant="outline" onClick={() => void ingest(source.id)} disabled={runningSourceId !== null}>{runningSourceId === source.id ? "Fetching…" : "Fetch feed"}</Button>
           </div>)}</div>}
+        {websiteSources.length > 0 && <div className="page-stack"><div className="section-kicker">WEBSITE ARTICLES</div><div className="selected-source-list">{websiteSources.map((source) => <div className="selected-source-row" key={source.id}>
+          <span><span className="source-status-dot" /><span><strong>{source.label}</strong><small>{source.sourceUrl}</small></span></span>
+          <Button size="sm" variant="outline" onClick={() => void ingest(source.id)} disabled={runningSourceId !== null}>{runningSourceId === source.id ? "Extracting…" : "Extract article"}</Button>
+        </div>)}</div></div>}
       </CardContent>
     </Card>
     <Card>
-      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Original links and feed metadata are retained for traceability.</CardDescription></CardHeader>
+      <CardHeader className="section-card-header"><div><div className="section-kicker">RESEARCH WORKSPACE</div><CardTitle>Saved briefs</CardTitle><CardDescription>Turn collected source material into an editable research record. Generate a separately saved, source-cited synthesis through the workspace model gateway.</CardDescription></div><Button onClick={() => { setError(""); setCreateOpen(true); }} disabled={items.length === 0}><Plus size={15} /> New brief</Button></CardHeader>
+      <CardContent>
+        {loading ? <div className="empty-inline">Loading research briefs…</div> : briefs.length === 0 ? <div className="empty-inline"><FileText size={20} /><strong>No saved briefs yet</strong><span>Collect entries, select relevant evidence below, then create a brief.</span></div> :
+          <div className="draft-list">{briefs.map((brief) => {
+            const analysis = analysisByBrief[brief.id];
+            return <article className="draft-row" key={brief.id}>
+            <div className="source-icon"><FileText size={16} /></div>
+            <div className="draft-copy"><div className="draft-title-line"><strong>{brief.title}</strong><Badge variant={brief.status === "ready" ? "success" : brief.status === "archived" ? "outline" : "warning"}>{brief.status}</Badge></div>
+              <p>{brief.researchQuestion}</p>
+              {brief.summary && <p>{brief.summary}</p>}
+              <div className="draft-meta"><span>{brief.evidence.length} evidence item(s)</span><span className="meta-dot" /><span>Updated {new Date(brief.updatedAt).toLocaleString()}</span></div>
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => setEditingBrief(brief)}>Edit summary and status</Button>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void analyzeBrief(brief.id)} disabled={analyzingBriefId !== null || rankingBriefId !== null || synthesizingBriefId !== null}>
+                <Sparkles size={13} /> {analyzingBriefId === brief.id ? "Ranking evidence…" : "Analyze evidence"}
+              </Button>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void rankBriefSemantically(brief.id)} disabled={rankingBriefId !== null || synthesizingBriefId !== null || analyzingBriefId !== null}>
+                <Sparkles size={13} /> {rankingBriefId === brief.id ? "Semantic ranking…" : "Semantic rerank"}
+              </Button>
+              <Button size="sm" variant="secondary" className="mt-2 ml-2" onClick={() => void synthesizeBrief(brief.id)} disabled={synthesizingBriefId !== null || analyzingBriefId !== null || rankingBriefId !== null}>
+                <WandSparkles size={13} /> {synthesizingBriefId === brief.id ? "Generating synthesis…" : "Generate AI synthesis"}
+              </Button>
+              {analysis && <div className="evidence-analysis-panel">
+                <div className="section-kicker">EVIDENCE INTELLIGENCE / {analysis.analysis.method}</div>
+                <p>{analysis.analysis.methodDescription}</p>
+                {analysis.provenance && <div className="evidence-provenance-panel">
+                  <div className="draft-title-line"><strong>Evidence provenance</strong><Badge variant="outline">{analysis.provenance.publisherHostCount} publisher host(s)</Badge><Badge variant={analysis.provenance.duplicateGroups.length ? "warning" : "success"}>{analysis.provenance.duplicateGroups.length} exact duplicate group(s)</Badge></div>
+                  <p>{analysis.provenance.evidenceCount} attached item(s) across {analysis.provenance.publisherHostCount} distinct host(s). Host diversity is descriptive and does not establish independent ownership or editorial review.</p>
+                  {analysis.provenance.duplicateGroups.map((group, index) => <p key={index}>Repeated evidence IDs {group.evidenceIds.join(", ")} · match basis: {group.basis.replace("_", " ")}</p>)}
+                  <small>{analysis.provenance.notes.join(" ")}</small>
+                </div>}
+                <div className="draft-list">{analysis.evidence.map((item) => <div className="draft-row" key={item.id}>
+                  <div className="draft-copy">
+                    <div className="draft-title-line"><strong>{item.title}</strong><Badge variant={item.relevanceScore >= 50 ? "success" : "outline"}>{item.relevanceScore}% lexical</Badge><Badge variant={item.metadataCompleteness >= 70 ? "success" : item.metadataCompleteness >= 40 ? "warning" : "outline"}>{item.metadataCompleteness}% metadata</Badge>{analysis.semanticRanking?.rankings.find((rank) => rank.evidenceId === item.id) && <Badge variant="outline">{analysis.semanticRanking.rankings.find((rank) => rank.evidenceId === item.id)?.relevanceScore}% semantic</Badge>}</div>
+                    <div className="draft-meta"><span>{item.sourceLabel}</span><span className="meta-dot" /><span>{item.excerptBasis === "article_text" ? "Extracted article text" : item.excerptBasis === "feed_excerpt" ? "Feed excerpt" : "Title only"}</span></div>
+                    {item.matchedTerms.length > 0 && <p>Matched terms: {item.matchedTerms.join(", ")}</p>}{item.completenessSignals.length > 0 && <p>Record completeness: {item.completenessSignals.join(" · ")}</p>}{analysis.semanticRanking?.rankings.find((rank) => rank.evidenceId === item.id) && <p>{analysis.semanticRanking.rankings.find((rank) => rank.evidenceId === item.id)?.rationale}</p>}
+                    {item.matchedPassages.map((passage, index) => <blockquote className="evidence-passage" key={index}>{passage}</blockquote>)}
+                    <div className="draft-meta"><Badge variant="warning">Unassessed</Badge><span>{item.assessmentNote}</span></div>
+                    <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={12} /></a>
+                  </div>
+                </div>)}</div>
+                <p className="evidence-analysis-disclaimer">{analysis.analysis.scoreMeaning} Metadata completeness measures how much provenance/content metadata is present; it is not a credibility or accuracy rating. {analysis.semanticRanking ? `Semantic relevance is model-assisted (${analysis.semanticRanking.modelProvider} / ${analysis.semanticRanking.modelId}) and is a heuristic, not a verified fact.` : "Semantic ranking has not been generated."} {analysis.analysis.sourceTextLimit} {analysis.analysis.assessmentMeaning}</p>
+                {analysis.modelSynthesis && <div className="model-synthesis-panel">
+                  <div className="draft-title-line"><strong>Model-assisted synthesis</strong><Badge variant="outline">{analysis.modelSynthesis.modelProvider} / {analysis.modelSynthesis.modelId}</Badge></div>
+                  <p className="model-synthesis-copy">{analysis.modelSynthesis.synthesis}</p>
+                  <div className="section-kicker">FINDINGS AND SOURCE ASSESSMENTS</div>
+                  {analysis.modelSynthesis.findings.map((finding, index) => <div className="model-finding" key={index}>
+                    <div className="draft-title-line"><strong>{finding.claim}</strong><Badge variant={finding.assessment === "supporting" ? "success" : finding.assessment === "contradicting" ? "warning" : "outline"}>{finding.assessment}</Badge></div>
+                    {finding.citations.map((citation, citationIndex) => {
+                      const source = analysis.evidence.find((item) => item.id === citation.evidenceId);
+                      return <blockquote className="evidence-passage" key={citationIndex}>
+                        <span>{citation.quote}</span>
+                        <small>{source?.sourceLabel ?? "Source"} · {citation.stance} · quotation verified against stored excerpt</small>
+                        {source && <a href={source.url} target="_blank" rel="noreferrer" className="research-source-link">Open cited source <ArrowUpRight size={12} /></a>}
+                      </blockquote>;
+                    })}
+                    {finding.citations.length === 0 && <p className="evidence-analysis-disclaimer">No verifiable source quotation was returned; this finding is treated as insufficient.</p>}
+                  </div>)}
+                  {analysis.modelSynthesis.limitations.length > 0 && <div className="model-synthesis-limitations"><strong>Evidence limitations</strong>{analysis.modelSynthesis.limitations.map((limitation, index) => <p key={index}>{limitation}</p>)}</div>}
+                  <p className="evidence-analysis-disclaimer">Saved {new Date(analysis.modelSynthesis.createdAt).toLocaleString()}. Model classifications are interpretations, not independent verification. Exact quotations are checked against retained source text; website article text is extracted during ingestion and is not refetched during analysis.</p>
+                </div>}
+              </div>}
+              {brief.evidence.length > 0 && <div className="selected-source-list">{brief.evidence.map((evidence) => <div className="selected-source-row" key={evidence.id}><span><strong>{evidence.title}</strong><small>{evidence.sourceLabel}</small></span><a href={evidence.url} target="_blank" rel="noreferrer" className="research-source-link">Source <ArrowUpRight size={12} /></a></div>)}</div>}
+            </div>
+          </article>;
+          })}</div>}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader><div className="section-kicker">SOURCE LIBRARY</div><CardTitle>Collected entries</CardTitle><CardDescription>Select up to 30 entries to attach to a new brief. Original URLs, canonical URLs and extraction provenance are retained.</CardDescription></CardHeader>
       <CardContent>
         {loading ? <div className="empty-inline"><span>Loading research entries…</span></div> : items.length === 0 ? <div className="empty-inline"><strong>No entries collected yet</strong><span>Fetch one of your configured RSS feeds to populate this library.</span></div> :
           <div className="draft-list">{items.map((item) => <article className="draft-row" key={item.id}>
             <div className="source-icon"><Rss size={16} /></div>
             <div className="draft-copy"><div className="draft-title-line"><strong>{item.title}</strong><Badge variant="outline">{item.sourceLabel}</Badge></div>
-              {item.summary && <p>{item.summary}</p>}
-              <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
-              <a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a>
+              {item.summary && <p>{item.summary.slice(0, 1200)}{item.summary.length > 1200 ? "…" : ""}</p>}
+              <div className="draft-meta"><span>{item.author || "Unknown author"}</span><span className="meta-dot" /><span>{item.canonicalUrl ? "Canonical URL retained" : "Original URL retained"}</span><span className="meta-dot" /><span>{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "Publication date unavailable"}</span></div>
+              <div className="draft-actions"><a href={item.url} target="_blank" rel="noreferrer" className="research-source-link">Open original source <ArrowUpRight size={13} /></a><Button size="sm" variant={selectedEvidence.includes(item.id) ? "secondary" : "outline"} onClick={() => toggleEvidence(item.id)}>{selectedEvidence.includes(item.id) ? <><Check size={13} /> Selected</> : <><Plus size={13} /> Add to brief</>}</Button></div>
             </div>
           </article>)}</div>}
+        {selectedEvidence.length > 0 && <div className="inline-next-step"><span>{selectedEvidence.length} evidence item(s) selected</span><Button onClick={() => { setError(""); setCreateOpen(true); }}>Create brief <ArrowRight size={14} /></Button></div>}
       </CardContent>
     </Card>
-    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Evidence is not interpretation.</strong><small>OX stores feed excerpts and original URLs as untrusted source material. It does not yet generate evidence-checked research briefs from these entries.</small></span></CardContent></Card>
+    <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>New research brief</DialogTitle><DialogDescription>Record the question, your current synthesis, and the source entries that support it.</DialogDescription></DialogHeader>
+        <form className="auth-form" onSubmit={createBrief}>
+          <div className="auth-field"><Label htmlFor="brief-title">Brief title</Label><Input id="brief-title" value={briefTitle} onChange={(event) => setBriefTitle(event.target.value)} maxLength={160} minLength={2} required /></div>
+          <div className="auth-field"><Label htmlFor="brief-question">Research question</Label><Textarea id="brief-question" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} maxLength={2000} minLength={5} required /></div>
+          <div className="auth-field"><Label htmlFor="brief-summary">Working summary (optional)</Label><Textarea id="brief-summary" value={briefSummary} onChange={(event) => setBriefSummary(event.target.value)} maxLength={12000} placeholder="Write your current interpretation. Keep claims tied to the linked sources." /></div>
+          <div className="auth-field"><Label>Linked evidence</Label><p>{selectedEvidence.length} of 30 selected. Add entries from the source library before opening this form.</p></div>
+          <Button type="submit" disabled={savingBrief}>{savingBrief ? "Saving…" : "Save research brief"}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={editingBrief !== null} onOpenChange={(open) => { if (!open) setEditingBrief(null); }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Edit research brief</DialogTitle><DialogDescription>Move a brief to ready only after adding a non-empty summary. Evidence links remain unchanged.</DialogDescription></DialogHeader>
+        {editingBrief && <form className="auth-form" onSubmit={updateBrief}>
+          <div className="auth-field"><Label htmlFor="edit-brief-summary">Summary</Label><Textarea id="edit-brief-summary" value={editingBrief.summary} onChange={(event) => setEditingBrief({ ...editingBrief, summary: event.target.value })} maxLength={12000} required={editingBrief.status === "ready"} /></div>
+          <div className="auth-field"><Label htmlFor="edit-brief-status">Status</Label><Select value={editingBrief.status} onValueChange={(value) => setEditingBrief({ ...editingBrief, status: value as ResearchBrief["status"] })}><SelectTrigger id="edit-brief-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="draft">Draft</SelectItem><SelectItem value="ready">Ready</SelectItem><SelectItem value="archived">Archived</SelectItem></SelectContent></Select></div>
+          <Button type="submit" disabled={savingBrief}>{savingBrief ? "Saving…" : "Save changes"}</Button>
+        </form>}
+      </DialogContent>
+    </Dialog>
+    <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Evidence is not interpretation.</strong><small>OX stores feed excerpts and original URLs as source material. Briefs preserve the distinction between observed evidence and your written synthesis.</small></span></CardContent></Card>
   </div>;
 }
-
-function SourcesPage({ sourceName, setSourceName, sourceList, onAdd, onAddCatalog, onRemove }: { sourceName: string; setSourceName: (value: string) => void; sourceList: string[]; onAdd: () => void; onAddCatalog: (label: string, sourceType: string) => void; onRemove: (label: string) => void }) {
+function SourcesPage({ sourceName, setSourceName, sourceType, setSourceType, sourceList, onAdd, onAddCatalog, onRemove }: { sourceName: string; setSourceName: (value: string) => void; sourceType: "rss" | "website"; setSourceType: (value: "rss" | "website") => void; sourceList: string[]; onAdd: () => void; onAddCatalog: (label: string, sourceType: string) => void; onRemove: (label: string) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="INTELLIGENCE / SOURCES" title={<>Choose what <span className="title-accent">OX listens to.</span></>} description="A deliberate source mix produces stronger research and more relevant content." action={<Badge variant="outline">{sourceList.length} selected</Badge>} />
-    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Add an HTTPS RSS or Atom feed URL to enable feed ingestion.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
-      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="Add an HTTPS RSS or Atom feed URL" /><Button type="submit" size="icon" aria-label="Add source" disabled={!sourceName.trim()}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
+    <div className="sources-layout"><Card><CardHeader><div className="section-kicker">SOURCE CATALOGUE</div><CardTitle>Available source types</CardTitle><CardDescription>Source selections are saved to your workspace. Add an HTTPS RSS/Atom feed URL or an individual article URL for on-demand extraction.</CardDescription></CardHeader><CardContent className="source-catalogue">{sources.map((source) => { const Icon = source.icon; return <div className="source-catalogue-row" key={source.name}><div className="source-icon"><Icon size={17} /></div><span><strong>{source.name}</strong><small>{source.detail}</small></span><Badge variant="secondary">{source.type}</Badge><Button variant="ghost" size="icon" aria-label={"Add " + source.name} onClick={() => onAddCatalog(source.name, source.name === "Reddit" ? "reddit" : source.name === "RSS publications" ? "rss" : source.name === "Web discovery" ? "website" : "daily_dev")}><Plus size={16} /></Button></div>; })}</CardContent></Card>
+      <Card><CardHeader><div className="section-kicker">YOUR SOURCE MIX</div><CardTitle>Selected sources</CardTitle><CardDescription>Saved to this workspace.</CardDescription></CardHeader><CardContent><form className="add-source-form" onSubmit={(event) => { event.preventDefault(); onAdd(); }}><Select value={sourceType} onValueChange={(value) => setSourceType(value as "rss" | "website")}><SelectTrigger aria-label="Source type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="website">Website article</SelectItem><SelectItem value="rss">RSS / Atom feed</SelectItem></SelectContent></Select><Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder={sourceType === "rss" ? "https://example.com/feed.xml" : "https://example.com/article"} /><Button type="submit" size="icon" aria-label="Add source" disabled={!/^https:\/\//i.test(sourceName.trim())}><Plus size={16} /></Button></form><div className="selected-source-list">{sourceList.map((source) => <div className="selected-source-row" key={source}><span><span className="source-status-dot" />{source}</span><Button variant="ghost" size="icon" aria-label={"Remove " + source} onClick={() => onRemove(source)}><X size={15} /></Button></div>)}</div>{sourceList.length === 0 && <div className="empty-source">No sources selected yet.</div>}</CardContent></Card></div>
     <Card className="source-note"><CardContent><ShieldCheck size={17} /><span><strong>Source provenance is a first-class requirement.</strong><small>OX is designed to retain source references and distinguish observed evidence from generated interpretation.</small></span></CardContent></Card>
   </div>;
 }

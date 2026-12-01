@@ -1,24 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("node:dns/promises", () => ({
-  lookup: vi.fn(async (hostname: string) => [{
-    address: hostname === "private.example" ? "10.0.0.8" : "93.184.216.34",
-    family: 4,
-  }]),
-}));
+vi.mock("./safe-http", () => ({ fetchPublicHttps: vi.fn() }));
 
-import { lookup } from "node:dns/promises";
+import { fetchPublicHttps } from "./safe-http";
 import { ingestRssFeed } from "./rss";
 
+const mockedFetch = vi.mocked(fetchPublicHttps);
 const feedUrl = "https://feeds.example.test/research.xml";
-function respondWith(xml: string, headers: Record<string, string> = { "content-type": "application/rss+xml" }) {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(xml, { status: 200, headers })));
+function respondWith(xml: string, contentType = "application/rss+xml") {
+  mockedFetch.mockResolvedValue({ body: xml, fetchedUrl: feedUrl, contentType });
 }
 
 describe("ingestRssFeed", () => {
   beforeEach(() => {
-    vi.unstubAllGlobals();
-    vi.stubGlobal("fetch", vi.fn());
+    vi.resetAllMocks();
   });
 
   it("parses RSS items, CDATA summaries, publication dates and stable GUIDs", async () => {
@@ -98,29 +93,8 @@ describe("ingestRssFeed", () => {
     await expect(ingestRssFeed(feedUrl)).resolves.toHaveLength(40);
   });
 
-  it("rejects non-standard HTTPS ports before making a request", async () => {
-    await expect(ingestRssFeed("https://feeds.example.test:8443/feed.xml")).rejects.toThrow("unsafe_feed_url");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("rejects private IP literals and private DNS results", async () => {
-    await expect(ingestRssFeed("https://127.0.0.1/feed.xml")).rejects.toThrow("unsafe_feed_host");
-    await expect(ingestRssFeed("https://private.example/feed.xml")).rejects.toThrow("unsafe_feed_host");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("revalidates redirect destinations before following them", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, {
-      status: 302,
-      headers: { location: "https://private.example/internal" },
-    })));
-
-    await expect(ingestRssFeed(feedUrl)).rejects.toThrow("unsafe_feed_host");
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("rejects responses that do not identify as XML feeds", async () => {
-    respondWith("<html>not a feed</html>", { "content-type": "text/html" });
+  it("maps transport content-type rejection to a feed error", async () => {
+    mockedFetch.mockRejectedValue(new Error("research_content_type"));
     await expect(ingestRssFeed(feedUrl)).rejects.toThrow("feed_content_type");
   });
 });

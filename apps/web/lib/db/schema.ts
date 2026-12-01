@@ -123,6 +123,7 @@ export const researchSources = pgTable("research_sources", {
   isEnabled: boolean("is_enabled").notNull().default(true),
   pollIntervalMinutes: integer("poll_interval_minutes").notNull().default(360),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -228,12 +229,14 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   leaseOwner: text("lease_owner"),
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+  workflowRunId: text("workflow_run_id"),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
+  uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
 ]);
@@ -285,7 +288,8 @@ export const researchRuns = pgTable("research_runs", {
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
   requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
-  status: text("status", { enum: ["running", "succeeded", "failed"] }).notNull().default("running"),
+  status: text("status", { enum: ["queued", "running", "succeeded", "failed", "cancelled"] }).notNull().default("queued"),
+  workflowRunId: text("workflow_run_id").unique(),
   itemsFound: integer("items_found").notNull().default(0),
   errorCode: text("error_code"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
@@ -301,6 +305,11 @@ export const researchItems = pgTable("research_items", {
   title: text("title").notNull(),
   url: text("url").notNull(),
   summary: text("summary").notNull().default(""),
+  description: text("description").notNull().default(""),
+  canonicalUrl: text("canonical_url"),
+  contentHash: text("content_hash"),
+  extractionStatus: text("extraction_status", { enum: ["feed_excerpt", "extracted", "failed"] }).notNull().default("feed_excerpt"),
+  extractionError: text("extraction_error"),
   author: text("author"),
   publishedAt: timestamp("published_at", { withTimezone: true }),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
@@ -309,4 +318,75 @@ export const researchItems = pgTable("research_items", {
   uniqueIndex("research_items_source_external_unique").on(table.workspaceId, table.sourceId, table.externalId),
   index("research_items_workspace_recent_idx").on(table.workspaceId, table.publishedAt, table.fetchedAt),
   index("research_items_source_idx").on(table.workspaceId, table.sourceId, table.fetchedAt),
+  index("research_items_workspace_canonical_idx").on(table.workspaceId, table.canonicalUrl),
+  index("research_items_content_hash_idx").on(table.workspaceId, table.contentHash),
+]);
+
+export const researchBriefs = pgTable("research_briefs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  researchQuestion: text("research_question").notNull(),
+  summary: text("summary").notNull().default(""),
+  status: text("status", { enum: ["draft", "ready", "archived"] }).notNull().default("draft"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("research_briefs_workspace_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
+]);
+
+export const researchBriefItems = pgTable("research_brief_items", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  briefId: bigint("brief_id", { mode: "number" }).notNull().references(() => researchBriefs.id, { onDelete: "cascade" }),
+  researchItemId: bigint("research_item_id", { mode: "number" }).notNull().references(() => researchItems.id, { onDelete: "cascade" }),
+  note: text("note").notNull().default(""),
+  addedBy: text("added_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("research_brief_items_brief_item_unique").on(table.briefId, table.researchItemId),
+  index("research_brief_items_workspace_brief_idx").on(table.workspaceId, table.briefId, table.createdAt),
+  index("research_brief_items_item_idx").on(table.workspaceId, table.researchItemId),
+]);
+
+
+export const researchBriefAnalyses = pgTable("research_brief_analyses", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  briefId: bigint("brief_id", { mode: "number" }).notNull().references(() => researchBriefs.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  modelGateway: text("model_gateway", { enum: ["vercel", "cloudflare"] }).notNull(),
+  modelProvider: text("model_provider").notNull(),
+  modelId: text("model_id").notNull(),
+  promptVersion: text("prompt_version").notNull(),
+  synthesis: text("synthesis").notNull(),
+  findings: jsonb("findings").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  limitations: jsonb("limitations").$type<string[]>().notNull().default([]),
+  sourceSnapshot: jsonb("source_snapshot").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  requestId: text("request_id"),
+  usage: jsonb("usage").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("research_brief_analyses_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
+]);
+
+
+export const researchBriefRankings = pgTable("research_brief_rankings", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  briefId: bigint("brief_id", { mode: "number" }).notNull().references(() => researchBriefs.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  modelGateway: text("model_gateway", { enum: ["vercel", "cloudflare"] }).notNull(),
+  modelProvider: text("model_provider").notNull(),
+  modelId: text("model_id").notNull(),
+  promptVersion: text("prompt_version").notNull(),
+  rankings: jsonb("rankings").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  sourceSnapshot: jsonb("source_snapshot").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  requestId: text("request_id"),
+  usage: jsonb("usage").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("research_brief_rankings_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
 ]);

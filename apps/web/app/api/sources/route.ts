@@ -5,6 +5,7 @@ import { activityEvents, researchSources } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { normalizeCanonicalUrl } from "@/lib/research/website";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,8 @@ export async function GET() {
   const rows = await getDb().select({
     id: researchSources.id, provider: researchSources.provider, sourceType: researchSources.sourceType,
     label: researchSources.label, sourceUrl: researchSources.sourceUrl, isEnabled: researchSources.isEnabled,
-    pollIntervalMinutes: researchSources.pollIntervalMinutes, createdAt: researchSources.createdAt,
+    pollIntervalMinutes: researchSources.pollIntervalMinutes, lastAttemptAt: researchSources.lastAttemptAt,
+    lastCheckedAt: researchSources.lastCheckedAt, createdAt: researchSources.createdAt,
   }).from(researchSources).where(eq(researchSources.workspaceId, workspace.id)).orderBy(desc(researchSources.createdAt));
   return NextResponse.json({ sources: rows });
 }
@@ -35,12 +37,16 @@ export async function POST(request: Request) {
   const input = payload as { label?: unknown; sourceType?: unknown; sourceUrl?: unknown };
   const label = typeof input.label === "string" ? input.label.trim() : "";
   const sourceType = typeof input.sourceType === "string" ? input.sourceType : "custom";
-  const sourceUrl = typeof input.sourceUrl === "string" && input.sourceUrl.trim() ? input.sourceUrl.trim() : null;
+  let sourceUrl = typeof input.sourceUrl === "string" && input.sourceUrl.trim() ? input.sourceUrl.trim() : null;
   if (label.length < 2 || label.length > 140) return NextResponse.json({ error: "Source label must be between 2 and 140 characters." }, { status: 400 });
   if (!sourceTypes.has(sourceType)) return NextResponse.json({ error: "Unsupported source type." }, { status: 400 });
   if (sourceUrl) {
-    try { const url = new URL(sourceUrl); if (url.protocol !== "https:") throw new Error("HTTPS required"); }
-    catch { return NextResponse.json({ error: "Source URLs must be valid HTTPS URLs." }, { status: 400 }); }
+    try {
+      sourceUrl = sourceType === "website" ? normalizeCanonicalUrl(sourceUrl) : new URL(sourceUrl).toString();
+      if (new URL(sourceUrl).protocol !== "https:" || new URL(sourceUrl).username || new URL(sourceUrl).password) throw new Error("HTTPS required");
+    } catch {
+      return NextResponse.json({ error: "Source URLs must be valid public HTTPS URLs without credentials." }, { status: 400 });
+    }
   }
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot manage sources." }, { status: 403 });

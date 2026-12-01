@@ -43,16 +43,32 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 ## Phase 3 — Research operations
 
-- [ ] Research question and brief domain model.
-- [ ] Source adapter ports and normalized source/evidence schema.
+- [x] Research question and saved brief domain model with draft/ready/archived states.
+- [x] Workspace-scoped evidence records with source provenance and explicit brief-to-evidence links; ingestion uses a provider-neutral adapter registry.
 - [x] On-demand RSS/Atom feed ingestion with workspace-scoped records, source provenance and deduplication.
-- [ ] Website ingestion with canonical URL normalization and a hardened fetch adapter.
+- [x] On-demand website article ingestion with canonical URL normalization, bounded HTML extraction, metadata, content hashes and extraction provenance.
+- [x] Resolve every hostname, reject the request if any DNS answer is non-public, and pin each HTTPS socket to a checked address; manually validate every redirect and enforce response-size/time limits. Keep this adapter under security review.
 - [ ] Reddit adapter after API capability and policy verification.
 - [ ] daily.dev adapter after API capability verification.
 - [x] RSS item deduplication, source provenance and publication timestamps.
-- [ ] Relevance ranking across normalized research sources.
+- [x] Transparent lexical relevance ranking for brief-linked RSS evidence, with matched-term explanations and deterministic ordering.
+- [x] Matching passage extraction from retained feed excerpts, with explicit excerpt-only provenance and unassessed support/contradiction state.
+- [x] Model-assisted findings with supporting/contradicting/contextual/insufficient assessments through the saved workspace gateway.
+- [x] Persist model selection, source excerpts, synthesis, findings and limitations for each generated research analysis.
+- [x] Validate model citations against exact retained feed excerpts before persistence; unverified quotations are discarded.
+- [x] Model-assisted semantic relevance ranking through the saved workspace gateway, with bounded scores, evidence-ID validation, rationales and persisted source snapshots.
+- [x] Transparent evidence metadata-completeness indicators based on retained text and provenance fields; explicitly not a credibility or accuracy rating.
+- [x] Evidence provenance summary with publisher-host diversity and exact duplicate detection using canonical URLs, content hashes and identical retained text; no unsupported independence claims.
+- [x] Claim-level citation coverage endpoint reports distinct cited evidence, publisher-host spread, same-publisher concentration and exact repeated-URL signals; explicitly does not claim independent corroboration or source quality.
 - [x] Persist RSS ingestion run history and outcomes.
-- [ ] General research run lifecycle, retries, cancellation and saved briefs.
+- [x] Durable research ingestion through Vercel Workflow SDK with persisted workflow run IDs, queued/running/succeeded/failed/cancelled states, authenticated run history/status reads, page-reload recovery, cancellation and idempotent persistence.
+- [x] Retry transient transport timeouts through Workflow retryable steps; permanent validation/content errors fail without retry.
+- [ ] Verify a live Workflow run, retries, cancellation and scheduled refresh on a deployed environment after migrations 0011–0012 and deployment access are available.
+- [x] Daily scheduled refresh endpoint for enabled RSS/website sources, with bearer-secret authentication, bounded batches and per-source advisory locking; Vercel Cron configuration is committed.
+- [x] Provider-neutral source adapter contract and registry; unsupported providers are excluded from ingestion until their adapters are implemented and verified.
+- [ ] Apply migration 0012 and configure CRON_SECRET in the deployed environment; verify the scheduled invocation.
+- [x] Saved research briefs with workspace-scoped evidence selection, editable summaries and activity audit events.
+- [x] Research interface lists saved briefs, links selected source entries, and edits brief summaries/status.
 
 ## Phase 4 — Agent runtime
 
@@ -60,10 +76,15 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Provider-neutral model gateway abstraction for Vercel AI Gateway and Cloudflare AI Gateway.
 - [x] Workspace-level provider/model preferences, authenticated catalog APIs and run-level immutable model snapshots.
 - [x] Settings UI for gateway, provider and model selection; Cloudflare third-party IDs can be entered explicitly.
-- [ ] Server-side tool registry, schemas, allowlists and permission checks.
-- [ ] Prompt-injection handling for untrusted source material.
-- [ ] Durable run worker/orchestration, checkpoints, retries, cancellation and timeouts.
-- [ ] Usage budgets, audit events and observability.
+- [x] Server-side tool registry, function schemas, explicit allowlist, strict argument validation and independent workspace-role checks.
+- [x] Read-only saved-evidence search plus controlled workspace-write tools for creating research briefs and content drafts.
+- [x] Make brief/draft tool effects atomic with their audit event and idempotent by run/tool-call ID; replay returns the committed result rather than duplicating the entity.
+- [x] Keep agent-created content in `needs_review`; agent tools cannot approve or publish.
+- [x] Prompt-injection boundary for retrieved research material: tool-role untrusted-data envelope, explicit system instructions and no source text promoted to system messages.
+- [x] Durable Workflow SDK orchestration with persisted workflow IDs, checkpointed run execution, status/event APIs, cancellation requests and page-reload recovery.
+- [x] Tool execution audit events with tool name, outcome and evidence IDs; per-turn tool-call, round and result-size limits.
+- [ ] Add per-tool durable checkpoints, safe retry/backoff policy, lease recovery and outbox reconciliation; do not automatically retry model calls until duplicate billing/side-effect behavior is addressed.
+- [ ] Add model token/cost budgets, rate limits and distributed tracing.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
@@ -128,8 +149,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a deterministic local demo provider that claims queued runs and persists assistant messages/results.
 - [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
 - [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
-- [ ] Replace inline demo/gateway execution with a separately scheduled worker, atomic outbox claiming, durable leases, retry/backoff, cancellation and lease recovery.
+- [x] Replace inline demo/gateway execution with Workflow SDK orchestration and a persisted workflow run ID; keep the transactional outbox record for recovery/audit.
+- [ ] Add a separately scheduled outbox dispatcher, atomic outbox claiming, lease expiry recovery, retry/backoff and per-tool checkpoints.
 - [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
 - [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
 - [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
-- [ ] Add streaming run events, server-side tool registry and authorization policies.
+- [x] Add bounded run/tool event records, server-side tool registry and independent authorization policies.
+- [ ] Add streaming run events and expand the read-only tool catalog only after each tool has a reviewed permission and side-effect policy.

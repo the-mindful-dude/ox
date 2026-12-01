@@ -172,6 +172,7 @@
 .composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; }
 .composer-footer > span { display: flex; align-items: center; gap: 5px; color: var(--ox-subtle); font-size: 8px; }
 .composer-footer .ui-button { min-height: 31px; font-size: 9px; }
+.composer-actions { display: flex; align-items: center; gap: 7px; }
 .agent-side-stack { display: flex; flex-direction: column; gap: 13px; }
 .agent-side-stack .ui-card-header { padding: 17px 17px 0; }
 .agent-side-stack .ui-card-content { padding: 14px 17px 17px; }
@@ -347,3 +348,29 @@
 .agent-history-header{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px!important}.agent-history-list{display:flex;flex-direction:column;gap:5px;padding-top:0!important}.agent-history-item{display:flex;width:100%;height:auto;min-height:48px;justify-content:flex-start;gap:10px;overflow:hidden;padding:8px 9px;text-align:left}.agent-history-item>span{display:flex;min-width:0;flex:1;flex-direction:column;align-items:flex-start;gap:3px;overflow:hidden}.agent-history-item strong{width:100%;overflow:hidden;color:var(--ox-fg);font-size:11px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}.agent-history-item small{color:var(--ox-subtle);font-size:9px}.agent-history-item-active{border:1px solid color-mix(in srgb,var(--ox-accent) 28%,var(--ox-border));background:var(--ox-accent-soft)}.agent-history-empty{padding:8px 2px;color:var(--ox-subtle);font-size:11px;line-height:1.6}
 
 .agent-save-draft{display:inline-flex;align-items:center;gap:7px;margin-top:9px;font-size:10px}.agent-message-user .agent-save-draft{display:none}
+
+
+.evidence-analysis-panel{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding:14px;border:1px solid var(--ox-border);border-radius:12px;background:var(--ox-surface-raised)}
+.evidence-analysis-panel>p,.evidence-analysis-disclaimer{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.6}
+.evidence-analysis-panel .draft-list{gap:8px}
+.evidence-analysis-panel .draft-row{padding:10px;border:1px solid var(--ox-border);border-radius:9px;background:var(--ox-surface)}
+.evidence-passage{margin:8px 0;padding:8px 10px;border-left:2px solid var(--ox-accent);border-radius:0 6px 6px 0;background:var(--ox-surface-raised);color:var(--ox-fg);font-size:10px;line-height:1.6}
+.evidence-analysis-disclaimer{padding-top:9px;border-top:1px solid var(--ox-border)}
+
+
+.model-synthesis-panel{display:flex;flex-direction:column;gap:12px;margin-top:14px;padding:14px;border:1px solid var(--ox-border);border-radius:12px;background:var(--ox-surface-raised)}
+.model-synthesis-copy{margin:0;color:var(--ox-fg);font-size:12px;line-height:1.75;white-space:pre-wrap}
+.model-finding{display:flex;flex-direction:column;gap:7px;padding:11px;border:1px solid var(--ox-border);border-radius:9px;background:var(--ox-surface)}
+.model-finding .evidence-passage{display:flex;flex-direction:column;gap:7px}
+.model-finding .evidence-passage small{color:var(--ox-muted);font-size:9px}
+.model-synthesis-limitations{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--ox-border);border-radius:8px;background:var(--ox-surface)}
+.model-synthesis-limitations strong{font-size:10px}
+.model-synthesis-limitations p{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.55}
+
+
+.evidence-provenance-panel{display:flex;flex-direction:column;gap:7px;padding:11px;border:1px solid var(--ox-border);border-radius:9px;background:var(--ox-surface)}
+.evidence-provenance-panel p,.evidence-provenance-panel small{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.6}
+.evidence-provenance-panel small{color:var(--ox-subtle)}
+
+
+.research-run-status{display:flex;align-items:center;justify-content:space-between;gap:14px}.research-run-status>div{display:flex;min-width:0;flex-direction:column;gap:5px}.research-run-status strong{font-size:12px}.research-run-status p{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.5}@media(max-width:520px){.research-run-status{align-items:flex-start;flex-direction:column}}

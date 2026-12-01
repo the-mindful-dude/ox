@@ -32,7 +32,8 @@
     "drizzle-orm": "^0.45.1",
     "@radix-ui/react-label": "^2.1.7",
     "@better-auth/drizzle-adapter": "^1.7.0",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "workflow": "^5.8.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

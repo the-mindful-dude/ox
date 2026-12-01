@@ -1,5 +1,6 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import {
   workspaceAgentConversations,
@@ -7,16 +8,12 @@ import {
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
-  researchSources,
-  contentDrafts,
   workspaceAgentPreferences,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
-import { processDemoRun } from "@/lib/agent/demo-provider";
-import { processGatewayRun } from "@/lib/agent/gateway-provider";
-import type { ModelSelection } from "@/lib/agent/model-gateways";
+import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +41,7 @@ async function resolveConversation(conversationIdValue: string, userId: string) 
     ))
     .limit(1);
 
-  return conversation ?? null;
+  return conversation ? { ...conversation, role: workspace.role } : null;
 }
 
 export async function GET(_request: Request, context: RouteContext) {
@@ -147,6 +144,7 @@ export async function POST(request: Request, context: RouteContext) {
         status: workspaceAgentRuns.status,
         createdAt: workspaceAgentRuns.createdAt,
         inputSnapshot: workspaceAgentRuns.inputSnapshot,
+        workflowRunId: workspaceAgentRuns.workflowRunId,
       });
 
     if (!createdRun) {
@@ -156,6 +154,7 @@ export async function POST(request: Request, context: RouteContext) {
           status: workspaceAgentRuns.status,
           createdAt: workspaceAgentRuns.createdAt,
           inputSnapshot: workspaceAgentRuns.inputSnapshot,
+          workflowRunId: workspaceAgentRuns.workflowRunId,
         })
         .from(workspaceAgentRuns)
         .where(and(
@@ -224,6 +223,59 @@ export async function POST(request: Request, context: RouteContext) {
     }, { status: 409 });
   }
 
+  let workflowRunId = result.run.workflowRunId ?? null;
+  if (!result.duplicate && result.run.status === "queued" && !workflowRunId) {
+    try {
+      const workflowRun = await start(agentRunWorkflow, [{
+        runId: result.run.id,
+        workspaceId: conversation.workspaceId,
+        userId: session.user.id,
+        role: conversation.role,
+      }]);
+      workflowRunId = workflowRun.runId;
+      await getDb().update(workspaceAgentRuns).set({
+        workflowRunId,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(workspaceAgentRuns.id, result.run.id),
+        eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+      ));
+    } catch {
+      await getDb().transaction(async (tx) => {
+        await tx.update(workspaceAgentRuns).set({
+          status: "failed",
+          errorCode: "workflow_enqueue_failed",
+          resultSummary: "The agent workflow could not be started. The saved message can be retried with a new idempotency key.",
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+        }).where(and(
+          eq(workspaceAgentRuns.id, result.run!.id),
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          eq(workspaceAgentRuns.status, "queued"),
+        ));
+        await tx.insert(workspaceAgentRunEvents).values({
+          workspaceId: conversation.workspaceId,
+          runId: result.run!.id,
+          sequence: 2,
+          eventType: "run.failed",
+          payload: { errorCode: "workflow_enqueue_failed" },
+        }).onConflictDoNothing();
+        await tx.update(workspaceAgentOutbox).set({
+          completedAt: new Date(),
+          lastError: "workflow_enqueue_failed",
+        }).where(and(
+          eq(workspaceAgentOutbox.runId, result.run!.id),
+          eq(workspaceAgentOutbox.workspaceId, conversation.workspaceId),
+        ));
+      });
+      return NextResponse.json({
+        error: "The message was saved, but the durable agent workflow could not be started.",
+        code: "workflow_enqueue_failed",
+        runId: result.run.id,
+      }, { status: 503 });
+    }
+  }
+
   const snapshot = result.run.inputSnapshot;
   const storedSelection = snapshot.modelSelection && typeof snapshot.modelSelection === "object"
     ? snapshot.modelSelection as Record<string, unknown>
@@ -231,59 +283,19 @@ export async function POST(request: Request, context: RouteContext) {
   const gatewayId = storedSelection.gatewayId === "vercel" || storedSelection.gatewayId === "cloudflare"
     ? storedSelection.gatewayId
     : "demo";
-  const modelSelection: ModelSelection = {
-    gatewayId,
-    providerId: typeof storedSelection.providerId === "string" ? storedSelection.providerId : "ox",
-    modelId: typeof storedSelection.modelId === "string" ? storedSelection.modelId : "ox-deterministic-demo-v1",
-  };
-
-  let execution: Awaited<ReturnType<typeof processDemoRun>> | Awaited<ReturnType<typeof processGatewayRun>> | null = null;
-  if (result.run.status === "queued") {
-    try {
-      if (modelSelection.gatewayId === "demo") {
-        const [sourceSummary] = await getDb()
-          .select({ total: count() })
-          .from(researchSources)
-          .where(eq(researchSources.workspaceId, conversation.workspaceId));
-        const [draftSummary] = await getDb()
-          .select({ total: count() })
-          .from(contentDrafts)
-          .where(eq(contentDrafts.workspaceId, conversation.workspaceId));
-
-        execution = await processDemoRun({
-          runId: result.run.id,
-          workspaceId: conversation.workspaceId,
-          sourceCount: sourceSummary?.total ?? 0,
-          draftCount: draftSummary?.total ?? 0,
-        });
-      } else {
-        execution = await processGatewayRun({
-          runId: result.run.id,
-          workspaceId: conversation.workspaceId,
-        });
-      }
-    } catch {
-      // The durable run remains available for a future worker to recover.
-    }
-  }
-
-  const dispatch = execution?.status === "succeeded"
-    ? "completed"
-    : execution?.status === "failed"
-      ? "failed"
-      : "queued";
 
   return NextResponse.json({
     run: {
       ...result.run,
-      status: execution?.status ?? result.run.status,
+      workflowRunId,
+      status: result.run.status,
     },
     message: result.message,
-    assistantMessage: execution && "assistantMessage" in execution ? execution.assistantMessage : null,
+    assistantMessage: null,
     duplicate: result.duplicate,
-    gateway: modelSelection.gatewayId,
-    provider: modelSelection.providerId,
-    model: modelSelection.modelId,
-    dispatch,
+    gateway: gatewayId,
+    provider: typeof storedSelection.providerId === "string" ? storedSelection.providerId : "ox",
+    model: typeof storedSelection.modelId === "string" ? storedSelection.modelId : "ox-deterministic-demo-v1",
+    dispatch: result.duplicate ? "duplicate" : "queued",
   }, { status: result.duplicate ? 200 : 202 });
 }
