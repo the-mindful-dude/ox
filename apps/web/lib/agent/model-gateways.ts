@@ -23,8 +23,14 @@ export type GatewayOption = {
 };
 
 export type ChatMessage = {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user" | "assistant" | "tool";
   content: string;
+  tool_call_id?: string;
+  tool_calls?: Array<{
+    id: string;
+    type: "function";
+    function: { name: string; arguments: string };
+  }>;
 };
 
 export class ModelGatewayError extends Error {
@@ -264,7 +270,13 @@ function extractText(value: unknown): string | null {
 export async function generateChatCompletion(input: {
   selection: ModelSelection;
   messages: ChatMessage[];
-}): Promise<{ text: string; requestId: string | null; usage: Record<string, unknown> | null }> {
+  tools?: Array<Record<string, unknown>>;
+}): Promise<{
+  text: string;
+  requestId: string | null;
+  usage: Record<string, unknown> | null;
+  toolCalls: Array<{ id: string; name: string; arguments: string }>;
+}> {
   const { selection, messages } = input;
   if (selection.gatewayId === "demo") {
     throw new ModelGatewayError("demo_not_remote", "The local demo model must use the demo runtime.");
@@ -302,6 +314,7 @@ export async function generateChatCompletion(input: {
         messages,
         max_tokens: 1800,
         temperature: 0.7,
+        ...(input.tools?.length ? { tools: input.tools, tool_choice: "auto" } : {}),
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(45_000),
@@ -334,9 +347,18 @@ export async function generateChatCompletion(input: {
   const choices = Array.isArray(root?.choices) ? root.choices : [];
   const firstChoice = asRecord(choices[0]);
   const message = asRecord(firstChoice?.message);
-  const text = extractText(message?.content);
-  if (!text?.trim()) {
-    throw new ModelGatewayError("generation_empty", "The selected model returned an empty response.");
+  const text = extractText(message?.content) ?? "";
+  const rawToolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls.slice(0, 5) : [];
+  const toolCalls = rawToolCalls.flatMap((value) => {
+    const call = asRecord(value);
+    const fn = asRecord(call?.function);
+    const id = asString(call?.id);
+    const name = asString(fn?.name);
+    const args = typeof fn?.arguments === "string" ? fn.arguments : null;
+    return id && name && args !== null ? [{ id, name, arguments: args }] : [];
+  });
+  if (!text.trim() && !toolCalls.length) {
+    throw new ModelGatewayError("generation_empty", "The selected model returned neither a response nor a valid tool call.");
   }
 
   const usage = asRecord(root?.usage);
@@ -344,5 +366,6 @@ export async function generateChatCompletion(input: {
     text: text.trim(),
     requestId: asString(root?.id),
     usage,
+    toolCalls,
   };
 }
