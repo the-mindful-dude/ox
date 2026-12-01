@@ -23,13 +23,6 @@ export async function POST(request: Request, context: { params: Promise<{ provid
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin"].includes(workspace.role)) return NextResponse.json({ error: "Only workspace owners and admins can connect social accounts." }, { status: 403 });
 
-  const recent = await getDb().execute(sql`
-    SELECT count(*)::int AS count FROM integration_oauth_states
-    WHERE user_id=${session.user.id} AND created_at > now() - interval '10 minutes'
-  `);
-  if (Number((recent.rows[0] as { count: number }).count) >= 5) {
-    return NextResponse.json({ error: "Too many connection attempts. Try again in a few minutes." }, { status: 429 });
-  }
   await getDb().execute(sql`
     DELETE FROM integration_oauth_states
     WHERE expires_at < now() OR consumed_at < now() - interval '1 day'
@@ -46,14 +39,29 @@ export async function POST(request: Request, context: { params: Promise<{ provid
     return NextResponse.json({ error: "OAUTH_ENCRYPTION_KEY is missing or invalid." }, { status: 503 });
   }
   const expiresAt = new Date(Date.now() + 10 * 60_000);
-  await getDb().execute(sql`
-    INSERT INTO integration_oauth_states (
-      state_hash,workspace_id,user_id,provider,redirect_uri,encrypted_code_verifier,key_version,expires_at
-    ) VALUES (
-      ${stateHash},${workspace.id},${session.user.id},${provider},${redirectUri},
-      ${encryptedVerifier},${CREDENTIAL_KEY_VERSION},${expiresAt}
-    )
-  `);
+  const stateAccepted = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${session.user.id}, 0))`);
+    const recent = await tx.execute(sql`
+      SELECT count(*)::int AS count FROM integration_oauth_states
+      WHERE user_id=${session.user.id} AND created_at > now() - interval '10 minutes'
+    `);
+    if (Number((recent.rows[0] as { count: number }).count) >= 5) return false;
+    await tx.execute(sql`
+      INSERT INTO integration_oauth_states (
+        state_hash,workspace_id,user_id,provider,redirect_uri,encrypted_code_verifier,key_version,expires_at
+      ) VALUES (
+        ${stateHash},${workspace.id},${session.user.id},${provider},${redirectUri},
+        ${encryptedVerifier},${CREDENTIAL_KEY_VERSION},${expiresAt}
+      )
+    `);
+    return true;
+  });
+  if (!stateAccepted) {
+    return NextResponse.json({ error: "Too many connection attempts. Try again in a few minutes." }, {
+      status: 429,
+      headers: { "Retry-After": "600", "Cache-Control": "no-store" },
+    });
+  }
   const authorization = new URL(config.authorizationUrl);
   authorization.searchParams.set("response_type", "code");
   authorization.searchParams.set("client_id", config.clientId);
