@@ -7,31 +7,16 @@ import {
   researchRuns,
   researchSources,
 } from "@/lib/db/schema";
-import { ingestRssFeed } from "@/lib/research/rss";
-import { ingestWebsiteArticle } from "@/lib/research/website";
+import { ingestResearchSource, isSupportedResearchSourceType, type IngestedResearchEntry, type SupportedResearchSourceType } from "@/lib/research/source-adapters";
 
 export type ResearchRunSource = {
   runId: number;
   workspaceId: number;
   sourceId: number;
-  sourceType: "rss" | "website";
+  sourceType: SupportedResearchSourceType;
   sourceUrl: string;
   sourceLabel: string;
   requestedBy: string | null;
-};
-
-export type IngestedResearchEntry = {
-  externalId: string;
-  title: string;
-  url: string;
-  summary: string;
-  description: string;
-  canonicalUrl: string | null;
-  contentHash: string | null;
-  extractionStatus: "feed_excerpt" | "extracted";
-  extractionError: null;
-  author: string | null;
-  publishedAt: string | null;
 };
 
 export async function loadResearchRunSource(runId: number): Promise<ResearchRunSource> {
@@ -57,7 +42,7 @@ export async function loadResearchRunSource(runId: number): Promise<ResearchRunS
   if (!record) throw new FatalError("research_run_not_found");
   if (record.runStatus === "cancelled") throw new FatalError("research_run_cancelled");
   if (!record.sourceEnabled) throw new FatalError("research_source_disabled");
-  if ((record.sourceType !== "rss" && record.sourceType !== "website") || !record.sourceUrl) {
+  if (!isSupportedResearchSourceType(record.sourceType) || !record.sourceUrl) {
     throw new FatalError("unsupported_research_source");
   }
 
@@ -85,24 +70,7 @@ export async function loadResearchRunSource(runId: number): Promise<ResearchRunS
 export async function fetchResearchEntries(source: ResearchRunSource): Promise<IngestedResearchEntry[]> {
   "use step";
   try {
-    if (source.sourceType === "rss") {
-      const entries = await ingestRssFeed(source.sourceUrl);
-      return entries.map((entry) => ({
-        ...entry,
-        description: "",
-        canonicalUrl: null,
-        contentHash: null,
-        extractionStatus: "feed_excerpt" as const,
-        extractionError: null,
-        publishedAt: entry.publishedAt?.toISOString() ?? null,
-      }));
-    }
-
-    const article = await ingestWebsiteArticle(source.sourceUrl);
-    return [{
-      ...article,
-      publishedAt: article.publishedAt?.toISOString() ?? null,
-    }];
+    return await ingestResearchSource(source.sourceType, source.sourceUrl);
   } catch (error) {
     const code = error instanceof Error ? error.message : "research_fetch_failed";
     if (code === "feed_timeout" || code === "website_timeout") {
