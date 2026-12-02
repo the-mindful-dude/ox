@@ -550,7 +550,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
-              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
+              {section === "content" && <ContentPage drafts={visibleDrafts} allDrafts={drafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
               {section === "connections" && <ConnectionsPage role={workspace.role} />}
@@ -1594,14 +1594,14 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   );
 }
 
-function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
-  const reviewCount = drafts.filter((draft) => draft.status === "Needs review").length;
-  const approvedCount = drafts.filter((draft) => draft.status === "Approved").length;
-  const scheduledCount = drafts.filter((draft) => draft.status === "Scheduled").length;
+function ContentPage({ drafts, allDrafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; allDrafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
+  const reviewCount = allDrafts.filter((draft) => draft.status === "Needs review").length;
+  const approvedCount = allDrafts.filter((draft) => draft.status === "Approved").length;
+  const scheduledCount = allDrafts.filter((draft) => draft.status === "Scheduled").length;
   return <div className="page-stack content-workspace">
     <PageIntro eyebrow="WORKFLOWS / CONTENT OPERATIONS" title={<>A considered pipeline<br /><span className="title-accent">for work worth sharing.</span></>} description="A structured workspace for drafts, revisions and review—not a feed or a social composer." action={<NewDraftDialog onCreate={onCreateDraft} />} />
     <div className="content-overview-metrics">
-      <div><span>ALL WORK</span><strong>{drafts.length.toString().padStart(2, "0")}</strong><small>Saved drafts</small></div>
+      <div><span>ALL WORK</span><strong>{allDrafts.length.toString().padStart(2, "0")}</strong><small>Saved drafts</small></div>
       <div><span>NEEDS REVIEW</span><strong>{reviewCount.toString().padStart(2, "0")}</strong><small>Awaiting a decision</small></div>
       <div><span>APPROVED</span><strong>{approvedCount.toString().padStart(2, "0")}</strong><small>Current revision approved</small></div>
       <div><span>SCHEDULED</span><strong>{scheduledCount.toString().padStart(2, "0")}</strong><small>In the delivery calendar</small></div>
