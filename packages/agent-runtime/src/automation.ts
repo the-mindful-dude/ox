@@ -1,0 +1,143 @@
+export type AutomationStatus = "draft" | "active" | "paused" | "archived";
+
+export type AutomationTrigger =
+  | { type: "manual" }
+  | { type: "schedule"; scheduleId: string; timezone: string }
+  | { type: "webhook"; endpointId: string; signatureScheme: "hmac_sha256" }
+  | { type: "integration_event"; connectorId: string; eventTypes: string[] }
+  | { type: "monitor_condition"; monitorId: string; conditionId: string }
+  | { type: "internal_event"; eventTypes: string[]; maxDepth: number };
+
+export type AutomationAutonomyMode =
+  | "observe"
+  | "prepare"
+  | "execute_approved"
+  | "bounded_autonomous"
+  | "restricted";
+
+export type AutomationActionClass =
+  | "read"
+  | "workspace_write"
+  | "external_write"
+  | "restricted";
+
+export interface AutomationStepSnapshot {
+  id: string;
+  actionId: string;
+  actionVersion: number;
+  actionClass: AutomationActionClass;
+  input: Record<string, unknown>;
+  approvalRequired: boolean;
+  timeoutMs: number;
+}
+
+export interface AutomationDefinitionSnapshot {
+  id: string;
+  workspaceId: number;
+  version: number;
+  name: string;
+  status: Extract<AutomationStatus, "active">;
+  trigger: AutomationTrigger;
+  autonomy: AutomationAutonomyMode;
+  allowedActionIds: string[];
+  workflowVersion: number;
+  steps: AutomationStepSnapshot[];
+  createdAt: string;
+}
+
+export interface AutomationSignalEnvelope {
+  id: string;
+  workspaceId: number;
+  automationId: string | null;
+  triggerId: string;
+  triggerType: AutomationTrigger["type"];
+  eventType: string;
+  sourceId: string;
+  occurredAt: string;
+  receivedAt: string;
+  deduplicationKey: string;
+  correlationId: string;
+  causationId: string | null;
+  depth: number;
+  payload: Record<string, unknown>;
+}
+
+export type AutomationSignalValidation =
+  | { valid: true; value: AutomationSignalEnvelope }
+  | { valid: false; reason: "not_object" | "invalid_identity" | "invalid_trigger" | "invalid_timestamp" | "invalid_depth" | "invalid_payload" | "payload_too_large" };
+
+const triggerTypes = new Set<AutomationTrigger["type"]>([
+  "manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBoundedString(value: unknown, maxLength = 200): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= maxLength;
+}
+
+/**
+ * Validate an untrusted signal before it can enter the automation resolver.
+ * Workspace identity must still be overwritten/resolved by the trusted trigger adapter;
+ * this validator is not an authentication or authorization boundary.
+ */
+export function validateAutomationSignalEnvelope(
+  input: unknown,
+  maxPayloadBytes = 16 * 1024,
+): AutomationSignalValidation {
+  if (!isRecord(input)) return { valid: false, reason: "not_object" };
+  if (
+    !isBoundedString(input.id, 128)
+    || !Number.isSafeInteger(input.workspaceId)
+    || Number(input.workspaceId) <= 0
+    || !(input.automationId === null || isBoundedString(input.automationId, 128))
+    || !isBoundedString(input.triggerId, 128)
+    || !isBoundedString(input.eventType, 160)
+    || !isBoundedString(input.sourceId, 160)
+    || !isBoundedString(input.deduplicationKey, 256)
+    || !isBoundedString(input.correlationId, 128)
+    || !(input.causationId === null || isBoundedString(input.causationId, 128))
+  ) return { valid: false, reason: "invalid_identity" };
+
+  if (typeof input.triggerType !== "string" || !triggerTypes.has(input.triggerType as AutomationTrigger["type"])) {
+    return { valid: false, reason: "invalid_trigger" };
+  }
+  if (
+    typeof input.occurredAt !== "string" || !Number.isFinite(Date.parse(input.occurredAt))
+    || typeof input.receivedAt !== "string" || !Number.isFinite(Date.parse(input.receivedAt))
+  ) return { valid: false, reason: "invalid_timestamp" };
+  if (!Number.isSafeInteger(input.depth) || Number(input.depth) < 0 || Number(input.depth) > 16) {
+    return { valid: false, reason: "invalid_depth" };
+  }
+  if (!isRecord(input.payload)) return { valid: false, reason: "invalid_payload" };
+
+  let payloadBytes: number;
+  try {
+    payloadBytes = new TextEncoder().encode(JSON.stringify(input.payload)).byteLength;
+  } catch {
+    return { valid: false, reason: "invalid_payload" };
+  }
+  if (payloadBytes > maxPayloadBytes) return { valid: false, reason: "payload_too_large" };
+
+  return {
+    valid: true,
+    value: {
+      id: input.id,
+      workspaceId: Number(input.workspaceId),
+      automationId: input.automationId as string | null,
+      triggerId: input.triggerId,
+      triggerType: input.triggerType as AutomationTrigger["type"],
+      eventType: input.eventType,
+      sourceId: input.sourceId,
+      occurredAt: input.occurredAt,
+      receivedAt: input.receivedAt,
+      deduplicationKey: input.deduplicationKey,
+      correlationId: input.correlationId,
+      causationId: input.causationId as string | null,
+      depth: Number(input.depth),
+      payload: input.payload,
+    },
+  };
+}
