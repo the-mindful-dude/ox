@@ -64,3 +64,13 @@ CREATE TABLE workspace_automation_signals (
 
 CREATE INDEX workspace_automation_signals_workspace_recent_idx
   ON workspace_automation_signals (workspace_id, received_at DESC);
+
+CREATE FUNCTION prevent_automation_version_update() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'automation version snapshots are immutable';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER workspace_automation_versions_immutable
+  BEFORE UPDATE ON workspace_automation_versions
+  FOR EACH ROW EXECUTE FUNCTION prevent_automation_version_update();
