@@ -5,7 +5,7 @@ import { Activity, ArrowRight, Bot, Clock3, Pause, Play, Plus, Radio, ShieldChec
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -189,7 +189,7 @@ export function AutomationsPage({ role }: { role: string }) {
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>
-        <DialogFooter><Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : "Save draft"} <ArrowRight size={14} /></Button></DialogFooter>
+        <div className="automation-dialog-footer"><Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : "Save draft"} <ArrowRight size={14} /></Button></div>
       </DialogContent>
     </Dialog>
   </div>;
