@@ -2,29 +2,65 @@
 
 ## Architectural objective
 
-Deliver web and Android clients without duplicating business logic. Both clients are thin presentation layers over one authenticated application API. The backend owns business rules, persistence, integrations, durable agent work and scheduled execution.
+Deliver web, Android and future API clients without duplicating business logic. Clients are thin presentation layers over one authenticated application API. The backend owns business rules, persistence, integrations, research, automation definitions, trigger intake, monitoring, durable agent work and scheduled/event-driven execution.
+
+OX is an agentic operations platform, not a social media application with an attached chatbot. Social publishing and research are solution areas built on common platform capabilities: signals, automation definitions, durable runs, tools, connectors, policies, approvals and operational telemetry.
+
+The architecture distinguishes three planes:
+- **Control plane:** workspace configuration, automation versions, trigger subscriptions, connector grants, tool policies, budgets, approval rules and access control.
+- **Execution plane:** event intake, signal normalization, run creation, dispatch, agent/tool execution, checkpoints, side effects and completion.
+- **Operations plane:** retries, recovery, tracing, audit, notifications, retention, alerting and operator controls.
+
+The control plane defines what may happen. The execution plane performs the work. The operations plane makes it inspectable and recoverable.
 
 ## Logical layers
 
 ```text
-Web client ───────┐
-                  ├── Application API ── Auth / Workspace context
-Android client ───┘         │
-                            ├── Application use cases
-                            │     ├── Brand management
-                            │     ├── Research orchestration
-                            │     ├── Content generation
-                            │     ├── Approval lifecycle
-                            │     └── Publishing orchestration
-                            │
-                            ├── Agent runtime / durable task queue
-                            ├── Integration ports
-                            │     ├── Social platform adapters
-                            │     ├── Research source adapters
-                            │     └── AI model adapters
-                            └── Repository ports
-                                  └── PostgreSQL / object storage
+Web / Android / API clients
+             |
+      Authenticated API
+             |
+    Auth + workspace policy
+             |
+    Control plane services
+    |   automation definitions
+    |   trigger subscriptions
+    |   connector grants
+    |   tool/action policies
+    |   approval + budget rules
+             |
+    Event intake and monitors
+             |
+    Signal normalization + dedupe
+             |
+    Transactional outbox / durable queue
+             |
+    Agent runtime + workflow engine
+       |        |          |
+     Tools   Model gateway Connectors
+       |        |          |
+    Domain application services
+             |
+      Repositories / PostgreSQL
+             |
+    Audit, events, traces, notifications
+             |
+       Operations and recovery
 ```
+
+## Automation and event-driven execution
+
+The automation layer is a first-class platform boundary. It must not be implemented as a collection of unrelated cron routes or model prompts.
+
+- Trigger adapters accept manual, scheduled, webhook, integration, monitor-condition and internal domain events.
+- Each adapter authenticates or validates its source and emits a normalized, workspace-scoped signal.
+- Signal intake validates schema and size, resolves active automation versions, applies idempotency and persists the signal/run/outbox transactionally.
+- The dispatcher claims durable work and starts an execution using an immutable automation version snapshot.
+- Monitors maintain source cursors or baselines, compare observations and emit signals only when a configured condition is satisfied.
+- Workflow steps call application services through narrow ports. A model may select among allowed tools, but it cannot define new capabilities or bypass authorization.
+- Internal event chains carry causation/correlation IDs and bounded depth to prevent automation loops.
+
+See [AUTOMATION-MODEL.md](AUTOMATION-MODEL.md) for the domain model and lifecycle.
 
 ## Target monorepo boundaries
 
