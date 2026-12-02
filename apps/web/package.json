@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate --config=drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config=drizzle.config.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prebuild": "node scripts/prepare-preview-recovery.mjs"
   },
   "dependencies": {
     "@radix-ui/react-avatar": "^1.1.10",
@@ -33,7 +34,7 @@
     "@radix-ui/react-label": "^2.1.7",
     "@better-auth/drizzle-adapter": "^1.7.0",
     "pg": "^8.16.3",
-    "workflow": "^5.8.1"
+    "workflow": "5.8.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

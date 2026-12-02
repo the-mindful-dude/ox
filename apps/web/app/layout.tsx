@@ -3,8 +3,8 @@ import "./globals.css";
 import "./auth.css";
 
 export const metadata: Metadata = {
-  title: "OX — Social operations, with an agent",
-  description: "Research, plan and prepare platform-aware content in one workspace.",
+  title: "OX — Work, in motion.",
+  description: "An agentic operations platform that watches what matters, understands what is changing and carries important work forward.",
   applicationName: "OX",
 };
 

@@ -1,6 +1,9 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
+import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import {
+  activityEvents,
   workspaceAgentMessages,
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
@@ -88,31 +91,42 @@ function createDemoResponse({ message, sourceCount = 0, draftCount = 0 }: DemoCo
 export async function processDemoRun(input: {
   runId: number;
   workspaceId: number;
+  userId: string;
   sourceCount?: number;
   draftCount?: number;
 }) {
   const db = getDb();
 
+  const leaseToken = crypto.randomUUID();
   const [claimed] = await db
     .update(workspaceAgentRuns)
     .set({
       status: "running",
       attemptCount: sql`${workspaceAgentRuns.attemptCount} + 1`,
-      startedAt: new Date(),
+      startedAt: sql`coalesce(${workspaceAgentRuns.startedAt}, now())`,
       updatedAt: new Date(),
       leaseOwner: "inline-demo-provider",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
+      leaseToken,
+      leaseExpiresAt: new Date(Date.now() + AGENT_RUN_LEASE_DURATION_MS),
     })
     .where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      eq(workspaceAgentRuns.status, "queued"),
+      lt(workspaceAgentRuns.attemptCount, workspaceAgentRuns.maxAttempts),
       isNull(workspaceAgentRuns.cancelRequestedAt),
+      or(
+        eq(workspaceAgentRuns.status, "queued"),
+        and(eq(workspaceAgentRuns.status, "running"), or(
+          isNull(workspaceAgentRuns.leaseExpiresAt),
+          lte(workspaceAgentRuns.leaseExpiresAt, new Date()),
+        )),
+      ),
     ))
     .returning({
       id: workspaceAgentRuns.id,
       conversationId: workspaceAgentRuns.conversationId,
       inputSnapshot: workspaceAgentRuns.inputSnapshot,
+      traceId: workspaceAgentRuns.traceId,
     });
 
   if (!claimed) {
@@ -130,37 +144,64 @@ export async function processDemoRun(input: {
     return { processed: false, status: existing?.status ?? "not_found", result: existing?.resultSummary ?? null };
   }
 
+  let rootSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    rootSpan = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      name: "agent.run", kind: "run", attributes: { provider_mode: "demo" },
+    });
+  } catch { /* tracing is best-effort */ }
+  const finishRoot = async (status: "succeeded" | "failed" | "cancelled") => {
+    if (!rootSpan) return;
+    try { await finishAgentTraceSpan({ ...rootSpan, status }); } catch { /* best-effort */ }
+  };
+
   const message = typeof claimed.inputSnapshot.message === "string"
     ? claimed.inputSnapshot.message
     : "";
+  let demoSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    demoSpan = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      parentSpanId: rootSpan?.spanId ?? null, name: "model.demo_response", kind: "model",
+      attributes: { provider: "ox-demo" },
+    });
+  } catch { /* tracing is best-effort */ }
   const response = createDemoResponse({
     message,
     ...(input.sourceCount !== undefined ? { sourceCount: input.sourceCount } : {}),
     ...(input.draftCount !== undefined ? { draftCount: input.draftCount } : {}),
   });
+  if (demoSpan) {
+    try { await finishAgentTraceSpan({ ...demoSpan, status: "succeeded" }); } catch { /* best-effort */ }
+  }
 
-  try {
-    return await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [currentRun] = await tx.select({
       status: workspaceAgentRuns.status,
       cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      leaseToken: workspaceAgentRuns.leaseToken,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     }).from(workspaceAgentRuns).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-    )).limit(1);
+    )).for("update").limit(1);
 
+    if (currentRun?.leaseToken !== leaseToken || !currentRun.leaseExpiresAt || currentRun.leaseExpiresAt <= new Date()) return { processed: false, status: "running" as const, result: null };
     if (currentRun?.cancelRequestedAt || currentRun?.status === "cancelled") {
       await tx.update(workspaceAgentRuns).set({
         status: "cancelled",
         finishedAt: new Date(),
         updatedAt: new Date(),
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
+        eq(workspaceAgentRuns.leaseToken, leaseToken),
       ));
       const [lastEvent] = await tx.select({
         sequence: workspaceAgentRunEvents.sequence,
@@ -175,6 +216,15 @@ export async function processDemoRun(input: {
         eventType: "run.cancelled",
         payload: {},
       }).onConflictDoNothing();
+      await tx.insert(activityEvents).values({
+        workspaceId: input.workspaceId,
+        actorUserId: input.userId,
+        eventType: "agent.run.cancelled",
+        entityType: "agent_run",
+        entityId: String(input.runId),
+        summary: "Agent run cancelled",
+        metadata: {},
+      });
       await tx.update(workspaceAgentOutbox).set({
         completedAt: new Date(),
         claimedAt: new Date(),
@@ -211,11 +261,13 @@ export async function processDemoRun(input: {
       finishedAt: new Date(),
       updatedAt: new Date(),
       leaseOwner: null,
+      leaseToken: null,
       leaseExpiresAt: null,
     }).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
       eq(workspaceAgentRuns.status, "running"),
+      eq(workspaceAgentRuns.leaseToken, leaseToken),
       isNull(workspaceAgentRuns.cancelRequestedAt),
     )).returning({ id: workspaceAgentRuns.id });
     if (!finished) throw new Error("The agent run changed state before completion.");
@@ -227,6 +279,15 @@ export async function processDemoRun(input: {
       eventType: "run.succeeded",
       payload: { messageId: assistantMessage.id, provider: "demo" },
     });
+    await tx.insert(activityEvents).values({
+      workspaceId: input.workspaceId,
+      actorUserId: input.userId,
+      eventType: "agent.run.succeeded",
+      entityType: "agent_run",
+      entityId: String(input.runId),
+      summary: "Agent run completed",
+      metadata: { provider: "demo" },
+    });
 
     await tx
       .update(workspaceAgentOutbox)
@@ -237,24 +298,11 @@ export async function processDemoRun(input: {
         isNull(workspaceAgentOutbox.completedAt),
       ));
 
-      return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
-    });
-  } catch (error) {
-    // Release the claim if persistence fails so a later worker can safely retry.
-    await db
-      .update(workspaceAgentRuns)
-      .set({
-        status: "queued",
-        leaseOwner: null,
-        leaseExpiresAt: null,
-        startedAt: null,
-        updatedAt: new Date(),
-      })
-      .where(and(
-        eq(workspaceAgentRuns.id, input.runId),
-        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-        eq(workspaceAgentRuns.status, "running"),
-      ));
+    return { processed: true, status: "succeeded" as const, result: response, assistantMessage };
+  }).catch(async (error) => {
+    await finishRoot("failed");
     throw error;
-  }
+  });
+  await finishRoot(result.status === "succeeded" ? "succeeded" : "cancelled");
+  return result;
 }

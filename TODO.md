@@ -28,18 +28,19 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
 - [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
 - [x] Add typed Drizzle persistence for workspaces, sources, drafts, approvals and activity.
-- [ ] Complete typed adapters for remaining research, social and agent-runtime tables.
+- [ ] Complete typed adapters for remaining research and agent-runtime tables.
+- [x] Add typed Drizzle models for social account registry, publishing jobs and published posts.
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
 - [x] Add workspace-scoped brand profile editing with optimistic version checks.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
 
-- [ ] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
-- [ ] Social account registry and capability/permission model.
-- [ ] OAuth state validation, PKCE where supported, callback verification and encrypted token storage.
-- [ ] Token refresh, revocation and provider disconnection lifecycle.
-- [ ] Account connection health and permission diagnostics.
+- [x] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
+- [x] Social account registry and capability/permission model.
+- [x] OAuth state validation, X PKCE, callback verification and AES-256-GCM encrypted token storage for X and LinkedIn.
+- [x] Token refresh where providers issue refresh tokens, local credential revocation and account disconnection.
+- [x] Account connection status, provider configuration diagnostics and publish-scope capability checks.
 
 ## Phase 3 — Research operations
 
@@ -83,36 +84,84 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Prompt-injection boundary for retrieved research material: tool-role untrusted-data envelope, explicit system instructions and no source text promoted to system messages.
 - [x] Durable Workflow SDK orchestration with persisted workflow IDs, checkpointed run execution, status/event APIs, cancellation requests and page-reload recovery.
 - [x] Tool execution audit events with tool name, outcome and evidence IDs; per-turn tool-call, round and result-size limits.
-- [ ] Add per-tool durable checkpoints, safe retry/backoff policy, lease recovery and outbox reconciliation; do not automatically retry model calls until duplicate billing/side-effect behavior is addressed.
-- [ ] Add model token/cost budgets, rate limits and distributed tracing.
+- [x] Add an immutable, run-scoped checkpoint persistence primitive with workspace scoping, input fingerprints, replay conflict detection and bounded payloads (migration 0014).
+- [x] Integrate immutable model-round and tool-result checkpoints into gateway execution with canonical input fingerprints and fail-closed replay conflicts.
+- [x] Add per-claim lease fencing, expired-lease reclamation, stale-worker write rejection and terminal-state fencing.
+- [x] Add transactional outbox reconciliation with compare-and-set claims, bounded attempts and pending-cancellation completion.
+- [x] Add PostgreSQL integration tests for concurrent run/outbox claims, stale worker writes, tool-effect replay and immutable checkpoint conflicts.
+- [ ] Run the recovery suite against the connected Neon environment and complete live worker-kill/restart drills before production enablement.
+- [x] Add classified, bounded exponential backoff with deterministic jitter for workflow dispatch failures; configuration failures stop immediately and automatic model inference retries remain disabled until duplicate billing and provider idempotency semantics are addressed.
+- [x] Add workspace run/token budgets and per-model-round usage accounting; monetary cost remains unavailable without authoritative provider billing data.
+- [x] Add privacy-safe model request latency/outcome telemetry and a workspace reliability view.
+- [x] Retain completed model telemetry for 90 days with bounded daily cleanup and reconcile abandoned requests after 15 minutes.
+- [x] Add persistent per-user and trusted-IP fixed-window throttles for agent message submissions, with bounded cleanup.
+- [x] Add workspace-scoped distributed trace IDs and structured spans for agent runs, model requests, tools, checkpoint database operations, workflow dispatch and publishing provider calls; expose trace inspection APIs and Settings UI.
 - [x] Agent UI connected to persisted conversation/message APIs and workspace model preferences.
 
 ## Phase 5 — Content and approvals
 
-- [ ] Shared content idea and platform-specific variant model.
-- [ ] Revision history and immutable revision binding for approvals.
-- [ ] Content editing, regeneration and platform constraints.
+- [ ] Shared content idea and platform-specific variant model; current records remain one platform per draft.
+- [x] Revision history and immutable revision binding for approvals.
+- [x] Content editing with optimistic revision checks and immutable revision history.
+- [x] Platform-aware authoring preflight for X and LinkedIn; explicitly label Facebook Page and daily.dev as draft-only until delivery adapters exist.
+- [ ] AI-assisted regeneration with model/provider provenance, user-controlled prompts and explicit save-as-new-revision behavior.
 - [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
-- [ ] Enforce approval server-side; never trust client state.
-- [ ] Calendar and timezone-aware scheduling.
+- [x] Enforce approval and revision checks server-side before scheduling and immediately before publishing.
+- [x] Calendar read model and timezone-aware scheduling API; scheduling requires a current revision approval and a connected account with publish capability.
+- [x] Revision-request decision with required reviewer comment and immutable approval audit record.
+- [x] Prevent updates to immutable content revision and approval audit rows.
 
 ## Phase 6 — Publishing and analytics
 
-- [ ] Provider-specific publishing adapters and capability checks.
-- [ ] Idempotent publish operation and provider reconciliation.
-- [ ] Explicit approval and revision verification at publish time.
-- [ ] Retry policy for transient provider errors only.
+- [x] Add durable publishing jobs with scheduled availability, bounded claims, lease fencing, attempt limits and audit events.
+- [x] Add OAuth-backed X and LinkedIn member account connections with encrypted tokens, capability checks and local disconnect.
+- [x] Add a server-side publishing worker for X text posts and LinkedIn organic text posts; media uploads and organization-page publishing remain unsupported.
+- [x] Add a deployment safety gate: live provider writes remain disabled unless OX_ENABLE_LIVE_PUBLISHING=1.
+- [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in deployment environments.
+- [ ] Run live OAuth and text-post verification using dedicated test accounts before enabling the publishing safety gate.
+- [x] Add owner/admin reconciliation for uncertain outcomes with provider post ID/URL confirmation or explicit not-published retry, both audited.
+- [ ] Confirm provider-side revocation and build a provider-credential rotation workflow.
+- [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
 - [ ] Provider-backed analytics with source and freshness metadata.
-- [ ] Delivery notifications and unified activity timeline.
+- [x] Replace dashboard preview metrics and illustrative activity bars with database-backed workspace counts and a timezone-aware seven-day activity series.
+- [x] Workspace activity timeline with cursor pagination and category filters, backed by the existing activity audit stream.
+- [x] Persistent per-user notification inbox, unread counts, mark-one/all-read actions and database-triggered fan-out for actionable lifecycle events.
+- [x] Emit agent run success/failure/cancellation into the shared activity stream; notify the requesting user on terminal run outcomes.
+- [x] Add workspace- and user-scoped in-app notification preferences with database-level inbox fan-out enforcement; audit events remain intact.
+- [x] Add 180-day read-inbox retention with bounded daily cleanup; preserve unread entries and append-only activity audit records.
+- [ ] Add per-channel delivery.
+- [ ] Upgrade the Vercel Hobby daily cron fallback to a higher-frequency scheduler before promising exact-time delivery.
 
 ## Phase 7 — Android and production operations
 
 - [ ] Android client consumes the same authenticated API and shared domain contracts.
 - [ ] Push notifications for approvals, run completion and failures.
-- [ ] Rate limiting, abuse controls and cost budgets.
+- [x] Add persistent rate limiting, abuse controls and workspace run/token usage budgets; authoritative monetary cost accounting remains deferred.
 - [ ] Backup/restore drills, incident response and retention policy.
 - [ ] Security review and production release checklist.
 - [ ] Domain, legal/provider terms review and app distribution preparation.
+
+## Phase 8 — Agentic operations, automations and monitoring
+
+This phase expands OX from its first solution areas into a general-purpose, policy-governed operations platform. These are product capabilities to build; they must not be marked complete until the underlying trigger, persistence, execution and safety behavior exists.
+
+- [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Persistent definitions and trigger execution remain outstanding.
+- [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
+- [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable run snapshots remain outstanding.
+- [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
+- [ ] Add transactional signal intake that persists signal, run and outbox records atomically.
+- [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
+- [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
+- [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
+- [ ] Add internal domain-event triggers with causation tracking, recursion depth limits and loop detection.
+- [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
+- [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
+- [ ] Add automation pause/disable and workspace background-execution kill switches.
+- [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
+- [ ] Build a complete automation editor, trigger/monitor catalog, durable run history and execution timeline; the current registry/editor supports definition creation and lifecycle state only.
+- [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
+- [ ] Add tenant-isolation, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass tests; current unit coverage is limited to signal-envelope validation.
+- [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
 
@@ -150,7 +199,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Complete demo run status and outbox records with an atomic queued-to-running claim.
 - [x] Connect the Agent UI to persisted conversations and messages; restore the latest conversation on reload.
 - [x] Replace inline demo/gateway execution with Workflow SDK orchestration and a persisted workflow run ID; keep the transactional outbox record for recovery/audit.
-- [ ] Add a separately scheduled outbox dispatcher, atomic outbox claiming, lease expiry recovery, retry/backoff and per-tool checkpoints.
+- [x] Add a separately scheduled outbox dispatcher, atomic outbox claiming, lease expiry recovery and per-tool checkpoints.
+- [ ] Upgrade the recovery scheduler to a higher-frequency service when the deployment platform/plan supports it; current Vercel Hobby fallback runs daily.
 - [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
 - [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
 - [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.

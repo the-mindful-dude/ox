@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { listAgentTraceSpans } from "@/lib/agent/agent-tracing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     errorCode: workspaceAgentRuns.errorCode,
     attemptCount: workspaceAgentRuns.attemptCount,
     workflowRunId: workspaceAgentRuns.workflowRunId,
+    traceId: workspaceAgentRuns.traceId,
     cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
     createdAt: workspaceAgentRuns.createdAt,
     startedAt: workspaceAgentRuns.startedAt,
@@ -47,7 +49,9 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
   )).orderBy(asc(workspaceAgentRunEvents.sequence)).limit(100);
 
-  return NextResponse.json({ run, events }, {
+  const trace = await listAgentTraceSpans({ workspaceId: workspace.id, runId });
+
+  return NextResponse.json({ run, events, trace }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

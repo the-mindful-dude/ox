@@ -3,14 +3,17 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { getPlatformPolicy, validateDraftContent } from "@/lib/content/platform-constraints";
 import { AgentModelSettings } from "@/components/agent/model-settings";
+import { AutomationsPage } from "@/components/automations/automations-page";
+import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationCategory, type NotificationPreferences } from "@/lib/notifications/notification-preferences";
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark,
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark, CheckCheck,
   CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp,
   Clock3, Command, Compass, FileText, Filter, Globe2, Hash, Inbox, Layers3,
   LayoutDashboard, ListFilter, MessageSquareText, Moon, MoreHorizontal, Plus,
   Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Sun, Target, TrendingUp,
-  Users, WandSparkles, Zap, Rss, X, LogOut,
+  Users, WandSparkles, Zap, Rss, X, LogOut, History, Workflow,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -27,23 +30,37 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import "./workspace.css";
 
-type Section = "overview" | "agent" | "research" | "sources" | "content" | "approvals" | "schedule" | "analytics" | "settings";
-type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected"; updated: string; kind: string };
+type Section = "overview" | "activity" | "agent" | "automations" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
+type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
+type WorkspaceOverviewMetrics = {
+  connectedAccounts: number; researchSignals: number; draftsToReview: number;
+  publishedThisMonth: number; activeAgentRuns: number;
+};
+type WorkspaceOverview = {
+  metrics: WorkspaceOverviewMetrics;
+  activityByDay: Array<{ label: string; date: string; count: number }>;
+  timezone: string;
+  generatedAt: string;
+};
 
 const navigation: { group: string; items: { id: Section; label: string; icon: React.ElementType }[] }[] = [
   { group: "WORKSPACE", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "activity", label: "Activity", icon: Activity },
     { id: "agent", label: "OX agent", icon: Sparkles },
   ] },
   { group: "INTELLIGENCE", items: [
     { id: "research", label: "Research", icon: Compass },
     { id: "sources", label: "Sources", icon: Radio },
   ] },
-  { group: "PUBLISHING", items: [
-    { id: "content", label: "Content studio", icon: Layers3 },
+  { group: "WORKFLOWS", items: [
+    { id: "automations", label: "Automations", icon: Workflow },
+    { id: "content", label: "Content", icon: Layers3 },
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
+    { id: "connections", label: "Connections", icon: Users },
+    { id: "delivery", label: "Delivery", icon: Send },
   ] },
   { group: "INSIGHTS", items: [
     { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -72,7 +89,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Array<{ role: string; text: string }>>([
-    { role: "OX", text: "I can help structure a research question, clarify a decision or prepare a content brief. Choose the model gateway for this workspace in Settings." },
+    { role: "OX", text: "I can help investigate a question, work with workspace evidence, create research briefs and prepare content for review. Available actions depend on workspace permissions and configured integrations. Choose the model gateway for this workspace in Settings." },
   ]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<AgentConversation[]>([]);
@@ -85,6 +102,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [sourceIdsByLabel, setSourceIdsByLabel] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
 
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
   const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
@@ -286,18 +304,20 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     let active = true;
     async function loadWorkspaceData() {
       try {
-        const [draftResponse, sourceResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources")]);
+        const [draftResponse, sourceResponse, overviewResponse] = await Promise.all([fetch("/api/drafts"), fetch("/api/sources"), fetch("/api/workspace/overview", { cache: "no-store" })]);
         if (!draftResponse.ok || !sourceResponse.ok) return;
         const draftPayload = await draftResponse.json() as { drafts: Array<{ id: number; revision: number; platform: string; body: string; status: string; updatedAt: string }> };
         const sourcePayload = await sourceResponse.json() as { sources: Array<{ id: number; label: string }> };
+        const overviewPayload = overviewResponse.ok ? await overviewResponse.json() as WorkspaceOverview : null;
         if (!active) return;
+        if (overviewPayload) setOverview(overviewPayload);
         setDrafts(draftPayload.drafts.map((draft) => ({
           id: draft.id,
           revision: draft.revision,
           platform: draft.platform === "linkedin" ? "LinkedIn" : draft.platform === "facebook_page" ? "Facebook" : draft.platform === "daily_dev" ? "daily.dev" : "X",
           title: draft.body.slice(0, 72) || "Untitled draft",
           body: draft.body,
-          status: draft.status === "approved" ? "Approved" : draft.status === "rejected" ? "Rejected" : "Needs review",
+          status: draft.status === "approved" ? "Approved" : draft.status === "rejected" ? "Rejected" : draft.status === "scheduled" ? "Scheduled" : "Needs review",
           updated: new Date(draft.updatedAt).toLocaleDateString(),
           kind: "Workspace draft",
         })));
@@ -455,21 +475,18 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   return (
     <TooltipProvider delayDuration={250}>
       <div className="app-shell" data-theme={theme}>
-        <aside className="sidebar">
-          <div className="sidebar-brand-row">
-            <div className="brand-lockup">
-              <div className="brand-symbol"><span>o</span></div>
-              <div className="brand-wordmark">OX<span>.</span></div>
-            </div>
+        <div className="workspace-brandbar">
+          <div className="brand-lockup">
+            <div className="brand-symbol"><span>o</span></div>
+            <div className="brand-wordmark">OX<span>.</span></div>
             <Badge variant="outline" className="version-badge">BETA</Badge>
           </div>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="workspace-switch">
-                <Avatar className="workspace-avatar"><AvatarFallback>MD</AvatarFallback></Avatar>
+                <Avatar className="workspace-avatar"><AvatarFallback>{workspace.name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
                 <span className="workspace-switch-copy"><strong>{workspace.name}</strong><small>{workspace.role} workspace</small></span>
-                <ChevronDown size={15} className="workspace-chevron" />
+                <ChevronDown size={14} className="workspace-chevron" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="workspace-menu">
@@ -479,47 +496,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               <DropdownMenuItem disabled><Plus size={14} /> Create workspace</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-
-          <ScrollArea className="sidebar-navigation">
-            <div className="navigation-content">
-              {navigation.map((group) => (
-                <div className="nav-group" key={group.group}>
-                  <div className="nav-group-label">{group.group}</div>
-                  <div className="nav-items">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const selected = section === item.id;
-                      return (
-                        <Button key={item.id} variant="ghost" className={selected ? "nav-item nav-item-active" : "nav-item"} onClick={() => setSection(item.id as Section)}>
-                          <Icon size={17} strokeWidth={1.8} />
-                          <span>{item.label}</span>
-                          {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
-                          {item.id === "agent" && <span className="nav-spark"><span /></span>}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-
-          <div className="sidebar-bottom">
-            <Card className="plan-card">
-              <div className="plan-card-top"><span className="plan-orb"><Zap size={14} /></span><Badge variant="warning">Preview</Badge></div>
-              <strong>Your workspace is ready</strong>
-              <p>Connect your sources and brand profile to prepare for your first run.</p>
-              <Button variant="secondary" size="sm" className="plan-action" onClick={() => setSection("settings")}>Set up workspace <ArrowUpRight size={14} /></Button>
-            </Card>
-            <Separator className="sidebar-separator" />
+          <div className="brandbar-spacer" />
+          <div className="brandbar-account">
+            <Avatar><AvatarFallback>{user.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+            <span><strong>{user.name}</strong><small>{user.email}</small></span>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="profile-button">
-                  <Avatar><AvatarFallback>MD</AvatarFallback></Avatar>
-                  <span><strong>{user.name}</strong><small>{user.email}</small></span>
-                  <MoreHorizontal size={17} className="profile-more" />
-                </Button>
-              </DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Account menu"><MoreHorizontal size={17} /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="profile-menu">
                 <DropdownMenuLabel>Account</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
@@ -528,8 +510,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        </aside>
-
+        </div>
         <div className="main-column">
           <header className="topbar">
             <div className="topbar-left">
@@ -538,32 +519,222 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
             <div className="topbar-actions">
               <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace"><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace</TooltipContent></Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Notifications"><Bell size={17} /></Button></TooltipTrigger><TooltipContent>Notifications</TooltipContent></Tooltip>
+              <NotificationMenu onNavigate={setSection} />
               <Separator orientation="vertical" className="topbar-separator" />
               <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</Button></TooltipTrigger><TooltipContent>Switch to {theme === "dark" ? "light" : "dark"} mode</TooltipContent></Tooltip>
               <Button variant="secondary" size="sm" className="help-button" onClick={() => setSection("settings")}><CircleHelp size={15} /> Help</Button>
             </div>
           </header>
 
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your account and workspace are secured. RSS feed ingestion is available; live model research, social connections and publishing are not active yet.</span></span><Badge variant="outline">Foundation setup</Badge></div>
+          <nav className="workspace-tabs" aria-label="Workspace navigation">
+            {navigation.map((group) => (
+              <div className="workspace-tab-group" key={group.group}>
+                <span className="workspace-tab-label">{group.group}</span>
+                <div className="workspace-tab-items">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const selected = section === item.id;
+                    return <Button key={item.id} variant="ghost" className={selected ? "workspace-tab workspace-tab-active" : "workspace-tab"} aria-current={selected ? "page" : undefined} onClick={() => setSection(item.id as Section)}>
+                      <Icon size={14} strokeWidth={1.8} /><span>{item.label}</span>
+                      {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
+                    </Button>;
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your workspace is secured. Connector access depends on configured provider credentials and workspace permissions. External actions remain behind deployment safety controls.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
-              {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} onApprove={approve} onNavigate={setSection} />}
+              {section === "activity" && <ActivityPage />}
+              {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} overview={overview} onApprove={approve} onNavigate={setSection} />}
+              {section === "automations" && <AutomationsPage role={workspace.role} />}
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
-              {section === "content" && <ContentPage drafts={visibleDrafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
+              {section === "content" && <ContentPage drafts={visibleDrafts} allDrafts={drafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
               {section === "approvals" && <ApprovalsPage drafts={drafts.filter((draft) => draft.status === "Needs review")} onApprove={approve} onReject={rejectDraft} onNavigate={setSection} />}
               {section === "schedule" && <SchedulePage onNavigate={setSection} />}
+              {section === "connections" && <ConnectionsPage role={workspace.role} />}
+              {section === "delivery" && <DeliveryPage role={workspace.role} />}
               {section === "analytics" && <AnalyticsPage />}
               {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
             </main>
-            <div className="page-footer"><span>OX <span className="footer-dot">·</span> Social operations, with an agent</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
+            <div className="page-footer"><span>OX <span className="footer-dot">·</span> Agentic operations, connected and in motion</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
           </ScrollArea>
         </div>
       </div>
     </TooltipProvider>
+  );
+}
+
+type NotificationRecord = {
+  id: number; activityEventId: number; eventType: string; summary: string;
+  entityType: string; entityId: string; createdAt: string; readAt: string | null;
+};
+
+function formatActivityType(value: string) {
+  return value.split(".").map((part) => part.replaceAll("_", " ")).join(" · ");
+}
+
+function formatRelativeTime(value: string) {
+  const date = new Date(value);
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return "Just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`;
+  return date.toLocaleDateString();
+}
+
+function NotificationMenu({ onNavigate }: { onNavigate: (section: Section) => void }) {
+  const [items, setItems] = useState<NotificationRecord[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  async function refresh() {
+    try {
+      const response = await fetch("/api/notifications", { cache: "no-store" });
+      if (!response.ok) return;
+      const payload = await response.json() as { notifications: NotificationRecord[]; unreadCount: number };
+      setItems(payload.notifications);
+      setUnreadCount(payload.unreadCount);
+    } catch {
+      // Keep the last confirmed inbox state visible if the network is unavailable.
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function markRead(id: number) {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/notifications", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notificationId: id }),
+      });
+      if (response.ok) await refresh();
+    } finally { setLoading(false); }
+  }
+
+  async function markAllRead() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/notifications", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAllRead: true }),
+      });
+      if (response.ok) await refresh();
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"} className="notification-trigger">
+          <Bell size={17} />
+          {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="notification-menu">
+        <div className="notification-menu-heading">
+          <DropdownMenuLabel>Notifications <Badge variant="outline">{unreadCount} unread</Badge></DropdownMenuLabel>
+          <Button size="sm" variant="ghost" disabled={loading || unreadCount === 0} onClick={() => void markAllRead()}><CheckCheck size={13} /> Mark all read</Button>
+        </div>
+        <DropdownMenuSeparator />
+        {items.length === 0 ? <div className="notification-empty">You’re all caught up. Important workspace updates will appear here.</div> : (
+          <div className="notification-items">
+            {items.slice(0, 8).map((item) => (
+              <DropdownMenuItem key={item.id} className={item.readAt ? "notification-item" : "notification-item notification-item-unread"} onSelect={() => {
+                if (!item.readAt) void markRead(item.id);
+                setOpen(false);
+                onNavigate("activity");
+              }}>
+                <span className="notification-item-indicator">{item.readAt ? <Check size={13} /> : <span />}</span>
+                <span className="notification-item-copy"><strong>{item.summary}</strong><small>{formatActivityType(item.eventType)} · {formatRelativeTime(item.createdAt)}</small></span>
+              </DropdownMenuItem>
+            ))}
+          </div>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => { setOpen(false); onNavigate("activity"); }}>View all activity <ArrowRight size={13} /></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type ActivityRecord = {
+  id: number; eventType: string; entityType: string; entityId: string; summary: string;
+  metadata: Record<string, unknown>; createdAt: string; actorName: string | null;
+};
+
+function ActivityPage() {
+  const [items, setItems] = useState<ActivityRecord[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("all");
+
+  async function load(nextCursor: number | null, append: boolean) {
+    if (append) setLoadingMore(true); else setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ limit: "30" });
+      if (nextCursor) params.set("cursor", String(nextCursor));
+      if (filter !== "all") params.set("category", filter);
+      const response = await fetch("/api/activity?" + params.toString(), { cache: "no-store" });
+      const payload = await response.json() as { events?: ActivityRecord[]; nextCursor?: number | null; hasMore?: boolean; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load workspace activity.");
+      setItems((current) => append ? [...current, ...(payload.events ?? [])] : payload.events ?? []);
+      setCursor(payload.nextCursor ?? null);
+      setHasMore(payload.hasMore === true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load workspace activity.");
+    } finally { setLoading(false); setLoadingMore(false); }
+  }
+
+  useEffect(() => { setCursor(null); void load(null, false); }, [filter]);
+
+  return (
+    <div className="page-stack">
+      <PageIntro eyebrow="WORKSPACE / ACTIVITY" title={<>A clear record of <span className="title-accent">what changed.</span></>} description="A workspace-scoped timeline of approvals, content changes, agent runs and publishing outcomes." action={<Button variant="outline" onClick={() => void load(null, false)}><Activity size={15} /> Refresh</Button>} />
+      <Card>
+        <CardHeader className="section-card-header">
+          <div><CardTitle>Workspace timeline</CardTitle><CardDescription>Events are retained as an audit trail. Newest activity appears first.</CardDescription></div>
+          <Select value={filter} onValueChange={setFilter}>
+            <SelectTrigger className="activity-filter"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All activity</SelectItem><SelectItem value="content">Content</SelectItem>
+              <SelectItem value="publishing">Publishing</SelectItem><SelectItem value="agent">Agent runs</SelectItem>
+              <SelectItem value="research">Research</SelectItem>
+            </SelectContent>
+          </Select>
+        </CardHeader>
+        <CardContent>
+          {error && <p className="connection-error">{error}</p>}
+          {loading ? <p className="connection-muted">Loading activity…</p> : items.length === 0 ? <div className="calendar-placeholder-copy"><div className="research-start-title">No activity in this view yet.</div><p>Workspace changes and operational outcomes will be recorded here.</p></div> : (
+            <div className="activity-timeline">
+              {items.map((item) => (
+                <div className="activity-timeline-row" key={item.id}>
+                  <span className="activity-timeline-marker"><Activity size={14} /></span>
+                  <div className="activity-timeline-copy"><div className="activity-timeline-heading"><strong>{item.summary}</strong><Badge variant="outline">{formatActivityType(item.eventType)}</Badge></div><p>{item.actorName ? `By ${item.actorName}` : "OX system event"} · {item.entityType.replaceAll("_", " ")} #{item.entityId}</p></div>
+                  <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                </div>
+              ))}
+            </div>
+          )}
+          {hasMore && <div className="activity-load-more"><Button variant="outline" disabled={loadingMore} onClick={() => void load(cursor, true)}>{loadingMore ? "Loading…" : "Load older activity"}</Button></div>}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -583,29 +754,37 @@ function MetricCard({ label, value, change, note, icon: Icon, tone = "default" }
   );
 }
 
-function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { drafts: Draft[]; pending: number; sources: string[]; onApprove: (id: number) => void; onNavigate: (section: Section) => void }) {
+function OverviewPage({ drafts, pending, sources, overview, onApprove, onNavigate }: {
+  drafts: Draft[]; pending: number; sources: string[]; overview: WorkspaceOverview | null;
+  onApprove: (id: number) => void; onNavigate: (section: Section) => void;
+}) {
+  const metrics = overview?.metrics;
+  const activity = overview?.activityByDay ?? [];
+  const peak = Math.max(1, ...activity.map((item) => item.count));
   return (
     <div className="page-stack">
-      <PageIntro eyebrow="WORKSPACE / OVERVIEW" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your content operation, research signals and next decisions—together." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
+      <PageIntro eyebrow="WORKSPACE / OVERVIEW" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your connected systems, monitored signals, active agent work and important decisions—in one operational view." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
       <div className="metric-grid">
-        <MetricCard label="Connected accounts" value="0" note="Connect your social channels" icon={Users} />
-        <MetricCard label="Research signals" value="—" note="Waiting for live sources" icon={Radio} tone="accent" />
-        <MetricCard label="Drafts to review" value={String(pending).padStart(2, "0")} note="Across your content pipeline" icon={FileText} tone="positive" />
-        <MetricCard label="Published this month" value="0" note="Publishing is not enabled" icon={CalendarClock} />
+        <MetricCard label="Connected accounts" value={metrics ? String(metrics.connectedAccounts) : "—"} note="Accounts ready for use" icon={Users} />
+        <MetricCard label="Research signals" value={metrics ? metrics.researchSignals.toLocaleString() : "—"} note="Items captured in the last 7 days" icon={Radio} tone="accent" />
+        <MetricCard label="Drafts to review" value={String(metrics?.draftsToReview ?? pending).padStart(2, "0")} note="Current review queue" icon={FileText} tone="positive" />
+        <MetricCard label="Published this month" value={metrics ? String(metrics.publishedThisMonth) : "—"} note="Confirmed provider posts" icon={CalendarClock} />
       </div>
 
       <div className="overview-main-grid">
         <Card className="signal-card">
           <CardHeader className="section-card-header">
-            <div><div className="section-kicker"><span className="live-indicator" /> WORKSPACE PULSE</div><CardTitle>Build momentum, not noise.</CardTitle><CardDescription>Your operation at a glance.</CardDescription></div>
-            <Badge variant="outline">Preview metrics</Badge>
+            <div><div className="section-kicker"><span className="live-indicator" /> WORKSPACE PULSE</div><CardTitle>Build momentum, not noise.</CardTitle><CardDescription>Recorded workspace activity across the last seven days.</CardDescription></div>
+            <Badge variant="outline">{overview?.timezone ?? "Workspace timezone"}</Badge>
           </CardHeader>
           <CardContent>
             <div className="pulse-visual">
-              <div className="pulse-chart-labels"><span>Activity</span><span>Last 7 days</span></div>
-              <div className="pulse-bars" aria-label="Illustrative activity chart">{[24, 38, 31, 54, 42, 68, 48, 78, 58, 88, 63, 74, 45, 61, 82, 56, 92, 69, 100, 76, 60, 84, 67, 94].map((height, index) => <span key={index} style={{ height: height + "%" }} />)}</div>
-              <div className="pulse-chart-axis"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div>
-              <div className="pulse-footnote"><span><span className="legend-dot" /> Illustrative activity pattern</span><span>Live analytics not connected</span></div>
+              <div className="pulse-chart-labels"><span>Activity events</span><span>Last 7 days</span></div>
+              {activity.length > 0 ? <>
+                <div className="pulse-bars" aria-label="Workspace activity over the last seven days">{activity.map((item) => <span key={item.date} title={item.label + ": " + item.count + " events"} style={{ height: Math.max(4, (item.count / peak) * 100) + "%" }} />)}</div>
+                <div className="pulse-chart-axis">{activity.map((item) => <span key={item.date}>{item.label.toUpperCase()}</span>)}</div>
+              </> : <div className="activity-empty"><strong>No activity has been recorded yet.</strong><p>Content changes, approvals, agent runs and delivery outcomes will appear here.</p></div>}
+              <div className="pulse-footnote"><span><span className="legend-dot" /> Persisted audit events</span><span>{overview ? "Updated " + new Date(overview.generatedAt).toLocaleTimeString() : "Loading live metrics"}</span></div>
             </div>
           </CardContent>
         </Card>
@@ -628,18 +807,18 @@ function OverviewPage({ drafts, pending, sources, onApprove, onNavigate }: { dra
       <div className="lower-grid">
         <Card>
           <CardHeader className="section-card-header">
-            <div><div className="section-kicker">CONTENT PIPELINE</div><CardTitle>Recently prepared</CardTitle><CardDescription>Drafts waiting for your judgement.</CardDescription></div>
+            <div><div className="section-kicker">WORK IN PROGRESS</div><CardTitle>Recently prepared</CardTitle><CardDescription>Drafts and work items waiting for your judgement.</CardDescription></div>
             <Button variant="ghost" size="sm" onClick={() => onNavigate("content")}>View studio <ArrowUpRight size={14} /></Button>
           </CardHeader>
           <CardContent><DraftList drafts={drafts.slice(0, 3)} onApprove={onApprove} /></CardContent>
         </Card>
         <Card>
           <CardHeader className="section-card-header">
-            <div><div className="section-kicker">AGENT ACTIVITY</div><CardTitle>Nothing running yet</CardTitle><CardDescription>Your agent's work will show up here.</CardDescription></div>
+            <div><div className="section-kicker">AGENT ACTIVITY</div><CardTitle>{metrics?.activeAgentRuns ? metrics.activeAgentRuns + " active runs" : "No active runs"}</CardTitle><CardDescription>{metrics?.activeAgentRuns ? "Agent workflows currently queued or running." : "Completed runs are recorded in the activity timeline."}</CardDescription></div>
             <span className="activity-icon"><Activity size={17} /></span>
           </CardHeader>
           <CardContent>
-            <div className="activity-empty"><div className="activity-empty-art"><span /><span /><span /><Sparkles size={20} /></div><strong>Your next useful signal starts here.</strong><p>Ask OX to explore a topic, compare perspectives or prepare a research brief.</p><Button variant="outline" onClick={() => onNavigate("agent")}>Open OX agent <ArrowRight size={14} /></Button></div>
+            <div className="activity-empty"><div className="activity-empty-art"><span /><span /><span /><Sparkles size={20} /></div><strong>{metrics?.activeAgentRuns ? "OX is working through your queue." : "Your next useful signal starts here."}</strong><p>{metrics?.activeAgentRuns ? "Open the agent to follow the active conversation and run status." : "Ask OX to explore a topic, compare perspectives or prepare a research brief."}</p><Button variant="outline" onClick={() => onNavigate("agent")}>Open OX agent <ArrowRight size={14} /></Button></div>
           </CardContent>
         </Card>
       </div>
@@ -659,7 +838,7 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   return <div className="draft-list">{drafts.map((draft) => (
     <div className="draft-row" key={draft.id}>
       <div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div>
-      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Rejected" ? "outline" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
+      <div className="draft-copy"><div className="draft-title-line"><strong>{draft.title}</strong><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Scheduled" ? "outline" : draft.status === "Rejected" ? "outline" : "warning"}>{draft.status}</Badge></div><p>{draft.body}</p><div className="draft-meta"><span>{draft.platform}</span><span className="meta-dot" /><span>{draft.kind}</span><span className="meta-dot" /><span>Revision {draft.revision}</span><span className="meta-dot" /><span>{draft.updated}</span></div></div>
       {onEdit && <EditDraftDialog draft={draft} onSave={onEdit} />}
       {draft.status === "Needs review" && <div className="draft-review-actions">{onReject && <Button size="sm" variant="ghost" onClick={() => onReject(draft.id)}>Reject</Button>}<Button size="sm" variant="outline" className="draft-approve" onClick={() => onApprove(draft.id)}><Check size={13} /> Approve</Button></div>}
     </div>
@@ -667,10 +846,10 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
 }
 
 function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, runStatus, onCancelRun, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; activeRunId: number | null; runStatus: string | null; onCancelRun: () => void; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
-  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
+  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="Investigate questions, work with workspace context and prepare permitted actions for review." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
-        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant={activeRunId !== null ? "outline" : "success"}>{activeRunId !== null ? (runStatus === "cancellation_requested" ? "Stopping run" : runStatus === "running" ? "Running" : "Queued") : "Workspace model"}</Badge></div>
+        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Reasoning and task workspace</small></span></div><Badge variant={activeRunId !== null ? "outline" : "success"}>{activeRunId !== null ? (runStatus === "cancellation_requested" ? "Stopping run" : runStatus === "running" ? "Running" : "Queued") : "Workspace model"}</Badge></div>
         <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => (
           <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}>
             <Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
@@ -1278,17 +1457,17 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
   const [body, setBody] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const policy = getPlatformPolicy(platform);
+  const preflight = validateDraftContent(platform, body);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!preflight.ok) { setError(preflight.error ?? "Review the platform content limits."); return; }
     setPending(true);
     setError("");
     try {
       const created = await onCreate({ platform, body });
-      if (!created) {
-        setError("The draft could not be saved. Check your connection and workspace setup.");
-        return;
-      }
+      if (!created) { setError("The draft could not be saved. Check your connection and workspace setup."); return; }
       setBody("");
       setOpen(false);
     } catch {
@@ -1309,22 +1488,24 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
         <form className="auth-form" onSubmit={submit}>
           <div className="auth-field">
             <Label htmlFor="draft-platform">Publishing platform</Label>
-            <Select value={platform} onValueChange={setPlatform}>
+            <Select value={platform} onValueChange={(value) => { setPlatform(value); setError(""); }}>
               <SelectTrigger id="draft-platform"><SelectValue placeholder="Choose a platform" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="linkedin">LinkedIn</SelectItem>
                 <SelectItem value="x">X</SelectItem>
-                <SelectItem value="facebook_page">Facebook Page</SelectItem>
-                <SelectItem value="daily_dev">daily.dev</SelectItem>
+                <SelectItem value="facebook_page">Facebook Page · Draft only</SelectItem>
+                <SelectItem value="daily_dev">daily.dev · Draft only</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="auth-field">
-            <Label htmlFor="new-draft-body">Draft content</Label>
-            <Textarea id="new-draft-body" value={body} onChange={(event) => setBody(event.target.value)} placeholder="Write your draft…" maxLength={20000} required />
+            <div className="draft-title-line"><Label htmlFor="new-draft-body">Draft content</Label><Badge variant={policy?.publishSupported ? "success" : "outline"}>{policy?.publishSupported ? "Publisher available" : "Draft only"}</Badge></div>
+            <Textarea id="new-draft-body" value={body} onChange={(event) => { setBody(event.target.value); setError(""); }} placeholder="Write your draft…" maxLength={20000} required />
+            <div className="draft-meta"><span>{preflight.count.toLocaleString()} / {policy?.maxCharacters.toLocaleString() ?? "—"} characters</span><span className="meta-dot" /><span>{preflight.remaining.toLocaleString()} remaining</span></div>
+            <small>{policy?.authoringNote ?? "Choose a supported platform."}</small>
           </div>
           {error && <div className="auth-error" role="alert">{error}</div>}
-          <Button type="submit" disabled={pending || !body.trim()}>{pending ? "Saving…" : "Save draft"}</Button>
+          <Button type="submit" disabled={pending || !preflight.ok}>{pending ? "Saving…" : "Save draft"}</Button>
         </form>
       </DialogContent>
     </Dialog>
@@ -1336,23 +1517,44 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   const [body, setBody] = useState(draft.body);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<Array<{ id: number; revision: number; body: string; changeSummary: string; createdAt: string }>>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const platformId = draft.platform === "LinkedIn" ? "linkedin" : draft.platform === "Facebook" ? "facebook_page" : draft.platform === "daily.dev" ? "daily_dev" : "x";
+  const policy = getPlatformPolicy(platformId);
+  const preflight = validateDraftContent(platformId, body);
 
   function openEditor() {
     setBody(draft.body);
     setError("");
+    setHistory([]);
+    setHistoryError("");
     setOpen(true);
+  }
+
+  async function loadHistory() {
+    setLoadingHistory(true);
+    setHistoryError("");
+    try {
+      const response = await fetch("/api/drafts/" + draft.id + "/revisions", { cache: "no-store" });
+      const payload = await response.json() as { revisions?: typeof history; error?: string };
+      if (!response.ok || !payload.revisions) throw new Error(payload.error || "Revision history could not be loaded.");
+      setHistory(payload.revisions);
+    } catch (caught) {
+      setHistoryError(caught instanceof Error ? caught.message : "Revision history could not be loaded.");
+    } finally {
+      setLoadingHistory(false);
+    }
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!preflight.ok) { setError(preflight.error ?? "Review the platform content limits."); return; }
     setPending(true);
     setError("");
     try {
       const saved = await onSave(draft, body);
-      if (!saved) {
-        setError("This draft could not be saved. It may have changed in another session; reload and try again.");
-        return;
-      }
+      if (!saved) { setError("This draft could not be saved. It may have changed in another session; reload and try again."); return; }
       setOpen(false);
     } catch {
       setError("Unable to save the draft. Check your connection and try again.");
@@ -1367,25 +1569,69 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit {draft.platform} draft</DialogTitle>
-          <DialogDescription>Saving creates a new revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
+          <DialogDescription>Saving creates a new immutable revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
         </DialogHeader>
         <form className="auth-form" onSubmit={submit}>
           <div className="auth-field">
-            <Label htmlFor={"edit-draft-" + draft.id}>Content</Label>
-            <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} required />
+            <div className="draft-title-line"><Label htmlFor={"edit-draft-" + draft.id}>Content</Label><Badge variant={policy?.publishSupported ? "success" : "outline"}>{policy?.publishSupported ? "Publisher available" : "Draft only"}</Badge></div>
+            <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => { setBody(event.target.value); setError(""); }} maxLength={20000} required />
+            <div className="draft-meta"><span>{preflight.count.toLocaleString()} / {policy?.maxCharacters.toLocaleString() ?? "—"} characters</span><span className="meta-dot" /><span>{preflight.remaining.toLocaleString()} remaining</span></div>
+            <small>{policy?.authoringNote}</small>
+          </div>
+          <div className="auth-field">
+            <Button type="button" size="sm" variant="outline" onClick={() => void loadHistory()} disabled={loadingHistory}><History size={14} /> {loadingHistory ? "Loading history…" : "View revision history"}</Button>
+            {historyError && <div className="auth-error" role="alert">{historyError}</div>}
+            {history.length > 0 && <div className="selected-source-list">{history.map((revision) => (
+              <div className="selected-source-row" key={revision.id}>
+                <span><strong>Revision {revision.revision}</strong><small>{revision.changeSummary || "No change summary"} · {new Date(revision.createdAt).toLocaleString()}</small></span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setBody(revision.body); setError(""); }}>Use</Button>
+              </div>
+            ))}</div>}
+            {history.length > 0 && <small>Using an older revision here only copies its content into the editor. Saving creates a new revision; the historical record remains unchanged.</small>}
           </div>
           {error && <div className="auth-error" role="alert">{error}</div>}
-          <Button type="submit" disabled={pending || !body.trim() || body === draft.body}>{pending ? "Saving…" : "Save new revision"}</Button>
+          <Button type="submit" disabled={pending || !preflight.ok || body === draft.body}>{pending ? "Saving…" : "Save new revision"}</Button>
         </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
-  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CONTENT STUDIO" title={<>Make every post <span className="title-accent">feel intentional.</span></>} description="Platform-aware drafts, organized for editing and review." action={<NewDraftDialog onCreate={onCreateDraft} />} />
-    <Card><CardContent className="content-toolbar"><div className="content-search"><Search size={16} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your drafts…" /></div><Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All drafts</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select><Badge variant="outline">{drafts.length} results</Badge></CardContent></Card>
-    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} onReject={onReject} onEdit={onEditDraft} empty="Try a different search or status filter." /></CardContent></Card>
+function ContentPage({ drafts, allDrafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; allDrafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
+  const reviewCount = allDrafts.filter((draft) => draft.status === "Needs review").length;
+  const approvedCount = allDrafts.filter((draft) => draft.status === "Approved").length;
+  const scheduledCount = allDrafts.filter((draft) => draft.status === "Scheduled").length;
+  return <div className="page-stack content-workspace">
+    <PageIntro eyebrow="WORKFLOWS / CONTENT OPERATIONS" title={<>A considered pipeline<br /><span className="title-accent">for work worth sharing.</span></>} description="A structured workspace for drafts, revisions and review—not a feed or a social composer." action={<NewDraftDialog onCreate={onCreateDraft} />} />
+    <div className="content-overview-metrics">
+      <div><span>ALL WORK</span><strong>{allDrafts.length.toString().padStart(2, "0")}</strong><small>Saved drafts</small></div>
+      <div><span>NEEDS REVIEW</span><strong>{reviewCount.toString().padStart(2, "0")}</strong><small>Awaiting a decision</small></div>
+      <div><span>APPROVED</span><strong>{approvedCount.toString().padStart(2, "0")}</strong><small>Current revision approved</small></div>
+      <div><span>SCHEDULED</span><strong>{scheduledCount.toString().padStart(2, "0")}</strong><small>In the delivery calendar</small></div>
+    </div>
+    <Card className="content-management-card">
+      <CardHeader className="content-management-heading">
+        <div><div className="section-kicker">WORK QUEUE</div><CardTitle>Content and revisions</CardTitle><CardDescription>Every item remains a draft until its current revision is approved.</CardDescription></div>
+        <Badge variant="outline">{drafts.length} items</Badge>
+      </CardHeader>
+      <CardContent className="content-management-body">
+        <div className="content-toolbar content-toolbar-refined">
+          <div className="content-search"><Search size={15} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a draft or phrase…" /></div>
+          <Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="All work" /></SelectTrigger><SelectContent><SelectItem value="all">All work</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select>
+        </div>
+        {drafts.length === 0 ? <div className="content-empty-state"><div className="content-empty-mark"><Layers3 size={22} /></div><strong>No matching work yet</strong><p>Start with a brief, save a working draft and keep its revisions and approvals together.</p><NewDraftDialog onCreate={onCreateDraft} /></div> : <div className="content-record-list">
+          <div className="content-record-head"><span>WORK ITEM</span><span>CHANNEL</span><span>STATUS</span><span>UPDATED</span><span /></div>
+          {drafts.map((draft) => <article className="content-record" key={draft.id}>
+            <div className="content-record-main"><div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div><div className="content-record-copy"><strong>{draft.title}</strong><p>{draft.body}</p><small>Revision {draft.revision} <span>·</span> {draft.kind}</small></div></div>
+            <div className="content-record-channel">{draft.platform}</div>
+            <div className="content-record-status"><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Scheduled" ? "outline" : draft.status === "Rejected" ? "destructive" : "warning"}>{draft.status}</Badge></div>
+            <time className="content-record-date">{draft.updated}</time>
+            <div className="content-record-actions"><EditDraftDialog draft={draft} onSave={onEditDraft} />{draft.status === "Needs review" && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={"More actions for " + draft.title}><MoreHorizontal size={16} /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => onApprove(draft.id)}><Check size={14} /> Approve revision</DropdownMenuItem><DropdownMenuItem onSelect={() => onReject(draft.id)}><X size={14} /> Request changes</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}</div>
+          </article>)}
+        </div>}
+        <div className="content-management-foot"><ShieldCheck size={14} /><span>Approval is revision-specific. Editing an approved item creates a new revision and returns it to review.</span></div>
+      </CardContent>
+    </Card>
   </div>;
 }
 
@@ -1398,8 +1644,46 @@ function ApprovalsPage({ drafts, onApprove, onReject, onNavigate }: { drafts: Dr
 }
 
 function SchedulePage({ onNavigate }: { onNavigate: (section: Section) => void }) {
-  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Plan approved content around your audience, cadence and capacity." action={<Button disabled><Plus size={15} /> Schedule post</Button>} />
-    <Card className="calendar-placeholder"><CardContent><div className="calendar-art"><div className="calendar-art-top"><span /><span /><span /></div><div className="calendar-art-grid">{Array.from({ length: 21 }, (_, i) => <span key={i} className={i === 9 || i === 15 ? "calendar-day calendar-day-active" : "calendar-day"}>{i + 1}</span>)}</div><div className="calendar-art-event"><span /><span /></div></div><div className="calendar-placeholder-copy"><Badge variant="outline">CALENDAR PREVIEW</Badge><div className="research-start-title">Your publishing rhythm starts here.</div><p>Connect a social account and approve a draft before scheduling. No posts can be scheduled or published from this preview.</p><Button variant="secondary" onClick={() => onNavigate("content")}>Explore content drafts <ArrowRight size={14} /></Button></div></CardContent></Card>
+  const [entries, setEntries] = useState<Array<{
+    id: number; platform: string; body: string; revision: number;
+    approvedRevision: number | null; scheduledAt: string | null;
+    targetAccountId: number | null; accountHandle: string | null; accountDisplayName: string | null;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [timezone, setTimezone] = useState("UTC");
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/calendar", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json() as { entries?: typeof entries; timezone?: string; error?: string };
+        if (!response.ok) throw new Error(payload.error || "Unable to load the publishing calendar.");
+        if (active) {
+          setEntries(payload.entries ?? []);
+          setTimezone(payload.timezone ?? "UTC");
+        }
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load calendar."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function unschedule(id: number) {
+    const response = await fetch("/api/drafts/" + id + "/schedule", { method: "DELETE" });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      setError(payload.error || "Unable to remove this scheduled item.");
+      return;
+    }
+    setEntries((current) => current.filter((entry) => entry.id !== id));
+  }
+
+  return <div className="page-stack">
+    <PageIntro eyebrow="WORKFLOWS / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Approved content is scheduled in the workspace timezone. The current Vercel Hobby fallback invokes the delivery worker daily, not at minute-level precision. Use a higher-frequency scheduler before relying on exact-time publishing." action={<Button variant="outline" onClick={() => onNavigate("content")}><Plus size={15} /> Review content</Button>} />
+    <Card className="calendar-placeholder"><CardHeader className="section-card-header"><div><CardTitle>Scheduled content</CardTitle><CardDescription>Workspace timezone: {timezone}</CardDescription></div><Badge variant="outline">{entries.length} scheduled</Badge></CardHeader><CardContent>
+      {loading ? <div className="empty-state-copy">Loading scheduled content…</div> : error ? <div className="empty-state-copy">{error}</div> : entries.length === 0 ? <div className="calendar-placeholder-copy"><Badge variant="outline">NO SCHEDULED POSTS</Badge><div className="research-start-title">Your calendar is clear.</div><p>Only content with an approved, current revision and a connected account with publishing permission can enter this calendar.</p><Button variant="secondary" onClick={() => onNavigate("content")}>Explore content drafts <ArrowRight size={14} /></Button></div> : <div className="scheduled-list">{entries.map((entry) => <div className="scheduled-entry" key={entry.id}><div className="scheduled-entry-date"><strong>{entry.scheduledAt ? new Date(entry.scheduledAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—"}</strong><span>{entry.scheduledAt ? new Date(entry.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: timezone }) : ""}</span></div><div className="scheduled-entry-copy"><strong>{entry.platform.toUpperCase()} · Revision {entry.revision}</strong><p>{entry.body}</p><small>{entry.accountDisplayName || entry.accountHandle || "Connected account"} · {entry.approvedRevision === entry.revision ? "Approval current" : "Approval stale"}</small></div><Button size="sm" variant="outline" onClick={() => void unschedule(entry.id)}>Unschedule</Button></div>)}</div>}
+    </CardContent></Card>
   </div>;
 }
 
@@ -1566,17 +1850,424 @@ function BrandProfileEditor() {
   );
 }
 
+function DeliveryPage({ role }: { role: string }) {
+  const canReconcile = role === "owner" || role === "admin";
+  type DeliveryJob = {
+    id: number; traceId: string; status: string; scheduledAt: string | null; availableAt: string | null;
+    attemptCount: number; maxAttempts: number; errorCode: string | null;
+    providerResult: Record<string, unknown> | null; createdAt: string;
+    draftId: number; revision: number; draftStatus: string; body: string;
+    platform: string; accountHandle: string; accountStatus: string;
+  };
+  const [jobs, setJobs] = useState<DeliveryJob[]>([]);
+  const [publishingEnabled, setPublishingEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<DeliveryJob | null>(null);
+  const [decision, setDecision] = useState<"published" | "not_published">("published");
+  const [comment, setComment] = useState("");
+  const [providerPostId, setProviderPostId] = useState("");
+  const [canonicalUrl, setCanonicalUrl] = useState("");
+  const [publishingTrace, setPublishingTrace] = useState<{ jobId: number; traceId: string; spans: Array<{ spanId: string; name: string; kind: string; status: string; durationMs: number | null; attributes: Record<string, unknown> }> } | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/publishing/jobs", { cache: "no-store" });
+      const payload = await response.json() as { jobs?: DeliveryJob[]; publishingEnabled?: boolean; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load publishing jobs.");
+      setJobs(payload.jobs ?? []);
+      setPublishingEnabled(payload.publishingEnabled === true);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load publishing jobs.");
+    } finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+
+  async function inspectPublishingTrace(jobId: number) {
+    setTraceLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/publishing/jobs/${jobId}/trace`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to load publishing trace.");
+      setPublishingTrace({ jobId, traceId: payload.job.traceId, spans: payload.spans ?? [] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load publishing trace.");
+    } finally { setTraceLoading(false); }
+  }
+
+  function openReconciliation(job: DeliveryJob, nextDecision: "published" | "not_published") {
+    setSelected(job);
+    setDecision(nextDecision);
+    setComment("");
+    setProviderPostId("");
+    setCanonicalUrl("");
+  }
+  async function submitReconciliation() {
+    if (!selected || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/publishing/jobs/${selected.id}/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, comment, providerPostId, canonicalUrl }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to reconcile publishing job.");
+      setSelected(null);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reconcile publishing job.");
+    } finally { setSaving(false); }
+  }
+
+  const uncertain = jobs.filter((job) => job.status === "uncertain").length;
+  return <div className="page-stack">
+    <PageIntro eyebrow="PUBLISHING / DELIVERY" title={<>Know what <span className="title-accent">actually shipped.</span></>} description="Inspect queued jobs, confirmed posts, failures and provider outcomes that need a human decision." action={<Button variant="outline" onClick={() => void refresh()}><Activity size={15} /> Refresh</Button>} />
+    {!publishingEnabled && <Card><CardContent><div className="connection-security"><ShieldCheck size={18} /><div><strong>Live publishing is disabled</strong><p>OX can prepare and queue approved posts, but the worker will not send them until the deployment safety gate is explicitly enabled after live provider verification. The Vercel Hobby worker runs once per day, with up to ±59 minutes of invocation variance; it is not suitable for time-sensitive publishing.</p></div></div></CardContent></Card>}
+    <div className="delivery-summary">
+      <Card><CardContent><span>Queued</span><strong>{jobs.filter((job) => job.status === "queued").length}</strong></CardContent></Card>
+      <Card><CardContent><span>Published</span><strong>{jobs.filter((job) => job.status === "succeeded").length}</strong></CardContent></Card>
+      <Card><CardContent><span>Needs reconciliation</span><strong>{uncertain}</strong></CardContent></Card>
+      <Card><CardContent><span>Failed</span><strong>{jobs.filter((job) => job.status === "failed").length}</strong></CardContent></Card>
+    </div>
+    {error && <Card><CardContent><p className="connection-error">{error}</p></CardContent></Card>}
+    <Card><CardHeader className="section-card-header"><div><CardTitle>Publishing job history</CardTitle><CardDescription>Most recent 100 jobs in this workspace.</CardDescription></div><Badge variant="outline">{jobs.length} jobs</Badge></CardHeader><CardContent>
+      {loading ? <p className="connection-muted">Loading delivery history…</p> : jobs.length === 0 ? <div className="calendar-placeholder-copy"><div className="research-start-title">No publishing jobs yet.</div><p>Approve a content revision, connect an account with publishing permission and schedule it to create a delivery job.</p></div> : <div className="delivery-list">{jobs.map((job) => {
+        const resultUrl = typeof job.providerResult?.canonicalUrl === "string" ? job.providerResult.canonicalUrl : null;
+        return <div className="delivery-row" key={job.id}>
+          <div className="delivery-row-main">
+            <div className="delivery-row-top"><strong>{job.platform.toUpperCase()} · @{job.accountHandle.replace(/^@/, "")}</strong><Badge variant={job.status === "succeeded" ? "success" : job.status === "uncertain" ? "warning" : "outline"}>{job.status.replaceAll("_", " ")}</Badge></div>
+            <p>{job.body}</p>
+            <small>Draft #{job.draftId} · Revision {job.revision} · Attempt {job.attemptCount}/{job.maxAttempts}{job.errorCode ? ` · ${job.errorCode}` : ""}</small>
+            {resultUrl && <a href={resultUrl} target="_blank" rel="noreferrer">Open published post <ArrowUpRight size={12} /></a>}
+            <Button variant="ghost" size="sm" disabled={traceLoading} onClick={() => void inspectPublishingTrace(job.id)}>Inspect trace</Button>
+            {job.status === "uncertain" && canReconcile && <div className="delivery-reconcile-actions"><Button size="sm" onClick={() => openReconciliation(job, "published")}>Confirm published</Button><Button size="sm" variant="outline" onClick={() => openReconciliation(job, "not_published")}>Confirm not published & retry</Button></div>}
+          </div>
+          <div className="delivery-row-date">{job.scheduledAt ? new Date(job.scheduledAt).toLocaleString() : new Date(job.createdAt).toLocaleString()}</div>
+        </div>;
+      })}</div>}
+    </CardContent></Card>
+    {publishingTrace && <Card className="agent-trace-detail">
+      <CardHeader><CardTitle>Publishing trace · Job #{publishingTrace.jobId}</CardTitle><CardDescription>{publishingTrace.traceId}</CardDescription></CardHeader>
+      <CardContent>{publishingTrace.spans.length ? publishingTrace.spans.map((span) => <div className="agent-trace-span" key={span.spanId}>
+        <div><strong>{span.name}</strong><span>{span.kind} · {span.status}</span></div>
+        <span>{span.durationMs === null ? "In progress" : span.durationMs.toLocaleString() + " ms"}</span>
+        {Object.keys(span.attributes).length > 0 && <small>{Object.entries(span.attributes).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</small>}
+      </div>) : <p className="connection-muted">No trace spans recorded for this job yet.</p>}</CardContent>
+    </Card>}
+    <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open && !saving) setSelected(null); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{decision === "published" ? "Confirm the provider post" : "Confirm no post was created"}</DialogTitle>
+          <DialogDescription>Job #{selected?.id}. This is an audited operator decision; check the provider account before continuing.</DialogDescription>
+        </DialogHeader>
+        {decision === "published" && <div className="delivery-dialog-fields">
+          <div><Label htmlFor="delivery-provider-post-id">Provider post ID</Label><Input id="delivery-provider-post-id" value={providerPostId} onChange={(event) => setProviderPostId(event.target.value)} placeholder="Provider post identifier" /></div>
+          <div><Label htmlFor="delivery-canonical-url">Canonical post URL</Label><Input id="delivery-canonical-url" value={canonicalUrl} onChange={(event) => setCanonicalUrl(event.target.value)} placeholder="https://…" /></div>
+        </div>}
+        <div className="delivery-dialog-fields"><div><Label htmlFor="delivery-reconciliation-note">Reconciliation note</Label><Textarea id="delivery-reconciliation-note" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="What did you verify in the provider account?" rows={3} /></div></div>
+        <div className="delivery-dialog-actions"><Button variant="outline" disabled={saving} onClick={() => setSelected(null)}>Cancel</Button><Button disabled={saving || comment.trim().length < 10 || (decision === "published" && (!providerPostId.trim() || !canonicalUrl.trim()))} onClick={() => void submitReconciliation()}>{saving ? "Saving…" : "Record decision"}</Button></div>
+      </DialogContent>
+    </Dialog>
+  </div>;
+}
+
+function ConnectionsPage({ role }: { role: string }) {
+  const canManage = role === "owner" || role === "admin";
+  type Account = { id: number; platform: string; handle: string; displayName: string; status: string; capabilities: { read?: boolean; publish?: boolean }; connectedAt: string | null };
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [providers, setProviders] = useState<Array<{ id: "x" | "linkedin"; configured: boolean }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/integrations/accounts", { cache: "no-store" });
+      const payload = await response.json() as { accounts?: Account[]; providers?: typeof providers; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load social accounts.");
+      setAccounts(payload.accounts ?? []);
+      setProviders(payload.providers ?? []);
+      setError("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load social accounts."); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+
+  async function connect(provider: "x" | "linkedin") {
+    setBusy(provider); setError("");
+    try {
+      const response = await fetch(`/api/integrations/${provider}/connect`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const payload = await response.json() as { authorizationUrl?: string; error?: string };
+      if (!response.ok || !payload.authorizationUrl) throw new Error(payload.error || "Unable to start provider authorization.");
+      window.location.assign(payload.authorizationUrl);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to connect provider."); setBusy(null); }
+  }
+  async function disconnect(id: number) {
+    setBusy(String(id)); setError("");
+    try {
+      const response = await fetch(`/api/integrations/accounts/${id}`, { method: "DELETE" });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to disconnect account.");
+      await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to disconnect account."); }
+    finally { setBusy(null); }
+  }
+  return <div className="page-stack">
+    <PageIntro eyebrow="PUBLISHING / SOCIAL ACCOUNTS" title={<>Bring your channels <span className="title-accent">into OX.</span></>} description="Connect accounts through OAuth. Access tokens are encrypted server-side and never exposed to the browser." action={<Button variant="outline" onClick={() => void refresh()}><Activity size={15} /> Refresh status</Button>} />
+    {error && <Card><CardContent><p className="connection-error">{error}</p></CardContent></Card>}
+    <div className="connections-grid">
+      {(["x", "linkedin"] as const).map((provider) => {
+        const configured = providers.find((item) => item.id === provider)?.configured ?? false;
+        const list = accounts.filter((account) => account.platform === provider);
+        const label = provider === "x" ? "X" : "LinkedIn";
+        return <Card className="connection-card" key={provider}>
+          <CardHeader><div className="connection-card-heading"><div><CardTitle>{label}</CardTitle><CardDescription>{provider === "x" ? "Profile and post access through X API v2." : "Member profile and organic text posts through LinkedIn."}</CardDescription></div><Badge variant={configured ? "success" : "outline"}>{configured ? "Configured" : "Setup required"}</Badge></div></CardHeader>
+          <CardContent>
+            {loading ? <p className="connection-muted">Loading account status…</p> : list.length ? <div className="connection-account-list">{list.map((account) => <div className="connection-account" key={account.id}><div><strong>{account.displayName || account.handle}</strong><span>@{account.handle.replace(/^@/, "")} · {account.status}</span><small>{account.capabilities.publish ? "Publishing permission granted" : "Read-only or missing publishing permission"}</small></div>{canManage && <Button size="sm" variant="outline" disabled={busy === String(account.id)} onClick={() => void disconnect(account.id)}>{busy === String(account.id) ? "Disconnecting…" : "Disconnect"}</Button>}</div>)}</div> : <p className="connection-muted">No {label} accounts connected.</p>}
+            <div className="connection-card-footer"><Button disabled={!configured || !canManage || busy === provider} onClick={() => void connect(provider)}>{busy === provider ? "Connecting…" : `Connect ${label}`} <ArrowUpRight size={14} /></Button><span>{list.length} connected</span></div>
+          </CardContent>
+        </Card>;
+      })}
+    </div>
+    <Card><CardContent><div className="connection-security"><ShieldCheck size={18} /><div><strong>Credential and publishing controls</strong><p>OAuth state is single-use and PKCE-protected. Tokens are encrypted with AES-256-GCM and bound to workspace, provider and account. Disconnecting disables local access and cancels queued jobs; revoke OX from the provider's connected-app settings to revoke provider-side consent.</p></div></div></CardContent></Card>
+  </div>;
+}
+
+function NotificationPreferencesPanel() {
+  const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<NotificationCategory | null>(null);
+  const [error, setError] = useState("");
+
+  const categories: Array<{ id: NotificationCategory; label: string; description: string }> = [
+    { id: "content", label: "Content and approvals", description: "Draft creation, edits, review decisions and revision requests." },
+    { id: "publishing", label: "Publishing and delivery", description: "Scheduled posts, delivery outcomes and reconciliation." },
+    { id: "agent", label: "OX agent runs", description: "Agent completion, failure and cancellation updates." },
+    { id: "research", label: "Research activity", description: "Source ingestion and saved research brief updates." },
+    { id: "system", label: "Workspace updates", description: "Other operational and administrative events." },
+  ];
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/notifications/preferences", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json() as { preferences?: NotificationPreferences; error?: string };
+        if (!response.ok) throw new Error(payload.error || "Unable to load notification preferences.");
+        if (active && payload.preferences) setPreferences(payload.preferences);
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load notification preferences."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function toggle(category: NotificationCategory) {
+    if (saving) return;
+    const enabled = !preferences[category];
+    setSaving(category);
+    setError("");
+    try {
+      const response = await fetch("/api/notifications/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, enabled }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to save notification preference.");
+      setPreferences((current) => ({ ...current, [category]: enabled }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save notification preference.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return <Card>
+    <CardHeader>
+      <CardTitle>Notification preferences</CardTitle>
+      <CardDescription>Choose which operational events appear in your personal inbox. Audit activity remains recorded even when inbox notifications are disabled.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      {error && <p className="connection-error" role="alert">{error}</p>}
+      {loading ? <p className="connection-muted">Loading preferences…</p> : <div className="notification-preference-list">
+        {categories.map((category) => <div className="notification-preference-row" key={category.id}>
+          <div><strong>{category.label}</strong><p>{category.description}</p></div>
+          <Button
+            type="button"
+            size="sm"
+            variant={preferences[category.id] ? "default" : "outline"}
+            aria-pressed={preferences[category.id]}
+            disabled={saving !== null}
+            onClick={() => void toggle(category.id)}
+          >{saving === category.id ? "Saving…" : preferences[category.id] ? "Enabled" : "Muted"}</Button>
+        </div>)}
+      </div>}
+    </CardContent>
+  </Card>;
+}
+
+function AgentUsagePanel({ role }: { role: string }) {
+  const [usage, setUsage] = useState<{
+    limits: { dailyRuns: number; concurrentRuns: number };
+    usage: { dailyRuns: number; activeRuns: number; inputTokens: string; outputTokens: string; totalTokens: string; measuredModelRounds: number; roundsWithoutProviderUsage: number };
+    cost: { amount: number | null; currency: string | null; explanation: string };
+    modelTelemetry: {
+      periodDays: number; totalAttempts: number; succeededAttempts: number; failedAttempts: number; abandonedAttempts: number;
+      averageLatencyMs: number | null;
+      recentAttempts: Array<{
+        id: number; gatewayId: string; providerId: string; modelId: string; modelRound: number;
+        status: "running" | "succeeded" | "failed" | "abandoned"; startedAt: string; durationMs: number | null; errorCode: string | null;
+      }>;
+    };
+    traces: { recentRuns: Array<{ id: number; traceId: string; status: string; createdAt: string; startedAt: string | null; finishedAt: string | null }> };
+  } | null>(null);
+  const [dailyLimit, setDailyLimit] = useState("50");
+  const [concurrentLimit, setConcurrentLimit] = useState("3");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [selectedTrace, setSelectedTrace] = useState<{ runId: number; traceId: string; spans: Array<{
+    spanId: string; parentSpanId: string | null; name: string; kind: string; status: string;
+    startedAt: string; finishedAt: string | null; durationMs: number | null; attributes: Record<string, unknown>;
+  }> } | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const canManage = role === "owner" || role === "admin";
+
+  async function refresh() {
+    const response = await fetch("/api/agent/usage", { cache: "no-store" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to load agent usage.");
+    setUsage(payload);
+    setDailyLimit(String(payload.limits.dailyRuns));
+    setConcurrentLimit(String(payload.limits.concurrentRuns));
+  }
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/agent/usage", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Unable to load agent usage.");
+        if (active) {
+          setUsage(payload);
+          setDailyLimit(String(payload.limits.dailyRuns));
+          setConcurrentLimit(String(payload.limits.concurrentRuns));
+        }
+      })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load agent usage."); });
+    return () => { active = false; };
+  }, []);
+
+  async function inspectTrace(runId: number) {
+    setTraceLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/agent/runs/${runId}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to load execution trace.");
+      setSelectedTrace({ runId, traceId: payload.run.traceId, spans: payload.trace ?? [] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load execution trace.");
+    } finally { setTraceLoading(false); }
+  }
+
+  async function save() {
+    setSaving(true); setError(""); setSaved(false);
+    try {
+      const response = await fetch("/api/agent/usage", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dailyRunLimit: Number(dailyLimit), concurrentRunLimit: Number(concurrentLimit) }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to save agent limits.");
+      await refresh();
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save agent limits.");
+    } finally { setSaving(false); }
+  }
+
+  return <Card>
+    <CardHeader><CardTitle>Agent usage and limits</CardTitle>
+      <CardDescription>Workspace run budgets and provider-reported token consumption. Token counts are usage measurements, not monetary billing estimates.</CardDescription>
+    </CardHeader>
+    <CardContent className="agent-usage-content">
+      {error && <p className="connection-error" role="alert">{error}</p>}
+      {usage ? <>
+        <div className="agent-usage-metrics">
+          <div><span>Runs today</span><strong>{usage.usage.dailyRuns} / {usage.limits.dailyRuns}</strong></div>
+          <div><span>Active runs</span><strong>{usage.usage.activeRuns} / {usage.limits.concurrentRuns}</strong></div>
+          <div><span>Input tokens this month</span><strong>{Number(usage.usage.inputTokens).toLocaleString()}</strong></div>
+          <div><span>Output tokens this month</span><strong>{Number(usage.usage.outputTokens).toLocaleString()}</strong></div>
+          <div><span>Total tokens this month</span><strong>{Number(usage.usage.totalTokens).toLocaleString()}</strong></div>
+          <div><span>Usage reporting</span><strong>{usage.usage.measuredModelRounds} measured / {usage.usage.roundsWithoutProviderUsage} unavailable</strong></div>
+        </div>
+        <p className="agent-usage-note">{usage.cost.explanation}</p>
+        <div className="agent-telemetry">
+          <div className="agent-telemetry-heading">
+            <div><strong>Model reliability · last {usage.modelTelemetry.periodDays} days</strong><span>Actual gateway requests only; checkpoint replays are excluded.</span></div>
+          </div>
+          <div className="agent-usage-metrics">
+            <div><span>Provider requests</span><strong>{usage.modelTelemetry.totalAttempts.toLocaleString()}</strong></div>
+            <div><span>Successful requests</span><strong>{usage.modelTelemetry.succeededAttempts.toLocaleString()}</strong></div>
+            <div><span>Failed requests</span><strong>{usage.modelTelemetry.failedAttempts.toLocaleString()}</strong></div>
+            <div><span>Interrupted requests</span><strong>{usage.modelTelemetry.abandonedAttempts.toLocaleString()}</strong></div>
+            <div><span>Average latency</span><strong>{usage.modelTelemetry.averageLatencyMs === null ? "—" : usage.modelTelemetry.averageLatencyMs.toLocaleString() + " ms"}</strong></div>
+          </div>
+          <div className="agent-attempt-list">
+            {usage.modelTelemetry.recentAttempts.length ? usage.modelTelemetry.recentAttempts.map((attempt) => <div className="agent-attempt-row" key={attempt.id}>
+              <div><strong>{attempt.providerId} / {attempt.modelId}</strong><span>{attempt.gatewayId} · round {attempt.modelRound + 1} · {new Date(attempt.startedAt).toLocaleString()}</span></div>
+              <div><strong className={attempt.status === "failed" || attempt.status === "abandoned" ? "agent-attempt-failed" : ""}>{attempt.status}</strong><span>{attempt.durationMs === null ? "In progress" : attempt.durationMs.toLocaleString() + " ms"}{attempt.errorCode ? " · " + attempt.errorCode : ""}</span></div>
+            </div>) : <p className="connection-muted">No model requests recorded yet.</p>}
+          </div>
+        </div>
+        <div className="agent-telemetry">
+          <div className="agent-telemetry-heading">
+            <div><strong>Execution traces</strong><span>Correlated run, model, tool and workflow spans. Payloads and credentials are never included.</span></div>
+          </div>
+          <div className="agent-attempt-list">
+            {usage.traces.recentRuns.length ? usage.traces.recentRuns.map((run) => <div className="agent-attempt-row" key={run.id}>
+              <div><strong>Run #{run.id}</strong><span>{run.status} · {new Date(run.createdAt).toLocaleString()}</span><span className="agent-trace-id">{run.traceId}</span></div>
+              <Button variant="outline" size="sm" disabled={traceLoading} onClick={() => void inspectTrace(run.id)}>Inspect trace</Button>
+            </div>) : <p className="connection-muted">No agent runs recorded yet.</p>}
+          </div>
+          {selectedTrace && <div className="agent-trace-detail">
+            <div className="agent-telemetry-heading"><div><strong>Trace for run #{selectedTrace.runId}</strong><span>{selectedTrace.traceId}</span></div></div>
+            {selectedTrace.spans.length ? selectedTrace.spans.map((span) => <div className="agent-trace-span" key={span.spanId}>
+              <div><strong>{span.name}</strong><span>{span.kind} · {span.status}</span></div>
+              <span>{span.durationMs === null ? "In progress" : span.durationMs.toLocaleString() + " ms"}</span>
+              {Object.keys(span.attributes).length > 0 && <small>{Object.entries(span.attributes).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</small>}
+            </div>) : <p className="connection-muted">No spans recorded for this run. Runs created before tracing was enabled may not have trace data.</p>}
+          </div>}
+        </div>
+        {canManage && <div className="agent-budget-editor">
+          <div><Label htmlFor="agent-daily-limit">Daily run limit</Label><Input id="agent-daily-limit" inputMode="numeric" type="number" min={1} max={10000} value={dailyLimit} onChange={(event) => setDailyLimit(event.target.value)} /></div>
+          <div><Label htmlFor="agent-concurrent-limit">Concurrent run limit</Label><Input id="agent-concurrent-limit" inputMode="numeric" type="number" min={1} max={100} value={concurrentLimit} onChange={(event) => setConcurrentLimit(event.target.value)} /></div>
+          <Button onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save limits"}</Button>
+          {saved && <span className="connection-muted">Limits updated.</span>}
+        </div>}
+      </> : <p className="connection-muted">Loading usage…</p>}
+    </CardContent>
+  </Card>;
+}
+
 function SettingsPage({ workspaceName, role }: { workspaceName: string; role: string }) {
   const settings = [
     { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
     { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
-    { title: "Notifications", description: "Choose when to receive updates about research runs, approvals and publishing.", icon: Bell, status: "Defaults" },
     { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
   ];
   return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
     <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>OX</AvatarFallback></Avatar><span><strong>{workspaceName}</strong><small>Personal workspace · {role}</small></span><Badge variant="outline">Workspace active</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
     <BrandProfileEditor />
     <AgentModelSettings />
+    <AgentUsagePanel role={role} />
+    <NotificationPreferencesPanel />
     <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
   </div>;
 }

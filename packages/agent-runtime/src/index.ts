@@ -1,9 +1,16 @@
 export type AgentRunKind =
+  | "automation"
+  | "monitoring"
   | "research"
   | "source_monitoring"
   | "content_generation"
   | "analytics_sync"
-  | "publishing";
+  | "publishing"
+  | "incident_response"
+  | "reporting"
+  | "customer_operations"
+  | "knowledge_operations"
+  | "task_coordination";
 
 export type AgentRunStatus =
   | "queued"
@@ -60,3 +67,15 @@ export function transitionAgentRun(run: AgentRun, next: AgentRunStatus): AgentRu
     finishedAt: ["succeeded", "failed", "cancelled"].includes(next) ? new Date().toISOString() : null,
   };
 }
+
+export {
+  validateAutomationSignalEnvelope,
+  type AutomationActionClass,
+  type AutomationAutonomyMode,
+  type AutomationDefinitionSnapshot,
+  type AutomationSignalEnvelope,
+  type AutomationSignalValidation,
+  type AutomationStatus,
+  type AutomationStepSnapshot,
+  type AutomationTrigger,
+} from "./automation";

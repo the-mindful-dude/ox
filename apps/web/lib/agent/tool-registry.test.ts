@@ -5,7 +5,7 @@ import {
   executeAgentTool,
 } from "./tool-registry";
 
-const context = { runId: 42, workspaceId: 1, userId: "user_1", role: "viewer" };
+const context = { runId: 42, workspaceId: 1, userId: "user_1", role: "viewer", leaseToken: "00000000-0000-4000-8000-000000000042" };
 
 describe("agent tool registry", () => {
   it("exposes the bounded read and workspace-write tools", () => {

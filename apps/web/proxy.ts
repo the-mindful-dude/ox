@@ -3,7 +3,7 @@ import { getSessionCookie } from "better-auth/cookies";
 
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  const isProtected = pathname === "/" || pathname.startsWith("/workspace") || pathname.startsWith("/api/workspace") || pathname.startsWith("/api/sources") || pathname.startsWith("/api/drafts");
+  const isProtected = pathname.startsWith("/workspace") || pathname.startsWith("/api/workspace") || pathname.startsWith("/api/sources") || pathname.startsWith("/api/drafts");
 
   if (!isProtected) return NextResponse.next();
 

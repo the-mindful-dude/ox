@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
+  activityEvents,
   workspaceAgentMessages,
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
@@ -18,6 +19,15 @@ import {
   executeAgentTool,
 } from "@/lib/agent/tool-registry";
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
+import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
+import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
+import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
+import { startAgentTraceSpan, finishAgentTraceSpan, withAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import {
+  hashCheckpointInput,
+  readAgentCheckpoint,
+  writeAgentCheckpoint,
+} from "@/lib/agent/agent-checkpoints";
 
 function readSelection(value: Record<string, unknown>): ModelSelection | null {
   const candidate = value.modelSelection;
@@ -34,6 +44,236 @@ function readSelection(value: Record<string, unknown>): ModelSelection | null {
     gatewayId: selection.gatewayId,
     providerId: selection.providerId,
     modelId: selection.modelId,
+  };
+}
+
+type GeneratedCompletion = Awaited<ReturnType<typeof generateChatCompletion>>;
+
+async function generateCheckpointed(input: {
+  runId: number;
+  workspaceId: number;
+  selection: ModelSelection;
+  messages: ChatMessage[];
+  round: number;
+  includeTools: boolean;
+  traceId: string;
+  parentSpanId: string | null;
+}): Promise<GeneratedCompletion> {
+  const checkpointKey = `model_round:${input.round}`;
+  const request = {
+    selection: input.selection,
+    messages: input.messages,
+    tools: input.includeTools ? AGENT_TOOL_DEFINITIONS : [],
+  };
+  const requestHash = hashCheckpointInput(request);
+  const existing = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.checkpoint.read", kind: "database",
+  }, () => readAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+  }));
+  if (existing) {
+    if (existing.checkpointType !== "model_round" || existing.requestHash !== requestHash) {
+      throw new Error("checkpoint_idempotency_conflict");
+    }
+    const payload = existing.payload;
+    if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
+      throw new Error("checkpoint_payload_invalid");
+    }
+    const usage = payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
+      ? payload.usage as Record<string, unknown> : null;
+    await recordAgentModelUsage({
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      modelRound: input.round,
+      gatewayId: input.selection.gatewayId,
+      providerId: input.selection.providerId,
+      modelId: input.selection.modelId,
+      usage,
+    });
+    return {
+      text: payload.text,
+      requestId: typeof payload.requestId === "string" ? payload.requestId : null,
+      usage,
+      toolCalls: payload.toolCalls as GeneratedCompletion["toolCalls"],
+    };
+  }
+
+  let startedAtMs = Date.now();
+  let attemptId: number | null = null;
+  try {
+    attemptId = await startAgentModelAttempt({
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      modelRound: input.round,
+      gatewayId: input.selection.gatewayId,
+      providerId: input.selection.providerId,
+      modelId: input.selection.modelId,
+    });
+  } catch {
+    // Telemetry is best-effort and must never prevent an otherwise valid model request.
+  }
+  startedAtMs = Date.now();
+
+  let generated: GeneratedCompletion;
+  let modelSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    try {
+      modelSpan = await startAgentTraceSpan({
+        traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+        parentSpanId: input.parentSpanId, name: "model.generate", kind: "model",
+        attributes: { gateway: input.selection.gatewayId, provider: input.selection.providerId,
+          model: input.selection.modelId, round: input.round, tools_enabled: input.includeTools },
+      });
+    } catch { /* tracing is best-effort */ }
+    generated = await generateChatCompletion({
+      selection: input.selection, messages: input.messages,
+      ...(input.includeTools ? { tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>> } : {}),
+    });
+    if (modelSpan) {
+      try { await finishAgentTraceSpan({ ...modelSpan, status: "succeeded" }); } catch { /* best-effort */ }
+    }
+    if (attemptId !== null) {
+      try {
+        await finishAgentModelAttempt({ attemptId, startedAtMs, outcome: "succeeded" });
+      } catch {
+        // A telemetry write failure must not discard a successful provider response.
+      }
+    }
+  } catch (error) {
+    if (modelSpan) {
+      try { await finishAgentTraceSpan({ ...modelSpan, status: "failed", attributes: {
+        error_code: error instanceof ModelGatewayError ? error.code : "provider_request_failed",
+      } }); } catch { /* best-effort */ }
+    }
+    if (attemptId !== null) {
+      try {
+        await finishAgentModelAttempt({
+          attemptId,
+          startedAtMs,
+          outcome: "failed",
+          errorCode: error instanceof ModelGatewayError ? error.code : "provider_request_failed",
+        });
+      } catch {
+        // Preserve the original provider error; telemetry is non-critical.
+      }
+    }
+    throw error;
+  }
+  const stored = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.checkpoint.write", kind: "database",
+  }, () => writeAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+    checkpointType: "model_round", requestHash,
+    payload: { text: generated.text, requestId: generated.requestId, usage: generated.usage, toolCalls: generated.toolCalls },
+  }));
+  const payload = stored.payload;
+  if (typeof payload.text !== "string" || !Array.isArray(payload.toolCalls)) {
+    throw new Error("checkpoint_payload_invalid");
+  }
+  const usage = payload.usage && typeof payload.usage === "object" && !Array.isArray(payload.usage)
+    ? payload.usage as Record<string, unknown> : null;
+  await recordAgentModelUsage({
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    modelRound: input.round,
+    gatewayId: input.selection.gatewayId,
+    providerId: input.selection.providerId,
+    modelId: input.selection.modelId,
+    usage,
+  });
+  return {
+    text: payload.text,
+    requestId: typeof payload.requestId === "string" ? payload.requestId : null,
+    usage,
+    toolCalls: payload.toolCalls as GeneratedCompletion["toolCalls"],
+  };
+}
+
+async function executeToolCheckpointed(input: {
+  runId: number;
+  workspaceId: number;
+  userId: string;
+  role: string;
+  leaseToken: string;
+  call: { id: string; name: string; arguments: string };
+  traceId: string;
+  parentSpanId: string | null;
+}) {
+  const checkpointKey = `tool_result:${hashCheckpointInput(input.call.id).slice(0, 40)}`;
+  const requestHash = hashCheckpointInput({
+    toolCallId: input.call.id,
+    toolName: input.call.name,
+    arguments: input.call.arguments,
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+  });
+  const existing = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.tool_checkpoint.read", kind: "database",
+  }, () => readAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+  }));
+  if (existing) {
+    if (existing.checkpointType !== "tool_result" || existing.requestHash !== requestHash) {
+      throw new Error("checkpoint_idempotency_conflict");
+    }
+    const payload = existing.payload;
+    if (typeof payload.ok !== "boolean" || typeof payload.content !== "string") {
+      throw new Error("checkpoint_payload_invalid");
+    }
+    return {
+      ok: payload.ok,
+      content: payload.content,
+      metadata: payload.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
+        ? payload.metadata as Record<string, unknown> : {},
+    };
+  }
+
+  let toolSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    toolSpan = await startAgentTraceSpan({
+      traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      parentSpanId: input.parentSpanId, name: `tool.${input.call.name}`, kind: "tool",
+      attributes: { tool: input.call.name },
+    });
+  } catch { /* tracing is best-effort */ }
+  let result: Awaited<ReturnType<typeof executeAgentTool>>;
+  try {
+    result = await executeAgentTool(input.call, {
+      runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
+      role: input.role, leaseToken: input.leaseToken,
+    });
+    if (toolSpan) {
+      try { await finishAgentTraceSpan({ ...toolSpan, status: result.ok ? "succeeded" : "failed",
+        attributes: { tool: input.call.name, outcome: result.ok ? "ok" : "rejected",
+          ...(typeof result.metadata.code === "string" ? { error_code: result.metadata.code } : {}) } }); } catch { /* best-effort */ }
+    }
+  } catch (error) {
+    if (toolSpan) {
+      try { await finishAgentTraceSpan({ ...toolSpan, status: "failed",
+        attributes: { tool: input.call.name, error_code: "tool_execution_failed" } }); } catch { /* best-effort */ }
+    }
+    throw error;
+  }
+  const stored = await withAgentTraceSpan({
+    traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
+    parentSpanId: input.parentSpanId, name: "database.tool_checkpoint.write", kind: "database",
+  }, () => writeAgentCheckpoint({
+    workspaceId: input.workspaceId, runId: input.runId, checkpointKey,
+    checkpointType: "tool_result", requestHash,
+    payload: { ok: result.ok, content: result.content, metadata: result.metadata },
+  }));
+  const payload = stored.payload;
+  if (typeof payload.ok !== "boolean" || typeof payload.content !== "string") {
+    throw new Error("checkpoint_payload_invalid");
+  }
+  return {
+    ok: payload.ok,
+    content: payload.content,
+    metadata: payload.metadata && typeof payload.metadata === "object" && !Array.isArray(payload.metadata)
+      ? payload.metadata as Record<string, unknown> : {},
   };
 }
 
@@ -58,26 +298,37 @@ export async function processGatewayRun(input: {
   role: string;
 }) {
   const db = getDb();
+  const leaseToken = crypto.randomUUID();
+  const leaseExpiresAt = new Date(Date.now() + AGENT_RUN_LEASE_DURATION_MS);
   const [claimed] = await db
     .update(workspaceAgentRuns)
     .set({
       status: "running",
-      attemptCount: sql.raw("attempt_count + 1"),
-      startedAt: new Date(),
+      attemptCount: sql`${workspaceAgentRuns.attemptCount} + 1`,
+      startedAt: sql`coalesce(${workspaceAgentRuns.startedAt}, now())`,
       updatedAt: new Date(),
       leaseOwner: "agent-workflow",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
+      leaseToken,
+      leaseExpiresAt,
     })
     .where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      eq(workspaceAgentRuns.status, "queued"),
+      lt(workspaceAgentRuns.attemptCount, workspaceAgentRuns.maxAttempts),
       isNull(workspaceAgentRuns.cancelRequestedAt),
+      or(
+        eq(workspaceAgentRuns.status, "queued"),
+        and(
+          eq(workspaceAgentRuns.status, "running"),
+          or(isNull(workspaceAgentRuns.leaseExpiresAt), lte(workspaceAgentRuns.leaseExpiresAt, new Date())),
+        ),
+      ),
     ))
     .returning({
       id: workspaceAgentRuns.id,
       conversationId: workspaceAgentRuns.conversationId,
       inputSnapshot: workspaceAgentRuns.inputSnapshot,
+      traceId: workspaceAgentRuns.traceId,
     });
 
   if (!claimed) {
@@ -99,19 +350,43 @@ export async function processGatewayRun(input: {
     };
   }
 
+  let rootSpan: { spanId: string; startedAtMs: number } | null = null;
+  try {
+    rootSpan = await startAgentTraceSpan({
+      traceId: claimed.traceId, workspaceId: input.workspaceId, runId: input.runId,
+      name: "agent.run", kind: "run", attributes: { attempt: "claimed" },
+    });
+  } catch { /* tracing is best-effort */ }
+  async function finishRoot(status: "succeeded" | "failed" | "cancelled") {
+    if (!rootSpan) return;
+    try { await finishAgentTraceSpan({ ...rootSpan, status }); } catch { /* tracing is best-effort */ }
+  }
+
   async function finishCancelled() {
-    await db.transaction(async (tx) => {
+    const finalized = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+      const [current] = await tx.select({
+        status: workspaceAgentRuns.status,
+        leaseToken: workspaceAgentRuns.leaseToken,
+        leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.id, input.runId),
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      )).for("update").limit(1);
+      if (!current || current.status !== "running" || current.leaseToken !== leaseToken
+        || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) return false;
       await tx.update(workspaceAgentRuns).set({
         status: "cancelled",
         finishedAt: new Date(),
         updatedAt: new Date(),
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
+        eq(workspaceAgentRuns.leaseToken, leaseToken),
       ));
       const [last] = await tx.select({
         sequence: workspaceAgentRunEvents.sequence,
@@ -135,18 +410,39 @@ export async function processGatewayRun(input: {
         eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
         isNull(workspaceAgentOutbox.completedAt),
       ));
+      return true;
     });
-    return { processed: true, status: "cancelled" as const, result: null };
+    await finishRoot("cancelled");
+    return finalized
+      ? { processed: true, status: "cancelled" as const, result: null }
+      : { processed: false, status: "running" as const, result: null };
   }
 
+  async function renewLease() {
+    const [renewed] = await db.update(workspaceAgentRuns).set({
+      leaseExpiresAt: new Date(Date.now() + AGENT_RUN_LEASE_DURATION_MS),
+      updatedAt: new Date(),
+    }).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.status, "running"),
+      eq(workspaceAgentRuns.leaseToken, leaseToken),
+      gt(workspaceAgentRuns.leaseExpiresAt, new Date()),
+      isNull(workspaceAgentRuns.cancelRequestedAt),
+    )).returning({ id: workspaceAgentRuns.id });
+    if (!renewed) throw new Error("agent_lease_lost");
+  }
   async function cancellationRequested() {
     const [current] = await db.select({
       status: workspaceAgentRuns.status,
       cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      leaseToken: workspaceAgentRuns.leaseToken,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     }).from(workspaceAgentRuns).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
     )).limit(1);
+    if (current?.leaseToken !== leaseToken || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) throw new Error("agent_lease_lost");
     return current?.status === "cancelled" || Boolean(current?.cancelRequestedAt);
   }
 
@@ -188,13 +484,21 @@ export async function processGatewayRun(input: {
       }),
     ];
 
+    await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
 
-    let generated = await generateChatCompletion({
+    let modelRound = 0;
+    let generated = await generateCheckpointed({
+      runId: input.runId,
+      workspaceId: input.workspaceId,
       selection,
       messages,
-      tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
+      round: modelRound,
+      includeTools: true,
+      traceId: claimed.traceId,
+      parentSpanId: rootSpan?.spanId ?? null,
     });
+    await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
     let toolRounds = 0;
     let toolCallsExecuted = 0;
@@ -215,19 +519,25 @@ export async function processGatewayRun(input: {
       });
 
       for (const call of calls) {
+        await renewLease();
         if (await cancellationRequested()) return await finishCancelled();
         await appendAgentRunEvent({
           workspaceId: input.workspaceId,
           runId: input.runId,
           eventType: "tool.started",
           payload: { toolName: call.name },
+          leaseToken,
         });
 
-        const result = await executeAgentTool(call, {
+        const result = await executeToolCheckpointed({
           runId: input.runId,
           workspaceId: input.workspaceId,
           userId: input.userId,
           role: input.role,
+          leaseToken,
+          call,
+          traceId: claimed.traceId,
+          parentSpanId: rootSpan?.spanId ?? null,
         });
 
         await appendAgentRunEvent({
@@ -239,6 +549,7 @@ export async function processGatewayRun(input: {
             ok: result.ok,
             ...result.metadata,
           },
+          leaseToken,
         });
         messages.push({
           role: "tool",
@@ -252,17 +563,24 @@ export async function processGatewayRun(input: {
       const budgetExhausted = toolCallsExecuted >= AGENT_TOOL_LIMITS.maxCallsPerTurn
         || toolRounds >= AGENT_TOOL_LIMITS.maxToolRounds
         || calls.length < generated.toolCalls.length;
-      generated = await generateChatCompletion({
+      modelRound += 1;
+      await renewLease();
+      generated = await generateCheckpointed({
+        runId: input.runId,
+        workspaceId: input.workspaceId,
         selection,
         messages,
-        ...(budgetExhausted ? {} : {
-          tools: AGENT_TOOL_DEFINITIONS as unknown as Array<Record<string, unknown>>,
-        }),
+        round: modelRound,
+        includeTools: !budgetExhausted,
+        traceId: claimed.traceId,
+        parentSpanId: rootSpan?.spanId ?? null,
       });
+      await renewLease();
       if (await cancellationRequested()) return await finishCancelled();
       if (budgetExhausted) break;
     }
 
+    await renewLease();
     if (await cancellationRequested()) return await finishCancelled();
     if (!generated.text.trim()) {
       throw new ModelGatewayError(
@@ -276,11 +594,14 @@ export async function processGatewayRun(input: {
       const [current] = await tx.select({
         status: workspaceAgentRuns.status,
         cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+        leaseToken: workspaceAgentRuns.leaseToken,
+        leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
       }).from(workspaceAgentRuns).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      )).limit(1);
+      )).for("update").limit(1);
 
+      if (current?.leaseToken !== leaseToken || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) throw new Error("agent_lease_lost");
       if (!current || current.status !== "running" || current.cancelRequestedAt) {
         if (current?.status === "running") {
           await tx.update(workspaceAgentRuns).set({
@@ -288,11 +609,13 @@ export async function processGatewayRun(input: {
             finishedAt: new Date(),
             updatedAt: new Date(),
             leaseOwner: null,
+            leaseToken: null,
             leaseExpiresAt: null,
           }).where(and(
             eq(workspaceAgentRuns.id, input.runId),
             eq(workspaceAgentRuns.workspaceId, input.workspaceId),
             eq(workspaceAgentRuns.status, "running"),
+            eq(workspaceAgentRuns.leaseToken, leaseToken),
           ));
           const [lastEvent] = await tx.select({
             sequence: workspaceAgentRunEvents.sequence,
@@ -307,6 +630,15 @@ export async function processGatewayRun(input: {
             eventType: "run.cancelled",
             payload: {},
           }).onConflictDoNothing();
+          await tx.insert(activityEvents).values({
+            workspaceId: input.workspaceId,
+            actorUserId: input.userId,
+            eventType: "agent.run.cancelled",
+            entityType: "agent_run",
+            entityId: String(input.runId),
+            summary: "Agent run cancelled",
+            metadata: {},
+          });
         }
         await tx.update(workspaceAgentOutbox).set({
           completedAt: new Date(),
@@ -347,11 +679,13 @@ export async function processGatewayRun(input: {
         finishedAt: new Date(),
         updatedAt: new Date(),
         leaseOwner: null,
+        leaseToken: null,
         leaseExpiresAt: null,
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
         eq(workspaceAgentRuns.status, "running"),
+        eq(workspaceAgentRuns.leaseToken, leaseToken),
         isNull(workspaceAgentRuns.cancelRequestedAt),
       )).returning({ id: workspaceAgentRuns.id });
       if (!finished) throw new Error("The agent run changed state before completion.");
@@ -375,6 +709,15 @@ export async function processGatewayRun(input: {
           ...(generated.requestId ? { requestId: generated.requestId } : {}),
         },
       });
+      await tx.insert(activityEvents).values({
+        workspaceId: input.workspaceId,
+        actorUserId: input.userId,
+        eventType: "agent.run.succeeded",
+        entityType: "agent_run",
+        entityId: String(input.runId),
+        summary: "Agent run completed",
+        metadata: { gateway: selection.gatewayId, provider: selection.providerId, model: selection.modelId },
+      });
 
       await tx.update(workspaceAgentOutbox).set({
         completedAt: new Date(),
@@ -389,9 +732,11 @@ export async function processGatewayRun(input: {
     });
 
     if (completion.cancelled || !completion.assistantMessage) {
+      await finishRoot("cancelled");
       return { processed: true, status: "cancelled" as const, result: null };
     }
     const assistantMessage = completion.assistantMessage;
+    await finishRoot("succeeded");
 
     return {
       processed: true,
@@ -408,11 +753,14 @@ export async function processGatewayRun(input: {
       const [current] = await tx.select({
         status: workspaceAgentRuns.status,
         cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+        leaseToken: workspaceAgentRuns.leaseToken,
+        leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
       }).from(workspaceAgentRuns).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      )).limit(1);
+      )).for("update").limit(1);
 
+      if (!current || current.leaseToken !== leaseToken || !current.leaseExpiresAt || current.leaseExpiresAt <= new Date()) return "superseded" as const;
       let nextStatus: "failed" | "cancelled" | "succeeded" = "failed";
       if (!current || current.status === "cancelled") {
         nextStatus = "cancelled";
@@ -425,11 +773,13 @@ export async function processGatewayRun(input: {
           finishedAt: new Date(),
           updatedAt: new Date(),
           leaseOwner: null,
+          leaseToken: null,
           leaseExpiresAt: null,
         }).where(and(
           eq(workspaceAgentRuns.id, input.runId),
           eq(workspaceAgentRuns.workspaceId, input.workspaceId),
           eq(workspaceAgentRuns.status, "running"),
+          eq(workspaceAgentRuns.leaseToken, leaseToken),
         ));
       } else if (current.status === "running" || current.status === "queued") {
         await tx.update(workspaceAgentRuns).set({
@@ -439,11 +789,13 @@ export async function processGatewayRun(input: {
           finishedAt: new Date(),
           updatedAt: new Date(),
           leaseOwner: null,
+          leaseToken: null,
           leaseExpiresAt: null,
         }).where(and(
           eq(workspaceAgentRuns.id, input.runId),
           eq(workspaceAgentRuns.workspaceId, input.workspaceId),
           eq(workspaceAgentRuns.status, current.status),
+          eq(workspaceAgentRuns.leaseToken, leaseToken),
         ));
       }
 
@@ -461,6 +813,15 @@ export async function processGatewayRun(input: {
           eventType: nextStatus === "cancelled" ? "run.cancelled" : "run.failed",
           payload: nextStatus === "failed" ? { errorCode: code } : {},
         }).onConflictDoNothing();
+        await tx.insert(activityEvents).values({
+          workspaceId: input.workspaceId,
+          actorUserId: input.userId,
+          eventType: nextStatus === "cancelled" ? "agent.run.cancelled" : "agent.run.failed",
+          entityType: "agent_run",
+          entityId: String(input.runId),
+          summary: nextStatus === "cancelled" ? "Agent run cancelled" : "Agent run failed",
+          metadata: nextStatus === "failed" ? { errorCode: code } : {},
+        });
       }
 
       await tx.update(workspaceAgentOutbox).set({
@@ -476,8 +837,19 @@ export async function processGatewayRun(input: {
       return nextStatus;
     });
 
-    if (terminalStatus === "cancelled") return { processed: true, status: "cancelled" as const, result: null };
-    if (terminalStatus === "succeeded") return { processed: false, status: "succeeded" as const, result: message };
+    if (terminalStatus === "superseded") {
+      await finishRoot("cancelled");
+      return { processed: false, status: "running" as const, result: null };
+    }
+    if (terminalStatus === "cancelled") {
+      await finishRoot("cancelled");
+      return { processed: true, status: "cancelled" as const, result: null };
+    }
+    if (terminalStatus === "succeeded") {
+      await finishRoot("succeeded");
+      return { processed: false, status: "succeeded" as const, result: message };
+    }
+    await finishRoot("failed");
     return { processed: true, status: "failed" as const, result: message };
   }
 }

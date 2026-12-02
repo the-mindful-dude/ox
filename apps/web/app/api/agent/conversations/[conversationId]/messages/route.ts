@@ -1,19 +1,22 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import {
+  activityEvents,
   workspaceAgentConversations,
   workspaceAgentMessages,
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
   workspaceAgentPreferences,
+  workspaceAgentBudgets,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
+import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,6 +82,23 @@ export async function POST(request: Request, context: RouteContext) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const rateLimit = await consumeAgentMessageRateLimit({ userId: session.user.id, request });
+  if (!rateLimit.allowed) {
+    return NextResponse.json({
+      error: "Too many agent message requests. Wait for the current rate-limit window to reset.",
+      code: rateLimit.scope === "ip" ? "agent_ip_rate_limited" : "agent_user_rate_limited",
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+    }, {
+      status: 429,
+      headers: {
+        "Retry-After": String(rateLimit.retryAfterSeconds),
+        "RateLimit-Limit": String(rateLimit.limit),
+        "RateLimit-Remaining": "0",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   const { conversationId } = await context.params;
   const conversation = await resolveConversation(conversationId, session.user.id);
   if (!conversation) return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
@@ -111,6 +131,52 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const result = await getDb().transaction(async (tx) => {
+    const [idempotentRun] = await tx.select({ id: workspaceAgentRuns.id })
+      .from(workspaceAgentRuns)
+      .where(and(
+        eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+        eq(workspaceAgentRuns.conversationId, conversation.id),
+        eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
+      )).limit(1);
+
+    if (!idempotentRun) {
+      await tx.execute(sql`select pg_advisory_xact_lock(${conversation.workspaceId}::bigint)`);
+      const [idempotentAfterLock] = await tx.select({ id: workspaceAgentRuns.id })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          eq(workspaceAgentRuns.conversationId, conversation.id),
+          eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
+        )).limit(1);
+      if (!idempotentAfterLock) {
+      await tx.insert(workspaceAgentBudgets).values({ workspaceId: conversation.workspaceId })
+        .onConflictDoNothing();
+      const [budget] = await tx.select({
+        dailyRunLimit: workspaceAgentBudgets.dailyRunLimit,
+        concurrentRunLimit: workspaceAgentBudgets.concurrentRunLimit,
+      }).from(workspaceAgentBudgets)
+        .where(eq(workspaceAgentBudgets.workspaceId, conversation.workspaceId))
+        .limit(1);
+      const [daily] = await tx.select({ value: sql<number>`count(*)::int` })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          gte(workspaceAgentRuns.createdAt, sql`date_trunc('day', now())`),
+        ));
+      const [active] = await tx.select({ value: sql<number>`count(*)::int` })
+        .from(workspaceAgentRuns)
+        .where(and(
+          eq(workspaceAgentRuns.workspaceId, conversation.workspaceId),
+          inArray(workspaceAgentRuns.status, ["queued", "running"]),
+        ));
+      if ((daily?.value ?? 0) >= (budget?.dailyRunLimit ?? 50)) {
+        return { run: null, duplicate: false, message: null, payloadMismatch: false, budgetExceeded: "daily" as const };
+      }
+      if ((active?.value ?? 0) >= (budget?.concurrentRunLimit ?? 3)) {
+        return { run: null, duplicate: false, message: null, payloadMismatch: false, budgetExceeded: "concurrent" as const };
+      }
+      }
+    }
     const [savedPreference] = await tx
       .select({
         modelGateway: workspaceAgentPreferences.modelGateway,
@@ -145,6 +211,7 @@ export async function POST(request: Request, context: RouteContext) {
         createdAt: workspaceAgentRuns.createdAt,
         inputSnapshot: workspaceAgentRuns.inputSnapshot,
         workflowRunId: workspaceAgentRuns.workflowRunId,
+        traceId: workspaceAgentRuns.traceId,
       });
 
     if (!createdRun) {
@@ -155,6 +222,7 @@ export async function POST(request: Request, context: RouteContext) {
           createdAt: workspaceAgentRuns.createdAt,
           inputSnapshot: workspaceAgentRuns.inputSnapshot,
           workflowRunId: workspaceAgentRuns.workflowRunId,
+          traceId: workspaceAgentRuns.traceId,
         })
         .from(workspaceAgentRuns)
         .where(and(
@@ -214,6 +282,14 @@ export async function POST(request: Request, context: RouteContext) {
     return { run: createdRun, duplicate: false, message, payloadMismatch: false };
   });
 
+  if ("budgetExceeded" in result && result.budgetExceeded) {
+    return NextResponse.json({
+      error: result.budgetExceeded === "daily"
+        ? "This workspace has reached its daily agent run limit."
+        : "This workspace has reached its concurrent agent run limit.",
+      code: result.budgetExceeded === "daily" ? "agent_daily_budget_exceeded" : "agent_concurrency_limit",
+    }, { status: 429, headers: { "Retry-After": result.budgetExceeded === "daily" ? "3600" : "60" } });
+  }
   if (!result.run) {
     return NextResponse.json({ error: "Unable to resolve the idempotent run." }, { status: 500 });
   }
@@ -260,6 +336,15 @@ export async function POST(request: Request, context: RouteContext) {
           eventType: "run.failed",
           payload: { errorCode: "workflow_enqueue_failed" },
         }).onConflictDoNothing();
+        await tx.insert(activityEvents).values({
+          workspaceId: conversation.workspaceId,
+          actorUserId: session.user.id,
+          eventType: "agent.run.failed",
+          entityType: "agent_run",
+          entityId: String(result.run!.id),
+          summary: "Agent workflow could not be started",
+          metadata: { errorCode: "workflow_enqueue_failed" },
+        });
         await tx.update(workspaceAgentOutbox).set({
           completedAt: new Date(),
           lastError: "workflow_enqueue_failed",

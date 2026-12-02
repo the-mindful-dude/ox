@@ -1,0 +1,73 @@
+import { createHash } from "node:crypto";
+import type { OAuthProviderConfig, SocialProvider } from "./provider-registry";
+
+export type OAuthTokenSet = { access_token: string; refresh_token?: string; expires_in?: number; scope?: string; token_type?: string };
+export type SocialProfile = { id: string; handle: string; displayName: string; imageUrl: string | null; metadata: Record<string, unknown> };
+
+function parseToken(value: unknown): OAuthTokenSet {
+  if (!value || typeof value !== "object" || typeof (value as Record<string, unknown>).access_token !== "string") {
+    throw new Error("oauth_token_response_invalid");
+  }
+  const token = value as Record<string, unknown>;
+  if (token.expires_in !== undefined && (typeof token.expires_in !== "number" || !Number.isFinite(token.expires_in))) throw new Error("oauth_expiry_invalid");
+  return token as OAuthTokenSet;
+}
+async function readJson(response: Response): Promise<unknown> {
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(response.status === 429 ? "oauth_rate_limited" : response.status >= 500 ? "oauth_provider_unavailable" : "oauth_provider_rejected");
+  return body;
+}
+function basicAuth(config: OAuthProviderConfig) {
+  return `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString("base64")}`;
+}
+async function tokenRequest(config: OAuthProviderConfig, body: URLSearchParams): Promise<OAuthTokenSet> {
+  if (config.id === "linkedin") {
+    body.set("client_id", config.clientId);
+    body.set("client_secret", config.clientSecret);
+  }
+  const response = await fetch(config.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...(config.id === "x" ? { authorization: basicAuth(config) } : {}) },
+    body, signal: AbortSignal.timeout(12_000), cache: "no-store",
+  });
+  return parseToken(await readJson(response));
+}
+export async function exchangeAuthorizationCode(input: {
+  config: OAuthProviderConfig; code: string; redirectUri: string; codeVerifier: string;
+}): Promise<OAuthTokenSet> {
+  const body = new URLSearchParams({
+    grant_type: "authorization_code", code: input.code, redirect_uri: input.redirectUri,
+  });
+  if (input.config.supportsPkce) body.set("code_verifier", input.codeVerifier);
+  return tokenRequest(input.config, body);
+}
+export async function refreshProviderToken(input: { config: OAuthProviderConfig; refreshToken: string }): Promise<OAuthTokenSet> {
+  return tokenRequest(input.config, new URLSearchParams({ grant_type: "refresh_token", refresh_token: input.refreshToken }));
+}
+export async function fetchSocialProfile(provider: SocialProvider, accessToken: string): Promise<SocialProfile> {
+  const endpoint = provider === "x"
+    ? "https://api.x.com/2/users/me?user.fields=name,username,profile_image_url"
+    : "https://api.linkedin.com/v2/userinfo";
+  const response = await fetch(endpoint, {
+    headers: { authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10_000), cache: "no-store",
+  });
+  const payload = await readJson(response);
+  if (!payload || typeof payload !== "object") throw new Error("oauth_profile_invalid");
+  const data = provider === "x" ? (payload as { data?: Record<string, unknown> }).data : payload as Record<string, unknown>;
+  if (!data || (typeof data.id !== "string" && typeof data.sub !== "string")) throw new Error("oauth_profile_id_missing");
+  const id = String(data.id ?? data.sub);
+  const handle = provider === "x" ? String(data.username ?? id) : String(data.name ?? id);
+  const displayName = String(data.name ?? handle);
+  const imageUrl = typeof data.profile_image_url === "string" ? data.profile_image_url : typeof data.picture === "string" ? data.picture : null;
+  return { id, handle, displayName, imageUrl, metadata: provider === "linkedin" ? { authorUrn: `urn:li:person:${id}` } : {} };
+}
+export function createPkceChallenge(verifier: string): string {
+  return createHash("sha256").update(verifier).digest("base64url");
+}
+export function normalizeScopes(scope: string | undefined, fallback: string[]): string[] {
+  return scope ? [...new Set(scope.split(/[\s,]+/).filter(Boolean))].sort() : fallback;
+}
+export function hasPublishScope(provider: SocialProvider, scopes: string[]): boolean {
+  return provider === "x" ? scopes.includes("tweet.write") : scopes.includes("w_member_social");
+}

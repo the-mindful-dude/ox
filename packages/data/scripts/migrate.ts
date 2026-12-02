@@ -11,6 +11,9 @@ async function main() {
   if (!connectionString) throw new Error("DATABASE_URL is required to apply OX migrations.");
 
   const migrationDirectory = join(process.cwd(), "packages", "data", "migrations");
+  const legacyChecksums = new Map([
+    ["0006_research_ingestion.sql", "9ef43ca6875d0661443b406928b18f9a6e53f4d74b8baf3032cbe5f994ddde59"],
+  ]);
   const migrationFiles = (await readdir(migrationDirectory))
     .filter((file) => /^\d+_[a-z0-9_-]+\.sql$/i.test(file))
     .sort();
@@ -42,7 +45,31 @@ async function main() {
 
         if (existing.rows[0]) {
           if (existing.rows[0].checksum !== checksum) {
-            throw new Error(`Applied migration ${name} has changed. Add a new migration instead of editing it.`);
+            const knownLegacyChecksum = legacyChecksums.get(name);
+            if (knownLegacyChecksum !== existing.rows[0].checksum) {
+              throw new Error(`Applied migration ${name} has changed. Add a new migration instead of editing it.`);
+            }
+
+            // 0006 originally collided with the legacy research_runs table from
+            // 0001. Accept only the exact historical checksum and only when the
+            // source-scoped schema it created is already present.
+            const compatible = await client.query<{ ready: boolean }>(`
+              SELECT
+                to_regclass('public.research_items') IS NOT NULL
+                AND EXISTS (
+                  SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public'
+                    AND table_name = 'research_runs'
+                    AND column_name = 'source_id'
+                ) AS ready
+            `);
+            if (!compatible.rows[0]?.ready) {
+              throw new Error(`Legacy migration ${name} checksum is known, but its expected schema is incomplete.`);
+            }
+            await client.query(
+              "UPDATE ox_schema_migrations SET checksum = $2 WHERE name = $1",
+              [name, checksum],
+            );
           }
           await client.query("COMMIT");
           continue;

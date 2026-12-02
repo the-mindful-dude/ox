@@ -1,0 +1,223 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, ArrowRight, Bot, Clock3, Pause, Play, Plus, Radio, ShieldCheck, Webhook, Workflow } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+
+type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
+type Automation = {
+  id: string; name: string; description: string; status: "draft" | "active" | "paused" | "archived";
+  triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
+  currentVersion: number; createdAt: string; updatedAt: string;
+};
+type SignalCounts = Record<string, number>;
+
+const triggerLabels: Record<TriggerType, string> = {
+  manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
+  monitor_condition: "Monitor condition", internal_event: "Internal event",
+};
+const triggerIcons: Record<TriggerType, typeof Workflow> = {
+  manual: Workflow, schedule: Clock3, webhook: Webhook, integration_event: Radio,
+  monitor_condition: Activity, internal_event: Bot,
+};
+
+export function AutomationsPage({ role }: { role: string }) {
+  const [items, setItems] = useState<Automation[]>([]);
+  const [signalCounts, setSignalCounts] = useState<SignalCounts>({});
+  const [executionEnabled, setExecutionEnabled] = useState(false);
+  const [executionReason, setExecutionReason] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [changingId, setChangingId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [triggerType, setTriggerType] = useState<TriggerType>("manual");
+  const [autonomy, setAutonomy] = useState("observe");
+  const [scheduleExpression, setScheduleExpression] = useState("0 9 * * *");
+  const [triggerTimezone, setTriggerTimezone] = useState("UTC");
+  const [connectorId, setConnectorId] = useState("");
+  const [eventTypes, setEventTypes] = useState("");
+  const [monitorId, setMonitorId] = useState("");
+  const [conditionId, setConditionId] = useState("");
+  const canManage = ["owner", "admin", "editor"].includes(role);
+
+  const refresh = useCallback(async () => {
+    const response = await fetch("/api/automations", { cache: "no-store" });
+    const payload = await response.json() as {
+      automations?: Automation[]; signalCounts?: SignalCounts;
+      execution?: { enabled: boolean; reason: string }; error?: string;
+    };
+    if (!response.ok) throw new Error(payload.error || "Unable to load automation definitions.");
+    setItems(payload.automations ?? []);
+    setSignalCounts(payload.signalCounts ?? {});
+    setExecutionEnabled(payload.execution?.enabled === true);
+    setExecutionReason(payload.execution?.reason ?? "");
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void refresh().catch((cause) => {
+      if (alive) setError(cause instanceof Error ? cause.message : "Unable to load automations.");
+    }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [refresh]);
+
+  const visible = useMemo(() => items.filter((item) => filter === "all" || item.status === filter), [items, filter]);
+  const activeCount = items.filter((item) => item.status === "active").length;
+  const draftCount = items.filter((item) => item.status === "draft").length;
+  const signalCount = Object.values(signalCounts).reduce((sum, count) => sum + count, 0);
+
+  async function createAutomation() {
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
+      const triggerConfig = triggerType === "schedule" ? { expression: scheduleExpression.trim(), timezone: triggerTimezone.trim() }
+        : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
+        : triggerType === "monitor_condition" ? { monitorId: monitorId.trim(), conditionId: conditionId.trim() }
+        : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
+      const response = await fetch("/api/automations", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description, triggerType, triggerConfig, autonomy }),
+      });
+      const payload = await response.json() as { automation?: Automation; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
+      if (payload.automation) setItems((current) => [payload.automation!, ...current]);
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");
+      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
+      setEventTypes(""); setMonitorId(""); setConditionId("");
+      setDialogOpen(false); setNotice("Automation definition saved as a draft.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to create automation.");
+    } finally { setSaving(false); }
+  }
+
+  async function changeStatus(item: Automation, status: Automation["status"]) {
+    setChangingId(item.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, status }),
+      });
+      const payload = await response.json() as { automation?: Automation; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to update automation.");
+      if (payload.automation) setItems((current) => current.map((entry) => entry.id === item.id ? payload.automation! : entry));
+      setNotice("Automation definition updated.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update automation.");
+    } finally { setChangingId(null); }
+  }
+
+  return <div className="page-stack automation-page">
+    <div className="page-intro">
+      <div><div className="eyebrow">OPERATIONS / AUTOMATIONS</div>
+        <div className="page-title">Work that moves <span className="title-accent">without being asked.</span></div>
+        <div className="page-description">Define what OX should watch for, how work should be prepared and which operating boundaries apply.</div>
+      </div>
+      {canManage && <Button onClick={() => setDialogOpen(true)}><Plus size={15} /> New automation</Button>}
+    </div>
+
+    <div className="automation-metrics">
+      <Card><CardContent><span>Definitions</span><strong>{items.length}</strong><small>Saved in this workspace</small></CardContent></Card>
+      <Card><CardContent><span>Active definitions</span><strong>{activeCount}</strong><small>Configured as active</small></CardContent></Card>
+      <Card><CardContent><span>Drafts</span><strong>{draftCount}</strong><small>Not yet activated</small></CardContent></Card>
+      <Card><CardContent><span>Signals received</span><strong>{signalCount}</strong><small>Persisted trigger ledger</small></CardContent></Card>
+    </div>
+
+    <Card className="automation-runtime-notice">
+      <CardContent><span className="automation-runtime-icon"><ShieldCheck size={17} /></span>
+        <div><strong>{executionEnabled ? "Automation execution is enabled" : "Definitions are available; trigger execution is not enabled"}</strong>
+          <p>{executionReason || "No background worker is currently configured for these definitions."} External writes remain unavailable. Definitions can be authored and governed without implying that triggers are being delivered.</p>
+        </div>
+        <Badge variant="outline">{executionEnabled ? "Runtime ready" : "Registry only"}</Badge>
+      </CardContent>
+    </Card>
+
+    {error && <p className="connection-error" role="alert">{error}</p>}
+    {notice && <p className="automation-notice" role="status">{notice}</p>}
+
+    <Card>
+      <CardHeader className="section-card-header">
+        <div><CardTitle>Automation registry</CardTitle><CardDescription>Versioned workspace definitions and their current lifecycle state.</CardDescription></div>
+        <Select value={filter} onValueChange={setFilter}>
+          <SelectTrigger className="automation-filter"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">All definitions</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="paused">Paused</SelectItem><SelectItem value="archived">Archived</SelectItem></SelectContent>
+        </Select>
+      </CardHeader>
+      <CardContent>
+        {loading ? <p className="connection-muted">Loading automation registry…</p> : visible.length === 0
+          ? <div className="automation-empty"><span><Workflow size={20} /></span><strong>No automation definitions here yet.</strong><p>Create a definition to establish its trigger, operating mode and policy boundary. Runtime adapters will be enabled as they are implemented and verified.</p>{canManage && <Button variant="outline" onClick={() => setDialogOpen(true)}><Plus size={14} /> Create first automation</Button>}</div>
+          : <div className="automation-list">{visible.map((item) => {
+            const Icon = triggerIcons[item.triggerType] ?? Workflow;
+            return <div className="automation-row" key={item.id}>
+              <span className="automation-row-icon"><Icon size={17} /></span>
+              <div className="automation-row-main"><div className="automation-row-title"><strong>{item.name}</strong><Badge variant={item.status === "active" ? "success" : "outline"}>{item.status}</Badge></div>
+                <p>{item.description || "No description supplied."}</p>
+                <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
+              </div>
+              {canManage && item.status !== "archived" && <div className="automation-row-actions">
+                {item.status === "active"
+                  ? <Button size="sm" variant="outline" disabled={changingId === item.id} onClick={() => void changeStatus(item, "paused")}><Pause size={13} /> Pause</Button>
+                  : <Button size="sm" variant="outline" disabled={changingId === item.id} onClick={() => void changeStatus(item, "active")}><Play size={13} /> Activate</Button>}
+                <Button size="sm" variant="ghost" disabled={changingId === item.id} onClick={() => void changeStatus(item, "archived")}>Archive</Button>
+              </div>}
+            </div>;
+          })}</div>}
+      </CardContent>
+    </Card>
+
+    <div className="automation-bottom-grid">
+      <Card><CardHeader><CardTitle>Trigger catalogue</CardTitle><CardDescription>Typed entry points share one normalized signal contract.</CardDescription></CardHeader><CardContent className="automation-catalogue">
+        {(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] as TriggerType[]).map((type) => {
+          const Icon = triggerIcons[type];
+          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Workspace lifecycle events"}</small></span><Badge variant={type === "manual" ? "outline" : "secondary"}>{type === "manual" ? "Contracted" : "Planned"}</Badge></div>;
+        })}
+      </CardContent></Card>
+      <Card><CardHeader><CardTitle>Execution policy</CardTitle><CardDescription>Autonomy is an explicit permission boundary, not a prompt instruction.</CardDescription></CardHeader><CardContent className="automation-policy-list">
+        <div><Badge variant="outline">Observe</Badge><span>Read and report; no writes.</span></div>
+        <div><Badge variant="outline">Prepare</Badge><span>Create internal drafts and recommendations.</span></div>
+        <div><Badge variant="secondary">Execute approved</Badge><span>Reserved until revision-bound approvals are wired to actions.</span></div>
+        <div><Badge variant="secondary">Bounded autonomous</Badge><span>Reserved until reversible action allowlists and limits exist.</span></div>
+        <div><Badge variant="secondary">Restricted</Badge><span>Privileged operator only.</span></div>
+      </CardContent></Card>
+    </div>
+
+    <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <DialogContent className="automation-dialog">
+        <DialogHeader><DialogTitle>Create an automation definition</DialogTitle><DialogDescription>Start with a narrow purpose and an explicit trigger. New definitions are saved as drafts; no background action is started.</DialogDescription></DialogHeader>
+        <div className="automation-form">
+          <div><Label htmlFor="automation-name">Name</Label><Input id="automation-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="e.g. Monitor service availability" /></div>
+          <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
+          <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
+          {triggerType === "schedule" && <>
+            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder="0 9 * * *" /></div>
+            <div><Label htmlFor="automation-timezone">IANA timezone</Label><Input id="automation-timezone" value={triggerTimezone} onChange={(event) => setTriggerTimezone(event.target.value)} placeholder="Africa/Lagos" /></div>
+          </>}
+          {triggerType === "integration_event" && <>
+            <div><Label htmlFor="automation-connector">Connector ID</Label><Input id="automation-connector" value={connectorId} onChange={(event) => setConnectorId(event.target.value)} placeholder="Connector identifier" /></div>
+            <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="issue.created, deployment.failed" /></div>
+          </>}
+          {triggerType === "monitor_condition" && <>
+            <div><Label htmlFor="automation-monitor">Monitor ID</Label><Input id="automation-monitor" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="Monitor identifier" /></div>
+            <div><Label htmlFor="automation-condition">Condition ID</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="Condition identifier" /></div>
+          </>}
+          {triggerType === "internal_event" && <div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.draft_created, research.brief_updated" /></div>}
+          {triggerType === "webhook" && <p className="automation-form-note">Webhook endpoint provisioning and signature-secret delivery are not enabled yet. This saves the trigger declaration only.</p>}
+          <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
+          <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
+        </div>
+        <div className="automation-dialog-footer"><Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : "Save draft"} <ArrowRight size={14} /></Button></div>
+      </DialogContent>
+    </Dialog>
+  </div>;
+}

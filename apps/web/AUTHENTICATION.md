@@ -41,3 +41,13 @@ After adding or rotating OAuth credentials, redeploy the affected environment. T
 - Never commit `.env.local` or OAuth client secrets.
 - OX stores the Better Auth session and linked GitHub account in PostgreSQL.
 - GitHub OAuth is used for identity. OX does not request repository access or repository scopes.
+
+## Application route boundaries
+
+- `/` is the public product landing page and does not require a session.
+- `/sign-in` is the only interactive authentication entry point.
+- `/workspace` is the authenticated application entry point. It resolves the current session and workspace server-side.
+- GitHub OAuth returns to `/workspace`; an unauthenticated workspace request is redirected to `/sign-in`.
+- `/sign-up` redirects to `/sign-in`. There is no email/password registration or password sign-in flow.
+
+The GitHub provider is the sole configured identity provider. Keep `emailAndPassword.enabled` false and do not add password credentials as an alternative authentication path. The email address returned by GitHub is profile/session data, not a separate login method.

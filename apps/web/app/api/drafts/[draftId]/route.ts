@@ -5,6 +5,7 @@ import { activityEvents, contentDrafts, contentRevisions } from "@/lib/db/schema
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { validateDraftContent } from "@/lib/content/platform-constraints";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ draft
   const body = typeof input.body === "string" ? input.body.trim() : "";
   const expectedRevision = Number(input.expectedRevision);
   const changeSummary = typeof input.changeSummary === "string" ? input.changeSummary.trim().slice(0, 240) : "Edited draft";
-  if (!body || body.length > 20000) return NextResponse.json({ error: "Draft content must be between 1 and 20,000 characters." }, { status: 400 });
+  if (!body) return NextResponse.json({ error: "Draft content cannot be empty." }, { status: 400 });
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) return NextResponse.json({ error: "A valid expected revision is required." }, { status: 400 });
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
@@ -49,6 +50,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ draft
 
     if (!current) return { kind: "not-found" as const };
     if (current.revision !== expectedRevision) return { kind: "conflict" as const, currentRevision: current.revision };
+    const validation = validateDraftContent(current.platform, body);
+    if (!validation.ok) return { kind: "invalid-content" as const, error: validation.error, count: validation.count, remaining: validation.remaining };
 
     const [updated] = await tx.update(contentDrafts).set({
       body,
@@ -93,5 +96,6 @@ export async function PATCH(request: Request, context: { params: Promise<{ draft
 
   if (result.kind === "not-found") return NextResponse.json({ error: "Draft not found." }, { status: 404 });
   if (result.kind === "conflict") return NextResponse.json({ error: "Draft changed since it was loaded. Reload before editing.", currentRevision: result.currentRevision }, { status: 409 });
+  if (result.kind === "invalid-content") return NextResponse.json({ error: result.error, preflight: { count: result.count, remaining: result.remaining } }, { status: 400 });
   return NextResponse.json({ draft: result.draft });
 }

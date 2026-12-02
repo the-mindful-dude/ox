@@ -5,10 +5,10 @@ import { activityEvents, contentDrafts, contentRevisions } from "@/lib/db/schema
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { validateDraftContent } from "@/lib/content/platform-constraints";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const platforms = new Set(["x", "linkedin", "facebook_page", "daily_dev"]);
 
 export async function GET() {
   const session = await getCurrentSession();
@@ -33,8 +33,8 @@ export async function POST(request: Request) {
   const input = payload as { body?: unknown; platform?: unknown };
   const body = typeof input.body === "string" ? input.body.trim() : "";
   const platform = typeof input.platform === "string" ? input.platform : "";
-  if (!body || body.length > 20000) return NextResponse.json({ error: "Draft content must be between 1 and 20,000 characters." }, { status: 400 });
-  if (!platforms.has(platform)) return NextResponse.json({ error: "Unsupported publishing platform." }, { status: 400 });
+  const validation = validateDraftContent(platform, body);
+  if (!validation.ok) return NextResponse.json({ error: validation.error, preflight: { count: validation.count, remaining: validation.remaining } }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot create drafts." }, { status: 403 });
   const created = await getDb().transaction(async (tx) => {
