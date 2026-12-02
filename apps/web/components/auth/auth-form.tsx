@@ -21,7 +21,7 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
     try {
       const result = await authClient.signIn.social({
         provider: "github",
-        callbackURL: "/",
+        callbackURL: "/workspace",
         errorCallbackURL: "/sign-in?error=github_oauth",
       });
 
