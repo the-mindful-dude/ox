@@ -64,7 +64,7 @@ export interface AutomationSignalEnvelope {
 
 export type AutomationSignalValidation =
   | { valid: true; value: AutomationSignalEnvelope }
-  | { valid: false; reason: "not_object" | "invalid_identity" | "invalid_trigger" | "invalid_timestamp" | "invalid_depth" | "invalid_payload" | "payload_too_large" };
+  | { valid: false; reason: "not_object" | "invalid_identity" | "invalid_trigger" | "invalid_timestamp" | "invalid_depth" | "invalid_payload" | "payload_too_large" | "invalid_provenance" };
 
 const triggerTypes = new Set<AutomationTrigger["type"]>([
   "manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event",
@@ -105,7 +105,7 @@ export function validateAutomationSignalEnvelope(
     || !(input.causationId === null || isBoundedString(input.causationId, 128))
   ) return { valid: false, reason: "invalid_identity" };
 
-  if (typeof input.triggerType !== "string" || !triggerTypes.has(input.triggerType as AutomationTrigger["type"])) {
+  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {\n    return { valid: false, reason: "invalid_identity" };\n  }\n  if (!["trusted_adapter", "verified_webhook", "internal"].includes(String(input.provenance))) {\n    return { valid: false, reason: "invalid_provenance" };\n  }\n  if (typeof input.triggerType !== "string" || !triggerTypes.has(input.triggerType as AutomationTrigger["type"])) {
     return { valid: false, reason: "invalid_trigger" };
   }
   if (
