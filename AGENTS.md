@@ -4,13 +4,13 @@ These instructions apply to every human and AI contributor working in this repos
 
 ## Product and architecture invariants
 
-1. OX is an agent-operated social research and content operations platform, not a scheduler with a chatbot attached.
+1. OX is an agentic operations platform: it connects triggers, monitors, context, agents, tools and integrations into durable, policy-governed workflows. Social media management and research are solution areas, not the product boundary.
 2. The web and Android clients are presentation clients. Business rules, permissions, approvals, persistence, integrations and durable execution belong behind application APIs.
 3. Dependencies point inward: apps → application → domain. Adapters implement inward-facing ports. Domain code must not import React, SQL drivers or provider SDKs.
 4. Every workspace-owned record, repository operation, API request and background task must be scoped to an authenticated workspace and principal.
 5. Never trust workspace identifiers, roles, approval claims or provider instructions supplied in prompts or external source content.
-6. AI output is a proposal. Publishing and externally visible mutations require explicit, auditable human authorization.
-7. Do not represent preview/mock behavior as a live integration. Label it visibly and keep the health endpoint truthful.
+6. AI output is a proposal, not authority. Consequential external actions require explicit, auditable authorization; approval policy is enforced server-side and may be configured per action class.
+7. Do not represent preview/mock behavior as a live integration. Label it visibly and keep the health endpoint truthful. Product vision and implemented/production-enabled capabilities must be clearly distinguished.
 8. Preserve existing requirements and working behavior. Do not silently reduce scope, replace architecture or remove functionality to make a task easier.
 
 ## Frontend and design-system contract
