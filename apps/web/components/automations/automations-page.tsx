@@ -44,6 +44,12 @@ export function AutomationsPage({ role }: { role: string }) {
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
   const [autonomy, setAutonomy] = useState("observe");
+  const [scheduleExpression, setScheduleExpression] = useState("0 9 * * *");
+  const [triggerTimezone, setTriggerTimezone] = useState("UTC");
+  const [connectorId, setConnectorId] = useState("");
+  const [eventTypes, setEventTypes] = useState("");
+  const [monitorId, setMonitorId] = useState("");
+  const [conditionId, setConditionId] = useState("");
   const canManage = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -82,7 +88,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");\n      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");\n      setEventTypes(""); setMonitorId(""); setConditionId("");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
@@ -186,6 +192,20 @@ export function AutomationsPage({ role }: { role: string }) {
           <div><Label htmlFor="automation-name">Name</Label><Input id="automation-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="e.g. Monitor service availability" /></div>
           <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
           <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
+          {triggerType === "schedule" && <>
+            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder="0 9 * * *" /></div>
+            <div><Label htmlFor="automation-timezone">IANA timezone</Label><Input id="automation-timezone" value={triggerTimezone} onChange={(event) => setTriggerTimezone(event.target.value)} placeholder="Africa/Lagos" /></div>
+          </>}
+          {triggerType === "integration_event" && <>
+            <div><Label htmlFor="automation-connector">Connector ID</Label><Input id="automation-connector" value={connectorId} onChange={(event) => setConnectorId(event.target.value)} placeholder="Connector identifier" /></div>
+            <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="issue.created, deployment.failed" /></div>
+          </>}
+          {triggerType === "monitor_condition" && <>
+            <div><Label htmlFor="automation-monitor">Monitor ID</Label><Input id="automation-monitor" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="Monitor identifier" /></div>
+            <div><Label htmlFor="automation-condition">Condition ID</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="Condition identifier" /></div>
+          </>}
+          {triggerType === "internal_event" && <div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.draft_created, research.brief_updated" /></div>}
+          {triggerType === "webhook" && <p className="automation-form-note">Webhook endpoint provisioning and signature-secret delivery are not enabled yet. This saves the trigger declaration only.</p>}
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>
