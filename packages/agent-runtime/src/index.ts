@@ -1,9 +1,16 @@
 export type AgentRunKind =
+  | "automation"
+  | "monitoring"
   | "research"
   | "source_monitoring"
   | "content_generation"
   | "analytics_sync"
-  | "publishing";
+  | "publishing"
+  | "incident_response"
+  | "reporting"
+  | "customer_operations"
+  | "knowledge_operations"
+  | "task_coordination";
 
 export type AgentRunStatus =
   | "queued"
