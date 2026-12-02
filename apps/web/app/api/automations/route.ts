@@ -25,7 +25,7 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
   if (type === "manual" && keys.length === 0) return {};
   if (type === "schedule") {
     if (typeof value.timezone !== "string" || value.timezone.length > 80
-      || typeof value.expression !== "string" || !/^[\\d*/,-]+(?:\\s+[\\d*/,-]+){4}$/.test(value.expression)) return null;
+      || typeof value.expression !== "string" || !/^[\d*/,-]+(?:\s+[\d*/,-]+){4}$/.test(value.expression)) return null;
     try { new Intl.DateTimeFormat("en-US", { timeZone: value.timezone }); } catch { return null; }
     return value;
   }
