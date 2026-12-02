@@ -5,6 +5,8 @@ const validSignal = {
   id: "signal_01",
   workspaceId: 42,
   automationId: "automation_01",
+  schemaVersion: 1,
+  provenance: "trusted_adapter",
   triggerId: "trigger_01",
   triggerType: "monitor_condition",
   eventType: "monitor.threshold_crossed",
@@ -25,6 +27,8 @@ describe("automation signal envelope contract", () => {
     if (result.valid) {
       expect(result.value.workspaceId).toBe(42);
       expect(result.value.triggerType).toBe("monitor_condition");
+      expect(result.value.schemaVersion).toBe(1);
+      expect(result.value.provenance).toBe("trusted_adapter");
     }
   });
 
@@ -34,6 +38,15 @@ describe("automation signal envelope contract", () => {
     });
     expect(validateAutomationSignalEnvelope({ ...validSignal, triggerType: "arbitrary_code" }, 42)).toEqual({
       valid: false, reason: "invalid_trigger",
+    });
+  });
+
+  it("rejects missing schema versions and unverified provenance labels", () => {
+    expect(validateAutomationSignalEnvelope({ ...validSignal, schemaVersion: 0 }, 42)).toEqual({
+      valid: false, reason: "invalid_identity",
+    });
+    expect(validateAutomationSignalEnvelope({ ...validSignal, provenance: "user_claimed" }, 42)).toEqual({
+      valid: false, reason: "invalid_provenance",
     });
   });
 
