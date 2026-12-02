@@ -594,3 +594,59 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
   index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
   index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt).where(sql`publishing_job_id IS NOT NULL`),
 ]);
+
+
+export const workspaceAutomations = pgTable("workspace_automations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  status: text("status", { enum: ["draft", "active", "paused", "archived"] }).notNull().default("draft"),
+  triggerType: text("trigger_type", { enum: ["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] }).notNull(),
+  triggerConfig: jsonb("trigger_config").$type<Record<string, unknown>>().notNull().default({}),
+  autonomy: text("autonomy", { enum: ["observe", "prepare", "execute_approved", "bounded_autonomous", "restricted"] }).notNull().default("observe"),
+  allowedActionIds: text("allowed_action_ids").array().notNull().default(sql`ARRAY[]::text[]`),
+  currentVersion: integer("current_version").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("workspace_automations_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt),
+]);
+
+export const workspaceAutomationVersions = pgTable("workspace_automation_versions", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_versions_automation_version_unique").on(table.automationId, table.version),
+  index("workspace_automation_versions_history_idx").on(table.workspaceId, table.automationId, table.version),
+]);
+
+export const workspaceAutomationSignals = pgTable("workspace_automation_signals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").references(() => workspaceAutomations.id, { onDelete: "set null" }),
+  triggerId: text("trigger_id").notNull(),
+  triggerType: text("trigger_type", { enum: ["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] }).notNull(),
+  schemaVersion: integer("schema_version").notNull().default(1),
+  eventType: text("event_type").notNull(),
+  sourceId: text("source_id").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  deduplicationKey: text("deduplication_key").notNull(),
+  correlationId: uuid("correlation_id").notNull().defaultRandom(),
+  causationId: uuid("causation_id"),
+  depth: integer("depth").notNull().default(0),
+  provenance: text("provenance").notNull().default("trusted_adapter"),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  status: text("status", { enum: ["received", "matched", "ignored", "failed"] }).notNull().default("received"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_signals_dedup_unique").on(table.workspaceId, table.triggerId, table.deduplicationKey),
+  index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
+]);
