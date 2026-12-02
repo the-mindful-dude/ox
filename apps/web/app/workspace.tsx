@@ -87,7 +87,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Array<{ role: string; text: string }>>([
-    { role: "OX", text: "I can help structure a research question, clarify a decision or prepare a content brief. Choose the model gateway for this workspace in Settings." },
+    { role: "OX", text: "I can help investigate a question, work with workspace evidence, create research briefs and prepare content for review. Available actions depend on workspace permissions and configured integrations. Choose the model gateway for this workspace in Settings." },
   ]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<AgentConversation[]>([]);
@@ -782,7 +782,7 @@ function OverviewPage({ drafts, pending, sources, overview, onApprove, onNavigat
   const peak = Math.max(1, ...activity.map((item) => item.count));
   return (
     <div className="page-stack">
-      <PageIntro eyebrow="WORKSPACE / OVERVIEW" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your content operation, research signals and next decisions—together." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
+      <PageIntro eyebrow="WORKSPACE / OVERVIEW" title={<>Make room for <span className="title-accent">better work.</span></>} description="Your connected systems, monitored signals, active agent work and important decisions—in one operational view." action={<Button onClick={() => onNavigate("agent")}><Sparkles size={16} /> Start with OX <ArrowRight size={15} /></Button>} />
       <div className="metric-grid">
         <MetricCard label="Connected accounts" value={metrics ? String(metrics.connectedAccounts) : "—"} note="Accounts ready for use" icon={Users} />
         <MetricCard label="Research signals" value={metrics ? metrics.researchSignals.toLocaleString() : "—"} note="Items captured in the last 7 days" icon={Radio} tone="accent" />
@@ -865,10 +865,10 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
 }
 
 function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, runStatus, onCancelRun, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; activeRunId: number | null; runStatus: string | null; onCancelRun: () => void; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean> }) {
-  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="A workspace for research, synthesis and content decisions." action={<Badge variant="success">Workspace model</Badge>} />
+  return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="Investigate questions, work with workspace context and prepare permitted actions for review." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
-        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Research and content workspace</small></span></div><Badge variant={activeRunId !== null ? "outline" : "success"}>{activeRunId !== null ? (runStatus === "cancellation_requested" ? "Stopping run" : runStatus === "running" ? "Running" : "Queued") : "Workspace model"}</Badge></div>
+        <div className="agent-chat-header"><div className="agent-identity"><div className="agent-avatar"><Sparkles size={18} /></div><span><strong>OX assistant</strong><small>Reasoning and task workspace</small></span></div><Badge variant={activeRunId !== null ? "outline" : "success"}>{activeRunId !== null ? (runStatus === "cancellation_requested" ? "Stopping run" : runStatus === "running" ? "Running" : "Queued") : "Workspace model"}</Badge></div>
         <ScrollArea className="agent-messages"><div className="agent-message-list">{messages.map((message, index) => (
           <div className={"agent-message " + (message.role === "You" ? "agent-message-user" : "")} key={index}>
             <Avatar className="message-avatar"><AvatarFallback>{message.role === "You" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
@@ -1668,7 +1668,7 @@ function SchedulePage({ onNavigate }: { onNavigate: (section: Section) => void }
   }
 
   return <div className="page-stack">
-    <PageIntro eyebrow="PUBLISHING / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Approved content is scheduled in the workspace timezone. The current Vercel Hobby fallback invokes the delivery worker daily, not at minute-level precision. Use a higher-frequency scheduler before relying on exact-time publishing." action={<Button variant="outline" onClick={() => onNavigate("content")}><Plus size={15} /> Review content</Button>} />
+    <PageIntro eyebrow="WORKFLOWS / CALENDAR" title={<>A calmer way to <span className="title-accent">stay consistent.</span></>} description="Approved content is scheduled in the workspace timezone. The current Vercel Hobby fallback invokes the delivery worker daily, not at minute-level precision. Use a higher-frequency scheduler before relying on exact-time publishing." action={<Button variant="outline" onClick={() => onNavigate("content")}><Plus size={15} /> Review content</Button>} />
     <Card className="calendar-placeholder"><CardHeader className="section-card-header"><div><CardTitle>Scheduled content</CardTitle><CardDescription>Workspace timezone: {timezone}</CardDescription></div><Badge variant="outline">{entries.length} scheduled</Badge></CardHeader><CardContent>
       {loading ? <div className="empty-state-copy">Loading scheduled content…</div> : error ? <div className="empty-state-copy">{error}</div> : entries.length === 0 ? <div className="calendar-placeholder-copy"><Badge variant="outline">NO SCHEDULED POSTS</Badge><div className="research-start-title">Your calendar is clear.</div><p>Only content with an approved, current revision and a connected account with publishing permission can enter this calendar.</p><Button variant="secondary" onClick={() => onNavigate("content")}>Explore content drafts <ArrowRight size={14} /></Button></div> : <div className="scheduled-list">{entries.map((entry) => <div className="scheduled-entry" key={entry.id}><div className="scheduled-entry-date"><strong>{entry.scheduledAt ? new Date(entry.scheduledAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—"}</strong><span>{entry.scheduledAt ? new Date(entry.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: timezone }) : ""}</span></div><div className="scheduled-entry-copy"><strong>{entry.platform.toUpperCase()} · Revision {entry.revision}</strong><p>{entry.body}</p><small>{entry.accountDisplayName || entry.accountHandle || "Connected account"} · {entry.approvedRevision === entry.revision ? "Approval current" : "Approval stale"}</small></div><Button size="sm" variant="outline" onClick={() => void unschedule(entry.id)}>Unschedule</Button></div>)}</div>}
     </CardContent></Card>
