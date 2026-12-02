@@ -60,3 +60,15 @@ export function transitionAgentRun(run: AgentRun, next: AgentRunStatus): AgentRu
     finishedAt: ["succeeded", "failed", "cancelled"].includes(next) ? new Date().toISOString() : null,
   };
 }
+
+export {
+  validateAutomationSignalEnvelope,
+  type AutomationActionClass,
+  type AutomationAutonomyMode,
+  type AutomationDefinitionSnapshot,
+  type AutomationSignalEnvelope,
+  type AutomationSignalValidation,
+  type AutomationStatus,
+  type AutomationStepSnapshot,
+  type AutomationTrigger,
+} from "./automation";
