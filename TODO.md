@@ -146,8 +146,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 This phase expands OX from its first solution areas into a general-purpose, policy-governed operations platform. These are product capabilities to build; they must not be marked complete until the underlying trigger, persistence, execution and safety behavior exists.
 
 - [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Persistent definitions and trigger execution remain outstanding.
-- [ ] Add normalized, workspace-scoped trigger signal envelopes with schema versions, provenance, correlation/causation IDs and stable deduplication keys.
-- [ ] Add automation definition/version persistence and immutable run configuration snapshots.
+- [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
+- [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable run snapshots remain outstanding.
 - [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
 - [ ] Add transactional signal intake that persists signal, run and outbox records atomically.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
@@ -158,9 +158,9 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
 - [ ] Add automation pause/disable and workspace background-execution kill switches.
 - [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
-- [ ] Build an automation editor, trigger/monitor catalog, run history and execution timeline in the workspace UI.
+- [ ] Build a complete automation editor, trigger/monitor catalog, durable run history and execution timeline; the current registry/editor supports definition creation and lifecycle state only.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Add tenant-isolation, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass tests.
+- [ ] Add tenant-isolation, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass tests; current unit coverage is limited to signal-envelope validation.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
