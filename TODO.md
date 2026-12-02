@@ -90,7 +90,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add transactional outbox reconciliation with compare-and-set claims, bounded attempts and pending-cancellation completion.
 - [x] Add PostgreSQL integration tests for concurrent run/outbox claims, stale worker writes, tool-effect replay and immutable checkpoint conflicts.
 - [ ] Run the recovery suite against the connected Neon environment and complete live worker-kill/restart drills before production enablement.
-- [ ] Add classified retry/backoff for transient non-model operations; keep automatic model inference retries disabled until duplicate billing and provider idempotency semantics are addressed.
+- [x] Add classified, bounded exponential backoff with deterministic jitter for workflow dispatch failures; configuration failures stop immediately and automatic model inference retries remain disabled until duplicate billing and provider idempotency semantics are addressed.
 - [x] Add workspace run/token budgets and per-model-round usage accounting; monetary cost remains unavailable without authoritative provider billing data.
 - [x] Add privacy-safe model request latency/outcome telemetry and a workspace reliability view.
 - [x] Retain completed model telemetry for 90 days with bounded daily cleanup and reconcile abandoned requests after 15 minutes.
@@ -140,6 +140,28 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Backup/restore drills, incident response and retention policy.
 - [ ] Security review and production release checklist.
 - [ ] Domain, legal/provider terms review and app distribution preparation.
+
+## Phase 8 — Agentic operations, automations and monitoring
+
+This phase expands OX from its first solution areas into a general-purpose, policy-governed operations platform. These are product capabilities to build; they must not be marked complete until the underlying trigger, persistence, execution and safety behavior exists.
+
+- [ ] Define versioned workspace automation definitions with draft/active/paused/archived lifecycle.
+- [ ] Add normalized, workspace-scoped trigger signal envelopes with schema versions, provenance, correlation/causation IDs and stable deduplication keys.
+- [ ] Add automation definition/version persistence and immutable run configuration snapshots.
+- [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
+- [ ] Add transactional signal intake that persists signal, run and outbox records atomically.
+- [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
+- [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
+- [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
+- [ ] Add internal domain-event triggers with causation tracking, recursion depth limits and loop detection.
+- [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
+- [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
+- [ ] Add automation pause/disable and workspace background-execution kill switches.
+- [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
+- [ ] Build an automation editor, trigger/monitor catalog, run history and execution timeline in the workspace UI.
+- [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
+- [ ] Add tenant-isolation, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass tests.
+- [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
 
