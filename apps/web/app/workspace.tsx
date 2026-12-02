@@ -473,21 +473,18 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   return (
     <TooltipProvider delayDuration={250}>
       <div className="app-shell" data-theme={theme}>
-        <aside className="sidebar">
-          <div className="sidebar-brand-row">
-            <div className="brand-lockup">
-              <div className="brand-symbol"><span>o</span></div>
-              <div className="brand-wordmark">OX<span>.</span></div>
-            </div>
+        <div className="workspace-brandbar">
+          <div className="brand-lockup">
+            <div className="brand-symbol"><span>o</span></div>
+            <div className="brand-wordmark">OX<span>.</span></div>
             <Badge variant="outline" className="version-badge">BETA</Badge>
           </div>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="workspace-switch">
-                <Avatar className="workspace-avatar"><AvatarFallback>MD</AvatarFallback></Avatar>
+                <Avatar className="workspace-avatar"><AvatarFallback>{workspace.name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
                 <span className="workspace-switch-copy"><strong>{workspace.name}</strong><small>{workspace.role} workspace</small></span>
-                <ChevronDown size={15} className="workspace-chevron" />
+                <ChevronDown size={14} className="workspace-chevron" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="workspace-menu">
@@ -497,47 +494,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               <DropdownMenuItem disabled><Plus size={14} /> Create workspace</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-
-          <ScrollArea className="sidebar-navigation">
-            <div className="navigation-content">
-              {navigation.map((group) => (
-                <div className="nav-group" key={group.group}>
-                  <div className="nav-group-label">{group.group}</div>
-                  <div className="nav-items">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const selected = section === item.id;
-                      return (
-                        <Button key={item.id} variant="ghost" className={selected ? "nav-item nav-item-active" : "nav-item"} onClick={() => setSection(item.id as Section)}>
-                          <Icon size={17} strokeWidth={1.8} />
-                          <span>{item.label}</span>
-                          {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
-                          {item.id === "agent" && <span className="nav-spark"><span /></span>}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-
-          <div className="sidebar-bottom">
-            <Card className="plan-card">
-              <div className="plan-card-top"><span className="plan-orb"><Zap size={14} /></span><Badge variant="warning">Preview</Badge></div>
-              <strong>Your workspace is ready</strong>
-              <p>Connect your sources and brand profile to prepare for your first run.</p>
-              <Button variant="secondary" size="sm" className="plan-action" onClick={() => setSection("settings")}>Set up workspace <ArrowUpRight size={14} /></Button>
-            </Card>
-            <Separator className="sidebar-separator" />
+          <div className="brandbar-spacer" />
+          <div className="brandbar-account">
+            <Avatar><AvatarFallback>{user.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+            <span><strong>{user.name}</strong><small>{user.email}</small></span>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="profile-button">
-                  <Avatar><AvatarFallback>MD</AvatarFallback></Avatar>
-                  <span><strong>{user.name}</strong><small>{user.email}</small></span>
-                  <MoreHorizontal size={17} className="profile-more" />
-                </Button>
-              </DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Account menu"><MoreHorizontal size={17} /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="profile-menu">
                 <DropdownMenuLabel>Account</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
@@ -546,8 +508,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        </aside>
-
+        </div>
         <div className="main-column">
           <header className="topbar">
             <div className="topbar-left">
@@ -563,6 +524,23 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             </div>
           </header>
 
+          <nav className="workspace-tabs" aria-label="Workspace navigation">
+            {navigation.map((group) => (
+              <div className="workspace-tab-group" key={group.group}>
+                <span className="workspace-tab-label">{group.group}</span>
+                <div className="workspace-tab-items">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const selected = section === item.id;
+                    return <Button key={item.id} variant="ghost" className={selected ? "workspace-tab workspace-tab-active" : "workspace-tab"} aria-current={selected ? "page" : undefined} onClick={() => setSection(item.id as Section)}>
+                      <Icon size={14} strokeWidth={1.8} /><span>{item.label}</span>
+                      {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
+                    </Button>;
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
           <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your workspace is secured. Social account OAuth is available when provider credentials are configured; live publishing remains disabled until the deployment safety gate is enabled.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
@@ -1617,7 +1595,7 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
 }
 
 function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
-  return <div className="page-stack"><PageIntro eyebrow="PUBLISHING / CONTENT STUDIO" title={<>Make every post <span className="title-accent">feel intentional.</span></>} description="Platform-aware drafts, organized for editing and review." action={<NewDraftDialog onCreate={onCreateDraft} />} />
+  return <div className="page-stack"><PageIntro eyebrow="WORKFLOWS / CONTENT" title={<>A clear view of <span className="title-accent">work in progress.</span></>} description="Manage working drafts, review changes and move approved work into its next step." action={<NewDraftDialog onCreate={onCreateDraft} />} />
     <Card><CardContent className="content-toolbar"><div className="content-search"><Search size={16} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your drafts…" /></div><Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All drafts</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select><Badge variant="outline">{drafts.length} results</Badge></CardContent></Card>
     <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} onReject={onReject} onEdit={onEditDraft} empty="Try a different search or status filter." /></CardContent></Card>
   </div>;
