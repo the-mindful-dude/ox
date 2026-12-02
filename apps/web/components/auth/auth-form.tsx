@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Github, LoaderCircle, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
 
   return (
     <main className="auth-page" data-theme="dark">
+      <Link className="auth-home-link" href="/">← Back to OX</Link>
       <section className="auth-brand">
         <div className="auth-logo">OX<span>.</span></div>
         <Badge variant="outline">PRIVATE WORKSPACE</Badge>
@@ -47,9 +49,9 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
       <Card className="auth-card">
         <CardHeader>
           <div className="auth-icon"><ShieldCheck size={18} /></div>
-          <CardTitle>Sign in to OX</CardTitle>
+          <CardTitle>Continue to your workspace</CardTitle>
           <CardDescription>
-            Use your GitHub account to access your workspace. OX does not support password-based accounts.
+            Your OX workspace is connected to your GitHub identity. Sign in to continue where your work left off.
           </CardDescription>
         </CardHeader>
         <CardContent>
