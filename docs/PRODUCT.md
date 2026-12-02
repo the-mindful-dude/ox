@@ -88,24 +88,33 @@ Alternative terminal/intermediate states: `rejected`, `revision_requested`, `fai
 
 Approval is an immutable event. Editing an approved draft invalidates its approval and returns it to review.
 
-## MVP scope
+## Initial product release scope
 
-### Included
-- Authentication and workspace boundary.
-- Editable brand profile.
-- Mock social accounts and research sources behind provider ports.
-- Content studio with platform-specific adaptation.
-- Approval inbox and auditable status transitions.
-- Calendar and simulated publishing status.
-- Agent conversation and recurring research/content task foundations.
-- Unified demo dashboard with clearly labelled illustrative metrics.
+The first useful release should prove the complete operating loop in a small number of high-value workflows rather than attempting broad connector coverage.
 
-### Excluded until provider verification
-- Real OAuth connection and token refresh for all providers.
-- Real post publishing across all networks.
-- Guaranteed live analytics and historical activity imports.
-- Autonomous publishing.
-- Billing, organization SSO and advanced team role management.
+### Platform capabilities
+- Authenticated workspaces, role-aware access and isolated workspace data.
+- Agent conversations and durable background runs.
+- A small, typed tool/action catalog with explicit read/write capabilities.
+- Manual and scheduled triggers, normalized signals and idempotent run creation.
+- Run history, audit events, execution traces, cancellation and bounded recovery.
+- Workspace-level model routing, usage budgets, rate limits and notifications.
+- Explicit autonomy and approval policy with a clear operator kill switch.
+
+### Initial solution templates
+- **Research intelligence:** monitor selected feeds, collect evidence, summarize changes and create a saved brief.
+- **Brand operations:** prepare content drafts from research and route them through revision-bound approval before supported publishing.
+- **Operational monitoring:** evaluate a configured signal or endpoint, create an internal incident/task and notify a responsible user.
+
+### Deferred until separately implemented and verified
+- Broad webhook and third-party integration-event coverage.
+- Streaming monitors and arbitrary user-defined conditions.
+- Large-scale visual workflow builder and marketplace of automation templates.
+- General-purpose autonomous execution against arbitrary external systems.
+- All-network social publishing, media upload and provider-backed analytics.
+- Per-user BYOK, billing, organization SSO and full enterprise administration.
+
+The initial release must be useful end-to-end, but its connectors and action catalog should remain intentionally narrow.
 
 ## Success criteria
 
