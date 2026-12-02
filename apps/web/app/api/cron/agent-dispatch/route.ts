@@ -11,6 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import { classifyAgentDispatchFailure, getAgentDispatchRetryDelayMs, shouldRetryAgentDispatch } from "@/lib/agent/agent-dispatch-policy";
 import {
   AGENT_DISPATCH_BATCH_SIZE,
   AGENT_OUTBOX_CLAIM_STALE_MS,
@@ -104,6 +105,80 @@ async function failExhaustedRun(input: {
     await tx.update(workspaceAgentOutbox).set({
       completedAt: now,
       lastError: cancelled ? "cancelled" : errorCode,
+    }).where(and(
+      eq(workspaceAgentOutbox.id, input.outboxId),
+      eq(workspaceAgentOutbox.claimToken, input.claimToken),
+      isNull(workspaceAgentOutbox.completedAt),
+    ));
+  });
+}
+
+async function failDispatchExhausted(input: {
+  runId: number;
+  workspaceId: number;
+  outboxId: number;
+  claimToken: string;
+  requestedBy: string | null;
+  errorCode: string;
+}) {
+  const now = new Date();
+  await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+    const [run] = await tx.select({
+      status: workspaceAgentRuns.status,
+      leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+    )).for("update").limit(1);
+    if (!run || !["queued", "running"].includes(run.status)) {
+      await tx.update(workspaceAgentOutbox).set({ completedAt: now }).where(and(
+        eq(workspaceAgentOutbox.id, input.outboxId),
+        eq(workspaceAgentOutbox.claimToken, input.claimToken),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+      return;
+    }
+    if (run.status === "running" && run.leaseExpiresAt && run.leaseExpiresAt > now) return;
+
+    await tx.update(workspaceAgentRuns).set({
+      status: "failed",
+      errorCode: input.errorCode,
+      finishedAt: now,
+      leaseOwner: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAgentRuns.id, input.runId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      inArray(workspaceAgentRuns.status, ["queued", "running"]),
+    ));
+    const [last] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
+      .from(workspaceAgentRunEvents)
+      .where(and(
+        eq(workspaceAgentRunEvents.runId, input.runId),
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+      )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
+    await tx.insert(workspaceAgentRunEvents).values({
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      sequence: (last?.sequence ?? 0) + 1,
+      eventType: "run.failed",
+      payload: { errorCode: input.errorCode },
+    }).onConflictDoNothing();
+    await tx.insert(activityEvents).values({
+      workspaceId: input.workspaceId,
+      actorUserId: input.requestedBy,
+      eventType: "agent.run.failed",
+      entityType: "agent_run",
+      entityId: String(input.runId),
+      summary: "Agent workflow could not be dispatched",
+      metadata: { errorCode: input.errorCode },
+    });
+    await tx.update(workspaceAgentOutbox).set({
+      completedAt: now,
+      lastError: input.errorCode,
     }).where(and(
       eq(workspaceAgentOutbox.id, input.outboxId),
       eq(workspaceAgentOutbox.claimToken, input.claimToken),
@@ -268,20 +343,43 @@ export async function GET(request: Request) {
         or(eq(workspaceAgentRuns.status, "queued"), eq(workspaceAgentRuns.status, "running")),
       ));
       started += 1;
-    } catch {
+    } catch (error) {
+      const failure = classifyAgentDispatchFailure(error);
       if (dispatchSpan) {
-        try { await finishAgentTraceSpan({ ...dispatchSpan, status: "failed", attributes: { error_code: "workflow_enqueue_failed" } }); } catch { /* best-effort */ }
+        try {
+          await finishAgentTraceSpan({
+            ...dispatchSpan,
+            status: "failed",
+            attributes: { error_code: failure.errorCode, failure_class: failure.failureClass },
+          });
+        } catch { /* best-effort */ }
       }
-      await getDb().update(workspaceAgentOutbox).set({
-        claimedAt: null,
-        claimToken: null,
-        availableAt: new Date(now.getTime() + 60_000),
-        lastError: "workflow_enqueue_failed",
-      }).where(and(
-        eq(workspaceAgentOutbox.id, candidate.outboxId),
-        eq(workspaceAgentOutbox.claimToken, claimToken),
-        isNull(workspaceAgentOutbox.completedAt),
-      ));
+      if (shouldRetryAgentDispatch({
+        attemptCount: outboxClaim.attemptCount,
+        failureClass: failure.failureClass,
+      })) {
+        await getDb().update(workspaceAgentOutbox).set({
+          claimedAt: null,
+          claimToken: null,
+          availableAt: new Date(now.getTime() + getAgentDispatchRetryDelayMs(outboxClaim.attemptCount)),
+          lastError: failure.errorCode,
+        }).where(and(
+          eq(workspaceAgentOutbox.id, candidate.outboxId),
+          eq(workspaceAgentOutbox.claimToken, claimToken),
+          isNull(workspaceAgentOutbox.completedAt),
+        ));
+      } else {
+        await failDispatchExhausted({
+          runId: candidate.runId,
+          workspaceId: candidate.workspaceId,
+          outboxId: candidate.outboxId,
+          claimToken,
+          requestedBy: candidate.requestedBy,
+          errorCode: failure.failureClass === "configuration"
+            ? "workflow_dispatch_configuration"
+            : "workflow_dispatch_attempts_exhausted",
+        });
+      }
       failed += 1;
     }
   }
