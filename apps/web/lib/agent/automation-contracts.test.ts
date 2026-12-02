@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { validateAutomationSignalEnvelope } from "../../../../packages/agent-runtime/src/automation";
+
+const validSignal = {
+  id: "signal_01",
+  workspaceId: 42,
+  automationId: "automation_01",
+  triggerId: "trigger_01",
+  triggerType: "monitor_condition",
+  eventType: "monitor.threshold_crossed",
+  sourceId: "monitor:service-health",
+  occurredAt: "2026-12-02T12:00:00.000Z",
+  receivedAt: "2026-12-02T12:00:01.000Z",
+  deduplicationKey: "health-check:api:2026-12-02T12:00",
+  correlationId: "trace_01",
+  causationId: null,
+  depth: 0,
+  payload: { metric: "latency_ms", observed: 850, threshold: 500 },
+};
+
+describe("automation signal envelope contract", () => {
+  it("accepts a normalized, bounded signal", () => {
+    const result = validateAutomationSignalEnvelope(validSignal);
+    expect(result.valid).toBe(true);
+    if (result.valid) {
+      expect(result.value.workspaceId).toBe(42);
+      expect(result.value.triggerType).toBe("monitor_condition");
+    }
+  });
+
+  it("rejects untrusted workspace identity and malformed trigger types", () => {
+    expect(validateAutomationSignalEnvelope({ ...validSignal, workspaceId: 0 })).toEqual({
+      valid: false, reason: "invalid_identity",
+    });
+    expect(validateAutomationSignalEnvelope({ ...validSignal, triggerType: "arbitrary_code" })).toEqual({
+      valid: false, reason: "invalid_trigger",
+    });
+  });
+
+  it("rejects invalid timestamps and excessive trigger recursion depth", () => {
+    expect(validateAutomationSignalEnvelope({ ...validSignal, occurredAt: "yesterday" })).toEqual({
+      valid: false, reason: "invalid_timestamp",
+    });
+    expect(validateAutomationSignalEnvelope({ ...validSignal, depth: 17 })).toEqual({
+      valid: false, reason: "invalid_depth",
+    });
+  });
+
+  it("rejects array payloads and oversized serialized payloads", () => {
+    expect(validateAutomationSignalEnvelope({ ...validSignal, payload: [] })).toEqual({
+      valid: false, reason: "invalid_payload",
+    });
+    expect(validateAutomationSignalEnvelope({
+      ...validSignal, payload: { note: "x".repeat(200) },
+    }, 100)).toEqual({ valid: false, reason: "payload_too_large" });
+  });
+});
