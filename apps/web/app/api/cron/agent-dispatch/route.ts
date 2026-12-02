@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import {
+  activityEvents,
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
