@@ -93,7 +93,9 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");\n      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");\n      setEventTypes(""); setMonitorId(""); setConditionId("");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");
+      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
+      setEventTypes(""); setMonitorId(""); setConditionId("");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
