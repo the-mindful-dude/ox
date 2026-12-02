@@ -8,6 +8,21 @@ The automation model must support social and research workflows without making e
 
 This document defines the intended domain model and engineering constraints. It is not a claim that all trigger adapters or automation configuration surfaces are already implemented.
 
+## Implemented foundation (December 2026)
+
+The current branch now includes the first persisted automation-registry slice:
+
+- Workspace-scoped automation definitions with draft/active/paused/archived lifecycle states.
+- Immutable version snapshot rows created transactionally with each new definition.
+- Typed trigger and autonomy fields, bounded trigger configuration validation, and server-enforced restriction of execution autonomy to observe/prepare until an action catalog and approval evaluator exist.
+- A workspace-scoped signal ledger schema with schema version, provenance, event timestamps, correlation/causation identifiers, recursion depth, bounded JSON payload storage and a unique workspace/trigger/deduplication key.
+- A signal-envelope validator that binds workspace identity to trusted server context and rejects malformed trigger types, timestamps, provenance, recursion depth and oversized payloads.
+- Authenticated workspace API operations for listing, creating and changing definition lifecycle state, plus an Automations workspace registry/editor surface.
+
+This is a registry and persistence foundation, not a functioning background automation runtime. Activating a definition changes its registry lifecycle state only. The API explicitly reports that trigger execution is disabled. No schedule dispatcher, webhook receiver, integration subscription resolver, monitor poller, automation run/outbox dispatcher, workflow-step executor or approval-gated action adapter is connected yet. Do not represent the current registry as monitoring or executing work in the background.
+
+The first registry release intentionally permits only observe and prepare autonomy. External writes are denied in the immutable initial policy snapshot. Definitions are workspace-scoped and all mutation operations derive the workspace and principal from the authenticated session rather than request-supplied identifiers.
+
 ## Core entities
 
 ### Automation definition
