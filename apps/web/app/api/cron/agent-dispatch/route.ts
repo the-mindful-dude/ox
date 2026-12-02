@@ -257,7 +257,10 @@ export async function GET(request: Request) {
       eq(workspaceAgentOutbox.id, candidate.outboxId),
       isNull(workspaceAgentOutbox.completedAt),
       or(isNull(workspaceAgentOutbox.claimedAt), lte(workspaceAgentOutbox.claimedAt, staleClaim)),
-    )).returning({ id: workspaceAgentOutbox.id });
+    )).returning({
+      id: workspaceAgentOutbox.id,
+      attemptCount: workspaceAgentOutbox.attemptCount,
+    });
 
     if (!outboxClaim) {
       skipped += 1;
