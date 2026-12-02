@@ -1,0 +1,193 @@
+# OX automation and trigger model
+
+## Purpose
+
+OX is an agentic operations platform. An automation describes a governed unit of background work: what starts it, which context it receives, which workflow it executes, what it may read or change, and how the outcome is handled.
+
+The automation model must support social and research workflows without making either a special case in the platform core. A source monitor, customer-feedback triage workflow, recurring report, incident watcher and content pipeline should share the same trigger, run, policy and observability contracts.
+
+This document defines the intended domain model and engineering constraints. It is not a claim that all trigger adapters or automation configuration surfaces are already implemented.
+
+## Core entities
+
+### Automation definition
+
+A versioned, workspace-owned configuration with:
+
+- Stable ID and human-readable name.
+- Purpose, description and owner.
+- Lifecycle status: draft, active, paused or archived.
+- Trigger definition and trigger-specific configuration.
+- Workflow definition/version.
+- Resource and connector allowlists.
+- Tool/action capability policy.
+- Autonomy policy and approval requirements.
+- Budget, concurrency and rate-limit policy.
+- Failure, retry, timeout and escalation policy.
+- Creation/update metadata and immutable published versions.
+
+Editing an active automation must not silently mutate an in-flight run. A run captures the automation version and resolved configuration snapshot used at dispatch time.
+
+### Trigger
+
+A typed declaration of when work may begin.
+
+| Trigger | Description | Delivery concerns |
+|---|---|---|
+| Manual | A person starts work in the workspace or via an API. | Authenticated principal, authorization, request idempotency. |
+| Schedule | A one-time or recurring time-based event. | IANA timezone, DST, missed-run policy, schedule idempotency. |
+| Webhook | An external service sends an event. | Signature validation, replay protection, payload size, deduplication. |
+| Integration event | A connector observes a normalized provider event. | Provider cursor, duplicate/out-of-order delivery, reconnect behavior. |
+| Monitor condition | A poller or stream detects a change or threshold. | Check interval, baseline, hysteresis, false-positive suppression. |
+| Internal event | A domain lifecycle event starts follow-up work. | Event versioning, loop prevention, causation and correlation IDs. |
+
+A trigger adapter validates its source, transforms the input into a normalized signal and persists the signal before execution is dispatched. The adapter does not call an LLM or perform business actions directly.
+
+### Signal envelope
+
+A normalized signal should carry:
+
+- Signal ID and schema version.
+- Workspace and automation scope resolved by trusted server-side context.
+- Trigger ID and trigger type.
+- Source/connector identity.
+- Event type and event time, plus received time.
+- Stable deduplication key where the source provides one.
+- Minimal validated payload or a reference to a separately stored payload.
+- Correlation and causation IDs.
+- Provenance and trust classification.
+
+Never trust a workspace ID, role, approval state, connector identity or action permission supplied by an untrusted webhook body.
+
+### Monitor
+
+A monitor is a long-lived observer that emits signals. It defines:
+
+- What is observed and through which connector.
+- Polling/streaming strategy and checkpoint/cursor.
+- Baseline or prior observation state.
+- Change detection and threshold policy.
+- Quiet periods, hysteresis and duplicate suppression.
+- Failure/backoff and stale-monitor behavior.
+- Data retention and access policy.
+
+A monitor should not repeatedly invoke an agent just because a poll succeeded. It emits work only when its configured condition is met or a diagnostic event needs attention.
+
+### Workflow and action
+
+A workflow is a versioned sequence or graph of typed steps. A step may read data, normalize it, compare state, call an agent, create an internal artifact, request approval, execute an authorized connector action, verify a result or notify a person.
+
+An action contract declares:
+- Input/output schema and size limits.
+- Required capability and minimum workspace role.
+- Whether the action is read-only, internal-write, external-write or restricted.
+- Idempotency strategy and duplicate behavior.
+- Timeout and retry classification.
+- Approval requirement.
+- Audit event and safe trace attributes.
+
+Do not create a generic unrestricted "execute arbitrary code" tool as a shortcut for integrations. Connectors and tools must expose narrow, reviewable operations.
+
+### Automation run
+
+Each accepted signal or manual start creates a durable run with:
+
+- Workspace, automation ID and immutable automation version.
+- Trigger/signal reference and idempotency key.
+- Requesting principal or trusted system actor.
+- Input snapshot or safe payload reference.
+- State, attempt counters, leases and cancellation state.
+- Ordered run events and trace correlation.
+- Result summary, bounded error category and timestamps.
+
+The run lifecycle should distinguish queued, running, waiting-for-approval, succeeded, failed, cancelled and skipped/deduplicated outcomes. A retry is a new attempt within the same logical run unless the business operation requires a distinct run.
+
+## Execution pipeline
+
+1. **Receive:** authenticate or validate the trigger source.
+2. **Normalize:** validate schema, timestamps, source identity and bounded payload.
+3. **Resolve:** find active automation versions subscribed to the signal.
+4. **Authorize:** check workspace state, trigger permission, connector scope and automation policy.
+5. **Deduplicate:** atomically enforce source event and run idempotency.
+6. **Persist:** write the signal, run and outbox event in one transaction.
+7. **Dispatch:** claim durable work using bounded leases and compare-and-set semantics.
+8. **Execute:** load the immutable configuration snapshot, gather context and execute policy-checked steps.
+9. **Gate:** pause for human approval before any configured approval-gated action.
+10. **Verify:** record the provider/internal outcome and reconcile ambiguous effects.
+11. **Complete:** persist run state, activity, notifications and trace spans.
+
+The transactional outbox separates event acceptance from worker availability. A trigger must not be considered successfully processed merely because an HTTP request returned 2xx before durable persistence.
+
+## Autonomy and action policy
+
+Every automation must declare its autonomy policy. A useful starting classification is:
+
+- **Observe:** read and report; no writes.
+- **Prepare:** create internal drafts, briefs, tasks or recommendations.
+- **Execute approved actions:** perform only actions covered by a current approval.
+- **Bounded autonomous actions:** perform explicitly allowlisted, reversible, low-impact actions within defined limits.
+- **Restricted:** require a privileged operator or remain unavailable.
+
+Policies are enforced by server-side action adapters and repositories, not by prompt wording. A model can propose an action but cannot elevate the automation's permission level.
+
+Approval records should bind to the exact action input or immutable artifact revision, the target account/resource, the automation version and the approving principal. Material changes invalidate the approval.
+
+## Retry and delivery semantics
+
+Retries are classified by operation type:
+
+- Safe transient reads and internal dispatch operations may use bounded exponential backoff with jitter.
+- Validation, permission, configuration and policy failures should not be retried automatically without a configuration change.
+- Model inference retries need separate cost and idempotency treatment; a provider may bill twice if a response was lost before checkpoint persistence.
+- External writes without provider idempotency must not be blindly replayed after an ambiguous response.
+- Each retry must preserve logical idempotency and record attempt history.
+
+The platform provides at-least-once orchestration where the underlying service permits it. It must not promise exactly-once side effects without provider-level guarantees.
+
+## Event-loop and recursion controls
+
+Internal events can create automation chains. To prevent accidental feedback loops:
+
+- Carry causation and correlation IDs through every child run.
+- Track trigger depth and enforce a configurable maximum.
+- Detect repeated automation/event pairs within a bounded time window.
+- Support explicit allow/deny rules for an automation triggering itself.
+- Apply workspace-level concurrency and event-rate budgets.
+- Provide a pause/kill switch for an automation and, separately, for a workspace's background execution.
+
+## Multi-tenant security
+
+- Every definition, signal, monitor, run, event and artifact is workspace-scoped.
+- The workspace is resolved from the authenticated user or a verified integration binding, never from model-generated arguments.
+- Connector credentials are resolved server-side and scoped to the owning workspace and account.
+- Cross-workspace automation references are rejected.
+- Webhook secrets and raw payloads are not written to logs or traces.
+- External content is untrusted and cannot alter tool policies.
+- Audit events identify the initiating principal or system trigger and the resulting action.
+
+## Initial automation templates
+
+The platform should ship with templates that demonstrate the breadth of the same engine:
+
+1. **Source change monitor:** poll an allowlisted source, detect new items, summarize changes and notify.
+2. **Competitor intelligence digest:** collect configured competitor signals, deduplicate evidence and prepare a recurring brief.
+3. **Service health monitor:** check an endpoint, suppress transient failures, create an incident and notify.
+4. **Customer feedback triage:** classify incoming feedback, create a task and route it to a team.
+5. **Content operations:** turn a brief into platform-specific drafts and require revision-bound approval before publishing.
+6. **Recurring operational report:** gather validated metrics, compare periods and distribute an authorized report.
+
+Templates are versioned starting points, not privileged code paths. They use the same trigger, action, policy and audit contracts as user-created automations.
+
+## Delivery sequence
+
+1. Define automation/trigger/signal/run domain contracts and versioning rules.
+2. Add workspace-scoped persistence, idempotency constraints and transactional event intake.
+3. Add manual and schedule triggers using the existing durable run/outbox pipeline.
+4. Add webhook signature verification and integration event adapters.
+5. Add monitor cursors, baseline storage, change detection and suppression.
+6. Add a visual automation builder and run timeline.
+7. Add connector/action catalog, capability policy editor and approval gates.
+8. Add event-loop protection, pause controls, dead-letter handling and operator diagnostics.
+9. Add reusable templates and cross-workspace administration where team workspaces exist.
+
+Each stage requires PostgreSQL concurrency tests, tenant-isolation tests, permission tests and recovery tests before it is considered complete.
