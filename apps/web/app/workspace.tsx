@@ -57,7 +57,7 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
     { id: "content", label: "Content", icon: Layers3 },
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
-    { id: "connections", label: "Social connections", icon: Users },
+    { id: "connections", label: "Connections", icon: Users },
     { id: "delivery", label: "Delivery", icon: Send },
   ] },
   { group: "INSIGHTS", items: [
@@ -541,7 +541,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               </div>
             ))}
           </nav>
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your workspace is secured. Social account OAuth is available when provider credentials are configured; live publishing remains disabled until the deployment safety gate is enabled.</span></span><Badge variant="outline">Foundation setup</Badge></div>
+          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your workspace is secured. Connector access depends on configured provider credentials and workspace permissions. External actions remain behind deployment safety controls.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
@@ -804,7 +804,7 @@ function OverviewPage({ drafts, pending, sources, overview, onApprove, onNavigat
       <div className="lower-grid">
         <Card>
           <CardHeader className="section-card-header">
-            <div><div className="section-kicker">CONTENT PIPELINE</div><CardTitle>Recently prepared</CardTitle><CardDescription>Drafts waiting for your judgement.</CardDescription></div>
+            <div><div className="section-kicker">WORK IN PROGRESS</div><CardTitle>Recently prepared</CardTitle><CardDescription>Drafts and work items waiting for your judgement.</CardDescription></div>
             <Button variant="ghost" size="sm" onClick={() => onNavigate("content")}>View studio <ArrowUpRight size={14} /></Button>
           </CardHeader>
           <CardContent><DraftList drafts={drafts.slice(0, 3)} onApprove={onApprove} /></CardContent>
