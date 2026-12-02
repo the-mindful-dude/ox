@@ -344,7 +344,7 @@ Configure local secrets using [apps/web/.env.example](apps/web/.env.example) and
 - [Data model](docs/DATA-MODEL.md)
 - [Security and tenancy](docs/SECURITY.md)
 - [Integration operations](apps/web/INTEGRATIONS.md)
-- [Research model](docs/RESEARCH.md)
+- [Research sources and ingestion](apps/web/RESEARCH-SOURCES.md)
 - [Design system](docs/DESIGN-SYSTEM.md)
 - [Infrastructure setup](docs/SETUP.md)
 - [Delivery roadmap](docs/ROADMAP.md)
