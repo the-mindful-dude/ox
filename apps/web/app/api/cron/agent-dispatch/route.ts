@@ -127,6 +127,7 @@ async function failDispatchExhausted(input: {
     const [run] = await tx.select({
       status: workspaceAgentRuns.status,
       leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
     }).from(workspaceAgentRuns).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
@@ -141,9 +142,11 @@ async function failDispatchExhausted(input: {
     }
     if (run.status === "running" && run.leaseExpiresAt && run.leaseExpiresAt > now) return;
 
+    const cancelled = Boolean(run.cancelRequestedAt);
+    const terminalErrorCode = cancelled ? null : input.errorCode;
     await tx.update(workspaceAgentRuns).set({
-      status: "failed",
-      errorCode: input.errorCode,
+      status: cancelled ? "cancelled" : "failed",
+      ...(terminalErrorCode ? { errorCode: terminalErrorCode } : {}),
       finishedAt: now,
       leaseOwner: null,
       leaseToken: null,
@@ -164,17 +167,17 @@ async function failDispatchExhausted(input: {
       workspaceId: input.workspaceId,
       runId: input.runId,
       sequence: (last?.sequence ?? 0) + 1,
-      eventType: "run.failed",
-      payload: { errorCode: input.errorCode },
+      eventType: cancelled ? "run.cancelled" : "run.failed",
+      payload: cancelled ? {} : { errorCode: input.errorCode },
     }).onConflictDoNothing();
     await tx.insert(activityEvents).values({
       workspaceId: input.workspaceId,
       actorUserId: input.requestedBy,
-      eventType: "agent.run.failed",
+      eventType: cancelled ? "agent.run.cancelled" : "agent.run.failed",
       entityType: "agent_run",
       entityId: String(input.runId),
-      summary: "Agent workflow could not be dispatched",
-      metadata: { errorCode: input.errorCode },
+      summary: cancelled ? "Agent run cancelled" : "Agent workflow could not be dispatched",
+      metadata: cancelled ? {} : { errorCode: input.errorCode },
     });
     await tx.update(workspaceAgentOutbox).set({
       completedAt: now,
