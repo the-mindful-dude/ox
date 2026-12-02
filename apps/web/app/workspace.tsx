@@ -53,11 +53,11 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
     { id: "research", label: "Research", icon: Compass },
     { id: "sources", label: "Sources", icon: Radio },
   ] },
-  { group: "PUBLISHING", items: [
+  { group: "WORKFLOWS", items: [
     { id: "content", label: "Content studio", icon: Layers3 },
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
-    { id: "connections", label: "Social accounts", icon: Users },
+    { id: "connections", label: "Social connections", icon: Users },
     { id: "delivery", label: "Delivery", icon: Send },
   ] },
   { group: "INSIGHTS", items: [
@@ -580,7 +580,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "analytics" && <AnalyticsPage />}
               {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
             </main>
-            <div className="page-footer"><span>OX <span className="footer-dot">·</span> Social operations, with an agent</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
+            <div className="page-footer"><span>OX <span className="footer-dot">·</span> Agentic operations, connected and in motion</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
           </ScrollArea>
         </div>
       </div>
