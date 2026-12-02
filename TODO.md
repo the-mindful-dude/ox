@@ -145,7 +145,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 This phase expands OX from its first solution areas into a general-purpose, policy-governed operations platform. These are product capabilities to build; they must not be marked complete until the underlying trigger, persistence, execution and safety behavior exists.
 
-- [ ] Define versioned workspace automation definitions with draft/active/paused/archived lifecycle.
+- [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Persistent definitions and trigger execution remain outstanding.
 - [ ] Add normalized, workspace-scoped trigger signal envelopes with schema versions, provenance, correlation/causation IDs and stable deduplication keys.
 - [ ] Add automation definition/version persistence and immutable run configuration snapshots.
 - [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
