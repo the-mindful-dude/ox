@@ -671,3 +671,5 @@
   .automation-row-actions { width:100%; padding-left:50px; }
   .automation-filter { width:130px; }
 }
+
+.automation-dialog-footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; padding-top:5px; }
