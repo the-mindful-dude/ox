@@ -1,91 +1,116 @@
-# Delivery roadmap
+# OX product and platform roadmap
 
-## Phase 0 — Repository and interface foundation
-- [x] OX product direction and architecture boundaries documented.
-- [x] GitHub repository established as the source of truth; Floot removed from the development workflow.
-- [x] pnpm monorepo, shared domain/application packages, initial migrations and CI workflow.
-- [x] Next.js App Router web application deployed to Vercel.
-- [x] Source-controlled shadcn/ui component foundation using Radix primitives and CVA.
-- [x] Black-void dark theme with consistent lilac accent and reusable responsive workspace shell.
-- [ ] Commit pnpm lockfile and switch CI to frozen installs.
-- [ ] Add UI component and Playwright smoke tests.
-- [ ] Verify responsive layouts and accessibility in a real browser.
+OX is an agentic operations platform. The roadmap is organized around platform capabilities that enable many solution areas, rather than a sequence of social-media-only features.
 
-## Phase 1 — Identity, workspace and persistence
-- [x] Select Better Auth and document the authentication threat model.
-- [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
-- [x] Personal workspace bootstrap, owner membership and initial role checks.
-- [ ] Team workspace creation, invitations and full membership administration.
-- [x] Enforce workspace scope in implemented source and draft API operations.
-- [ ] Extend tenant-scoped repositories and authorization tests to all domain operations.
-- [x] Add Neon/Drizzle schema and a checksum-verified transactional migration runner.
-- [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
-- [x] Add typed Drizzle persistence for personal workspaces, sources, drafts, approvals and activity.
-- [ ] Complete typed models/adapters for remaining legacy tables.
-- [x] Persist source registry, drafts, revision-bound approvals and activity events.
-- [x] Add workspace-scoped brand profile editing and version checks.
-- [ ] Add tenant-isolation and authorization tests before onboarding real users.
+This document describes the intended product progression. The repository's [TODO.md](../TODO.md) is the implementation checklist and remains authoritative for what is actually complete.
 
-## Phase 2 — Brand and social account registry
-- [ ] Editable brand profile: niche, audience, positioning, voice, tone, pillars and exclusions.
-- [ ] Social account registry and capability/permission model.
-- [ ] OAuth state validation, PKCE where supported, callback verification and encrypted token storage.
-- [ ] Token refresh, revocation and provider disconnection lifecycle.
-- [ ] Account connection health and permission diagnostics.
+## Product north star
 
-## Phase 3 — Research operations
-- [ ] Research question and brief domain model.
-- [ ] Source adapter ports and normalized source/evidence schema.
-- [ ] RSS and website ingestion with canonical URL normalization.
-- [ ] Reddit adapter after API capability and policy verification.
-- [ ] daily.dev adapter after API capability verification.
-- [ ] Deduplication, provenance, publication timestamps and relevance ranking.
-- [ ] Research run lifecycle, retries, cancellation and saved briefs.
+A person or team should be able to configure OX to observe selected systems, detect meaningful signals, investigate with the right context, execute bounded workflows, request approval when needed, verify outcomes and report what happened.
 
-## Phase 4 — Agent runtime
-- [x] Tenant-scoped conversations and persistent messages.
-- [ ] Model provider abstraction and per-workspace model configuration.
-- [ ] Server-side tool registry, schemas, allowlists and permission checks.
-- [ ] Prompt-injection handling for untrusted source material.
-- [x] Persisted conversation/message APIs and idempotent run/outbox creation.
-- [x] Local deterministic demo execution with persisted assistant replies and run completion events.
-- [x] Agent UI connected to persistent conversation/message APIs.
-- [ ] Separate background worker, durable leases, retries, cancellation and timeouts.
-- [ ] Free-tier hosted LLM adapter, usage budgets, tool authorization and observability.
+The platform should support a range of operational domains—social and brand operations, research and intelligence, service monitoring, customer/community workflows, knowledge operations and internal coordination—using the same underlying trigger, run, tool, connector, policy and audit model.
 
-## Phase 5 — Content and approvals
-- [ ] Shared content idea and platform-specific variant model.
-- [ ] Revision history and immutable revision binding for approvals.
-- [x] Content editing with optimistic concurrency and immutable revision history.
-- [ ] AI regeneration and provider-specific platform constraint validation.
-- [x] Approval/rejection lifecycle with actor, timestamp, revision binding and audit record.
-- [ ] Enforce approval server-side; never trust client state.
-- [ ] Calendar and timezone-aware scheduling.
+## Platform foundations
 
-## Phase 6 — Publishing and analytics
-- [ ] Provider-specific publishing adapters and capability checks.
-- [ ] Idempotent publish operation and provider reconciliation.
-- [ ] Explicit approval and revision verification at publish time.
-- [ ] Retry policy for transient provider errors only.
-- [ ] Provider-backed analytics with source and freshness metadata.
-- [ ] Delivery notifications and unified activity timeline.
+### 1. Identity, tenancy and policy
+- Workspace ownership, membership, roles and tenant isolation.
+- Versioned automation ownership and access control.
+- Connector grants, capability policies and server-side action authorization.
+- Workspace budgets, rate limits and operational kill switches.
 
-## Phase 7 — Android and production operations
-- [ ] Android client consumes the same authenticated API and shared domain contracts.
-- [ ] Push notifications for approvals, run completion and failures.
-- [ ] Rate limiting, abuse controls and cost budgets.
-- [ ] Backup/restore drills, incident response and retention policy.
-- [ ] Security review and production release checklist.
-- [ ] Domain, legal/provider terms review and app distribution preparation.
+### 2. Signals, triggers and monitors
+- Manual, schedule, webhook, integration, monitor-condition and internal-event triggers.
+- Normalized, versioned signal envelopes with provenance and deduplication.
+- Durable event intake and transactional run creation.
+- Monitor cursors/baselines, change detection, thresholds, hysteresis and quiet periods.
+- Causation/correlation tracking and event-loop protection.
 
-## Release gates
+### 3. Durable agent execution
+- Provider-neutral model routing and runtime interfaces.
+- Bounded tool registry with strict schemas and independent authorization.
+- Durable run state, event history, checkpointing, lease fencing and cancellation.
+- Classified retries for safe operations; explicit handling for uncertain external effects.
+- Trace inspection, operational telemetry, retention and incident diagnostics.
 
-No live publishing release until tenant isolation, encrypted credentials, revision-bound approval, idempotency and provider permission checks pass automated tests. No agent execution with external tools until authorization, prompt-injection boundaries, auditability, cancellation and usage limits are verified.
+### 4. Connectors and action catalog
+- Capability-specific adapters for research sources, social networks, operational systems and collaboration tools.
+- Typed read and write actions with idempotency, timeout and retry contracts.
+- Credential lifecycle, scoped permissions and health diagnostics.
+- Connector-specific provenance and data-retention rules.
 
-### Agent runtime persistence increment
-- [x] Workspace-scoped conversation and message persistence.
-- [x] Idempotent run creation and transactional outbox enqueue.
-- [x] Ordered run-event storage for durable progress history.
-- [x] Inline deterministic demo provider executes queued runs without external API keys.
-- [x] Agent UI loads and persists conversation history across reloads.
-- [ ] Separate background worker, lease recovery, retry/cancellation controls and live LLM provider remain outstanding.
+### 5. Workflow and autonomy controls
+- Versioned workflow definitions and immutable run snapshots.
+- Linear and conditional step execution.
+- Observe, prepare, execute-approved, bounded-autonomous and restricted modes.
+- Approval gates bound to exact action inputs or artifact revisions.
+- Verification steps, compensation where safe, and operator reconciliation.
+
+### 6. Workspace experience
+- Overview of health, active work, alerts and approvals.
+- Agent configuration, conversations and tool permissions.
+- Automation builder, trigger/monitor catalog and reusable templates.
+- Research/evidence, work artifacts and domain-specific modules.
+- Unified run history, audit activity, traces and notification preferences.
+
+## Solution-area progression
+
+These are solution templates built on shared platform primitives, not separate products with duplicated runtimes.
+
+| Solution area | Example workflows |
+|---|---|
+| Social and brand operations | Monitor topics, research trends, prepare content, review, schedule and publish. |
+| Research and intelligence | Monitor publications and competitors, detect changes, synthesize evidence and brief teams. |
+| IT and business operations | Check service health, detect anomalies, create incidents, notify owners and verify recovery. |
+| Customer and community operations | Classify feedback, deduplicate issues, route tasks and prepare responses. |
+| Knowledge operations | Ingest approved documents, summarize changes, organize records and surface relevant context. |
+| Internal productivity | Produce recurring reports, coordinate handoffs, remind owners and track follow-up tasks. |
+
+Each template requires its own verified connectors, schemas, action policies and domain-specific tests.
+
+## Delivery sequence
+
+### Stage A — Reliable execution core
+Complete the foundations for identity, persistence, workspace policy, model routing, tool execution, durable runs, checkpoints, lease fencing, usage budgets, traceability and safe publishing/reconciliation.
+
+### Stage B — Automation control plane
+Introduce versioned automation definitions, trigger subscriptions, signal envelopes, immutable workflow snapshots, run deduplication and transactional event intake.
+
+### Stage C — Trigger and monitor adapters
+Add schedule definitions, signed webhooks, integration events and stateful monitors. Implement cursor management, baselines, change detection, quiet periods and missed-run semantics.
+
+### Stage D — Workflow and action system
+Build a typed action catalog, conditional workflow execution, approval gates, bounded autonomy policies, verification steps and event-loop protection.
+
+### Stage E — Operator and builder experience
+Provide a visual automation builder, reusable templates, monitor dashboards, execution timelines, dead-letter controls, replay/recovery tools and workspace-level kill switches.
+
+### Stage F — Connector ecosystem
+Expand connector coverage based on user value and verified provider capabilities. Prioritize a small set of high-quality connectors over a large list of shallow integrations.
+
+### Stage G — Mobile and team operations
+Add the native Android client, push delivery, team workspaces, invitations, assignment, escalation and shared operational controls.
+
+## Quality gates
+
+Every stage must satisfy the relevant gates:
+
+- Workspace and tenant isolation tests.
+- Authentication, authorization and approval-bypass tests.
+- Schema validation and bounded payload tests.
+- Duplicate, replay and out-of-order trigger tests.
+- Concurrent claim, stale lease and worker interruption tests.
+- Idempotency and ambiguous external-write reconciliation tests.
+- Prompt-injection and untrusted-source tests.
+- Budget, rate-limit, retention and secret-redaction tests.
+- PostgreSQL migration, typecheck, unit, integration and production-build verification.
+- Deployed verification before a capability is described as production-ready.
+
+## Product constraints
+
+- A model is a replaceable reasoning dependency, not the source of truth.
+- A third-party agent runtime must not own OX business state or bypass OX authorization.
+- External source content is untrusted data.
+- Consequential actions require explicit policy and, where configured, human approval.
+- At-least-once orchestration is not exactly-once side-effect execution.
+- Unknown provider behavior must be treated conservatively.
+- No connector or trigger should be advertised as available before implementation and verification.
