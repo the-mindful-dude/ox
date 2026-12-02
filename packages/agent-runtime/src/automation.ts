@@ -49,6 +49,8 @@ export interface AutomationSignalEnvelope {
   id: string;
   workspaceId: number;
   automationId: string | null;
+  schemaVersion: number;
+  provenance: "trusted_adapter" | "verified_webhook" | "internal";
   triggerId: string;
   triggerType: AutomationTrigger["type"];
   eventType: string;
@@ -105,7 +107,13 @@ export function validateAutomationSignalEnvelope(
     || !(input.causationId === null || isBoundedString(input.causationId, 128))
   ) return { valid: false, reason: "invalid_identity" };
 
-  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {\n    return { valid: false, reason: "invalid_identity" };\n  }\n  if (!["trusted_adapter", "verified_webhook", "internal"].includes(String(input.provenance))) {\n    return { valid: false, reason: "invalid_provenance" };\n  }\n  if (typeof input.triggerType !== "string" || !triggerTypes.has(input.triggerType as AutomationTrigger["type"])) {
+  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {\n    return { valid: false, reason: "invalid_identity" };\n  }\n  if (!["trusted_adapter", "verified_webhook", "internal"].includes(String(input.provenance))) {\n    return { valid: false, reason: "invalid_provenance" };\n  }\n  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {
+    return { valid: false, reason: "invalid_identity" };
+  }
+  if (!["trusted_adapter", "verified_webhook", "internal"].includes(String(input.provenance))) {
+    return { valid: false, reason: "invalid_provenance" };
+  }
+  if (typeof input.triggerType !== "string" || !triggerTypes.has(input.triggerType as AutomationTrigger["type"])) {
     return { valid: false, reason: "invalid_trigger" };
   }
   if (
@@ -131,6 +139,8 @@ export function validateAutomationSignalEnvelope(
       id: input.id,
       workspaceId: expectedWorkspaceId,
       automationId: input.automationId as string | null,
+      schemaVersion: Number(input.schemaVersion),
+      provenance: input.provenance as AutomationSignalEnvelope["provenance"],
       triggerId: input.triggerId,
       triggerType: input.triggerType as AutomationTrigger["type"],
       eventType: input.eventType,
