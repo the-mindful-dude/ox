@@ -2,13 +2,45 @@
 
 ## Product definition
 
-OX is a multi-tenant social operations platform powered by a persistent research and content agent. Users configure what the agent should learn, which sources it may monitor, which accounts it may prepare content for, and what work it may perform on a schedule. The agent produces traceable research and platform-specific drafts. A person reviews and explicitly approves every outbound publication.
+OX is a multi-tenant **agentic operations platform** for configuring, executing and supervising AI-assisted work across a person's or team's operational systems.
+
+OX connects triggers, monitors, workspace context, reasoning, tools and integrations into durable workflows. Work may begin manually, on a schedule, from a verified webhook or integration event, or when a monitored condition changes. An agent can investigate, classify, summarize, prepare artifacts, coordinate tasks and execute explicitly authorized actions in the background. Runs are durable, observable, auditable and constrained by workspace policy.
+
+Social media management and research are first-class solution areas, not the platform's identity or limit. The same execution model is intended to support competitive intelligence, service and data monitoring, customer-feedback triage, recurring reporting, knowledge operations, internal coordination and other domain-specific workflows.
+
+OX is not an unrestricted autonomous agent or a generic chat wrapper. Models can reason and propose actions, but server-side capabilities and policies determine what can actually be read or changed. Consequential external actions can require human approval bound to the exact target and action/artifact version. OX remains authoritative for identity, tenancy, run state, policy, approvals, audit and business records.
 
 ## Users and jobs to be done
 
-- **Independent creator:** maintain a consistent presence across multiple networks without manually repeating research and writing.
-- **Professional / builder:** monitor selected communities and publications, identify relevant conversations, and turn technical insights into thoughtful posts.
-- **Brand or team operator:** manage multiple brands, accounts, editorial rules and approval responsibilities from one workspace.
+- **Creator or brand operator:** maintain a consistent presence, research topics, prepare content and coordinate reviewed publishing.
+- **Researcher or strategist:** monitor selected sources, identify material changes, preserve evidence and produce recurring intelligence briefs.
+- **Operations owner:** watch service, process or business signals; detect exceptions; create incidents or tasks; and coordinate follow-up.
+- **Customer or community team:** triage incoming feedback, identify themes, route work and prepare responses for review.
+- **Product or engineering team:** monitor releases, repositories, issues, documentation or service events and coordinate repeatable workflows through approved connectors.
+- **Team lead:** automate recurring reports and administrative handoffs while retaining visibility, approvals and accountability.
+
+A single workspace may use multiple agents and automation definitions for different jobs. These workflows share the same trigger, run, tool, policy and audit model.
+
+## Automation and trigger model
+
+Automations define the relationship between a trigger, an immutable workflow version, its permitted resources/actions and its outcome policy. The trigger model is intended to include manual requests, schedules, signed webhooks, integration events, monitor conditions and internal domain events.
+
+Monitors are long-running observers that maintain cursors or baselines and emit normalized signals only when configured conditions are met. They should not invoke an agent on every successful poll.
+
+A normalized signal is validated, scoped to a workspace, deduplicated and persisted before it can create a durable run. Run snapshots preserve the automation version and policy used at dispatch time. See [AUTOMATION-MODEL.md](AUTOMATION-MODEL.md) for the domain model, execution pipeline, event-loop controls and delivery semantics.
+
+## Solution areas
+
+The platform should support multiple solution areas through reusable primitives:
+
+- **Social and brand operations:** editorial research, content production, approvals and publishing.
+- **Research and intelligence:** source monitoring, change detection, evidence synthesis and brief generation.
+- **IT and business operations:** health checks, threshold monitoring, incident creation, escalation and recovery verification.
+- **Customer and community operations:** feedback classification, issue routing, duplicate detection and response preparation.
+- **Knowledge operations:** document intake, summaries, knowledge organization and recurring updates.
+- **Internal productivity:** scheduled reports, task coordination, reminders, handoffs and workflow orchestration.
+
+These are product use cases. Each requires its own connector, capability contract, implementation and release verification. The platform's extensibility must not be presented as proof that every integration is currently available.
 
 ## Primary workflows
 
