@@ -24,13 +24,15 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
   const keys = Object.keys(value);
   if (type === "manual" && keys.length === 0) return {};
   if (type === "schedule") {
-    return typeof value.timezone === "string" && value.timezone.length <= 80
-      && typeof value.expression === "string" && value.expression.length <= 120 ? value : null;
+    if (typeof value.timezone !== "string" || value.timezone.length > 80
+      || typeof value.expression !== "string" || !/^[\\d*/,-]+(?:\\s+[\\d*/,-]+){4}$/.test(value.expression)) return null;
+    try { new Intl.DateTimeFormat("en-US", { timeZone: value.timezone }); } catch { return null; }
+    return value;
   }
   if (type === "webhook") return Object.keys(value).length === 0 ? {} : null;
   if (type === "integration_event") {
     return typeof value.connectorId === "string" && value.connectorId.length <= 120
-      && Array.isArray(value.eventTypes) && value.eventTypes.length <= 20
+      && Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
       && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
   }
   if (type === "monitor_condition") {
@@ -38,7 +40,7 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
       && typeof value.conditionId === "string" && value.conditionId.length <= 120 ? value : null;
   }
   if (type === "internal_event") {
-    return Array.isArray(value.eventTypes) && value.eventTypes.length <= 20
+    return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
       && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
   }
   return null;
