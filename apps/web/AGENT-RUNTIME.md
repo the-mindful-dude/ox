@@ -122,3 +122,10 @@ Migrations `0026_agent_distributed_tracing.sql`, `0027_publishing_trace_correlat
 - Tracing is best-effort: a trace write failure cannot block agent execution, tool execution, workflow dispatch or publishing.
 - Completed spans are retained for 90 days and pruned in bounded batches of 2,000 by the authenticated daily cleanup job. Running spans are not deleted. Historical runs and publishing jobs created before these migrations have trace IDs but no retroactive spans.
 - This is application-level structured tracing, not OpenTelemetry exporter integration. Exporters, cross-service propagation and external trace backends remain future work.
+
+ 
+## Dispatch retry policy
+
+Workflow enqueue failures are classified separately from model inference. Transient infrastructure failures receive bounded exponential backoff with deterministic jitter. Unknown enqueue failures receive the same finite retry budget but are stored only under a bounded error category; raw exception messages are not persisted. Configuration and authorization failures are not retried automatically. The dispatcher marks the run failed after the dispatch retry budget is exhausted and emits a terminal run/activity event.
+
+This policy applies only to workflow dispatch, not to model inference or external publishing writes. Automatic model inference retries remain disabled because an upstream provider may charge for a response that was lost before checkpoint persistence. Publishing retains its separate ambiguous-outcome quarantine and reconciliation policy.
