@@ -107,7 +107,7 @@ export function validateAutomationSignalEnvelope(
     || !(input.causationId === null || isBoundedString(input.causationId, 128))
   ) return { valid: false, reason: "invalid_identity" };
 
-  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {\n    return { valid: false, reason: "invalid_identity" };\n  }\n  if (!["trusted_adapter", "verified_webhook", "internal"].includes(String(input.provenance))) {\n    return { valid: false, reason: "invalid_provenance" };\n  }\n  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {
+  if (!Number.isSafeInteger(input.schemaVersion) || Number(input.schemaVersion) < 1) {
     return { valid: false, reason: "invalid_identity" };
   }
   if (!["trusted_adapter", "verified_webhook", "internal"].includes(String(input.provenance))) {
