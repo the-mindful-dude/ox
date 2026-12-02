@@ -1595,9 +1595,40 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
 }
 
 function ContentPage({ drafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
-  return <div className="page-stack"><PageIntro eyebrow="WORKFLOWS / CONTENT" title={<>A clear view of <span className="title-accent">work in progress.</span></>} description="Manage working drafts, review changes and move approved work into its next step." action={<NewDraftDialog onCreate={onCreateDraft} />} />
-    <Card><CardContent className="content-toolbar"><div className="content-search"><Search size={16} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your drafts…" /></div><Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All drafts</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select><Badge variant="outline">{drafts.length} results</Badge></CardContent></Card>
-    <Card><CardContent><DraftList drafts={drafts} onApprove={onApprove} onReject={onReject} onEdit={onEditDraft} empty="Try a different search or status filter." /></CardContent></Card>
+  const reviewCount = drafts.filter((draft) => draft.status === "Needs review").length;
+  const approvedCount = drafts.filter((draft) => draft.status === "Approved").length;
+  const scheduledCount = drafts.filter((draft) => draft.status === "Scheduled").length;
+  return <div className="page-stack content-workspace">
+    <PageIntro eyebrow="WORKFLOWS / CONTENT OPERATIONS" title={<>A considered pipeline<br /><span className="title-accent">for work worth sharing.</span></>} description="A structured workspace for drafts, revisions and review—not a feed or a social composer." action={<NewDraftDialog onCreate={onCreateDraft} />} />
+    <div className="content-overview-metrics">
+      <div><span>ALL WORK</span><strong>{drafts.length.toString().padStart(2, "0")}</strong><small>Saved drafts</small></div>
+      <div><span>NEEDS REVIEW</span><strong>{reviewCount.toString().padStart(2, "0")}</strong><small>Awaiting a decision</small></div>
+      <div><span>APPROVED</span><strong>{approvedCount.toString().padStart(2, "0")}</strong><small>Current revision approved</small></div>
+      <div><span>SCHEDULED</span><strong>{scheduledCount.toString().padStart(2, "0")}</strong><small>In the delivery calendar</small></div>
+    </div>
+    <Card className="content-management-card">
+      <CardHeader className="content-management-heading">
+        <div><div className="section-kicker">WORK QUEUE</div><CardTitle>Content and revisions</CardTitle><CardDescription>Every item remains a draft until its current revision is approved.</CardDescription></div>
+        <Badge variant="outline">{drafts.length} items</Badge>
+      </CardHeader>
+      <CardContent className="content-management-body">
+        <div className="content-toolbar content-toolbar-refined">
+          <div className="content-search"><Search size={15} /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a draft or phrase…" /></div>
+          <Select value={filter} onValueChange={setFilter}><SelectTrigger className="content-filter"><ListFilter size={14} /><SelectValue placeholder="All work" /></SelectTrigger><SelectContent><SelectItem value="all">All work</SelectItem><SelectItem value="review">Needs review</SelectItem><SelectItem value="approved">Approved</SelectItem></SelectContent></Select>
+        </div>
+        {drafts.length === 0 ? <div className="content-empty-state"><div className="content-empty-mark"><Layers3 size={22} /></div><strong>No matching work yet</strong><p>Start with a brief, save a working draft and keep its revisions and approvals together.</p><NewDraftDialog onCreate={onCreateDraft} /></div> : <div className="content-record-list">
+          <div className="content-record-head"><span>WORK ITEM</span><span>CHANNEL</span><span>STATUS</span><span>UPDATED</span><span /></div>
+          {drafts.map((draft) => <article className="content-record" key={draft.id}>
+            <div className="content-record-main"><div className={"platform-mark platform-" + draft.platform.toLowerCase()}>{getPlatformLabel(draft.platform)}</div><div className="content-record-copy"><strong>{draft.title}</strong><p>{draft.body}</p><small>Revision {draft.revision} <span>·</span> {draft.kind}</small></div></div>
+            <div className="content-record-channel">{draft.platform}</div>
+            <div className="content-record-status"><Badge variant={draft.status === "Approved" ? "success" : draft.status === "Scheduled" ? "outline" : draft.status === "Rejected" ? "destructive" : "warning"}>{draft.status}</Badge></div>
+            <time className="content-record-date">{draft.updated}</time>
+            <div className="content-record-actions"><EditDraftDialog draft={draft} onSave={onEditDraft} />{draft.status === "Needs review" && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={"More actions for " + draft.title}><MoreHorizontal size={16} /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => onApprove(draft.id)}><Check size={14} /> Approve revision</DropdownMenuItem><DropdownMenuItem onSelect={() => onReject(draft.id)}><X size={14} /> Request changes</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}</div>
+          </article>)}
+        </div>}
+        <div className="content-management-foot"><ShieldCheck size={14} /><span>Approval is revision-specific. Editing an approved item creates a new revision and returns it to review.</span></div>
+      </CardContent>
+    </Card>
   </div>;
 }
 
