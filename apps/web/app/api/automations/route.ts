@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
@@ -58,15 +58,12 @@ export async function GET() {
     }).from(workspaceAutomations)
       .where(eq(workspaceAutomations.workspaceId, workspace.id))
       .orderBy(desc(workspaceAutomations.updatedAt)).limit(100),
-    getDb().select({ status: workspaceAutomationSignals.status }).from(workspaceAutomationSignals)
-      .where(eq(workspaceAutomationSignals.workspaceId, workspace.id)).limit(500),
+    getDb().select({ status: workspaceAutomationSignals.status, count: sql<number>`count(*)::int` }).from(workspaceAutomationSignals)
+      .where(eq(workspaceAutomationSignals.workspaceId, workspace.id)).groupBy(workspaceAutomationSignals.status),
   ]);
   return NextResponse.json({
     automations,
-    signalCounts: signals.reduce<Record<string, number>>((counts, signal) => {
-      counts[signal.status] = (counts[signal.status] ?? 0) + 1;
-      return counts;
-    }, {}),
+    signalCounts: Object.fromEntries(signals.map((signal) => [signal.status, Number(signal.count)])),
     execution: { enabled: false, reason: "Trigger adapters and the automation worker are not enabled yet." },
   }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -103,8 +100,8 @@ export async function POST(request: Request) {
   const result = await getDb().transaction(async (tx) => {
     const [automation] = await tx.insert(workspaceAutomations).values({
       workspaceId: workspace.id, createdBy: session.user.id, name, description,
-      triggerType: triggerType as typeof workspaceAutomations.$inferInsert.triggerType,
-      triggerConfig, autonomy: autonomy as typeof workspaceAutomations.$inferInsert.autonomy,
+      triggerType: triggerType as "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event",
+      triggerConfig, autonomy: autonomy as "observe" | "prepare" | "execute_approved" | "bounded_autonomous" | "restricted",
       status: "draft", currentVersion: 1,
     }).returning();
     if (!automation) throw new Error("automation_create_failed");
