@@ -54,7 +54,7 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
     { id: "sources", label: "Sources", icon: Radio },
   ] },
   { group: "WORKFLOWS", items: [
-    { id: "content", label: "Content studio", icon: Layers3 },
+    { id: "content", label: "Content", icon: Layers3 },
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
     { id: "connections", label: "Social connections", icon: Users },
