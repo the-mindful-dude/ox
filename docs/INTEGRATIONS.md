@@ -1,4 +1,45 @@
-# Integration strategy
+# Integration and connector strategy
+
+OX is an agentic operations platform. Connectors are not limited to social networks or research sources: they provide narrowly scoped access to the external systems that agents and automations are authorized to observe or act on. Social providers are one connector family among operational services, collaboration systems, data sources, support tools and developer platforms.
+
+## Connector capability model
+
+A connector represents an authenticated or public integration boundary. It may expose one or more independently permissioned capabilities:
+
+- **Observe:** read records, events, metrics, documents or status.
+- **Search:** locate relevant records or source material.
+- **Monitor:** poll or subscribe to changes and emit normalized signals.
+- **Create/update:** write an internal or external record with an explicit side-effect contract.
+- **Notify:** deliver a message or notification to an authorized destination.
+- **Verify:** inspect the outcome of a previous action.
+
+Do not infer a capability from a successful OAuth login. Each connector must declare its supported operations, scopes, resource boundaries, rate limits, data freshness, retry semantics and revocation behavior.
+
+The application layer consumes capability-specific ports. A connector adapter must not decide workspace authorization or approval policy. The OX application service checks the caller, workspace, connector grant and action policy before invoking the adapter.
+
+### Connector families
+
+- **Research and knowledge:** RSS, websites, approved APIs, document stores and knowledge repositories.
+- **Social and publishing:** X, LinkedIn, Meta Pages and other networks, each with independent account, publishing and analytics capabilities.
+- **Operations and infrastructure:** service health, monitoring APIs, incident systems, deployment systems and observability platforms.
+- **Customer and community:** support platforms, feedback repositories, community sources and CRM systems.
+- **Collaboration and productivity:** project trackers, calendars, messaging and task systems.
+- **Developer ecosystem:** source control, CI/CD, package registries, issue trackers and documentation systems.
+
+These families describe the intended connector ecosystem. A family is not considered available until specific adapters and permissions have been implemented and verified.
+
+### Connector event intake
+
+Connectors that produce events must:
+1. Authenticate the provider callback or poll using a server-managed credential.
+2. Validate provider identity, signature, timestamp and payload size where applicable.
+3. Normalize the event into the OX signal envelope.
+4. Attach trusted workspace and connector scope from the stored connection—not from event payload claims.
+5. Apply replay protection and event deduplication.
+6. Persist the signal before acknowledging successful receipt.
+7. Dispatch matching automations through the durable outbox.
+
+Connector payloads are untrusted input. They cannot supply OX roles, workspace membership, action permissions or system instructions.
 
 ## Provider contracts
 
