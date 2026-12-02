@@ -13,7 +13,7 @@ import {
   Clock3, Command, Compass, FileText, Filter, Globe2, Hash, Inbox, Layers3,
   LayoutDashboard, ListFilter, MessageSquareText, Moon, MoreHorizontal, Plus,
   Radio, Search, Send, Settings2, ShieldCheck, Sparkles, Sun, Target, TrendingUp,
-  Users, WandSparkles, Zap, Rss, X, LogOut, History,
+  Users, WandSparkles, Zap, Rss, X, LogOut, History, Workflow,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
