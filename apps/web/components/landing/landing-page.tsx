@@ -36,8 +36,11 @@ export function LandingPage() {
         const scroll = Math.max(0, Math.min(1, -bounds.top / Math.max(1, root.scrollHeight - window.innerHeight)));
         root.style.setProperty("--scroll-progress", String(scroll));
         root.style.setProperty("--scroll-percent", (scroll * 100) + "%");
-        root.style.setProperty("--pointer-x", pointerX + "px");
-        root.style.setProperty("--pointer-y", pointerY + "px");
+        root.style.setProperty("--pointer-x", (((pointerX / Math.max(1, window.innerWidth)) - 0.5) * 12) + "%");
+        root.style.setProperty("--cursor-x", pointerX + "px");
+        root.style.setProperty("--cursor-y", pointerY + "px");
+        root.style.setProperty("--scroll-shift", (scroll * 23) + "%");
+        root.style.setProperty("--scroll-shift-px", (scroll * -90) + "px");
       });
     };
     const move = (event: PointerEvent) => {
