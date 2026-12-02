@@ -81,9 +81,14 @@ export function AutomationsPage({ role }: { role: string }) {
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
+      const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
+      const triggerConfig = triggerType === "schedule" ? { expression: scheduleExpression.trim(), timezone: triggerTimezone.trim() }
+        : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
+        : triggerType === "monitor_condition" ? { monitorId: monitorId.trim(), conditionId: conditionId.trim() }
+        : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, triggerType, triggerConfig: {}, autonomy }),
+        body: JSON.stringify({ name, description, triggerType, triggerConfig, autonomy }),
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
