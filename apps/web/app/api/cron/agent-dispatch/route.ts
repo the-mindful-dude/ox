@@ -41,6 +41,7 @@ async function failExhaustedRun(input: {
 }) {
   const now = new Date();
   await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [outbox] = await tx.select({
       claimToken: workspaceAgentOutbox.claimToken,
       completedAt: workspaceAgentOutbox.completedAt,
@@ -50,7 +51,6 @@ async function failExhaustedRun(input: {
     )).for("update").limit(1);
     if (!outbox || outbox.claimToken !== input.claimToken || outbox.completedAt) return;
 
-    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
     const [run] = await tx.select({
       status: workspaceAgentRuns.status,
       attemptCount: workspaceAgentRuns.attemptCount,
