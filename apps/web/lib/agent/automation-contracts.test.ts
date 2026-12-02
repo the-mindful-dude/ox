@@ -20,7 +20,7 @@ const validSignal = {
 
 describe("automation signal envelope contract", () => {
   it("accepts a normalized, bounded signal", () => {
-    const result = validateAutomationSignalEnvelope(validSignal);
+    const result = validateAutomationSignalEnvelope(validSignal, 42);
     expect(result.valid).toBe(true);
     if (result.valid) {
       expect(result.value.workspaceId).toBe(42);
@@ -29,29 +29,29 @@ describe("automation signal envelope contract", () => {
   });
 
   it("rejects untrusted workspace identity and malformed trigger types", () => {
-    expect(validateAutomationSignalEnvelope({ ...validSignal, workspaceId: 0 })).toEqual({
+    expect(validateAutomationSignalEnvelope({ ...validSignal, workspaceId: 99 }, 42)).toEqual({
       valid: false, reason: "invalid_identity",
     });
-    expect(validateAutomationSignalEnvelope({ ...validSignal, triggerType: "arbitrary_code" })).toEqual({
+    expect(validateAutomationSignalEnvelope({ ...validSignal, triggerType: "arbitrary_code" }, 42)).toEqual({
       valid: false, reason: "invalid_trigger",
     });
   });
 
   it("rejects invalid timestamps and excessive trigger recursion depth", () => {
-    expect(validateAutomationSignalEnvelope({ ...validSignal, occurredAt: "yesterday" })).toEqual({
+    expect(validateAutomationSignalEnvelope({ ...validSignal, occurredAt: "yesterday" }, 42)).toEqual({
       valid: false, reason: "invalid_timestamp",
     });
-    expect(validateAutomationSignalEnvelope({ ...validSignal, depth: 17 })).toEqual({
+    expect(validateAutomationSignalEnvelope({ ...validSignal, depth: 17 }, 42)).toEqual({
       valid: false, reason: "invalid_depth",
     });
   });
 
   it("rejects array payloads and oversized serialized payloads", () => {
-    expect(validateAutomationSignalEnvelope({ ...validSignal, payload: [] })).toEqual({
+    expect(validateAutomationSignalEnvelope({ ...validSignal, payload: [] }, 42)).toEqual({
       valid: false, reason: "invalid_payload",
     });
     expect(validateAutomationSignalEnvelope({
       ...validSignal, payload: { note: "x".repeat(200) },
-    }, 100)).toEqual({ valid: false, reason: "payload_too_large" });
+    }, 42, 100)).toEqual({ valid: false, reason: "payload_too_large" });
   });
 });
