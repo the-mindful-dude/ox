@@ -80,18 +80,22 @@ function isBoundedString(value: unknown, maxLength = 200): value is string {
 
 /**
  * Validate an untrusted signal before it can enter the automation resolver.
- * Workspace identity must still be overwritten/resolved by the trusted trigger adapter;
- * this validator is not an authentication or authorization boundary.
+ * expectedWorkspaceId must come from the authenticated or verified trigger adapter,
+ * never from the untrusted signal itself. This is not an authentication boundary.
  */
 export function validateAutomationSignalEnvelope(
   input: unknown,
+  expectedWorkspaceId: number,
   maxPayloadBytes = 16 * 1024,
 ): AutomationSignalValidation {
+  if (!Number.isSafeInteger(expectedWorkspaceId) || expectedWorkspaceId <= 0) {
+    return { valid: false, reason: "invalid_identity" };
+  }
   if (!isRecord(input)) return { valid: false, reason: "not_object" };
   if (
     !isBoundedString(input.id, 128)
     || !Number.isSafeInteger(input.workspaceId)
-    || Number(input.workspaceId) <= 0
+    || Number(input.workspaceId) !== expectedWorkspaceId
     || !(input.automationId === null || isBoundedString(input.automationId, 128))
     || !isBoundedString(input.triggerId, 128)
     || !isBoundedString(input.eventType, 160)
@@ -125,7 +129,7 @@ export function validateAutomationSignalEnvelope(
     valid: true,
     value: {
       id: input.id,
-      workspaceId: Number(input.workspaceId),
+      workspaceId: expectedWorkspaceId,
       automationId: input.automationId as string | null,
       triggerId: input.triggerId,
       triggerType: input.triggerType as AutomationTrigger["type"],
