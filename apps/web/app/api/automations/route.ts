@@ -1,0 +1,174 @@
+import { and, desc, eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { activityEvents, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
+import { getCurrentSession } from "@/lib/session";
+import { isSameOriginRequest } from "@/lib/http-security";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const triggerTypes = new Set(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"]);
+const autonomyModes = new Set(["observe", "prepare", "execute_approved", "bounded_autonomous", "restricted"]);
+const statuses = new Set(["draft", "active", "paused", "archived"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validateTriggerConfig(type: string, value: unknown): Record<string, unknown> | null {
+  if (!isRecord(value)) return null;
+  const serialized = JSON.stringify(value);
+  if (new TextEncoder().encode(serialized).byteLength > 8 * 1024) return null;
+  const keys = Object.keys(value);
+  if (type === "manual" && keys.length === 0) return {};
+  if (type === "schedule") {
+    return typeof value.timezone === "string" && value.timezone.length <= 80
+      && typeof value.expression === "string" && value.expression.length <= 120 ? value : null;
+  }
+  if (type === "webhook") return Object.keys(value).length === 0 ? {} : null;
+  if (type === "integration_event") {
+    return typeof value.connectorId === "string" && value.connectorId.length <= 120
+      && Array.isArray(value.eventTypes) && value.eventTypes.length <= 20
+      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
+  }
+  if (type === "monitor_condition") {
+    return typeof value.monitorId === "string" && value.monitorId.length <= 120
+      && typeof value.conditionId === "string" && value.conditionId.length <= 120 ? value : null;
+  }
+  if (type === "internal_event") {
+    return Array.isArray(value.eventTypes) && value.eventTypes.length <= 20
+      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
+  }
+  return null;
+}
+
+export async function GET() {
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  const [automations, signals] = await Promise.all([
+    getDb().select({
+      id: workspaceAutomations.id, name: workspaceAutomations.name, description: workspaceAutomations.description,
+      status: workspaceAutomations.status, triggerType: workspaceAutomations.triggerType,
+      triggerConfig: workspaceAutomations.triggerConfig, autonomy: workspaceAutomations.autonomy,
+      currentVersion: workspaceAutomations.currentVersion, createdAt: workspaceAutomations.createdAt,
+      updatedAt: workspaceAutomations.updatedAt,
+    }).from(workspaceAutomations)
+      .where(eq(workspaceAutomations.workspaceId, workspace.id))
+      .orderBy(desc(workspaceAutomations.updatedAt)).limit(100),
+    getDb().select({ status: workspaceAutomationSignals.status }).from(workspaceAutomationSignals)
+      .where(eq(workspaceAutomationSignals.workspaceId, workspace.id)).limit(500),
+  ]);
+  return NextResponse.json({
+    automations,
+    signalCounts: signals.reduce<Record<string, number>>((counts, signal) => {
+      counts[signal.status] = (counts[signal.status] ?? 0) + 1;
+      return counts;
+    }, {}),
+    execution: { enabled: false, reason: "Trigger adapters and the automation worker are not enabled yet." },
+  }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) {
+    return NextResponse.json({ error: "Your workspace role cannot create automations." }, { status: 403 });
+  }
+
+  let body: unknown;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+  if (!isRecord(body)) return NextResponse.json({ error: "An automation definition is required." }, { status: 400 });
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const triggerType = typeof body.triggerType === "string" ? body.triggerType : "";
+  const autonomy = typeof body.autonomy === "string" ? body.autonomy : "observe";
+  const triggerConfig = validateTriggerConfig(triggerType, body.triggerConfig ?? {});
+  if (name.length < 2 || name.length > 100 || description.length > 2000) {
+    return NextResponse.json({ error: "Name must be 2–100 characters and description at most 2,000 characters." }, { status: 400 });
+  }
+  if (!triggerTypes.has(triggerType) || !autonomyModes.has(autonomy) || !triggerConfig) {
+    return NextResponse.json({ error: "The trigger configuration or autonomy policy is invalid." }, { status: 400 });
+  }
+  if (autonomy === "bounded_autonomous" || autonomy === "execute_approved") {
+    return NextResponse.json({ error: "Execution autonomy is unavailable until an action catalog and approval evaluator are enabled. Choose observe or prepare." }, { status: 400 });
+  }
+
+  const result = await getDb().transaction(async (tx) => {
+    const [automation] = await tx.insert(workspaceAutomations).values({
+      workspaceId: workspace.id, createdBy: session.user.id, name, description,
+      triggerType: triggerType as typeof workspaceAutomations.$inferInsert.triggerType,
+      triggerConfig, autonomy: autonomy as typeof workspaceAutomations.$inferInsert.autonomy,
+      status: "draft", currentVersion: 1,
+    }).returning();
+    if (!automation) throw new Error("automation_create_failed");
+    const snapshot = {
+      id: automation.id, workspaceId: workspace.id, version: 1, name, description,
+      trigger: { type: triggerType, config: triggerConfig }, autonomy,
+      allowedActionIds: [], workflow: { version: 1, steps: [] },
+      policy: { externalWrites: "denied", approvalRequired: true },
+      createdAt: automation.createdAt.toISOString(),
+    };
+    await tx.insert(workspaceAutomationVersions).values({
+      workspaceId: workspace.id, automationId: automation.id, version: 1,
+      snapshot, createdBy: session.user.id,
+    });
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id,
+      eventType: "automation.created", entityType: "automation", entityId: automation.id,
+      summary: "Automation definition created",
+      metadata: { version: 1, triggerType, autonomy },
+    });
+    return automation;
+  });
+  return NextResponse.json({ automation: result }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) {
+    return NextResponse.json({ error: "Your workspace role cannot change automation state." }, { status: 403 });
+  }
+  let body: unknown;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+  if (!isRecord(body) || typeof body.id !== "string" || !statuses.has(String(body.status))) {
+    return NextResponse.json({ error: "A valid automation ID and lifecycle status are required." }, { status: 400 });
+  }
+  const nextStatus = body.status as "draft" | "active" | "paused" | "archived";
+  const result = await getDb().transaction(async (tx) => {
+    const [current] = await tx.select().from(workspaceAutomations)
+      .where(and(eq(workspaceAutomations.id, body.id as string), eq(workspaceAutomations.workspaceId, workspace.id)))
+      .for("update").limit(1);
+    if (!current) return null;
+    const allowed = current.status === "draft" ? ["draft", "active", "archived"]
+      : current.status === "active" ? ["active", "paused", "archived"]
+      : current.status === "paused" ? ["paused", "active", "archived"] : ["archived"];
+    if (!allowed.includes(nextStatus)) return { conflict: true as const };
+    const [updated] = await tx.update(workspaceAutomations)
+      .set({ status: nextStatus, updatedAt: new Date() })
+      .where(and(eq(workspaceAutomations.id, current.id), eq(workspaceAutomations.workspaceId, workspace.id)))
+      .returning();
+    if (!updated) return null;
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id,
+      eventType: "automation.status_changed", entityType: "automation", entityId: current.id,
+      summary: "Automation status changed",
+      metadata: { from: current.status, to: nextStatus, version: current.currentVersion },
+    });
+    return { automation: updated };
+  });
+  if (!result) return NextResponse.json({ error: "Automation not found." }, { status: 404 });
+  if ("conflict" in result) return NextResponse.json({ error: "This automation cannot transition to the requested state." }, { status: 409 });
+  return NextResponse.json(result);
+}
