@@ -3,10 +3,8 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Activity, Aperture, Bell, Check,
-  ChevronRight, CircleDot, Command, Compass, Fingerprint, GitBranch,
-  Layers3, LockKeyhole, MoveUpRight, Orbit, Play, Radio, ShieldCheck,
-  Sparkles, Workflow, Zap,
+  ArrowDown, ArrowRight, ArrowUpRight, Aperture, Check, Compass, Fingerprint,
+  GitBranch, LockKeyhole, MoveUpRight, Orbit, Radio, ShieldCheck, Sparkles, Workflow,
 } from "lucide-react";
 import "./landing.css";
 
@@ -37,6 +35,7 @@ export function LandingPage() {
         const bounds = root.getBoundingClientRect();
         const scroll = Math.max(0, Math.min(1, -bounds.top / Math.max(1, root.scrollHeight - window.innerHeight)));
         root.style.setProperty("--scroll-progress", String(scroll));
+        root.style.setProperty("--scroll-percent", (scroll * 100) + "%");
         root.style.setProperty("--pointer-x", pointerX + "px");
         root.style.setProperty("--pointer-y", pointerY + "px");
       });
@@ -147,7 +146,7 @@ export function LandingPage() {
         <span className="cta-note"><Check size={13} /> Sign in securely with GitHub</span>
       </section>
 
-      <footer className="landing-footer"><Link className="landing-brand" href="/"><span className="landing-brand-mark"><span /></span><span>ox<span className="brand-period">.</span></span></Link><span>Agentic operations, thoughtfully connected.</span><div><a href="#top">Back to top <MoveUpRight size={13} /></a><span>© {new Date().getFullYear()} OX</span></div></footer>
+      <footer className="landing-footer"><Link className="landing-brand" href="/"><span className="landing-brand-mark"><span /></span><span>ox<span className="brand-period">.</span></span></Link><span>Agentic operations, thoughtfully connected.</span><div><a href="#top">Back to top <MoveUpRight size={13} /></a><span>© 2026 OX</span></div></footer>
     </main>
   );
 }
