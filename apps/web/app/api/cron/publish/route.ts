@@ -8,6 +8,7 @@ import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social
 import { isSocialProvider } from "@/lib/integrations/provider-registry";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
 import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,6 +72,14 @@ async function finishFailure(input: {
         eq(contentDrafts.status, "publishing"),
       ));
     }
+    await recordTrustedInternalEvent(tx, {
+      workspaceId: input.workspaceId,
+      producer: "publishing.lifecycle",
+      eventType: uncertain ? "publishing.uncertain" : retry ? "publishing.retry_scheduled" : "publishing.failed",
+      sourceId: String(input.id),
+      deduplicationKey: `publishing.${status}:${input.id}:${input.attempt}`,
+      payload: { publishingJobId: input.id, errorCode: input.code, attempt: input.attempt, status },
+    });
     await tx.insert(activityEvents).values({
       workspaceId: input.workspaceId,
       eventType: uncertain ? "publishing.uncertain" : retry ? "publishing.retry_scheduled" : "publishing.failed",
@@ -229,6 +238,14 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
         eq(contentDrafts.id, job.draftId), eq(contentDrafts.workspaceId, job.workspaceId),
         eq(contentDrafts.revision, job.revision), eq(contentDrafts.status, "publishing"),
       ));
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: job.workspaceId,
+        producer: "publishing.lifecycle",
+        eventType: "publishing.succeeded",
+        sourceId: String(job.id),
+        deduplicationKey: `publishing.succeeded:${job.id}`,
+        payload: { publishingJobId: job.id, draftId: job.draftId, platform: job.platform, providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl },
+      });
       await tx.insert(activityEvents).values({
         workspaceId: job.workspaceId, eventType: "content.published", entityType: "content_draft",
         entityId: String(job.draftId), summary: "Approved content published",
