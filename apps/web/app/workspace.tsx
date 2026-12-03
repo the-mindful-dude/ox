@@ -102,7 +102,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
-  const [workspaceList, setWorkspaceList] = useState<Array<{ id: number; name: string; slug: string; role: string; isPersonal: boolean }>>([]);
+  const [workspaceList, setWorkspaceList] = useState<Array<{ id: number; name: string; slug: string; role: string; isPersonal: boolean }>>([{ id: workspace.id, name: workspace.name, slug: workspace.slug, role: workspace.role, isPersonal: workspace.isPersonal }]);
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [workspaceActionBusy, setWorkspaceActionBusy] = useState(false);
@@ -111,17 +111,22 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
   const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
   useEffect(() => {
-    const stored = window.localStorage.getItem("ox-theme");
-    const nextTheme = stored === "light" ? "light" : "dark";
-    setTheme(nextTheme);
-    document.documentElement.dataset.theme = nextTheme;
-    document.body.dataset.theme = nextTheme;
+    try {
+      const stored = window.localStorage.getItem("ox-theme");
+      const nextTheme = stored === "light" ? "light" : "dark";
+      setTheme(nextTheme);
+      document.documentElement.dataset.theme = nextTheme;
+      document.body.dataset.theme = nextTheme;
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+      document.body.dataset.theme = "dark";
+    }
   }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.body.dataset.theme = theme;
-    window.localStorage.setItem("ox-theme", theme);
+    try { window.localStorage.setItem("ox-theme", theme); } catch { /* Theme still applies for this session. */ }
   }, [theme]);
 
   useEffect(() => {
