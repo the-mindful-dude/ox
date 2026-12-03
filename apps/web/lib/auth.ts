@@ -15,7 +15,7 @@ function asOrigin(value: string | undefined) {
   }
 }
 
-function resolveBaseURL() {
+export function getAuthBaseURL() {
   // Prefer the explicitly configured canonical origin. On Vercel previews,
   // VERCEL_BRANCH_URL is the stable branch alias; VERCEL_URL is a one-off
   // deployment hostname and must not silently become the OAuth callback URI.
@@ -45,7 +45,7 @@ export function getAuth() {
     throw new Error("BETTER_AUTH_SECRET must be configured with at least 32 characters.");
   }
 
-  const baseURL = resolveBaseURL();
+  const baseURL = getAuthBaseURL();
 
   return betterAuth({
     appName: "OX",
