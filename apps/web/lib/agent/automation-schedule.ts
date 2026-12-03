@@ -17,14 +17,24 @@ function parseField(source: string, range: FieldRange): Set<number> | null {
   }
   return values;
 }
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+function formatterFor(timezone: string) {
+  let formatter = formatterCache.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone: timezone, minute: "numeric", hour: "numeric", day: "numeric", month: "numeric", weekday: "short", hourCycle: "h23" });
+    if (formatterCache.size >= 64) formatterCache.delete(formatterCache.keys().next().value!);
+    formatterCache.set(timezone, formatter);
+  }
+  return formatter;
+}
 function localParts(date: Date, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, minute: "numeric", hour: "numeric", day: "numeric", month: "numeric", weekday: "short", hourCycle: "h23" }).formatToParts(date);
+  const parts = formatterFor(timezone).formatToParts(date);
   const get = (key: string) => parts.find((part) => part.type === key)?.value ?? "";
   return { minute: Number(get("minute")), hour: Number(get("hour")), day: Number(get("day")), month: Number(get("month")), weekday: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(get("weekday")) };
 }
 export function isCronScheduleMatch(expression: string, timezone: string, instant: Date): boolean {
   if (!Number.isFinite(instant.getTime()) || !/^\S+(?:\s+\S+){4}$/.test(expression)) return false;
-  try { new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format(instant); } catch { return false; }
+  try { formatterFor(timezone).format(instant); } catch { return false; }
   const fields = expression.trim().split(/\s+/), parsed = fields.map((field, index) => { const range = FIELD_RANGES[index]; return range ? parseField(field, range) : null; });
   if (parsed.some((field) => field === null)) return false;
   const local = localParts(instant, timezone), day = parsed[2]!.has(local.day);
