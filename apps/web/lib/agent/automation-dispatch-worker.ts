@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, count, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, count, eq, gte, lte, or, sql } from "drizzle-orm";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import {
@@ -116,7 +116,7 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
     )).limit(1);
     if (existing) return { existing };
 
-    const [workspace] = await tx.select({
+    await tx.execute(sql`select pg_advisory_xact_lock(${dispatch.workspaceId}::bigint)`);\n\n    const [workspace] = await tx.select({
       ownerUserId: workspaces.ownerUserId,
     }).from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
     if (!workspace) throw new Error("dispatch_workspace_missing");
