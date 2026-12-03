@@ -32,6 +32,11 @@ function localParts(date: Date, timezone: string) {
   const get = (key: string) => parts.find((part) => part.type === key)?.value ?? "";
   return { minute: Number(get("minute")), hour: Number(get("hour")), day: Number(get("day")), month: Number(get("month")), weekday: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(get("weekday")) };
 }
+export function isValidCronExpression(expression: string): boolean {
+  if (!/^\\S+(?:\\s+\\S+){4}$/.test(expression)) return false;
+  const fields = expression.trim().split(/\\s+/);
+  return fields.length === 5 && fields.every((field, index) => { const range = FIELD_RANGES[index]; return range ? parseField(field, range) !== null : false; });
+}
 export function isCronScheduleMatch(expression: string, timezone: string, instant: Date): boolean {
   if (!Number.isFinite(instant.getTime()) || !/^\S+(?:\s+\S+){4}$/.test(expression)) return false;
   try { formatterFor(timezone).format(instant); } catch { return false; }
