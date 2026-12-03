@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
 import { workspaceMembers, workspaces } from "@/lib/db/schema";
@@ -85,11 +85,13 @@ export async function getWorkspacesForUser(userId: string) {
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
     .where(eq(workspaceMembers.userId, userId))
-    .orderBy(workspaces.isPersonal, workspaces.name);
+    .orderBy(desc(workspaces.isPersonal), workspaces.name);
 }
 
 export async function getWorkspaceForUser(userId: string, workspaceId?: number) {
   const db = getDb();
+  const cookieStore = await cookies();
+  const selectedSlug = cookieStore.get(ACTIVE_WORKSPACE_COOKIE)?.value;
   const query = db
     .select({
       id: workspaces.id,
@@ -102,7 +104,9 @@ export async function getWorkspaceForUser(userId: string, workspaceId?: number) 
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
     .where(workspaceId
       ? and(eq(workspaceMembers.userId, userId), eq(workspaces.id, workspaceId))
-      : eq(workspaceMembers.userId, userId))
+      : selectedSlug
+        ? and(eq(workspaceMembers.userId, userId), eq(workspaces.slug, selectedSlug))
+        : eq(workspaceMembers.userId, userId))
     .limit(1);
 
   const [workspace] = await query;
