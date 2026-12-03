@@ -81,7 +81,7 @@ function getPlatformLabel(platform: Draft["platform"]) {
   return "𝕏";
 }
 
-export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { id: number; slug: string; name: string; role: string } }) {
+export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { id: number; slug: string; name: string; role: string; isPersonal: boolean } }) {
   const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -635,7 +635,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "connections" && <ConnectionsPage role={workspace.role} />}
               {section === "delivery" && <DeliveryPage role={workspace.role} />}
               {section === "analytics" && <AnalyticsPage />}
-              {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} />}
+              {section === "settings" && <SettingsPage workspaceName={workspace.name} role={workspace.role} isPersonal={workspace.isPersonal} />}
             </main>
             <div className="page-footer"><span>OX <span className="footer-dot">·</span> Agentic operations, connected and in motion</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
           </ScrollArea>
@@ -2349,14 +2349,14 @@ function AgentUsagePanel({ role }: { role: string }) {
   </Card>;
 }
 
-function SettingsPage({ workspaceName, role }: { workspaceName: string; role: string }) {
+function SettingsPage({ workspaceName, role, isPersonal }: { workspaceName: string; role: string; isPersonal: boolean }) {
   const settings = [
     { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
     { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
     { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
   ];
   return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
-    <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>OX</AvatarFallback></Avatar><span><strong>{workspaceName}</strong><small>Personal workspace · {role}</small></span><Badge variant="outline">Workspace active</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
+    <Card className="settings-profile"><CardContent><Avatar className="settings-avatar"><AvatarFallback>OX</AvatarFallback></Avatar><span><strong>{workspaceName}</strong><small>{isPersonal ? "Personal workspace" : "Team workspace"} · {role}</small></span><Badge variant="outline">Workspace active</Badge><Button variant="outline" size="sm" disabled>Manage workspace</Button></CardContent></Card>
     <BrandProfileEditor />
     <AgentModelSettings />
     <AgentUsagePanel role={role} />
