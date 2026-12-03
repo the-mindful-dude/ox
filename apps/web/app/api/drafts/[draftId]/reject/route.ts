@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +34,8 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
     return NextResponse.json({ error: "Your workspace role cannot reject content." }, { status: 403 });
   }
 
-  const result = await getDb().execute(sql`
+  const result = await getDb().transaction(async (tx) => {
+    const result = await tx.execute(sql`
     WITH updated AS (
       UPDATE content_drafts
       SET status = 'rejected', approved_revision = NULL, updated_at = now()
@@ -54,7 +56,20 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
       FROM updated RETURNING id
     )
     SELECT updated.id, updated.revision FROM updated INNER JOIN inserted_decision ON true
-  `);
+    `);
+    const row = result.rows[0] as { id: number; revision: number } | undefined;
+    if (row) {
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: workspace.id,
+        producer: "content.lifecycle",
+        eventType: "content.rejected",
+        sourceId: String(row.id),
+        deduplicationKey: `content.rejected:${row.id}:${row.revision}`,
+        payload: { draftId: row.id, revision: row.revision, decision: "rejected", comment },
+      });
+    }
+    return result;
+  });
 
   if (!result.rows[0]) return NextResponse.json({ error: "Draft not found or is not awaiting review." }, { status: 409 });
   return NextResponse.json({ rejected: true, draftId, revision: result.rows[0].revision });
