@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, automationWebhookEndpoints, workspaceAutomations } from "@/lib/db/schema";
@@ -36,7 +36,7 @@ export async function POST(request: Request, context: Context) {
   const encryptedSecret = encryptCredential({ secret }, aad(auth.workspace.id, automationId, endpointId));
   const db = getDb();
   const endpoint = await db.transaction(async (tx) => {
-    await tx.execute(await import("drizzle-orm").then(({ sql }) => sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":" + automationId + ":webhook"}, 0))`));
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":" + automationId + ":webhook"}, 0))`);
     const [existing] = await tx.select({ endpointId: automationWebhookEndpoints.endpointId }).from(automationWebhookEndpoints).where(and(eq(automationWebhookEndpoints.workspaceId, auth.workspace.id), eq(automationWebhookEndpoints.automationId, automationId))).for("update").limit(1);
     if (existing) {
       await tx.update(automationWebhookEndpoints).set({ endpointId, encryptedSecret, keyVersion: CREDENTIAL_KEY_VERSION, revokedAt: null, updatedAt: new Date() }).where(and(eq(automationWebhookEndpoints.workspaceId, auth.workspace.id), eq(automationWebhookEndpoints.automationId, automationId)));
