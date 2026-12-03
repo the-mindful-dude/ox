@@ -9,6 +9,7 @@ describe("trusted internal event producer contracts", () => {
   it("allows only explicitly mapped producer and event pairs", () => {
     expect(isTrustedInternalEventProducer("content.lifecycle", "content.created")).toBe(true);
     expect(isTrustedInternalEventProducer("research.lifecycle", "research.ingested")).toBe(true);
+    expect(isTrustedInternalEventProducer("research.lifecycle", "research.failed")).toBe(true);
     expect(isTrustedInternalEventProducer("agent.lifecycle", "agent.run.succeeded")).toBe(true);
     expect(isTrustedInternalEventProducer("publishing.lifecycle", "publishing.failed")).toBe(true);
     expect(isTrustedInternalEventProducer("content.lifecycle", "publishing.failed")).toBe(false);
