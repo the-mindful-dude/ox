@@ -2,10 +2,9 @@ import { and, desc, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
 import { workspaceMembers, workspaces } from "@/lib/db/schema";
+import { createWorkspaceSlug, normalizeWorkspaceName } from "./workspace-naming";
 
 export const ACTIVE_WORKSPACE_COOKIE = "ox-workspace";
-
-import { createWorkspaceSlug, normalizeWorkspaceName } from "./workspace-naming";
 export { createWorkspaceSlug, normalizeWorkspaceName } from "./workspace-naming";
 
 export async function ensurePersonalWorkspace(userId: string) {
