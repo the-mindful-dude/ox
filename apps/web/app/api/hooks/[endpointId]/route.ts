@@ -13,7 +13,7 @@ type Context = { params: Promise<{ endpointId: string }> };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function aad(workspaceId: number, automationId: string, endpointId: string) { return `automation-webhook:${workspaceId}:${automationId}:${endpointId}`; }
 function unauthorized() { return NextResponse.json({ error: "Invalid webhook authentication." }, { status: 401 }); }
-async function readBoundedBody(request: Request): Promise<string | null> {
+async function readBoundedBody(request: Request): Promise<Buffer | null> {
   if (!request.body) return "";
   const reader = request.body.getReader();
   const chunks: Buffer[] = [];
@@ -30,7 +30,7 @@ async function readBoundedBody(request: Request): Promise<string | null> {
       }
       chunks.push(chunk);
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return Buffer.concat(chunks);
   } finally {
     reader.releaseLock();
   }
@@ -47,7 +47,7 @@ export async function POST(request: Request, context: Context) {
   if (!isFreshWebhookTimestamp(timestampText)) return unauthorized();
   const timestamp = Number(timestampText);
   let payload: unknown;
-  try { payload = JSON.parse(rawBody); } catch { return NextResponse.json({ error: "Webhook body must be valid JSON." }, { status: 400 }); }
+  try { payload = JSON.parse(rawBody.toString("utf8")); } catch { return NextResponse.json({ error: "Webhook body must be valid JSON." }, { status: 400 }); }
   if (!isRecord(payload)) return NextResponse.json({ error: "Webhook body must be a JSON object." }, { status: 400 });
   const [endpoint] = await getDb().select({ workspaceId: automationWebhookEndpoints.workspaceId, automationId: automationWebhookEndpoints.automationId, encryptedSecret: automationWebhookEndpoints.encryptedSecret, keyVersion: automationWebhookEndpoints.keyVersion, revokedAt: automationWebhookEndpoints.revokedAt }).from(automationWebhookEndpoints).where(eq(automationWebhookEndpoints.endpointId, endpointId)).limit(1);
   if (!endpoint || endpoint.revokedAt || endpoint.keyVersion !== CREDENTIAL_KEY_VERSION) return unauthorized();
@@ -56,7 +56,7 @@ export async function POST(request: Request, context: Context) {
   if (!verifyWebhookSignature(secret, timestampText, rawBody, signatureHeader)) return unauthorized();
   const deliveryHeader = request.headers.get("x-ox-delivery")?.trim();
   if (deliveryHeader && (deliveryHeader.length > 200 || !/^[A-Za-z0-9._:-]+$/.test(deliveryHeader))) return NextResponse.json({ error: "Invalid delivery identifier." }, { status: 400 });
-  const deliveryKey = deliveryHeader ?? createHash("sha256").update(timestampText + "." + rawBody).digest("hex");
+  const deliveryKey = deliveryHeader ?? createHash("sha256").update(timestampText + ".").update(rawBody).digest("hex");
   const eventTypeHeader = request.headers.get("x-ox-event")?.trim() ?? "webhook.received";
   const eventType = /^[a-z][a-z0-9_.-]{2,79}$/.test(eventTypeHeader) ? eventTypeHeader : null;
   if (!eventType) return NextResponse.json({ error: "Invalid event type." }, { status: 400 });
