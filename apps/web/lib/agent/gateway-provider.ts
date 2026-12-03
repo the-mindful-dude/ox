@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, isNull, lte, lt, or, sql } from "drizzle-orm";
+import { isAutomationToolExecutionAllowed } from "../../../../packages/agent-runtime/src/automation";
 import { getDb } from "@/lib/db";
 import {
   activityEvents,
