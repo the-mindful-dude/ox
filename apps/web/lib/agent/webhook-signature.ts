@@ -6,10 +6,10 @@ export function isFreshWebhookTimestamp(timestamp: string, nowSeconds = Math.flo
   const value = Number(timestamp);
   return Number.isSafeInteger(value) && Math.abs(nowSeconds - value) <= WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS;
 }
-export function createWebhookSignature(secret: string, timestamp: string, rawBody: string): string {
-  return "sha256=" + createHmac("sha256", secret).update(timestamp + "." + rawBody, "utf8").digest("hex");
+export function createWebhookSignature(secret: string, timestamp: string, rawBody: string | Buffer): string {
+  return "sha256=" + createHmac("sha256", secret).update(timestamp + ".", "utf8").update(rawBody).digest("hex");
 }
-export function verifyWebhookSignature(secret: string, timestamp: string, rawBody: string, signature: string): boolean {
+export function verifyWebhookSignature(secret: string, timestamp: string, rawBody: string | Buffer, signature: string): boolean {
   if (!/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
   const expected = Buffer.from(createWebhookSignature(secret, timestamp, rawBody).slice(7), "hex");
   const supplied = Buffer.from(signature.slice(7), "hex");
