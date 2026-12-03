@@ -23,6 +23,22 @@ This is a registry and persistence foundation, not a functioning background auto
 
 The first registry release intentionally permits only observe and prepare autonomy. External writes are denied in the immutable initial policy snapshot. Definitions are workspace-scoped and all mutation operations derive the workspace and principal from the authenticated session rather than request-supplied identifiers.
 
+## Manual execution slice (December 2026)
+
+Active manual-trigger definitions can now be run by an authenticated workspace owner, admin or editor. Each request creates, in one database transaction:
+
+- A normalized internal signal with an idempotency key and provenance.
+- A version-pinned automation execution record.
+- A dedicated agent conversation and immutable input snapshot.
+- A durable agent run, initial timeline event and outbox entry.
+- An activity audit event.
+
+The run is started through the existing durable agent workflow and remains visible in the automation run history. The existing workspace run budgets and message rate limits apply. Duplicate requests with the same idempotency key return the original run.
+
+Automation observe mode is enforced in the gateway by withholding all tools. Prepare mode receives only the existing bounded workspace tools, which can search saved evidence and create internal research briefs or content drafts. Publishing, approvals and external writes are not available through this automation path.
+
+This is a deliberately narrow first executable path. Schedule, webhook, integration-event and monitor-condition definitions remain configuration-only; no background polling or event subscription is implied by activating those definitions.
+
 ## Core entities
 
 ### Automation definition
