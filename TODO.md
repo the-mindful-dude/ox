@@ -154,6 +154,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable version-pinned run snapshots are persisted and protected by database immutability enforcement.
 - [x] Add a deterministic internal-event subscription resolver with exact event-type matching, active-state checks, tenant isolation, bounded configuration validation, recursion-depth protection and stable run idempotency keys.
 - [x] Add server-only transactional internal-event intake with explicit producer/event allowlisting, payload bounds, deduplication, same-workspace resolution and version-pinned dispatch persistence.
+- [x] Restrict internal-event subscription configuration to event types emitted by connected trusted producers.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
@@ -163,7 +164,9 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
 - [ ] Add automation pause/disable and workspace background-execution kill switches.
 - [x] Add a durable workspace-scoped automation dispatch queue with immutable version-pinned snapshots, idempotency, lease/claim fields, bounded attempts and dead-letter states; add bounded exponential retry policy tests.
-- [x] Implement a skip-locked, lease-reclaiming dispatch worker with claim-token-fenced completion, durable agent workflow handoff, observe/prepare enforcement, workspace budgets, retry/dead-letter policy, workspace queue inspection and audited dead-letter replay/cancel controls. Event-loop depth suppression and domain producer integration are implemented; broader schedule/webhook/integration/monitor adapters remain outstanding.
+- [x] Implement a skip-locked, lease-reclaiming dispatch worker with claim-token-fenced completion, durable agent workflow handoff, observe/prepare enforcement, workspace budgets, retry/dead-letter policy, workspace queue inspection and audited dead-letter replay/cancel controls.
+- [x] Add the Automations UI dispatch queue panel with status counts, recent dispatches, refresh, and owner/admin replay/cancel actions.
+- [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Broader schedule/webhook/external integration/monitor adapters remain outstanding.
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; active manual automations now support run-now and persisted run history, while external triggers remain configuration-only.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
 - [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; current coverage verifies run idempotency/snapshot immutability, signal validation and observe/prepare tool boundaries.
