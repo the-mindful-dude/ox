@@ -183,14 +183,47 @@ export async function persistResearchEntries(
 
 export async function markResearchRunFailed(runId: number, errorCode: string) {
   "use step";
-  await getDb().update(researchRuns).set({
-    status: "failed",
-    errorCode: /^[a-z0-9_]+$/.test(errorCode) ? errorCode : "research_workflow_failed",
-    finishedAt: new Date(),
-  }).where(and(
-    eq(researchRuns.id, runId),
-    // A cancellation request is authoritative and must not be overwritten by
-    // a late step failure.
-    inArray(researchRuns.status, ["queued", "running"]),
-  ));
+  const normalizedCode = /^[a-z0-9_]+$/.test(errorCode) ? errorCode : "research_workflow_failed";
+  await getDb().transaction(async (tx) => {
+    const [run] = await tx.select({
+      workspaceId: researchRuns.workspaceId,
+      sourceId: researchRuns.sourceId,
+      sourceType: researchSources.sourceType,
+      requestedBy: researchRuns.requestedBy,
+      status: researchRuns.status,
+    }).from(researchRuns).innerJoin(researchSources, and(
+      eq(researchRuns.sourceId, researchSources.id),
+      eq(researchRuns.workspaceId, researchSources.workspaceId),
+    )).where(eq(researchRuns.id, runId)).for("update").limit(1);
+    if (!run || !["queued", "running"].includes(run.status)) return;
+
+    const [failed] = await tx.update(researchRuns).set({
+      status: "failed",
+      errorCode: normalizedCode,
+      finishedAt: new Date(),
+    }).where(and(
+      eq(researchRuns.id, runId),
+      eq(researchRuns.workspaceId, run.workspaceId),
+      inArray(researchRuns.status, ["queued", "running"]),
+    )).returning({ id: researchRuns.id });
+    if (!failed) return;
+
+    await recordTrustedInternalEvent(tx, {
+      workspaceId: run.workspaceId,
+      producer: "research.lifecycle",
+      eventType: "research.failed",
+      sourceId: String(runId),
+      deduplicationKey: `research.failed:${runId}`,
+      payload: { runId, sourceId: run.sourceId, sourceType: run.sourceType, errorCode: normalizedCode },
+    });
+    await tx.insert(activityEvents).values({
+      workspaceId: run.workspaceId,
+      actorUserId: run.requestedBy,
+      eventType: "research.failed",
+      entityType: "research_run",
+      entityId: String(runId),
+      summary: "Research ingestion failed",
+      metadata: { sourceId: run.sourceId, errorCode: normalizedCode },
+    });
+  });
 }
