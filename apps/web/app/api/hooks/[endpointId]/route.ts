@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { automationWebhookDeliveries, automationWebhookEndpoints, workspaceAutomationDispatches, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
 import { CREDENTIAL_KEY_VERSION, decryptCredential } from "@/lib/integrations/credential-vault";
+import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
@@ -68,5 +69,8 @@ export async function POST(request: Request, context: Context) {
     return unauthorized();
   }
   if ("duplicate" in result) return NextResponse.json({ accepted: true, duplicate: true }, { status: 202 });
-  return NextResponse.json({ accepted: true, signalId: result.signalId }, { status: 202 },);
+  let dispatchAttempted = false;
+  try { await processAutomationDispatchQueue(); dispatchAttempted = true; }
+  catch { /* The durable queue remains authoritative; the scheduled worker retries later. */ }
+  return NextResponse.json({ accepted: true, signalId: result.signalId, dispatchAttempted }, { status: 202 });
 }
