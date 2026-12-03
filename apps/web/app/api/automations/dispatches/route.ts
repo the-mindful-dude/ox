@@ -121,7 +121,7 @@ export async function POST(request: Request) {
       not_replayable: { message: "Only dead-lettered dispatches can be replayed.", status: 409 },
       not_cancellable: { message: "Only queued or dead-lettered dispatches can be cancelled.", status: 409 },
     };
-    const issue = issues[result.error];
+    const issue = issues[result.error] ?? { message: "Invalid dispatch operation.", status: 400 };
     return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
   }
   return NextResponse.json({ dispatch: result });
