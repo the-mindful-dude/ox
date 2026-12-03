@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-runtime/src/internal-event-producers";
+import { isValidCronExpression } from "@/lib/agent/automation-schedule";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
