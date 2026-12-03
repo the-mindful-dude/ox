@@ -31,15 +31,15 @@ export async function POST(request: Request, context: Context) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const { automationId } = await context.params;
   const auth = await authorize(automationId); if ("response" in auth) return auth.response;
-  const endpointId = randomBytes(32).toString("hex");
   const secret = randomBytes(32).toString("base64url");
-  const encryptedSecret = encryptCredential({ secret }, aad(auth.workspace.id, automationId, endpointId));
   const db = getDb();
   const endpoint = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":" + automationId + ":webhook"}, 0))`);
     const [existing] = await tx.select({ endpointId: automationWebhookEndpoints.endpointId }).from(automationWebhookEndpoints).where(and(eq(automationWebhookEndpoints.workspaceId, auth.workspace.id), eq(automationWebhookEndpoints.automationId, automationId))).for("update").limit(1);
+    const endpointId = existing?.endpointId ?? randomBytes(32).toString("hex");
+    const encryptedSecret = encryptCredential({ secret }, aad(auth.workspace.id, automationId, endpointId));
     if (existing) {
-      await tx.update(automationWebhookEndpoints).set({ endpointId, encryptedSecret, keyVersion: CREDENTIAL_KEY_VERSION, revokedAt: null, updatedAt: new Date() }).where(and(eq(automationWebhookEndpoints.workspaceId, auth.workspace.id), eq(automationWebhookEndpoints.automationId, automationId)));
+      await tx.update(automationWebhookEndpoints).set({ encryptedSecret, keyVersion: CREDENTIAL_KEY_VERSION, revokedAt: null, updatedAt: new Date() }).where(and(eq(automationWebhookEndpoints.workspaceId, auth.workspace.id), eq(automationWebhookEndpoints.automationId, automationId)));
     } else {
       await tx.insert(automationWebhookEndpoints).values({ endpointId, workspaceId: auth.workspace.id, automationId, encryptedSecret, keyVersion: CREDENTIAL_KEY_VERSION, createdBy: auth.session.user.id });
     }
