@@ -323,7 +323,7 @@ export async function processAutomationDispatchQueue() {
       const result = await createOrLoadAgentRun(dispatch);
       if ("stale" in result) { stale += 1; continue; }
       if ("existing" in result) {
-        if (result.existing.workflowRunId) {
+        if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
           await getDb().update(workspaceAutomationDispatches).set({
             status: "dispatched", dispatchedAt: new Date(), claimToken: null, claimedAt: null, updatedAt: new Date(),
           }).where(and(eq(workspaceAutomationDispatches.id, dispatch.id), eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken)));
