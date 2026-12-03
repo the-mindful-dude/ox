@@ -134,7 +134,7 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       eq(workspaceAutomations.id, dispatch.automationId),
       eq(workspaceAutomations.workspaceId, dispatch.workspaceId),
     )).limit(1);
-    if (!automation || automation.status !== "active" || !["internal_event", "webhook", "schedule", "integration_event"].includes(automation.triggerType)) {
+    if (!automation || automation.status !== "active" || !["internal_event", "webhook", "schedule", "integration_event", "monitor_condition"].includes(automation.triggerType)) {
       throw new Error("dispatch_automation_inactive");
     }
     if (automation.autonomy !== "observe" && automation.autonomy !== "prepare") {
