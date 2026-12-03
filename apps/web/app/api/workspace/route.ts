@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceMembers, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
-import { ACTIVE_WORKSPACE_COOKIE, ensurePersonalWorkspace, getWorkspacesForUser } from "@/lib/workspaces";
+import { ACTIVE_WORKSPACE_COOKIE, createWorkspaceSlug, ensurePersonalWorkspace, getWorkspacesForUser, normalizeWorkspaceName } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,13 +77,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "This account has reached the 20-workspace limit." }, { status: 409 });
   }
 
-  const baseSlug = name.toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48) || "workspace";
-  const slug = baseSlug + "-" + crypto.randomUUID().slice(0, 8);
+  const slug = createWorkspaceSlug(name, crypto.randomUUID().slice(0, 8));
 
   const created = await db.transaction(async (tx) => {
     const [workspace] = await tx.insert(workspaces).values({
