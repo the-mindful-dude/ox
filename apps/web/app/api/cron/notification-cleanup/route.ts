@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { automationWebhookDeliveries, workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
+import { workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
 import {
   MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
   getModelAttemptRetentionCutoff,
