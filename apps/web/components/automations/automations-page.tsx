@@ -49,6 +49,10 @@ export function AutomationsPage({ role }: { role: string }) {
   const [changingId, setChangingId] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
+  const [webhookEndpoint, setWebhookEndpoint] = useState<{ url: string; revokedAt: string | null; lastReceivedAt: string | null } | null>(null);
+  const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
+  const [webhookBusy, setWebhookBusy] = useState(false);
   const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -94,6 +98,37 @@ export function AutomationsPage({ role }: { role: string }) {
   const draftCount = items.filter((item) => item.status === "draft").length;
   const signalCount = Object.values(signalCounts).reduce((sum, count) => sum + count, 0);
 
+  async function loadWebhook(item: Automation) {
+    setWebhookBusy(true); setWebhookSecret(null); setError('');
+    try {
+      const response = await fetch('/api/automations/' + item.id + '/webhook', { cache: 'no-store' });
+      const payload = await response.json() as { endpoint?: { url: string; revokedAt: string | null; lastReceivedAt: string | null } | null; error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to load webhook endpoint.');
+      setWebhookEndpoint(payload.endpoint ?? null); setWebhookOpenId(item.id);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to load webhook endpoint.'); }
+    finally { setWebhookBusy(false); }
+  }
+  async function rotateWebhook(item: Automation) {
+    setWebhookBusy(true); setError(''); setWebhookSecret(null);
+    try {
+      const response = await fetch('/api/automations/' + item.id + '/webhook', { method: 'POST' });
+      const payload = await response.json() as { endpoint?: { url: string }; signingSecret?: string; error?: string };
+      if (!response.ok || !payload.endpoint || !payload.signingSecret) throw new Error(payload.error || 'Unable to provision webhook endpoint.');
+      setWebhookEndpoint({ url: payload.endpoint.url, revokedAt: null, lastReceivedAt: null }); setWebhookSecret(payload.signingSecret); setWebhookOpenId(item.id);
+      setNotice('Webhook secret created. Copy it now; OX will not display it again.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to provision webhook endpoint.'); }
+    finally { setWebhookBusy(false); }
+  }
+  async function revokeWebhook(item: Automation) {
+    setWebhookBusy(true); setError('');
+    try {
+      const response = await fetch('/api/automations/' + item.id + '/webhook', { method: 'DELETE' });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to revoke webhook endpoint.');
+      setWebhookEndpoint((current) => current ? { ...current, revokedAt: new Date().toISOString() } : null); setWebhookSecret(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to revoke webhook endpoint.'); }
+    finally { setWebhookBusy(false); }
+  }
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
