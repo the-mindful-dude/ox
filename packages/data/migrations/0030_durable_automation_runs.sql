@@ -1,5 +1,6 @@
 CREATE UNIQUE INDEX workspace_agent_runs_workspace_id_unique ON workspace_agent_runs (workspace_id, id);
 CREATE UNIQUE INDEX workspace_automations_workspace_id_unique ON workspace_automations (workspace_id, id);
+CREATE UNIQUE INDEX workspace_automation_signals_workspace_id_unique ON workspace_automation_signals (workspace_id, id);
 
 CREATE TABLE workspace_automation_runs (
   id bigserial PRIMARY KEY,
