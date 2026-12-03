@@ -14,7 +14,7 @@ function isRecord(value: unknown): value is Record<string, unknown> { return typ
 function aad(workspaceId: number, automationId: string, endpointId: string) { return `automation-webhook:${workspaceId}:${automationId}:${endpointId}`; }
 function unauthorized() { return NextResponse.json({ error: "Invalid webhook authentication." }, { status: 401 }); }
 async function readBoundedBody(request: Request): Promise<Buffer | null> {
-  if (!request.body) return "";
+  if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
   const chunks: Buffer[] = [];
   let total = 0;
