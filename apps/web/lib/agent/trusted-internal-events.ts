@@ -7,6 +7,7 @@ import {
   workspaceAutomationSignals,
   workspaceAutomationVersions,
   workspaceAutomations,
+  workspaceAgentRuns,
 } from "@/lib/db/schema";
 import {
   internalEventRunIdempotencyKey,
@@ -143,4 +144,49 @@ export async function recordTrustedInternalEvent(
   ));
 
   return { signalId: signal.id, duplicate: false, dispatchesCreated };
+}
+
+
+/**
+ * Records an agent terminal transition as a trusted domain event in the same
+ * transaction as the run state change. Automation-originated runs inherit
+ * causation and increment depth to prevent unbounded event feedback loops.
+ */
+export async function recordAgentRunLifecycleEvent(
+  tx: Transaction,
+  input: {
+    workspaceId: number;
+    runId: number;
+    eventType: "agent.run.succeeded" | "agent.run.failed" | "agent.run.cancelled";
+    payload?: Record<string, unknown>;
+  },
+) {
+  const [run] = await tx.select({
+    inputSnapshot: workspaceAgentRuns.inputSnapshot,
+  }).from(workspaceAgentRuns).where(and(
+    eq(workspaceAgentRuns.id, input.runId),
+    eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+  )).limit(1);
+
+  const snapshot = run?.inputSnapshot;
+  const execution = isRecord(snapshot) && isRecord(snapshot.automationExecution)
+    ? snapshot.automationExecution
+    : null;
+  const parentSignalId = execution && typeof execution.signalId === "string"
+    ? execution.signalId
+    : undefined;
+  const parentDepth = execution && Number.isSafeInteger(execution.depth)
+    ? Number(execution.depth)
+    : 0;
+
+  return recordTrustedInternalEvent(tx, {
+    workspaceId: input.workspaceId,
+    producer: "agent.lifecycle",
+    eventType: input.eventType,
+    sourceId: String(input.runId),
+    deduplicationKey: `${input.eventType}:${input.runId}`,
+    ...(parentSignalId ? { causationId: parentSignalId } : {}),
+    depth: parentDepth + 1,
+    payload: { runId: input.runId, ...(input.payload ?? {}) },
+  });
 }
