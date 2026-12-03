@@ -714,3 +714,34 @@ export const workspaceAutomationScheduleCursors = pgTable("workspace_automation_
   primaryKey({ columns: [table.workspaceId, table.automationId] }),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_schedule_cursor_workspace_fk" }).onDelete("cascade"),
 ]);
+
+
+export const automationWebhookEndpoints = pgTable("automation_webhook_endpoints", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  endpointId: text("endpoint_id").notNull().unique(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  encryptedSecret: bytea("encrypted_secret").notNull(),
+  keyVersion: text("key_version").notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("automation_webhook_endpoint_workspace_automation_unique").on(table.workspaceId, table.automationId),
+  index("automation_webhook_endpoint_workspace_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "automation_webhook_endpoint_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
+export const automationWebhookDeliveries = pgTable("automation_webhook_deliveries", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  endpointId: text("endpoint_id").notNull().references(() => automationWebhookEndpoints.endpointId, { onDelete: "cascade" }),
+  deliveryKey: text("delivery_key").notNull(),
+  signalId: uuid("signal_id").references(() => workspaceAutomationSignals.id, { onDelete: "set null" }),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("automation_webhook_delivery_replay_unique").on(table.endpointId, table.deliveryKey),
+  index("automation_webhook_delivery_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
+]);
