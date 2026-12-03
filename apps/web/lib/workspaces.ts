@@ -32,6 +32,7 @@ export async function ensurePersonalWorkspace(userId: string) {
         slug: workspaces.slug,
         role: workspaceMembers.role,
         timezone: workspaces.timezone,
+        isPersonal: workspaces.isPersonal,
       })
       .from(workspaceMembers)
       .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
@@ -47,6 +48,7 @@ export async function ensurePersonalWorkspace(userId: string) {
       slug: workspaces.slug,
       role: workspaceMembers.role,
       timezone: workspaces.timezone,
+      isPersonal: workspaces.isPersonal,
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
@@ -82,6 +84,7 @@ export async function ensurePersonalWorkspace(userId: string) {
     slug: workspace.slug,
     role: "owner" as const,
     timezone: workspace.timezone,
+    isPersonal: true,
   };
 }
 
