@@ -683,6 +683,23 @@ export const workspaceAutomationDispatches = pgTable("workspace_automation_dispa
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_dispatch_automation_workspace_fk" }).onDelete("cascade"),
 ]);
 
+export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }).notNull(),
+  lastConditionMet: boolean("last_condition_met").notNull().default(false),
+  lastStatusCode: integer("last_status_code"),
+  lastLatencyMs: integer("last_latency_ms"),
+  lastContentHash: text("last_content_hash"),
+  lastErrorCode: text("last_error_code"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId], name: "workspace_http_monitor_states_pk" }),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_http_monitor_state_automation_fk" }).onDelete("cascade"),
+  index("workspace_http_monitor_state_due_idx").on(table.lastCheckedAt),
+]);
+
+
 export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),

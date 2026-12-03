@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
 import { processDueScheduleTriggers } from "@/lib/agent/automation-schedule-worker";
+import { processHttpEndpointMonitors } from "@/lib/agent/http-monitor-worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,8 +22,9 @@ export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const schedules = await processDueScheduleTriggers();
+    const monitors = await processHttpEndpointMonitors();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, dispatch }, {
+    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dispatch }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
@@ -40,8 +42,9 @@ export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const schedules = await processDueScheduleTriggers();
+    const monitors = await processHttpEndpointMonitors();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }

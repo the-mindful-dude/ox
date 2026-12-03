@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { workspaceAutomations } from "@/lib/db/schema";
+import { parseHttpMonitorConfig, probeHttpEndpoint } from "./http-monitor";
+type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
+function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
+  if (!result.ok) return true;
+  if (result.statusCode !== (config.expectedStatus ?? 200)) return true;
+  if (config.maxLatencyMs !== undefined && result.latencyMs > config.maxLatencyMs) return true;
+  if (config.containsText !== undefined && !result.bodyText.includes(config.containsText)) return true;
+  return false;
+}
+export async function processHttpEndpointMonitors(limit = 5) {
+  const db = getDb();
+  const automations = await db.select({ id: workspaceAutomations.id, workspaceId: workspaceAutomations.workspaceId, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig })
+    .from(workspaceAutomations)
+    .where(and(eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition"), sql`${workspaceAutomations.triggerConfig} ->> 'monitorType' = 'http_endpoint'`))
+    .orderBy(asc(workspaceAutomations.updatedAt))
+    .limit(Math.max(1, Math.min(limit, 5)));
+  let checked = 0; let enqueued = 0; let skipped = 0;
+  for (const automation of automations) {
+    const config = parseHttpMonitorConfig(automation.triggerConfig);
+    if (!config) { skipped += 1; continue; }
+    const claim = await db.execute(sql`
+      WITH prior AS (
+        SELECT last_condition_met, last_content_hash FROM workspace_http_monitor_states
+        WHERE workspace_id = ${automation.workspaceId} AND automation_id = ${automation.id}
+      ), claimed AS (
+        INSERT INTO workspace_http_monitor_states (workspace_id, automation_id, last_checked_at)
+        VALUES (${automation.workspaceId}, ${automation.id}, now())
+        ON CONFLICT (workspace_id, automation_id) DO UPDATE
+          SET last_checked_at = now(), updated_at = now()
+          WHERE workspace_http_monitor_states.last_checked_at <= now() - make_interval(mins => ${config.intervalMinutes})
+        RETURNING automation_id
+      )
+      SELECT (SELECT last_condition_met FROM prior) AS previous_condition_met,
+             (SELECT last_content_hash FROM prior) AS previous_content_hash
+      FROM claimed
+    `) as unknown as { rows: ClaimRow[] };
+    const previous = claim.rows[0];
+    if (!previous) { skipped += 1; continue; }
+    const result = await probeHttpEndpoint(config.url);
+    const conditionMet = conditionMatches(config, result);
+    const contentChanged = Boolean(config.alertOnContentChange && previous.previous_content_hash && result.contentHash && previous.previous_content_hash !== result.contentHash);
+    const transitioned = previous.previous_condition_met !== null && previous.previous_condition_met !== conditionMet;
+    const eventType = contentChanged ? "monitor.content_changed" : transitioned ? (conditionMet ? "monitor.condition_met" : "monitor.condition_cleared") : previous.previous_condition_met === null && conditionMet ? "monitor.condition_met" : null;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`
+        UPDATE workspace_http_monitor_states SET last_condition_met = ${conditionMet}, last_status_code = ${result.statusCode},
+          last_latency_ms = ${result.latencyMs}, last_content_hash = ${result.contentHash}, last_error_code = ${result.errorCode}, updated_at = now()
+        WHERE workspace_id = ${automation.workspaceId} AND automation_id = ${automation.id}
+      `);
+      if (!eventType) return;
+      const fingerprint = result.contentHash ?? `${result.statusCode ?? "none"}:${result.errorCode ?? "ok"}:${result.latencyMs}`;
+      const deduplicationKey = `http-monitor:${eventType}:${fingerprint}:${randomUUID()}`;
+      const payload = { monitorType: "http_endpoint", hostname: new URL(config.url).hostname, eventType, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, conditionMet, contentChanged };
+      await tx.execute(sql`
+        WITH current_version AS (
+          SELECT v.snapshot FROM workspace_automation_versions v
+          JOIN workspace_automations a ON a.workspace_id = v.workspace_id AND a.id = v.automation_id
+          WHERE v.workspace_id = ${automation.workspaceId} AND v.automation_id = ${automation.id}
+            AND v.version = ${automation.currentVersion} AND a.current_version = ${automation.currentVersion} AND a.status = 'active'
+          LIMIT 1
+        ), inserted_signal AS (
+          INSERT INTO workspace_automation_signals (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id, occurred_at, deduplication_key, provenance, payload, status)
+          SELECT ${automation.workspaceId}, ${automation.id}, ${automation.id}, 'monitor_condition', ${eventType}, ${new URL(config.url).hostname}, now(), ${deduplicationKey}, 'monitor_adapter', ${JSON.stringify(payload)}::jsonb, 'matched'
+          FROM current_version
+          ON CONFLICT (workspace_id, trigger_id, deduplication_key) DO NOTHING
+          RETURNING id
+        )
+        INSERT INTO workspace_automation_dispatches (workspace_id, signal_id, automation_id, automation_version, idempotency_key, definition_snapshot, status, available_at)
+        SELECT ${automation.workspaceId}, inserted_signal.id, ${automation.id}, ${automation.currentVersion}, ${deduplicationKey}, current_version.snapshot, 'queued', now()
+        FROM inserted_signal CROSS JOIN current_version
+        ON CONFLICT (workspace_id, automation_id, idempotency_key) DO NOTHING
+      `);
+    });
+    checked += 1; if (eventType) enqueued += 1;
+  }
+  return { checked, enqueued, skipped };
+}

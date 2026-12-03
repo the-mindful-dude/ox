@@ -239,3 +239,8 @@ Monitor-condition definitions currently evaluate keyword conditions (`any` or `a
 Webhook secret management requires `OAUTH_ENCRYPTION_KEY` (32-byte base64 key). `AUTOMATION_WORKER_SECRET` is optional and should be a high-entropy secret distinct from user-facing webhook signing secrets.
 
 GitHub repository webhook deliveries are supported as a provider-specific integration-event adapter. The endpoint verifies GitHub raw-body HMAC signatures, validates delivery UUIDs, maps an explicit event allowlist to github.<event>, and checks the automation connectorId and event subscription before creating a durable dispatch. Repository webhook creation and event selection remain manual in GitHub; GitHub App installation and subscription lifecycle management are not implemented. See docs/GITHUB-WEBHOOKS.md.
+
+
+## HTTPS endpoint monitors
+
+The `monitor_condition` trigger also supports `monitorType: "http_endpoint"` for public HTTPS availability, exact status, latency, required-text and optional content-change checks. Polling state is workspace/automation scoped and durable. See [HTTP monitoring](./HTTP-MONITORING.md) for configuration, security boundaries and scheduler cadence.

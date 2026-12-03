@@ -7,6 +7,7 @@ import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-runtime/src/internal-event-producers";
 import { isValidCronExpression } from "@/lib/agent/automation-schedule";
+import { parseHttpMonitorConfig, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +40,10 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
       && value.eventTypes.every((item) => typeof item === "string" && /^[a-z][a-z0-9_.-]{2,79}$/.test(item)) ? value : null;
   }
   if (type === "monitor_condition") {
+    if (value.monitorType === "http_endpoint") {
+      const config = parseHttpMonitorConfig(value);
+      return config && validateHttpMonitorUrl(config.url) ? config : null;
+    }
     return Number.isSafeInteger(value.sourceId) && Number(value.sourceId) > 0
       && Array.isArray(value.keywords) && value.keywords.length >= 1 && value.keywords.length <= 20
       && value.keywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)

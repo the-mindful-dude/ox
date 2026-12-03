@@ -66,6 +66,13 @@ export function AutomationsPage({ role }: { role: string }) {
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
   const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
+  const [monitorMode, setMonitorMode] = useState<"research" | "http">("research");
+  const [httpMonitorUrl, setHttpMonitorUrl] = useState("");
+  const [httpMonitorInterval, setHttpMonitorInterval] = useState("60");
+  const [httpExpectedStatus, setHttpExpectedStatus] = useState("200");
+  const [httpMaxLatency, setHttpMaxLatency] = useState("");
+  const [httpContainsText, setHttpContainsText] = useState("");
+  const [httpAlertOnChange, setHttpAlertOnChange] = useState(false);
   const canManage = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -137,7 +144,11 @@ export function AutomationsPage({ role }: { role: string }) {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
       const triggerConfig = triggerType === "schedule" ? { expression: scheduleExpression.trim(), timezone: triggerTimezone.trim() }
         : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
-        : triggerType === "monitor_condition" ? { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
+        : triggerType === "monitor_condition" ? monitorMode === "http" ? {
+          monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
+          expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
+          ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), alertOnContentChange: httpAlertOnChange,
+        } : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -327,7 +338,7 @@ export function AutomationsPage({ role }: { role: string }) {
       <Card><CardHeader><CardTitle>Trigger catalogue</CardTitle><CardDescription>Typed entry points share one normalized signal contract.</CardDescription></CardHeader><CardContent className="automation-catalogue">
         {(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] as TriggerType[]).map((type) => {
           const Icon = triggerIcons[type];
-          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" || type === "schedule" || type === "webhook" || type === "integration_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "schedule" ? "Daily worker" : type === "webhook" || type === "integration_event" ? "Signed endpoint" : type === "monitor_condition" ? "Research ingestion" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
+          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" || type === "schedule" || type === "webhook" || type === "integration_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "schedule" ? "Daily worker" : type === "webhook" || type === "integration_event" ? "Signed endpoint" : type === "monitor_condition" ? "Research / HTTPS" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
         })}
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Execution policy</CardTitle><CardDescription>Autonomy is an explicit permission boundary, not a prompt instruction.</CardDescription></CardHeader><CardContent className="automation-policy-list">
@@ -358,8 +369,17 @@ export function AutomationsPage({ role }: { role: string }) {
             <p className="automation-form-note">For native GitHub webhooks, set Connector ID to <code>github</code> and subscribe to events such as <code>github.push</code>, <code>github.pull_request</code>, <code>github.issues</code> or <code>github.release</code>. Create the automation, provision its webhook endpoint, then add that URL and the one-time signing secret in the GitHub repository Settings → Webhooks. OX verifies GitHub HMAC signature and delivery ID.</p>
           </>}
           {triggerType === "monitor_condition" && <>
-            <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
-            <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
+            <div><Label>Monitor type</Label><Select value={monitorMode} onValueChange={(value) => setMonitorMode(value as "research" | "http")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="research">Research source keywords</SelectItem><SelectItem value="http">HTTPS endpoint</SelectItem></SelectContent></Select></div>
+            {monitorMode === "research" ? <>
+              <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
+              <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
+            </> : <>
+              <div><Label htmlFor="http-monitor-url">HTTPS endpoint URL</Label><Input id="http-monitor-url" type="url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="https://status.example.com/health" /></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div><div><Label htmlFor="http-monitor-status">Expected HTTP status</Label><Input id="http-monitor-status" type="number" min="100" max="599" value={httpExpectedStatus} onChange={(event) => setHttpExpectedStatus(event.target.value)} /></div></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-latency">Maximum latency (ms, optional)</Label><Input id="http-monitor-latency" type="number" min="100" max="30000" value={httpMaxLatency} onChange={(event) => setHttpMaxLatency(event.target.value)} placeholder="e.g. 2000" /></div><div><Label htmlFor="http-monitor-text">Required response text (optional)</Label><Input id="http-monitor-text" value={httpContainsText} onChange={(event) => setHttpContainsText(event.target.value)} placeholder="healthy" /></div></div>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={httpAlertOnChange} onChange={(event) => setHttpAlertOnChange(event.target.checked)} /> Alert when response content changes</label>
+              <p className="automation-form-note">HTTPS only. OX blocks private, loopback and link-local destinations, resolves and pins public DNS addresses, refuses redirects, limits response bodies to 64 KiB and applies a 5-second timeout. Minimum interval is 5 minutes when a higher-frequency worker is configured; the current Vercel cron runs daily.</p>
+            </>}
           </>}
           {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, content.approved, research.ingested, publishing.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
           {triggerType === "webhook" && <p className="automation-form-note">After saving and activating the definition, use its Endpoint action to generate a one-time signing secret. Signed requests are dispatched immediately when accepted.</p>}
