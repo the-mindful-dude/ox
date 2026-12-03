@@ -703,3 +703,14 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),
 ]);
 
+
+
+export const workspaceAutomationScheduleCursors = pgTable("workspace_automation_schedule_cursors", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  lastEvaluatedAt: timestamp("last_evaluated_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId] }),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_schedule_cursor_workspace_fk" }).onDelete("cascade"),
+]);
