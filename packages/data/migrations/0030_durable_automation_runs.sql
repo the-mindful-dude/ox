@@ -26,3 +26,13 @@ CREATE INDEX workspace_automation_runs_recent_idx
 
 CREATE INDEX workspace_automation_runs_workspace_recent_idx
   ON workspace_automation_runs (workspace_id, created_at DESC);
+
+CREATE FUNCTION prevent_automation_run_update() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'automation execution snapshots are immutable';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER workspace_automation_runs_immutable
+  BEFORE UPDATE ON workspace_automation_runs
+  FOR EACH ROW EXECUTE FUNCTION prevent_automation_run_update();
