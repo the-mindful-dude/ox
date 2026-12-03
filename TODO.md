@@ -145,9 +145,9 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 This phase expands OX from its first solution areas into a general-purpose, policy-governed operations platform. These are product capabilities to build; they must not be marked complete until the underlying trigger, persistence, execution and safety behavior exists.
 
-- [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Persistent definitions and trigger execution remain outstanding.
+- [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Non-manual trigger execution remains outstanding.
 - [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
-- [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable run snapshots remain outstanding.
+- [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable version-pinned run snapshots are persisted and protected by database immutability enforcement.
 - [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
@@ -160,7 +160,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; active manual automations now support run-now and persisted run history, while external triggers remain configuration-only.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; unit coverage currently verifies signal validation and observe/prepare tool boundaries.
+- [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; current coverage verifies run idempotency/snapshot immutability, signal validation and observe/prepare tool boundaries.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
