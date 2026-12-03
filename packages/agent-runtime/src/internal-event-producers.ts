@@ -1,3 +1,5 @@
+import { MAX_INTERNAL_EVENT_DEPTH } from "./automation-resolver";
+
 export const TRUSTED_INTERNAL_EVENT_PRODUCERS = {
   "content.lifecycle": ["content.created", "content.revised"],
   "agent.lifecycle": ["agent.run.succeeded", "agent.run.failed", "agent.run.cancelled"],
@@ -23,6 +25,6 @@ export function isTrustedInternalEventProducer(
 
 /** Return null when emitting another event would exceed the recursion budget. */
 export function nextInternalEventDepth(parentDepth: number): number | null {
-  if (!Number.isSafeInteger(parentDepth) || parentDepth < 0 || parentDepth >= 7) return null;
+  if (!Number.isSafeInteger(parentDepth) || parentDepth < 0 || parentDepth + 1 >= MAX_INTERNAL_EVENT_DEPTH) return null;
   return parentDepth + 1;
 }
