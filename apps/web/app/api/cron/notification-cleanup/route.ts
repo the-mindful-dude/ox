@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
+import { automationWebhookDeliveries, workspaceAgentModelAttempts, workspaceNotifications } from "@/lib/db/schema";
 import {
   MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
   getModelAttemptRetentionCutoff,
@@ -87,6 +87,18 @@ export async function GET(request: Request) {
     RETURNING span_id
   `);
 
+  const webhookDeliveryCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const webhookDeliveryCleanup = await db.execute(sql`
+    DELETE FROM automation_webhook_deliveries
+    WHERE id IN (
+      SELECT id FROM automation_webhook_deliveries
+      WHERE received_at < ${webhookDeliveryCutoff}
+      ORDER BY received_at ASC, id ASC
+      LIMIT 2000
+    )
+    RETURNING id
+  `);
+
   const rateLimitCleanup = await db.execute(sql`
     DELETE FROM agent_api_rate_limits
     WHERE (bucket_hash, window_start) IN (
@@ -106,12 +118,15 @@ export async function GET(request: Request) {
     batchLimitReached: deleted.length === NOTIFICATION_CLEANUP_BATCH_SIZE
       || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE
       || rateLimitCleanup.rows.length === 2000
-      || traceSpanCleanup.rows.length === 2000,
+      || traceSpanCleanup.rows.length === 2000
+      || webhookDeliveryCleanup.rows.length === 2000,
     abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
     deletedRateLimitBuckets: rateLimitCleanup.rows.length,
     rateLimitRetentionDays: 2,
     deletedTraceSpans: traceSpanCleanup.rows.length,
+    deletedWebhookDeliveries: webhookDeliveryCleanup.rows.length,
+    webhookDeliveryRetentionDays: 30,
     traceSpanRetentionDays: 90,
     modelAttemptCutoff: modelAttemptCutoff.toISOString(),
     modelAttemptBatchLimit: MODEL_ATTEMPT_CLEANUP_BATCH_SIZE,
