@@ -655,7 +655,7 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
-  signalId: uuid("signal_id").notNull().references(() => workspaceAutomationSignals.id, { onDelete: "restrict" }),
+  signalId: uuid("signal_id").references(() => workspaceAutomationSignals.id, { onDelete: "set null" }),
   agentRunId: bigint("agent_run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
   version: integer("version").notNull(),
   idempotencyKey: text("idempotency_key").notNull(),
