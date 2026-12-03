@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowRight, Bot, Clock3, Pause, Play, Plus, Radio, ShieldCheck, Webhook, Workflow } from "lucide-react";
+import { Activity, ArrowRight, Bot, Clock3, History, Pause, Play, Plus, Radio, ShieldCheck, Webhook, Workflow } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ type Automation = {
   currentVersion: number; createdAt: string; updatedAt: string;
 };
 type SignalCounts = Record<string, number>;
+type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -40,6 +41,9 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [changingId, setChangingId] = useState<string | null>(null);
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
@@ -100,6 +104,38 @@ export function AutomationsPage({ role }: { role: string }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
     } finally { setSaving(false); }
+  }
+
+  async function loadRunHistory(item: Automation) {
+    if (historyOpenId === item.id) { setHistoryOpenId(null); return; }
+    setHistoryOpenId(item.id);
+    try {
+      const response = await fetch(`/api/automations/${item.id}/runs`, { cache: "no-store" });
+      const payload = await response.json() as { runs?: AutomationRun[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load run history.");
+      setHistoryByAutomation((current) => ({ ...current, [item.id]: payload.runs ?? [] }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load run history.");
+    }
+  }
+
+  async function runAutomation(item: Automation) {
+    setRunningId(item.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/automations/${item.id}/runs`, {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
+      const payload = await response.json() as { run?: AutomationRun; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to start automation.");
+      setNotice(`Run #${payload.run?.id ?? "—"} queued. OX is processing the request.`);
+      const historyResponse = await fetch(`/api/automations/${item.id}/runs`, { cache: "no-store" });
+      const historyPayload = await historyResponse.json() as { runs?: AutomationRun[] };
+      if (historyResponse.ok) setHistoryByAutomation((current) => ({ ...current, [item.id]: historyPayload.runs ?? [] }));
+      setHistoryOpenId(item.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to start automation.");
+    } finally { setRunningId(null); }
   }
 
   async function changeStatus(item: Automation, status: Automation["status"]) {
@@ -165,11 +201,26 @@ export function AutomationsPage({ role }: { role: string }) {
                 <p>{item.description || "No description supplied."}</p>
                 <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
               </div>
-              {canManage && item.status !== "archived" && <div className="automation-row-actions">
+              <div className="automation-row-actions">
+                {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
+                <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
+                {canManage && item.status !== "archived" && <>
+
                 {item.status === "active"
                   ? <Button size="sm" variant="outline" disabled={changingId === item.id} onClick={() => void changeStatus(item, "paused")}><Pause size={13} /> Pause</Button>
                   : <Button size="sm" variant="outline" disabled={changingId === item.id} onClick={() => void changeStatus(item, "active")}><Play size={13} /> Activate</Button>}
                 <Button size="sm" variant="ghost" disabled={changingId === item.id} onClick={() => void changeStatus(item, "archived")}>Archive</Button>
+                </>}
+              </div>
+              {historyOpenId === item.id && <div className="automation-history">
+                {(historyByAutomation[item.id] ?? []).length === 0
+                  ? <span>No runs recorded yet.</span>
+                  : (historyByAutomation[item.id] ?? []).map((run) => <div key={run.id}>
+                    <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
+                    <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
+                    {run.resultSummary && <p>{run.resultSummary}</p>}
+                    {run.errorCode && <small>{run.errorCode}</small>}
+                  </div>)}
               </div>}
             </div>;
           })}</div>}
