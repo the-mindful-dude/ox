@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,6 +82,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ draft
       body: updated.body,
       changeSummary,
       createdBy: session.user.id,
+    });
+    await recordTrustedInternalEvent(tx, {
+      workspaceId: workspace.id,
+      producer: "content.lifecycle",
+      eventType: "content.revised",
+      sourceId: String(draftId),
+      deduplicationKey: `content.revised:${draftId}:${updated.revision}`,
+      payload: { draftId, platform: updated.platform, revision: updated.revision, status: updated.status },
     });
     await tx.insert(activityEvents).values({
       workspaceId: workspace.id,
