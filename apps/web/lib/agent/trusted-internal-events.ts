@@ -178,6 +178,9 @@ export async function recordAgentRunLifecycleEvent(
   const parentDepth = execution && Number.isSafeInteger(execution.depth)
     ? Number(execution.depth)
     : 0;
+  if (parentDepth + 1 >= MAX_INTERNAL_EVENT_DEPTH) {
+    return { signalId: null, duplicate: false, dispatchesCreated: 0, suppressed: "max_event_depth" as const };
+  }
 
   return recordTrustedInternalEvent(tx, {
     workspaceId: input.workspaceId,
