@@ -1,3 +1,6 @@
+CREATE UNIQUE INDEX workspace_agent_runs_workspace_id_unique ON workspace_agent_runs (workspace_id, id);
+CREATE UNIQUE INDEX workspace_automations_workspace_id_unique ON workspace_automations (workspace_id, id);
+
 CREATE TABLE workspace_automation_runs (
   id bigserial PRIMARY KEY,
   workspace_id bigint NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -10,7 +13,11 @@ CREATE TABLE workspace_automation_runs (
   requested_by text REFERENCES "user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (workspace_id, automation_id, idempotency_key),
-  UNIQUE (agent_run_id)
+  UNIQUE (agent_run_id),
+  CONSTRAINT workspace_automation_runs_automation_workspace_fk
+    FOREIGN KEY (workspace_id, automation_id) REFERENCES workspace_automations(workspace_id, id) ON DELETE CASCADE,
+  CONSTRAINT workspace_automation_runs_agent_workspace_fk
+    FOREIGN KEY (workspace_id, agent_run_id) REFERENCES workspace_agent_runs(workspace_id, id) ON DELETE CASCADE
 );
 
 CREATE INDEX workspace_automation_runs_recent_idx
