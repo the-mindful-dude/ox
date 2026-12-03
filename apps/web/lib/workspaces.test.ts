@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWorkspaceSlug, normalizeWorkspaceName } from "./workspaces";
+import { createWorkspaceSlug, normalizeWorkspaceName } from "./workspace-naming";
 
 describe("workspace naming", () => {
   it("normalizes user-entered names without changing their intended words", () => {
