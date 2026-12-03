@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-export function AuthForm({ githubConfigured, initialError }: { githubConfigured: boolean; initialError?: string }) {
+export function AuthForm({ githubConfigured, authBaseURL, configurationError, initialError }: { githubConfigured: boolean; authBaseURL: string; configurationError?: string; initialError?: string }) {
   const [error, setError] = useState(initialError ?? "");
   const [pending, setPending] = useState(false);
 
@@ -20,8 +20,8 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
     try {
       const result = await authClient.signIn.social({
         provider: "github",
-        callbackURL: new URL("/workspace", window.location.origin).toString(),
-        errorCallbackURL: new URL("/sign-in?error=github_oauth", window.location.origin).toString(),
+        callbackURL: new URL("/workspace", authBaseURL).toString(),
+        errorCallbackURL: new URL("/sign-in?error=github_oauth", authBaseURL).toString(),
         disableRedirect: true,
       });
 
@@ -69,7 +69,7 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
           </div>
           {!githubConfigured && (
             <div className="auth-error" role="status">
-              GitHub OAuth is not configured for this deployment. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to the Vercel environment, then redeploy.
+              {configurationError || "Authentication is not configured for this deployment."} Check the Vercel environment variables for this deployment and redeploy after correcting them.
             </div>
           )}
           <div className="auth-provider-note">
