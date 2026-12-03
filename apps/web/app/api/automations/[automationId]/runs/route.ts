@@ -36,6 +36,9 @@ export async function GET(_request: Request, context: RouteContext) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { automationId } = await context.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(automationId)) {
+    return NextResponse.json({ error: "Invalid automation ID." }, { status: 400 });
+  }
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const [automation] = await getDb().select({ id: workspaceAutomations.id })
     .from(workspaceAutomations).where(and(
@@ -308,6 +311,15 @@ export async function POST(request: Request, context: RouteContext) {
       await tx.update(workspaceAgentOutbox).set({
         completedAt: new Date(), lastError: "workflow_enqueue_failed",
       }).where(eq(workspaceAgentOutbox.runId, result.agentRun.id));
+      await tx.insert(activityEvents).values({
+        workspaceId: workspace.id,
+        actorUserId: session.user.id,
+        eventType: "automation.run.failed",
+        entityType: "automation",
+        entityId: automationId,
+        summary: "Automation workflow could not be started",
+        metadata: { agentRunId: result.agentRun.id, errorCode: "workflow_enqueue_failed" },
+      });
     });
     return NextResponse.json({
       error: "The automation run was recorded, but its workflow could not be started.",
