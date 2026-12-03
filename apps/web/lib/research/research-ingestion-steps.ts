@@ -8,6 +8,7 @@ import {
   researchSources,
 } from "@/lib/db/schema";
 import { ingestResearchSource, isSupportedResearchSourceType, type IngestedResearchEntry, type SupportedResearchSourceType } from "@/lib/research/source-adapters";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export type ResearchRunSource = {
   runId: number;
@@ -158,6 +159,14 @@ export async function persistResearchEntries(
       eq(researchSources.id, source.sourceId),
       eq(researchSources.workspaceId, source.workspaceId),
     ));
+    await recordTrustedInternalEvent(tx, {
+      workspaceId: source.workspaceId,
+      producer: "research.lifecycle",
+      eventType: "research.ingested",
+      sourceId: String(source.runId),
+      deduplicationKey: `research.ingested:${source.runId}`,
+      payload: { runId: source.runId, sourceId: source.sourceId, sourceType: source.sourceType, itemsFound: entries.length },
+    });
     await tx.insert(activityEvents).values({
       workspaceId: source.workspaceId,
       actorUserId: source.requestedBy,
