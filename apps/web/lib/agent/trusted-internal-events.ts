@@ -9,19 +9,12 @@ import {
   workspaceAutomations,
   workspaceAgentRuns,
 } from "@/lib/db/schema";
+import { isTrustedInternalEventProducer, nextInternalEventDepth } from "../../../../packages/agent-runtime/src/internal-event-producers";
 import {
   internalEventRunIdempotencyKey,
   MAX_INTERNAL_EVENT_DEPTH,
   resolveInternalEventSubscriptions,
 } from "../../../../packages/agent-runtime/src/automation-resolver";
-
-const TRUSTED_PRODUCERS = new Set([
-  "content.lifecycle",
-  "agent.lifecycle",
-  "research.lifecycle",
-  "publishing.lifecycle",
-  "workspace.lifecycle",
-]);
 
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -55,7 +48,7 @@ export async function recordTrustedInternalEvent(
   const payloadSize = new TextEncoder().encode(JSON.stringify(input.payload)).byteLength;
   if (
     !Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0
-    || !TRUSTED_PRODUCERS.has(input.producer)
+    || !isTrustedInternalEventProducer(input.producer, input.eventType)
     || !/^[a-z][a-z0-9_.-]{2,119}$/.test(input.eventType)
     || !/^[A-Za-z0-9._:-]{8,160}$/.test(input.deduplicationKey)
     || typeof input.sourceId !== "string" || input.sourceId.length < 1 || input.sourceId.length > 160
@@ -178,7 +171,8 @@ export async function recordAgentRunLifecycleEvent(
   const parentDepth = execution && Number.isSafeInteger(execution.depth)
     ? Number(execution.depth)
     : 0;
-  if (parentDepth + 1 >= MAX_INTERNAL_EVENT_DEPTH) {
+  const depth = nextInternalEventDepth(parentDepth);
+  if (depth === null) {
     return { signalId: null, duplicate: false, dispatchesCreated: 0, suppressed: "max_event_depth" as const };
   }
 
@@ -189,7 +183,7 @@ export async function recordAgentRunLifecycleEvent(
     sourceId: String(input.runId),
     deduplicationKey: `${input.eventType}:${input.runId}`,
     ...(parentSignalId ? { causationId: parentSignalId } : {}),
-    depth: parentDepth + 1,
+    depth,
     payload: { runId: input.runId, ...(input.payload ?? {}) },
   });
 }
