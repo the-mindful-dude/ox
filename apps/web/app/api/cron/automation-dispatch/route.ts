@@ -8,10 +8,12 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 function authorized(request: Request) {
-  const secret = process.env.AUTOMATION_WORKER_SECRET ?? process.env.CRON_SECRET;
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secret || supplied.length !== secret.length) return false;
-  return timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? "";
+  if (!supplied) return false;
+  return [process.env.AUTOMATION_WORKER_SECRET, process.env.CRON_SECRET].some((secret) => {
+    if (!secret || supplied.length !== secret.length) return false;
+    return timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
+  });
 }
 
 export async function GET(request: Request) {
