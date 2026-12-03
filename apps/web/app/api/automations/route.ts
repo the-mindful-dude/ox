@@ -74,7 +74,7 @@ export async function GET() {
       internalEvents: {
         enabled: true,
         deliveryCadence: "daily_cron",
-        producers: ["content.created", "content.revised", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
+        producers: ["content.created", "content.revised", "content.approved", "content.rejected", "content.revision_requested", "content.scheduled", "content.unscheduled", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
       },
       unavailableTriggers: ["schedule", "webhook", "integration_event", "monitor_condition"],
       reason: "Manual runs and the first internal-event producer pipeline are available. Internal-event dispatch currently drains on the daily cron schedule; other trigger adapters are not connected.",
