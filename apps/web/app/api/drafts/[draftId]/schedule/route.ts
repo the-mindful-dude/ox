@@ -133,7 +133,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ draf
   if (!["owner", "admin", "editor"].includes(workspace.role)) {
     return NextResponse.json({ error: "Your workspace role cannot unschedule content." }, { status: 403 });
   }
-  const result = await getDb().execute(sql`
+  const result = await getDb().transaction(async (tx) => {
+    const result = await tx.execute(sql`
     WITH updated AS (
       UPDATE content_drafts
       SET status = 'approved', scheduled_at = NULL, target_account_id = NULL, updated_at = now()
@@ -155,7 +156,20 @@ export async function DELETE(request: Request, context: { params: Promise<{ draf
       FROM updated RETURNING id
     )
     SELECT id, revision FROM updated
-  `);
+    `);
+    const row = result.rows[0] as { id: number; revision: number } | undefined;
+    if (row) {
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: workspace.id,
+        producer: "content.lifecycle",
+        eventType: "content.unscheduled",
+        sourceId: String(row.id),
+        deduplicationKey: `content.unscheduled:${row.id}:${row.revision}`,
+        payload: { draftId: row.id, revision: row.revision },
+      });
+    }
+    return result;
+  });
   if (!result.rows[0]) return NextResponse.json({ error: "Scheduled draft not found or its approved revision is no longer current." }, { status: 409 });
   return NextResponse.json({ unscheduled: true, draftId, revision: result.rows[0].revision });
 }
