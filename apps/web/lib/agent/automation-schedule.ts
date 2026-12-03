@@ -5,12 +5,12 @@ function parseField(source: string, range: FieldRange): Set<number> | null {
   for (const part of source.split(",")) {
     const segments = part.split("/");
     if (segments.length > 2) return null;
-    const base = segments[0], step = segments[1] === undefined ? 1 : Number(segments[1]);
+    const base = segments[0] ?? "", step = segments[1] === undefined ? 1 : Number(segments[1]);
     if (!Number.isInteger(step) || step < 1 || step > range[1] - range[0] + 1) return null;
     let start: number, end: number;
     if (base === "*") { start = range[0]; end = range[1]; }
     else if (/^\d+$/.test(base)) { start = Number(base); end = segments[1] === undefined ? start : range[1]; }
-    else if (/^\d+-\d+$/.test(base)) { const values = base.split("-").map(Number); start = values[0]; end = values[1]; }
+    else if (/^\d+-\d+$/.test(base)) { const values = base.split("-").map(Number); start = values[0] ?? range[0]; end = values[1] ?? range[1]; }
     else return null;
     if (start < range[0] || end > range[1] || start > end) return null;
     for (let value = start; value <= end; value += step) values.add(value);
