@@ -9,6 +9,7 @@ import {
 } from "@/lib/db/schema";
 import { ingestResearchSource, isSupportedResearchSourceType, type IngestedResearchEntry, type SupportedResearchSourceType } from "@/lib/research/source-adapters";
 import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
+import { enqueueMonitorConditionMatches } from "@/lib/agent/automation-monitor";
 
 export type ResearchRunSource = {
   runId: number;
@@ -159,6 +160,12 @@ export async function persistResearchEntries(
       eq(researchSources.id, source.sourceId),
       eq(researchSources.workspaceId, source.workspaceId),
     ));
+    await enqueueMonitorConditionMatches(tx, {
+      workspaceId: source.workspaceId,
+      sourceId: source.sourceId,
+      runId: source.runId,
+      entries,
+    });
     await recordTrustedInternalEvent(tx, {
       workspaceId: source.workspaceId,
       producer: "research.lifecycle",
