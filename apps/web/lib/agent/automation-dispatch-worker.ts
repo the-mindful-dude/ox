@@ -227,6 +227,7 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
           version: dispatch.automationVersion,
           autonomy: automation.autonomy,
           signalId: dispatch.signalId,
+          depth: signal.depth,
           dispatchId: dispatch.id,
         },
       },
