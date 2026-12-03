@@ -152,7 +152,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Non-manual trigger execution remains outstanding.
 - [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
 - [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable version-pinned run snapshots are persisted and protected by database immutability enforcement.
-- [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
+- [x] Add a deterministic internal-event subscription resolver with exact event-type matching, active-state checks, tenant isolation, bounded configuration validation, recursion-depth protection and stable run idempotency keys.
+- [ ] Wire the resolver to trusted domain-event producers and durable dispatch; connector-specific subscriptions and policy evaluation remain outstanding.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
