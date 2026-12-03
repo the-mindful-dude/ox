@@ -13,8 +13,8 @@ export default async function SignInPage({
   const authBaseURL = getAuthBaseURL();
   if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_BRANCH_URL) {
     const requestHeaders = await headers();
-    const requestHost = (requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "").split(",")[0].trim();
-    const requestProtocol = (requestHeaders.get("x-forwarded-proto") ?? "https").split(",")[0].trim();
+    const requestHost = (requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "").split(",").at(0)?.trim() ?? "";
+    const requestProtocol = (requestHeaders.get("x-forwarded-proto") ?? "https").split(",").at(0)?.trim() ?? "https";
     if (requestHost) {
       const requestOrigin = new URL(`${requestProtocol}://${requestHost}`).origin;
       if (requestOrigin !== authBaseURL) {
