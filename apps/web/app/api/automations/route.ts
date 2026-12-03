@@ -5,6 +5,7 @@ import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-runtime/src/internal-event-producers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 const triggerTypes = new Set(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"]);
 const autonomyModes = new Set(["observe", "prepare", "execute_approved", "bounded_autonomous", "restricted"]);
 const statuses = new Set(["draft", "active", "paused", "archived"]);
+const supportedInternalEventTypes = new Set<string>(Object.values(TRUSTED_INTERNAL_EVENT_PRODUCERS).flat());
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -41,7 +43,7 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
   }
   if (type === "internal_event") {
     return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
-      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
+      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120 && supportedInternalEventTypes.has(item)) ? value : null;
   }
   return null;
 }
