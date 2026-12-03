@@ -347,6 +347,11 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       [fixture.workspaceId, automationId, signal.rows[0].id, secondRun.rows[0].id, JSON.stringify(snapshot), fixture.userId],
     )).rejects.toMatchObject({ code: "23505" });
 
+    await expect(pool.query(
+      "UPDATE workspace_automation_runs SET snapshot = $2::jsonb WHERE id = $1",
+      [first.rows[0].id, JSON.stringify({ version: 2 })],
+    )).rejects.toMatchObject({ code: "P0001" });
+
     const stored = await pool.query(
       "SELECT version, snapshot FROM workspace_automation_runs WHERE id = $1 AND workspace_id = $2",
       [first.rows[0].id, fixture.workspaceId],
