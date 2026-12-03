@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 function authorized(request: Request) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.AUTOMATION_WORKER_SECRET ?? process.env.CRON_SECRET;
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!secret || supplied.length !== secret.length) return false;
   return timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
@@ -22,6 +22,23 @@ export async function GET(request: Request) {
     return NextResponse.json({ worker: "automation-dispatch", schedules, dispatch }, {
       headers: { "Cache-Control": "no-store" },
     });
+  } catch {
+    return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
+  }
+}
+
+/**
+ * Dedicated scheduler/worker entry point. Configure an external scheduler to
+ * POST here using AUTOMATION_WORKER_SECRET for higher-frequency execution.
+ * Vercel Hobby remains on its daily cron; this endpoint does not provision a
+ * scheduler or claim that one is currently running.
+ */
+export async function POST(request: Request) {
+  if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const schedules = await processDueScheduleTriggers();
+    const dispatch = await processAutomationDispatchQueue();
+    return NextResponse.json({ worker: "automation-dispatch", schedules, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }
