@@ -111,7 +111,7 @@ export async function getWorkspaceForUser(userId: string, workspaceId?: number) 
       ? and(eq(workspaceMembers.userId, userId), eq(workspaces.id, workspaceId))
       : selectedSlug
         ? and(eq(workspaceMembers.userId, userId), eq(workspaces.slug, selectedSlug))
-        : eq(workspaceMembers.userId, userId))
+        : and(eq(workspaceMembers.userId, userId), eq(workspaces.isPersonal, true)))
     .limit(1);
 
   const [workspace] = await query;
