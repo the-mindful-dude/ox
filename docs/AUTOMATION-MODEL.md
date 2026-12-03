@@ -223,3 +223,17 @@ Templates are versioned starting points, not privileged code paths. They use the
 9. Add reusable templates and cross-workspace administration where team workspaces exist.
 
 Each stage requires PostgreSQL concurrency tests, tenant-isolation tests, permission tests and recovery tests before it is considered complete.
+
+## Signed inbound events and monitoring
+
+Webhook and integration-event definitions can provision one workspace-scoped endpoint. Owners/admins generate or rotate a random signing secret; the secret is encrypted at rest with the existing AES-256-GCM credential vault and is returned only once. Public delivery requires `X-OX-Timestamp`, `X-OX-Signature: sha256=<hex HMAC-SHA256>` and optionally `X-OX-Delivery`; the signature covers `<timestamp>.<exact raw body>`. Timestamps outside a five-minute window are rejected, payloads are capped at 64 KiB, event types are syntax checked, and delivery IDs are unique per endpoint to prevent replay. Revocation is immediate. Integration-event automations additionally enforce their configured event-type allowlist and connector ID.
+
+Accepted signed deliveries are committed as normalized signals plus immutable version-pinned dispatch records. The endpoint then attempts to wake the durable queue worker in the request; if that attempt fails, the durable queue remains and the scheduled worker can retry. This is best-effort near-real-time dispatch, not an exactly-once execution guarantee.
+
+Monitor-condition definitions currently evaluate keyword conditions (`any` or `all`) against research entries from a selected workspace research source. Matching content hashes become stable idempotency keys, and signal/dispatch creation shares the research-ingestion transaction. Research source polling remains on the daily Vercel Hobby cron schedule.
+
+## Higher-frequency worker deployment
+
+`POST /api/cron/automation-dispatch` is an authenticated external scheduler entry point. It uses `AUTOMATION_WORKER_SECRET` when configured, otherwise `CRON_SECRET`, and evaluates due schedules before draining the queue. Configure an external scheduler to POST at the required cadence to obtain higher-frequency schedule/monitor dispatch. This repository change does not provision an external scheduler; the checked-in Vercel cron remains daily on Hobby-compatible settings. Do not describe the system as minute-accurate until a scheduler is configured and operational.
+
+Webhook secret management requires `OAUTH_ENCRYPTION_KEY` (32-byte base64 key). `AUTOMATION_WORKER_SECRET` is optional and should be a high-entropy secret distinct from user-facing webhook signing secrets.
