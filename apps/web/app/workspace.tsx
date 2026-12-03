@@ -82,7 +82,7 @@ function getPlatformLabel(platform: Draft["platform"]) {
   return "𝕏";
 }
 
-export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { name: string; role: string } }) {
+export function Workspace({ user, workspace }: { user: { name: string; email: string }; workspace: { id: number; slug: string; name: string; role: string } }) {
   const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -103,14 +103,85 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
+  const [workspaceList, setWorkspaceList] = useState<Array<{ id: number; name: string; slug: string; role: string; isPersonal: boolean }>>([]);
+  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [workspaceActionBusy, setWorkspaceActionBusy] = useState(false);
+  const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
 
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
   const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
+  useEffect(() => {
+    const stored = window.localStorage.getItem("ox-theme");
+    const nextTheme = stored === "light" ? "light" : "dark";
+    setTheme(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    document.body.dataset.theme = nextTheme;
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.body.dataset.theme = theme;
+    window.localStorage.setItem("ox-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/workspace", { cache: "no-store" })
+      .then(async (response) => response.ok ? await response.json() as { workspaces: typeof workspaceList } : null)
+      .then((payload) => { if (active && payload) setWorkspaceList(payload.workspaces); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
   const visibleDrafts = useMemo(() => drafts.filter((draft) => {
     const matchesQuery = (draft.title + draft.body + draft.platform).toLowerCase().includes(query.toLowerCase());
     const matchesFilter = filter === "all" || (filter === "review" ? draft.status === "Needs review" : draft.status === "Approved");
     return matchesQuery && matchesFilter;
   }), [drafts, query, filter]);
+
+  async function switchWorkspace(slug: string) {
+    if (slug === workspace.slug || workspaceActionBusy) return;
+    setWorkspaceActionBusy(true);
+    setWorkspaceActionError(null);
+    try {
+      const response = await fetch("/api/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "switch", slug }),
+      });
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to switch workspace.");
+      router.refresh();
+    } catch (error) {
+      setWorkspaceActionError(error instanceof Error ? error.message : "Unable to switch workspace.");
+    } finally {
+      setWorkspaceActionBusy(false);
+    }
+  }
+
+  async function createWorkspace() {
+    if (workspaceActionBusy) return;
+    setWorkspaceActionBusy(true);
+    setWorkspaceActionError(null);
+    try {
+      const response = await fetch("/api/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", name: newWorkspaceName }),
+      });
+      const payload = await response.json().catch(() => ({})) as { workspace?: { slug: string; name: string; id: number; role: string; isPersonal: boolean }; error?: string };
+      if (!response.ok || !payload.workspace) throw new Error(payload.error || "Unable to create workspace.");
+      setWorkspaceList((current) => [...current, payload.workspace!]);
+      setNewWorkspaceName("");
+      setCreateWorkspaceOpen(false);
+      router.refresh();
+    } catch (error) {
+      setWorkspaceActionError(error instanceof Error ? error.message : "Unable to create workspace.");
+    } finally {
+      setWorkspaceActionBusy(false);
+    }
+  }
 
   async function sendMessage() {
     const value = prompt.trim();
@@ -475,54 +546,61 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   return (
     <TooltipProvider delayDuration={250}>
       <div className="app-shell" data-theme={theme}>
-        <div className="workspace-brandbar">
-          <div className="brand-lockup">
-            <div className="brand-symbol"><span>o</span></div>
-            <div className="brand-wordmark">OX<span>.</span></div>
-            <Badge variant="outline" className="version-badge">BETA</Badge>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="workspace-switch">
-                <Avatar className="workspace-avatar"><AvatarFallback>{workspace.name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-                <span className="workspace-switch-copy"><strong>{workspace.name}</strong><small>{workspace.role} workspace</small></span>
-                <ChevronDown size={14} className="workspace-chevron" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="workspace-menu">
-              <DropdownMenuLabel>Workspace</DropdownMenuLabel>
-              <DropdownMenuItem><Check size={14} /> My workspace</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled><Plus size={14} /> Create workspace</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <div className="brandbar-spacer" />
-          <div className="brandbar-account">
-            <Avatar><AvatarFallback>{user.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-            <span><strong>{user.name}</strong><small>{user.email}</small></span>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Account menu"><MoreHorizontal size={17} /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="profile-menu">
-                <DropdownMenuLabel>Account</DropdownMenuLabel>
-                <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
-                <DropdownMenuItem disabled><ShieldCheck size={14} /> Security & access</DropdownMenuItem>
-                <DropdownMenuItem onSelect={async () => { await authClient.signOut(); router.replace("/sign-in"); router.refresh(); }}><LogOut size={14} /> Sign out</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
         <div className="main-column">
-          <header className="topbar">
-            <div className="topbar-left">
-              <div className="breadcrumbs"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
-              <Badge variant="outline" className="environment-badge"><span className="environment-dot" /> Preview environment</Badge>
+          <header className="workspace-header">
+            <div className="workspace-header-brand">
+              <div className="brand-lockup">
+                <div className="brand-symbol"><span>o</span></div>
+                <div className="brand-wordmark">OX<span>.</span></div>
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" className="workspace-switch" aria-label="Switch workspace">
+                    <Avatar className="workspace-avatar"><AvatarFallback>{workspace.name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+                    <span className="workspace-switch-copy"><strong>{workspace.name}</strong><small>{workspace.role}</small></span>
+                    <ChevronDown size={14} className="workspace-chevron" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="workspace-menu">
+                  <DropdownMenuLabel>Your workspaces</DropdownMenuLabel>
+                  {workspaceList.map((item) => (
+                    <DropdownMenuItem key={item.id} onSelect={() => void switchWorkspace(item.slug)} disabled={workspaceActionBusy || item.slug === workspace.slug}>
+                      {item.slug === workspace.slug ? <Check size={14} /> : <span className="workspace-menu-check" />}
+                      <span className="workspace-menu-name">{item.name}</span>
+                      <small className="workspace-menu-role">{item.isPersonal ? "Personal" : item.role}</small>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => { setWorkspaceActionError(null); setCreateWorkspaceOpen(true); }}>
+                    <Plus size={14} /> Create workspace
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
-            <div className="topbar-actions">
-              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace"><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace</TooltipContent></Tooltip>
+            <div className="workspace-header-context">
+              <div className="breadcrumbs"><span>{workspace.name}</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
+            </div>
+            <div className="workspace-header-actions">
+              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace" onClick={() => setSection("content")}><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace content</TooltipContent></Tooltip>
               <NotificationMenu onNavigate={setSection} />
-              <Separator orientation="vertical" className="topbar-separator" />
-              <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</Button></TooltipTrigger><TooltipContent>Switch to {theme === "dark" ? "light" : "dark"} mode</TooltipContent></Tooltip>
-              <Button variant="secondary" size="sm" className="help-button" onClick={() => setSection("settings")}><CircleHelp size={15} /> Help</Button>
+              <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</Button></TooltipTrigger><TooltipContent>Switch to {theme === "dark" ? "light" : "dark"} mode</TooltipContent></Tooltip>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="account-trigger" aria-label="Account and settings">
+                    <Avatar><AvatarFallback>{user.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+                    <span className="account-trigger-copy"><strong>{user.name}</strong><small>{user.email}</small></span>
+                    <ChevronDown size={13} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="profile-menu">
+                  <DropdownMenuLabel>{user.name}</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setSection("settings")}><Bell size={14} /> Notification preferences</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setSection("settings")}><ShieldCheck size={14} /> Security & access</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={async () => { await authClient.signOut(); router.replace("/sign-in"); router.refresh(); }}><LogOut size={14} /> Sign out</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </header>
 
@@ -543,7 +621,6 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               </div>
             ))}
           </nav>
-          <div className="preview-strip"><span className="preview-strip-icon"><Activity size={14} /></span><span><strong>Preview workspace</strong><span className="preview-strip-copy">Your workspace is secured. Connector access depends on configured provider credentials and workspace permissions. External actions remain behind deployment safety controls.</span></span><Badge variant="outline">Foundation setup</Badge></div>
 
           <ScrollArea className="page-scroll">
             <main className="page-content">
@@ -564,6 +641,23 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             <div className="page-footer"><span>OX <span className="footer-dot">·</span> Agentic operations, connected and in motion</span><span>Workspace preview <span className="footer-dot">·</span> 0.2.0</span></div>
           </ScrollArea>
         </div>
+        <Dialog open={createWorkspaceOpen} onOpenChange={setCreateWorkspaceOpen}>
+          <DialogContent className="workspace-create-dialog">
+            <DialogHeader>
+              <DialogTitle>Create a workspace</DialogTitle>
+              <DialogDescription>Create a separate environment for a team, client, project or operating area. You will be its owner.</DialogDescription>
+            </DialogHeader>
+            <form className="workspace-create-form" onSubmit={(event) => { event.preventDefault(); void createWorkspace(); }}>
+              <Label htmlFor="new-workspace-name">Workspace name</Label>
+              <Input id="new-workspace-name" autoFocus maxLength={64} value={newWorkspaceName} onChange={(event) => setNewWorkspaceName(event.target.value)} placeholder="e.g. Product operations" />
+              {workspaceActionError && <p className="workspace-form-error" role="alert">{workspaceActionError}</p>}
+              <div className="workspace-create-actions">
+                <Button type="button" variant="ghost" onClick={() => setCreateWorkspaceOpen(false)}>Cancel</Button>
+                <Button type="submit" disabled={workspaceActionBusy || newWorkspaceName.trim().length < 2}>{workspaceActionBusy ? "Creating…" : "Create workspace"}</Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </TooltipProvider>
   );
