@@ -83,7 +83,7 @@ export async function POST(request: Request, context: RouteContext) {
   }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds), "Cache-Control": "no-store" } });
 
   const { automationId } = await context.params;
-  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(automationId)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(automationId)) {
     return NextResponse.json({ error: "Invalid automation ID." }, { status: 400 });
   }
   const requestKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
