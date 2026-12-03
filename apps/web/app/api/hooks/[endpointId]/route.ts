@@ -1,15 +1,14 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { automationWebhookDeliveries, automationWebhookEndpoints, workspaceAutomationDispatches, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
 import { CREDENTIAL_KEY_VERSION, decryptCredential } from "@/lib/integrations/credential-vault";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
+import { isFreshWebhookTimestamp, verifyWebhookSignature, WEBHOOK_WEBHOOK_MAX_BODY_BYTES } from "@/lib/agent/webhook-signature";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
-const MAX_BODY_BYTES = 64 * 1024;
-const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
 type Context = { params: Promise<{ endpointId: string }> };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function aad(workspaceId: number, automationId: string, endpointId: string) { return `automation-webhook:${workspaceId}:${automationId}:${endpointId}`; }
@@ -18,14 +17,13 @@ export async function POST(request: Request, context: Context) {
   const { endpointId } = await context.params;
   if (!/^[a-f0-9]{64}$/.test(endpointId)) return unauthorized();
   const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (contentLength > MAX_BODY_BYTES) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
+  if (contentLength > WEBHOOK_MAX_BODY_BYTES) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
   const rawBody = await request.text();
-  if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
+  if (Buffer.byteLength(rawBody, "utf8") > WEBHOOK_MAX_BODY_BYTES) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
   const timestampText = request.headers.get("x-ox-timestamp") ?? "";
   const signatureHeader = request.headers.get("x-ox-signature") ?? "";
-  if (!/^\d{10}$/.test(timestampText)) return unauthorized();
+  if (!isFreshWebhookTimestamp(timestampText)) return unauthorized();
   const timestamp = Number(timestampText);
-  if (!Number.isSafeInteger(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > MAX_CLOCK_SKEW_SECONDS) return unauthorized();
   const signature = signatureHeader.match(/^sha256=([a-f0-9]{64})$/i)?.[1];
   if (!signature) return unauthorized();
   let payload: unknown;
@@ -35,9 +33,7 @@ export async function POST(request: Request, context: Context) {
   if (!endpoint || endpoint.revokedAt || endpoint.keyVersion !== CREDENTIAL_KEY_VERSION) return unauthorized();
   let secret: string;
   try { secret = decryptCredential<{ secret: string }>(Buffer.from(endpoint.encryptedSecret), aad(endpoint.workspaceId, endpoint.automationId, endpointId)).secret; } catch { return NextResponse.json({ error: "Webhook endpoint is not available." }, { status: 503 }); }
-  const expected = createHmac("sha256", secret).update(timestampText + "." + rawBody, "utf8").digest();
-  const supplied = Buffer.from(signature, "hex");
-  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return unauthorized();
+  if (!verifyWebhookSignature(secret, timestampText, rawBody, signatureHeader)) return unauthorized();
   const deliveryHeader = request.headers.get("x-ox-delivery")?.trim();
   if (deliveryHeader && (deliveryHeader.length > 200 || !/^[A-Za-z0-9._:-]+$/.test(deliveryHeader))) return NextResponse.json({ error: "Invalid delivery identifier." }, { status: 400 });
   const deliveryKey = deliveryHeader ?? createHash("sha256").update(timestampText + "." + rawBody).digest("hex");
