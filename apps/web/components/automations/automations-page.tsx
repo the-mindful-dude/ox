@@ -210,7 +210,7 @@ export function AutomationsPage({ role }: { role: string }) {
     <Card className="automation-dispatch-card">
       <CardHeader className="section-card-header">
         <div><CardTitle>Event dispatch queue</CardTitle><CardDescription>Internal events matched to active definitions and waiting for durable execution.</CardDescription></div>
-        <Button size="sm" variant="outline" disabled={dispatchLoading} onClick={() => { setDispatchLoading(true); void refresh().finally(() => setDispatchLoading(false)); }}><RefreshCw size={13} /> Refresh</Button>
+        <Button size="sm" variant="outline" disabled={dispatchLoading} onClick={() => { setDispatchLoading(true); void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to refresh the dispatch queue.")).finally(() => setDispatchLoading(false)); }}><RefreshCw size={13} /> Refresh</Button>
       </CardHeader>
       <CardContent>
         <div className="automation-dispatch-metrics">
