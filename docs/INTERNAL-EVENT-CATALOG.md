@@ -19,6 +19,11 @@ The event payload is domain data, not an instruction source. It cannot select a 
 |---|---|---|
 | `content.lifecycle` | `content.created` | Draft creation transaction |
 | `content.lifecycle` | `content.revised` | Draft revision transaction |
+| `content.lifecycle` | `content.approved` | Revision-bound approval transaction |
+| `content.lifecycle` | `content.rejected` | Review rejection transaction |
+| `content.lifecycle` | `content.revision_requested` | Reviewer revision-request transaction |
+| `content.lifecycle` | `content.scheduled` | Approved content scheduling transaction |
+| `content.lifecycle` | `content.unscheduled` | Queued content cancellation transaction |
 | `research.lifecycle` | `research.ingested` | Successful research ingestion persistence transaction |
 | `research.lifecycle` | `research.failed` | Research run failure transition transaction |
 | `agent.lifecycle` | `agent.run.succeeded` | Agent provider success transaction |
