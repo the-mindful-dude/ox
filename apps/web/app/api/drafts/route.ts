@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,14 @@ export async function POST(request: Request) {
     await tx.insert(contentRevisions).values({
       workspaceId: workspace.id, draftId: draft.id, revision: draft.revision,
       platform: draft.platform, body: draft.body, changeSummary: "Initial draft", createdBy: session.user.id,
+    });
+    await recordTrustedInternalEvent(tx, {
+      workspaceId: workspace.id,
+      producer: "content.lifecycle",
+      eventType: "content.created",
+      sourceId: String(draft.id),
+      deduplicationKey: `content.created:${draft.id}:${draft.revision}`,
+      payload: { draftId: draft.id, platform: draft.platform, revision: draft.revision, status: draft.status },
     });
     await tx.insert(activityEvents).values({
       workspaceId: workspace.id, actorUserId: session.user.id, eventType: "content.created",
