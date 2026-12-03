@@ -33,8 +33,8 @@ function localParts(date: Date, timezone: string) {
   return { minute: Number(get("minute")), hour: Number(get("hour")), day: Number(get("day")), month: Number(get("month")), weekday: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(get("weekday")) };
 }
 export function isValidCronExpression(expression: string): boolean {
-  if (!/^\\S+(?:\\s+\\S+){4}$/.test(expression)) return false;
-  const fields = expression.trim().split(/\\s+/);
+  if (!/^\S+(?:\s+\S+){4}$/.test(expression)) return false;
+  const fields = expression.trim().split(/\s+/);
   return fields.length === 5 && fields.every((field, index) => { const range = FIELD_RANGES[index]; return range ? parseField(field, range) !== null : false; });
 }
 export function isCronScheduleMatch(expression: string, timezone: string, instant: Date): boolean {
