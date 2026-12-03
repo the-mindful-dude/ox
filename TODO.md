@@ -215,3 +215,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
 - [x] Add bounded run/tool event records, server-side tool registry and independent authorization policies.
 - [ ] Add streaming run events and expand the read-only tool catalog only after each tool has a reviewed permission and side-effect policy.
+
+
+## Schedule-trigger execution (December 2026)
+
+- [x] Add workspace/automation-scoped schedule evaluation cursors.
+- [x] Match five-field cron expressions in configured IANA timezones with DST-safe UTC slot identity.
+- [x] Persist normalized schedule signals and immutable version-pinned dispatch rows transactionally.
+- [x] Document latest-due-slot catch-up while the worker remains on daily Vercel Hobby cron cadence.
+- [ ] Move dispatch to a higher-frequency worker before promising punctual recurring schedules.
+- [ ] Add signed webhook intake, connector event subscriptions and monitor-condition polling after their credential, replay and cursor contracts are reviewed.
