@@ -59,6 +59,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
   const [autonomy, setAutonomy] = useState("observe");
   const [scheduleExpression, setScheduleExpression] = useState("0 9 * * *");
+  const [schedulePreset, setSchedulePreset] = useState("daily");
   const [triggerTimezone, setTriggerTimezone] = useState("UTC");
   const [connectorId, setConnectorId] = useState("");
   const [eventTypes, setEventTypes] = useState("");
@@ -145,7 +146,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId("");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
@@ -346,8 +347,10 @@ export function AutomationsPage({ role }: { role: string }) {
           <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
           <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
           {triggerType === "schedule" && <>
-            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder="0 9 * * *" /></div>
+            <div><Label>Schedule preset</Label><Select value={schedulePreset} onValueChange={(value) => { setSchedulePreset(value); const expressions: Record<string, string> = { daily: "0 9 * * *", weekdays: "0 9 * * 1-5", weekly: "0 9 * * 1", hourly: "0 * * * *" }; if (expressions[value]) setScheduleExpression(expressions[value]); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Daily at 09:00</SelectItem><SelectItem value="weekdays">Weekdays at 09:00</SelectItem><SelectItem value="weekly">Weekly on Monday at 09:00</SelectItem><SelectItem value="hourly">Hourly</SelectItem><SelectItem value="custom">Custom cron expression</SelectItem></SelectContent></Select></div>
+            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => { setSchedulePreset("custom"); setScheduleExpression(event.target.value); }} placeholder="0 9 * * *" /></div>
             <div><Label htmlFor="automation-timezone">IANA timezone</Label><Input id="automation-timezone" value={triggerTimezone} onChange={(event) => setTriggerTimezone(event.target.value)} placeholder="Africa/Lagos" /></div>
+            <p className="automation-form-note">Schedule evaluation currently runs on the daily worker. If several slots are missed, OX queues only the latest due slot. Configure an external worker scheduler for higher-frequency execution.</p>
           </>}
           {triggerType === "integration_event" && <>
             <div><Label htmlFor="automation-connector">Connector ID</Label><Input id="automation-connector" value={connectorId} onChange={(event) => setConnectorId(event.target.value)} placeholder="Connector identifier" /></div>
