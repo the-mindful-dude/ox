@@ -452,7 +452,8 @@ export async function processGatewayRun(input: {
       && !Array.isArray(claimed.inputSnapshot.automationExecution)
       ? claimed.inputSnapshot.automationExecution as Record<string, unknown>
       : null;
-    const automationObserveOnly = automationExecution?.autonomy === "observe";
+    const automationToolsAllowed = isAutomationToolExecutionAllowed(claimed.inputSnapshot);
+    const automationObserveOnly = Boolean(automationExecution) && !automationToolsAllowed;
     const selection = readSelection(claimed.inputSnapshot);
     if (!selection) {
       throw new ModelGatewayError("model_selection_missing", "This run does not contain a valid model selection.");
@@ -506,7 +507,7 @@ export async function processGatewayRun(input: {
       selection,
       messages,
       round: modelRound,
-      includeTools: !automationObserveOnly,
+      includeTools: automationToolsAllowed,
       traceId: claimed.traceId,
       parentSpanId: rootSpan?.spanId ?? null,
     });
@@ -515,7 +516,7 @@ export async function processGatewayRun(input: {
     let toolRounds = 0;
     let toolCallsExecuted = 0;
 
-    while (!automationObserveOnly && generated.toolCalls.length && toolRounds < AGENT_TOOL_LIMITS.maxToolRounds) {
+    while (automationToolsAllowed && generated.toolCalls.length && toolRounds < AGENT_TOOL_LIMITS.maxToolRounds) {
       const remaining = AGENT_TOOL_LIMITS.maxCallsPerTurn - toolCallsExecuted;
       const calls = generated.toolCalls.slice(0, Math.max(0, remaining));
       if (!calls.length) break;
