@@ -655,6 +655,34 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
   index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
 ]);
 
+
+export const workspaceAutomationDispatches = pgTable("workspace_automation_dispatches", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  signalId: uuid("signal_id").notNull().references(() => workspaceAutomationSignals.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  automationVersion: integer("automation_version").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  definitionSnapshot: jsonb("definition_snapshot").$type<Record<string, unknown>>().notNull(),
+  status: text("status", { enum: ["queued", "claimed", "dispatched", "dead_lettered", "cancelled"] }).notNull().default("queued"),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  claimToken: uuid("claim_token"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(8),
+  lastErrorCode: text("last_error_code"),
+  dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+  deadLetteredAt: timestamp("dead_lettered_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_dispatch_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  index("workspace_automation_dispatch_due_idx").on(table.availableAt, table.id).where(sql`${table.status} in ('queued', 'claimed')`),
+  index("workspace_automation_dispatch_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "workspace_automation_dispatch_signal_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_dispatch_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
 export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
