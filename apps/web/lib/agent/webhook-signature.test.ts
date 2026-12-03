@@ -13,7 +13,7 @@ describe("signed webhook verification", () => {
   });
   it("rejects malformed signatures", () => { expect(verifyWebhookSignature(secret, timestamp, body, "sha256=abc")).toBe(false); });
   it("verifies GitHub HMAC over exact raw request bytes", () => {
-    const raw = Buffer.from('{ "action": "opened" }\\n');
+    const raw = Buffer.from('{ "action": "opened" }');
     const signature = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex");
     expect(verifyGitHubWebhookSignature(secret, raw, signature)).toBe(true);
     expect(verifyGitHubWebhookSignature(secret, Buffer.concat([raw, Buffer.from(" ")]), signature)).toBe(false);
