@@ -2,6 +2,7 @@ import { AuthForm } from "@/components/auth/auth-form";
 import { getAuthBaseURL } from "@/lib/auth";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getCurrentSession } from "@/lib/session";
 
 export default async function SignInPage({
   searchParams,
@@ -33,6 +34,7 @@ export default async function SignInPage({
       : !databaseConfigured
         ? "DATABASE_URL is missing for this deployment."
         : "";
+  if (!configurationError && await getCurrentSession()) redirect("/workspace");
   const initialError = error === "github_oauth"
     ? "GitHub sign-in was not completed. Check the GitHub authorization and try again."
     : "";
