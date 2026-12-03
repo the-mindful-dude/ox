@@ -200,10 +200,10 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Card className="automation-runtime-notice">
       <CardContent><span className="automation-runtime-icon"><ShieldCheck size={17} /></span>
-        <div><strong>{executionEnabled ? "Manual automation runs are available" : "Definitions are available; trigger execution is not enabled"}</strong>
+        <div><strong>{executionEnabled ? "Manual and internal-event runs are available" : "Definitions are available; trigger execution is not enabled"}</strong>
           <p>{executionReason || "No background worker is currently configured for these definitions."} External writes remain unavailable. Definitions can be authored and governed without implying that triggers are being delivered.</p>
         </div>
-        <Badge variant="outline">{executionEnabled ? "Manual runs" : "Registry only"}</Badge>
+        <Badge variant="outline">{executionEnabled ? "Event + manual" : "Registry only"}</Badge>
       </CardContent>
     </Card>
 
@@ -314,7 +314,7 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><Label htmlFor="automation-monitor">Monitor ID</Label><Input id="automation-monitor" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="Monitor identifier" /></div>
             <div><Label htmlFor="automation-condition">Condition ID</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="Condition identifier" /></div>
           </>}
-          {triggerType === "internal_event" && <div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.draft_created, research.brief_updated" /></div>}
+          {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, research.ingested, agent.run.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
           {triggerType === "webhook" && <p className="automation-form-note">Webhook endpoint provisioning and signature-secret delivery are not enabled yet. This saves the trigger declaration only.</p>}
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
