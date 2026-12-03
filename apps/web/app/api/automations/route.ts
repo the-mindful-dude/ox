@@ -33,9 +33,9 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
   }
   if (type === "webhook") return Object.keys(value).length === 0 ? {} : null;
   if (type === "integration_event") {
-    return typeof value.connectorId === "string" && value.connectorId.length <= 120
+    return typeof value.connectorId === "string" && /^[a-z][a-z0-9_.-]{1,79}$/.test(value.connectorId)
       && Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
-      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
+      && value.eventTypes.every((item) => typeof item === "string" && /^[a-z][a-z0-9_.-]{2,79}$/.test(item)) ? value : null;
   }
   if (type === "monitor_condition") {
     return Number.isSafeInteger(value.sourceId) && Number(value.sourceId) > 0
