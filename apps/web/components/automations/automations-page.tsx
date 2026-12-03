@@ -291,6 +291,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-row-actions">
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
                 <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
+                {canManage && ["webhook", "integration_event"].includes(item.triggerType) && <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void loadWebhook(item)}><Webhook size={13} /> Endpoint</Button>}
                 {canManage && item.status !== "archived" && <>
 
                 {item.status === "active"
@@ -299,6 +300,12 @@ export function AutomationsPage({ role }: { role: string }) {
                 <Button size="sm" variant="ghost" disabled={changingId === item.id} onClick={() => void changeStatus(item, "archived")}>Archive</Button>
                 </>}
               </div>
+              {webhookOpenId === item.id && <div className="automation-history">
+                <div><strong>Signed inbound endpoint</strong><small>HMAC-SHA256 · 5-minute timestamp window · 64 KiB payload limit</small></div>
+                {webhookEndpoint ? <><code>{webhookEndpoint.url}</code><Badge variant={webhookEndpoint.revokedAt ? "destructive" : "success"}>{webhookEndpoint.revokedAt ? "Revoked" : "Active"}</Badge>{webhookEndpoint.lastReceivedAt && <small>Last received {new Date(webhookEndpoint.lastReceivedAt).toLocaleString()}</small>}</> : <span>No endpoint provisioned.</span>}
+                {webhookSecret && <div><strong>Signing secret — shown once</strong><code>{webhookSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(webhookSecret)}>Copy secret</Button><small>Store this secret in the sending system. Rotating it invalidates the previous secret.</small></div>}
+                <div className="automation-row-actions">{!webhookEndpoint || webhookEndpoint.revokedAt ? <Button size="sm" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Generate signing secret</Button> : <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Rotate secret</Button>}{webhookEndpoint && !webhookEndpoint.revokedAt && <Button size="sm" variant="ghost" disabled={webhookBusy} onClick={() => void revokeWebhook(item)}>Revoke</Button>}<Button size="sm" variant="ghost" onClick={() => { setWebhookOpenId(null); setWebhookSecret(null); }}>Close</Button></div>
+              </div>}
               {historyOpenId === item.id && <div className="automation-history">
                 {(historyByAutomation[item.id] ?? []).length === 0
                   ? <span>No runs recorded yet.</span>
@@ -318,7 +325,7 @@ export function AutomationsPage({ role }: { role: string }) {
       <Card><CardHeader><CardTitle>Trigger catalogue</CardTitle><CardDescription>Typed entry points share one normalized signal contract.</CardDescription></CardHeader><CardContent className="automation-catalogue">
         {(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] as TriggerType[]).map((type) => {
           const Icon = triggerIcons[type];
-          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
+          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" || type === "schedule" || type === "webhook" || type === "integration_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "schedule" ? "Daily worker" : type === "webhook" || type === "integration_event" ? "Signed endpoint" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
         })}
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Execution policy</CardTitle><CardDescription>Autonomy is an explicit permission boundary, not a prompt instruction.</CardDescription></CardHeader><CardContent className="automation-policy-list">
@@ -350,7 +357,7 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><Label htmlFor="automation-condition">Condition ID</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="Condition identifier" /></div>
           </>}
           {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, content.approved, research.ingested, publishing.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
-          {triggerType === "webhook" && <p className="automation-form-note">Webhook endpoint provisioning and signature-secret delivery are not enabled yet. This saves the trigger declaration only.</p>}
+          {triggerType === "webhook" && <p className="automation-form-note">After saving and activating the definition, use its Endpoint action to generate a one-time signing secret. Signed requests are dispatched immediately when accepted.</p>}
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>
