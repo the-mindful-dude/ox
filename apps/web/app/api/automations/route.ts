@@ -71,14 +71,15 @@ export async function GET() {
     execution: {
       enabled: true,
       manual: { enabled: true },
+      webhooks: { enabled: true, signature: "HMAC-SHA256", timestampToleranceSeconds: 300, maxPayloadBytes: 65536 },
       schedules: { enabled: true, cadence: "daily_worker", missedRunPolicy: "latest_due_slot" },
       internalEvents: {
         enabled: true,
         deliveryCadence: "daily_cron",
         producers: ["content.created", "content.revised", "content.approved", "content.rejected", "content.revision_requested", "content.scheduled", "content.unscheduled", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
       },
-      unavailableTriggers: ["webhook", "integration_event", "monitor_condition"],
-      reason: "Manual and schedule triggers plus the first internal-event producer pipeline are available. Schedule and internal-event dispatch currently drain on the daily cron schedule; webhook, integration-event and monitor adapters are not connected.",
+      unavailableTriggers: ["integration_event", "monitor_condition"],
+      reason: "Manual, signed webhook and schedule triggers plus the first internal-event producer pipeline are available. Signed webhook deliveries enqueue immediately and attempt dispatch in the request; scheduled and internal-event work drains on the daily cron schedule. Integration-event subscriptions and monitor adapters are not connected.",
     },
   }, { headers: { "Cache-Control": "no-store" } });
 }
