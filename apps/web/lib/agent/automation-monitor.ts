@@ -2,18 +2,9 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { workspaceAutomationDispatches, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
+import { matchesMonitorCondition, type MonitorEntry } from "./automation-monitor-matching";
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-export type MonitorEntry = { externalId: string; title: string; description: string; summary: string; contentHash?: string | null };
-export function matchesMonitorCondition(config: unknown, sourceId: number, entry: MonitorEntry): boolean {
-  if (!config || typeof config !== "object" || Array.isArray(config)) return false;
-  const value = config as Record<string, unknown>;
-  if (value.sourceId !== sourceId || !Array.isArray(value.keywords) || value.keywords.length < 1 || value.keywords.length > 20) return false;
-  if (!value.keywords.every((word) => typeof word === "string" && word.trim().length > 0 && word.length <= 120)) return false;
-  const haystack = [entry.title, entry.description, entry.summary].join("\n").toLocaleLowerCase();
-  const words = value.keywords.map((word) => (word as string).trim().toLocaleLowerCase());
-  return value.matchMode === "all" ? words.every((word) => haystack.includes(word)) : words.some((word) => haystack.includes(word));
-}
 export async function enqueueMonitorConditionMatches(tx: Transaction, input: { workspaceId: number; sourceId: number; runId: number; entries: MonitorEntry[] }) {
   const automations = await tx.select({ id: workspaceAutomations.id, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig }).from(workspaceAutomations).where(and(eq(workspaceAutomations.workspaceId, input.workspaceId), eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition")));
   let enqueued = 0;
