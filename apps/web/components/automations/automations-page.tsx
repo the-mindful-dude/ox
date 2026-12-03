@@ -172,10 +172,10 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Card className="automation-runtime-notice">
       <CardContent><span className="automation-runtime-icon"><ShieldCheck size={17} /></span>
-        <div><strong>{executionEnabled ? "Automation execution is enabled" : "Definitions are available; trigger execution is not enabled"}</strong>
+        <div><strong>{executionEnabled ? "Manual automation runs are available" : "Definitions are available; trigger execution is not enabled"}</strong>
           <p>{executionReason || "No background worker is currently configured for these definitions."} External writes remain unavailable. Definitions can be authored and governed without implying that triggers are being delivered.</p>
         </div>
-        <Badge variant="outline">{executionEnabled ? "Runtime ready" : "Registry only"}</Badge>
+        <Badge variant="outline">{executionEnabled ? "Manual runs" : "Registry only"}</Badge>
       </CardContent>
     </Card>
 
