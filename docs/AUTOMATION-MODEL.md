@@ -234,6 +234,6 @@ Monitor-condition definitions currently evaluate keyword conditions (`any` or `a
 
 ## Higher-frequency worker deployment
 
-`POST /api/cron/automation-dispatch` is an authenticated external scheduler entry point. It uses `AUTOMATION_WORKER_SECRET` when configured, otherwise `CRON_SECRET`, and evaluates due schedules before draining the queue. Configure an external scheduler to POST at the required cadence to obtain higher-frequency schedule/monitor dispatch. This repository change does not provision an external scheduler; the checked-in Vercel cron remains daily on Hobby-compatible settings. Do not describe the system as minute-accurate until a scheduler is configured and operational.
+`POST /api/cron/automation-dispatch` is an authenticated external scheduler entry point. It accepts either `AUTOMATION_WORKER_SECRET` or `CRON_SECRET` (the dedicated secret is preferred for external schedulers), and evaluates due schedules before draining the queue. Configure an external scheduler to POST at the required cadence to obtain higher-frequency schedule/monitor dispatch. This repository change does not provision an external scheduler; the checked-in Vercel cron remains daily on Hobby-compatible settings. Do not describe the system as minute-accurate until a scheduler is configured and operational.
 
 Webhook secret management requires `OAUTH_ENCRYPTION_KEY` (32-byte base64 key). `AUTOMATION_WORKER_SECRET` is optional and should be a high-entropy secret distinct from user-facing webhook signing secrets.
