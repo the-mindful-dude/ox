@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { automationWebhookDeliveries, automationWebhookEndpoints, workspaceAutomationDispatches, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
 import { CREDENTIAL_KEY_VERSION, decryptCredential } from "@/lib/integrations/credential-vault";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
-import { isFreshWebhookTimestamp, verifyWebhookSignature, WEBHOOK_WEBHOOK_MAX_BODY_BYTES } from "@/lib/agent/webhook-signature";
+import { isFreshWebhookTimestamp, verifyWebhookSignature, WEBHOOK_MAX_BODY_BYTES } from "@/lib/agent/webhook-signature";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
@@ -24,8 +24,6 @@ export async function POST(request: Request, context: Context) {
   const signatureHeader = request.headers.get("x-ox-signature") ?? "";
   if (!isFreshWebhookTimestamp(timestampText)) return unauthorized();
   const timestamp = Number(timestampText);
-  const signature = signatureHeader.match(/^sha256=([a-f0-9]{64})$/i)?.[1];
-  if (!signature) return unauthorized();
   let payload: unknown;
   try { payload = JSON.parse(rawBody); } catch { return NextResponse.json({ error: "Webhook body must be valid JSON." }, { status: 400 }); }
   if (!isRecord(payload)) return NextResponse.json({ error: "Webhook body must be a JSON object." }, { status: 400 });
