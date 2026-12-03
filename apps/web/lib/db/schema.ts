@@ -13,6 +13,7 @@ import {
   integer,
   primaryKey,
   customType,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -323,6 +324,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
+  uniqueIndex("workspace_agent_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
@@ -612,6 +614,7 @@ export const workspaceAutomations = pgTable("workspace_automations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("workspace_automations_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt),
+  uniqueIndex("workspace_automations_workspace_id_unique").on(table.workspaceId, table.id),
 ]);
 
 export const workspaceAutomationVersions = pgTable("workspace_automation_versions", {
@@ -648,6 +651,7 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_automation_signals_dedup_unique").on(table.workspaceId, table.triggerId, table.deduplicationKey),
+  uniqueIndex("workspace_automation_signals_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
 ]);
 
@@ -666,5 +670,8 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   uniqueIndex("workspace_automation_runs_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
   uniqueIndex("workspace_automation_runs_agent_run_unique").on(table.agentRunId),
   index("workspace_automation_runs_recent_idx").on(table.workspaceId, table.automationId, table.createdAt),
+  index("workspace_automation_runs_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_runs_automation_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),
 ]);
 
