@@ -3,7 +3,7 @@ import { MAX_INTERNAL_EVENT_DEPTH } from "./automation-resolver";
 export const TRUSTED_INTERNAL_EVENT_PRODUCERS = {
   "content.lifecycle": ["content.created", "content.revised"],
   "agent.lifecycle": ["agent.run.succeeded", "agent.run.failed", "agent.run.cancelled"],
-  "research.lifecycle": ["research.ingested"],
+  "research.lifecycle": ["research.ingested", "research.failed"],
   "publishing.lifecycle": [
     "publishing.uncertain",
     "publishing.retry_scheduled",
