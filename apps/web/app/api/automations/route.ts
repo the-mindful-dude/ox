@@ -66,7 +66,7 @@ export async function GET() {
   return NextResponse.json({
     automations,
     signalCounts: Object.fromEntries(signals.map((signal) => [signal.status, Number(signal.count)])),
-    execution: { enabled: false, reason: "Trigger adapters and the automation worker are not enabled yet." },
+    execution: { enabled: true, reason: "Operator-initiated runs are available for active manual automations. Scheduled, webhook, integration and monitor triggers are not connected yet." },
   }, { headers: { "Cache-Control": "no-store" } });
 }
 
