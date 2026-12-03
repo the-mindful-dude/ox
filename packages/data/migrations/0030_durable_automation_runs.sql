@@ -2,7 +2,7 @@ CREATE TABLE workspace_automation_runs (
   id bigserial PRIMARY KEY,
   workspace_id bigint NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   automation_id uuid NOT NULL REFERENCES workspace_automations(id) ON DELETE CASCADE,
-  signal_id uuid NOT NULL REFERENCES workspace_automation_signals(id) ON DELETE RESTRICT,
+  signal_id uuid REFERENCES workspace_automation_signals(id) ON DELETE SET NULL,
   agent_run_id bigint NOT NULL REFERENCES workspace_agent_runs(id) ON DELETE CASCADE,
   version integer NOT NULL CHECK (version > 0),
   idempotency_key text NOT NULL,
