@@ -38,8 +38,10 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
       && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
   }
   if (type === "monitor_condition") {
-    return typeof value.monitorId === "string" && value.monitorId.length <= 120
-      && typeof value.conditionId === "string" && value.conditionId.length <= 120 ? value : null;
+    return Number.isSafeInteger(value.sourceId) && Number(value.sourceId) > 0
+      && Array.isArray(value.keywords) && value.keywords.length >= 1 && value.keywords.length <= 20
+      && value.keywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)
+      && (value.matchMode === "any" || value.matchMode === "all") ? value : null;
   }
   if (type === "internal_event") {
     return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
