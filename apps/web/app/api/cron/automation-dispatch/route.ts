@@ -4,6 +4,7 @@ import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function authorized(request: Request) {
   const secret = process.env.CRON_SECRET;
