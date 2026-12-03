@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowRight, Bot, Clock3, History, Pause, Play, Plus, Radio, ShieldCheck, Webhook, Workflow } from "lucide-react";
+import { Activity, ArrowRight, Bot, Clock3, History, Pause, Play, Plus, Radio, RefreshCw, RotateCcw, ShieldCheck, Webhook, Workflow, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ type Automation = {
   currentVersion: number; createdAt: string; updatedAt: string;
 };
 type SignalCounts = Record<string, number>;
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
 type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
@@ -34,6 +35,11 @@ export function AutomationsPage({ role }: { role: string }) {
   const [signalCounts, setSignalCounts] = useState<SignalCounts>({});
   const [executionEnabled, setExecutionEnabled] = useState(false);
   const [executionReason, setExecutionReason] = useState("");
+  const [dispatches, setDispatches] = useState<Dispatch[]>([]);
+  const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
+  const [dispatchLoading, setDispatchLoading] = useState(false);
+  const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const canOperateQueue = ["owner", "admin"].includes(role);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -67,6 +73,12 @@ export function AutomationsPage({ role }: { role: string }) {
     setSignalCounts(payload.signalCounts ?? {});
     setExecutionEnabled(payload.execution?.enabled === true);
     setExecutionReason(payload.execution?.reason ?? "");
+    const queueResponse = await fetch("/api/automations/dispatches", { cache: "no-store" });
+    if (queueResponse.ok) {
+      const queuePayload = await queueResponse.json() as { dispatches?: Dispatch[]; counts?: Record<string, number> };
+      setDispatches(queuePayload.dispatches ?? []);
+      setDispatchCounts(queuePayload.counts ?? {});
+    }
   }, []);
 
   useEffect(() => {
@@ -117,6 +129,22 @@ export function AutomationsPage({ role }: { role: string }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load run history.");
     }
+  }
+
+  async function operateDispatch(dispatch: Dispatch, action: "replay" | "cancel") {
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to update dispatch.");
+      await refresh();
+      setNotice(action === "replay" ? "Dispatch replayed." : "Dispatch cancelled.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update dispatch.");
+    } finally { setDispatchActionId(null); }
   }
 
   async function runAutomation(item: Automation) {
@@ -179,6 +207,30 @@ export function AutomationsPage({ role }: { role: string }) {
       </CardContent>
     </Card>
 
+    <Card className="automation-dispatch-card">
+      <CardHeader className="section-card-header">
+        <div><CardTitle>Event dispatch queue</CardTitle><CardDescription>Internal events matched to active definitions and waiting for durable execution.</CardDescription></div>
+        <Button size="sm" variant="outline" disabled={dispatchLoading} onClick={() => { setDispatchLoading(true); void refresh().finally(() => setDispatchLoading(false)); }}><RefreshCw size={13} /> Refresh</Button>
+      </CardHeader>
+      <CardContent>
+        <div className="automation-dispatch-metrics">
+          {["queued", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
+        </div>
+        {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <div className="automation-dispatch-list">
+          {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
+            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
+            <Badge variant={dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.status.replaceAll("_", " ")}</Badge>
+            <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
+            {canOperateQueue && <div className="automation-dispatch-actions">
+              {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
+              {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
+            </div>}
+          </div>)}
+        </div>}
+        <p className="automation-dispatch-footnote">Internal events are drained by the configured daily worker schedule. This queue does not imply real-time delivery.</p>
+      </CardContent>
+    </Card>
+
     {error && <p className="connection-error" role="alert">{error}</p>}
     {notice && <p className="automation-notice" role="status">{notice}</p>}
 
@@ -231,7 +283,7 @@ export function AutomationsPage({ role }: { role: string }) {
       <Card><CardHeader><CardTitle>Trigger catalogue</CardTitle><CardDescription>Typed entry points share one normalized signal contract.</CardDescription></CardHeader><CardContent className="automation-catalogue">
         {(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] as TriggerType[]).map((type) => {
           const Icon = triggerIcons[type];
-          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Workspace lifecycle events"}</small></span><Badge variant={type === "manual" ? "outline" : "secondary"}>{type === "manual" ? "Contracted" : "Planned"}</Badge></div>;
+          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
         })}
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Execution policy</CardTitle><CardDescription>Autonomy is an explicit permission boundary, not a prompt instruction.</CardDescription></CardHeader><CardContent className="automation-policy-list">
