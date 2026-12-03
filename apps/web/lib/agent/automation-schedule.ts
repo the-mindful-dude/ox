@@ -25,7 +25,7 @@ function localParts(date: Date, timezone: string) {
 export function isCronScheduleMatch(expression: string, timezone: string, instant: Date): boolean {
   if (!Number.isFinite(instant.getTime()) || !/^\S+(?:\s+\S+){4}$/.test(expression)) return false;
   try { new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format(instant); } catch { return false; }
-  const fields = expression.trim().split(/\s+/), parsed = fields.map((field, index) => parseField(field, FIELD_RANGES[index]));
+  const fields = expression.trim().split(/\s+/), parsed = fields.map((field, index) => { const range = FIELD_RANGES[index]; return range ? parseField(field, range) : null; });
   if (parsed.some((field) => field === null)) return false;
   const local = localParts(instant, timezone), day = parsed[2]!.has(local.day);
   const weekday = parsed[4]!.has(local.weekday) || (local.weekday === 0 && parsed[4]!.has(7));
