@@ -1,0 +1,323 @@
+import { createHash } from "node:crypto";
+import { and, count, eq, gte, sql } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { start } from "workflow/api";
+import { getDb } from "@/lib/db";
+import {
+  activityEvents,
+  workspaceAgentBudgets,
+  workspaceAgentConversations,
+  workspaceAgentMessages,
+  workspaceAgentOutbox,
+  workspaceAgentPreferences,
+  workspaceAgentRunEvents,
+  workspaceAgentRuns,
+  workspaceAutomationRuns,
+  workspaceAutomationSignals,
+  workspaceAutomationVersions,
+  workspaceAutomations,
+} from "@/lib/db/schema";
+import { getCurrentSession } from "@/lib/session";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { isSameOriginRequest } from "@/lib/http-security";
+import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
+import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type RouteContext = { params: Promise<{ automationId: string }> };
+
+function idempotencyHash(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export async function GET(_request: Request, context: RouteContext) {
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { automationId } = await context.params;
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  const [automation] = await getDb().select({ id: workspaceAutomations.id })
+    .from(workspaceAutomations).where(and(
+      eq(workspaceAutomations.id, automationId),
+      eq(workspaceAutomations.workspaceId, workspace.id),
+    )).limit(1);
+  if (!automation) return NextResponse.json({ error: "Automation not found." }, { status: 404 });
+
+  const runs = await getDb().select({
+    id: workspaceAutomationRuns.id,
+    agentRunId: workspaceAutomationRuns.agentRunId,
+    version: workspaceAutomationRuns.version,
+    snapshot: workspaceAutomationRuns.snapshot,
+    createdAt: workspaceAutomationRuns.createdAt,
+    status: workspaceAgentRuns.status,
+    resultSummary: workspaceAgentRuns.resultSummary,
+    errorCode: workspaceAgentRuns.errorCode,
+    workflowRunId: workspaceAgentRuns.workflowRunId,
+    startedAt: workspaceAgentRuns.startedAt,
+    finishedAt: workspaceAgentRuns.finishedAt,
+  }).from(workspaceAutomationRuns)
+    .innerJoin(workspaceAgentRuns, eq(workspaceAutomationRuns.agentRunId, workspaceAgentRuns.id))
+    .where(and(
+      eq(workspaceAutomationRuns.workspaceId, workspace.id),
+      eq(workspaceAutomationRuns.automationId, automation.id),
+    )).orderBy(sql`${workspaceAutomationRuns.createdAt} desc`).limit(50);
+
+  return NextResponse.json({ runs }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!["owner", "admin", "editor"].includes(workspace.role)) {
+    return NextResponse.json({ error: "Your workspace role cannot run automations." }, { status: 403 });
+  }
+
+  const rate = await consumeAgentMessageRateLimit({ userId: session.user.id, request });
+  if (!rate.allowed) return NextResponse.json({
+    error: "Too many automation run requests. Wait for the current rate-limit window to reset.",
+    code: "automation_run_rate_limited",
+    retryAfterSeconds: rate.retryAfterSeconds,
+  }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds), "Cache-Control": "no-store" } });
+
+  const { automationId } = await context.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(automationId)) {
+    return NextResponse.json({ error: "Invalid automation ID." }, { status: 400 });
+  }
+  const requestKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(requestKey)) {
+    return NextResponse.json({ error: "A valid Idempotency-Key header (8–128 characters) is required." }, { status: 400 });
+  }
+
+  const result = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${workspace.id}::bigint)`);
+    const [existing] = await tx.select({
+      id: workspaceAutomationRuns.id,
+      agentRunId: workspaceAutomationRuns.agentRunId,
+      createdAt: workspaceAutomationRuns.createdAt,
+      status: workspaceAgentRuns.status,
+      workflowRunId: workspaceAgentRuns.workflowRunId,
+    }).from(workspaceAutomationRuns)
+      .innerJoin(workspaceAgentRuns, eq(workspaceAutomationRuns.agentRunId, workspaceAgentRuns.id))
+      .where(and(
+        eq(workspaceAutomationRuns.workspaceId, workspace.id),
+        eq(workspaceAutomationRuns.automationId, automationId),
+        eq(workspaceAutomationRuns.idempotencyKey, requestKey),
+      )).limit(1);
+    if (existing) return { existing };
+
+    const [automation] = await tx.select().from(workspaceAutomations).where(and(
+      eq(workspaceAutomations.id, automationId),
+      eq(workspaceAutomations.workspaceId, workspace.id),
+    )).for("update").limit(1);
+    if (!automation) return { error: "not_found" as const };
+    if (automation.status !== "active") return { error: "not_active" as const };
+    if (automation.triggerType !== "manual") return { error: "manual_only" as const };
+    if (automation.autonomy !== "observe" && automation.autonomy !== "prepare") return { error: "autonomy_unavailable" as const };
+
+    const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot })
+      .from(workspaceAutomationVersions).where(and(
+        eq(workspaceAutomationVersions.workspaceId, workspace.id),
+        eq(workspaceAutomationVersions.automationId, automation.id),
+        eq(workspaceAutomationVersions.version, automation.currentVersion),
+      )).limit(1);
+    if (!version) return { error: "version_missing" as const };
+
+    await tx.insert(workspaceAgentBudgets).values({ workspaceId: workspace.id }).onConflictDoNothing();
+    const [budget] = await tx.select({
+      dailyRunLimit: workspaceAgentBudgets.dailyRunLimit,
+      concurrentRunLimit: workspaceAgentBudgets.concurrentRunLimit,
+    }).from(workspaceAgentBudgets).where(eq(workspaceAgentBudgets.workspaceId, workspace.id)).limit(1);
+    const [daily] = await tx.select({ value: count() }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      gte(workspaceAgentRuns.createdAt, sql`date_trunc('day', now())`),
+    ));
+    const [active] = await tx.select({ value: count() }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      sql`${workspaceAgentRuns.status} in ('queued', 'running')`,
+    ));
+    if ((daily?.value ?? 0) >= (budget?.dailyRunLimit ?? 50)) return { error: "daily_budget" as const };
+    if ((active?.value ?? 0) >= (budget?.concurrentRunLimit ?? 3)) return { error: "concurrency_limit" as const };
+
+    const now = new Date();
+    const signalKey = requestKey;
+    const [signal] = await tx.insert(workspaceAutomationSignals).values({
+      workspaceId: workspace.id,
+      automationId: automation.id,
+      triggerId: automation.id,
+      triggerType: "manual",
+      schemaVersion: 1,
+      eventType: "automation.manual_requested",
+      sourceId: `user:${session.user.id}`,
+      occurredAt: now,
+      deduplicationKey: signalKey,
+      provenance: "internal",
+      payload: { automationId: automation.id, version: automation.currentVersion },
+      status: "matched",
+    }).returning({ id: workspaceAutomationSignals.id });
+    if (!signal) return { error: "signal_conflict" as const };
+
+    const [conversation] = await tx.insert(workspaceAgentConversations).values({
+      workspaceId: workspace.id,
+      createdBy: session.user.id,
+      title: `Automation: ${automation.name}`.slice(0, 120),
+    }).returning({ id: workspaceAgentConversations.id });
+    if (!conversation) throw new Error("automation_conversation_create_failed");
+
+    const snapshot = version.snapshot;
+    const prompt = [
+      `Run the OX automation "${automation.name}" in ${automation.autonomy} mode.`,
+      automation.description ? `Purpose: ${automation.description}` : "No additional purpose description was provided.",
+      `Definition version: ${automation.currentVersion}.`,
+      "This is an operator-initiated run. Follow the automation definition and report what you actually completed.",
+      automation.autonomy === "observe"
+        ? "Observe-only policy: do not create, modify, approve, publish, send, or otherwise write anything. Analyze and report only."
+        : "Prepare policy: you may use the supplied OX tools to create internal research briefs or content drafts. Never approve, publish, send, or perform external writes.",
+      "Do not claim that a schedule, monitor, webhook, or integration trigger ran; this execution was started manually.",
+      `Versioned definition snapshot: ${JSON.stringify(snapshot).slice(0, 12000)}`,
+    ].join("\n\n");
+
+    const [preference] = await tx.select({
+      modelGateway: workspaceAgentPreferences.modelGateway,
+      modelProvider: workspaceAgentPreferences.modelProvider,
+      modelId: workspaceAgentPreferences.modelId,
+    }).from(workspaceAgentPreferences).where(eq(workspaceAgentPreferences.workspaceId, workspace.id)).limit(1);
+    const modelSelection = {
+      gatewayId: preference?.modelGateway ?? "demo",
+      providerId: preference?.modelProvider ?? "ox",
+      modelId: preference?.modelId ?? "ox-deterministic-demo-v1",
+    };
+    const [message] = await tx.insert(workspaceAgentMessages).values({
+      workspaceId: workspace.id,
+      conversationId: conversation.id,
+      role: "user",
+      content: prompt,
+      metadata: { automationId: automation.id, automationVersion: automation.currentVersion, signalId: signal.id },
+    }).returning({ id: workspaceAgentMessages.id });
+    if (!message) throw new Error("automation_message_create_failed");
+
+    const runKey = `automation:${automation.id}:${idempotencyHash(requestKey)}`;
+    const [agentRun] = await tx.insert(workspaceAgentRuns).values({
+      workspaceId: workspace.id,
+      conversationId: conversation.id,
+      requestedBy: session.user.id,
+      idempotencyKey: runKey,
+      inputSnapshot: {
+        messageId: message.id,
+        message: prompt,
+        modelSelection,
+        automationExecution: {
+          automationId: automation.id,
+          version: automation.currentVersion,
+          autonomy: automation.autonomy,
+          signalId: signal.id,
+        },
+      },
+    }).returning({
+      id: workspaceAgentRuns.id,
+      status: workspaceAgentRuns.status,
+      traceId: workspaceAgentRuns.traceId,
+      createdAt: workspaceAgentRuns.createdAt,
+    });
+    if (!agentRun) throw new Error("automation_agent_run_create_failed");
+
+    await tx.insert(workspaceAgentRunEvents).values({
+      workspaceId: workspace.id, runId: agentRun.id, sequence: 1,
+      eventType: "run.queued", payload: { source: "automation", automationId: automation.id, signalId: signal.id },
+    });
+    await tx.insert(workspaceAgentOutbox).values({
+      workspaceId: workspace.id, runId: agentRun.id, eventType: "agent.run.requested",
+      payload: { conversationId: conversation.id, automationId: automation.id, signalId: signal.id },
+    });
+    const [automationRun] = await tx.insert(workspaceAutomationRuns).values({
+      workspaceId: workspace.id,
+      automationId: automation.id,
+      signalId: signal.id,
+      agentRunId: agentRun.id,
+      version: automation.currentVersion,
+      idempotencyKey: requestKey,
+      snapshot,
+      requestedBy: session.user.id,
+    }).returning({ id: workspaceAutomationRuns.id, createdAt: workspaceAutomationRuns.createdAt });
+    await tx.update(workspaceAgentConversations).set({ lastMessageAt: now, updatedAt: now })
+      .where(eq(workspaceAgentConversations.id, conversation.id));
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      eventType: "automation.run.queued",
+      entityType: "automation",
+      entityId: automation.id,
+      summary: "Automation run queued",
+      metadata: { automationRunId: automationRun.id, agentRunId: agentRun.id, version: automation.currentVersion },
+    });
+    return {
+      created: true,
+      automationRun: { id: automationRun.id, agentRunId: agentRun.id, status: "queued", createdAt: automationRun.createdAt },
+      agentRun: { id: agentRun.id, traceId: agentRun.traceId, conversationId: conversation.id },
+    };
+  });
+
+  if ("error" in result) {
+    const messages: Record<string, { message: string; status: number }> = {
+      not_found: { message: "Automation not found.", status: 404 },
+      not_active: { message: "Activate this automation before running it.", status: 409 },
+      manual_only: { message: "Only manual triggers can be run directly. Other trigger adapters are not enabled yet.", status: 409 },
+      autonomy_unavailable: { message: "This automation uses an execution mode that is not enabled.", status: 409 },
+      version_missing: { message: "The current automation version snapshot is missing.", status: 409 },
+      daily_budget: { message: "This workspace has reached its daily agent run limit.", status: 429 },
+      concurrency_limit: { message: "This workspace has reached its concurrent agent run limit.", status: 429 },
+      signal_conflict: { message: "This run request was already received. Retry with a new idempotency key.", status: 409 },
+    };
+    const issue = messages[result.error] ?? { message: "Unable to queue automation run.", status: 500 };
+    return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+  }
+
+  if ("existing" in result) {
+    return NextResponse.json({ run: result.existing, duplicate: true }, { status: 200 });
+  }
+
+  let workflowRunId: string | null = null;
+  try {
+    const workflow = await start(agentRunWorkflow, [{
+      runId: result.agentRun.id,
+      workspaceId: workspace.id,
+      userId: session.user.id,
+      role: workspace.role,
+    }]);
+    workflowRunId = workflow.runId;
+    await getDb().update(workspaceAgentRuns).set({ workflowRunId, updatedAt: new Date() })
+      .where(and(eq(workspaceAgentRuns.id, result.agentRun.id), eq(workspaceAgentRuns.workspaceId, workspace.id)));
+  } catch {
+    await getDb().transaction(async (tx) => {
+      await tx.update(workspaceAgentRuns).set({
+        status: "failed", errorCode: "workflow_enqueue_failed",
+        resultSummary: "The automation run was recorded, but its workflow could not be started.",
+        finishedAt: new Date(), updatedAt: new Date(),
+      }).where(and(
+        eq(workspaceAgentRuns.id, result.agentRun.id),
+        eq(workspaceAgentRuns.workspaceId, workspace.id),
+        eq(workspaceAgentRuns.status, "queued"),
+      ));
+      await tx.insert(workspaceAgentRunEvents).values({
+        workspaceId: workspace.id, runId: result.agentRun.id, sequence: 2,
+        eventType: "run.failed", payload: { errorCode: "workflow_enqueue_failed" },
+      }).onConflictDoNothing();
+      await tx.update(workspaceAgentOutbox).set({
+        completedAt: new Date(), lastError: "workflow_enqueue_failed",
+      }).where(eq(workspaceAgentOutbox.runId, result.agentRun.id));
+    });
+    return NextResponse.json({
+      error: "The automation run was recorded, but its workflow could not be started.",
+      code: "workflow_enqueue_failed",
+      run: result.automationRun,
+    }, { status: 503 });
+  }
+
+  return NextResponse.json({
+    run: { ...result.automationRun, workflowRunId },
+    agentRun: result.agentRun,
+    duplicate: false,
+  }, { status: 202 });
+}
