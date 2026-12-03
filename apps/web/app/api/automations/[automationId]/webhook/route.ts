@@ -21,11 +21,11 @@ async function authorize(automationId: string) {
   if (automation.triggerType !== "webhook") return { response: NextResponse.json({ error: "This automation does not use a webhook trigger." }, { status: 409 }) } as const;
   return { session, workspace, automation } as const;
 }
-export async function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
   const { automationId } = await context.params;
   const auth = await authorize(automationId); if ("response" in auth) return auth.response;
   const [endpoint] = await getDb().select({ endpointId: automationWebhookEndpoints.endpointId, revokedAt: automationWebhookEndpoints.revokedAt, lastReceivedAt: automationWebhookEndpoints.lastReceivedAt, createdAt: automationWebhookEndpoints.createdAt }).from(automationWebhookEndpoints).where(and(eq(automationWebhookEndpoints.workspaceId, auth.workspace.id), eq(automationWebhookEndpoints.automationId, automationId))).limit(1);
-  return NextResponse.json({ endpoint: endpoint ? { ...endpoint, url: `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/api/hooks/${endpoint.endpointId}`, secretConfigured: true } : null }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ endpoint: endpoint ? { ...endpoint, url: `${(process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin).replace(/\\/$/, "")}/api/hooks/${endpoint.endpointId}`, secretConfigured: true } : null }, { headers: { "Cache-Control": "no-store" } });
 }
 export async function POST(request: Request, context: Context) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
@@ -46,7 +46,7 @@ export async function POST(request: Request, context: Context) {
     await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "automation.webhook_secret_rotated", entityType: "automation", entityId: automationId, summary: "Automation webhook secret rotated", metadata: { endpointId } });
     return { endpointId };
   });
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin).replace(/\\/$/, "");
   return NextResponse.json({ endpoint: { id: endpoint.endpointId, url: `${baseUrl}/api/hooks/${endpoint.endpointId}` }, signingSecret: secret, signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw request body>", timestampHeader: "X-OX-Timestamp", deliveryHeader: "X-OX-Delivery" }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 export async function DELETE(request: Request, context: Context) {
