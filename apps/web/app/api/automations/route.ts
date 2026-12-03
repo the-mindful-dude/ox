@@ -83,7 +83,7 @@ export async function GET() {
         producers: ["content.created", "content.revised", "content.approved", "content.rejected", "content.revision_requested", "content.scheduled", "content.unscheduled", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
       },
       unavailableTriggers: [],
-      reason: "Manual, signed webhook and schedule triggers plus the first internal-event producer pipeline are available. Signed webhook deliveries enqueue immediately and attempt dispatch in the request; scheduled and internal-event work drains on the daily cron schedule. Integration-event subscriptions and monitor adapters are not connected.",
+      reason: "Manual, signed webhook, generic signed integration-event, schedule, research monitor and internal lifecycle triggers are available. Webhook and integration deliveries attempt immediate dispatch; schedules, monitor matches and internal events use the daily worker/research-refresh cadence unless an external scheduler is configured. Provider-native subscription handshakes and monitor types beyond research-source keyword matching are not connected.",
     },
   }, { headers: { "Cache-Control": "no-store" } });
 }
