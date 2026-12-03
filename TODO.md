@@ -153,7 +153,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
 - [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable version-pinned run snapshots are persisted and protected by database immutability enforcement.
 - [x] Add a deterministic internal-event subscription resolver with exact event-type matching, active-state checks, tenant isolation, bounded configuration validation, recursion-depth protection and stable run idempotency keys.
-- [ ] Wire the resolver to trusted domain-event producers and durable dispatch; connector-specific subscriptions and policy evaluation remain outstanding.
+- [ ] Wire the resolver to trusted domain-event producers and persist matched, version-pinned dispatch records; the durable queue schema and retry policy are in place, but transactional intake/consumer wiring remains outstanding.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
@@ -162,7 +162,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
 - [ ] Add automation pause/disable and workspace background-execution kill switches.
-- [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
+- [x] Add a durable workspace-scoped automation dispatch queue with immutable version-pinned snapshots, idempotency, lease/claim fields, bounded attempts and dead-letter states; add bounded exponential retry policy tests.
+- [ ] Implement claim-token-fenced dispatch worker, dead-letter inspection/replay controls and event-loop duplicate-signal handling.
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; active manual automations now support run-now and persisted run history, while external triggers remain configuration-only.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
 - [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; current coverage verifies run idempotency/snapshot immutability, signal validation and observe/prepare tool boundaries.
