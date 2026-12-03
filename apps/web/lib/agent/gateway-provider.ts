@@ -22,6 +22,7 @@ import {
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
+import { recordAgentRunLifecycleEvent } from "@/lib/agent/trusted-internal-events";
 import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
 import { startAgentTraceSpan, finishAgentTraceSpan, withAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import {
@@ -732,6 +733,12 @@ export async function processGatewayRun(input: {
         summary: "Agent run completed",
         metadata: { gateway: selection.gatewayId, provider: selection.providerId, model: selection.modelId },
       });
+      await recordAgentRunLifecycleEvent(tx, {
+        workspaceId: input.workspaceId,
+        runId: input.runId,
+        eventType: "agent.run.succeeded",
+        payload: { gateway: selection.gatewayId, provider: selection.providerId, model: selection.modelId },
+      });
 
       await tx.update(workspaceAgentOutbox).set({
         completedAt: new Date(),
@@ -835,6 +842,12 @@ export async function processGatewayRun(input: {
           entityId: String(input.runId),
           summary: nextStatus === "cancelled" ? "Agent run cancelled" : "Agent run failed",
           metadata: nextStatus === "failed" ? { errorCode: code } : {},
+        });
+        await recordAgentRunLifecycleEvent(tx, {
+          workspaceId: input.workspaceId,
+          runId: input.runId,
+          eventType: nextStatus === "cancelled" ? "agent.run.cancelled" : "agent.run.failed",
+          payload: nextStatus === "failed" ? { errorCode: code } : {},
         });
       }
 
