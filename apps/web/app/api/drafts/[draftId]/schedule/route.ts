@@ -107,7 +107,9 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
       });
     }
     return result;
-  });) {
+  });
+
+  if (!result.rows[0]) {
     return NextResponse.json({ error: "Scheduling requires an approved current revision and a connected account with publish capability for the same platform." }, { status: 409 });
   }
   return NextResponse.json({
