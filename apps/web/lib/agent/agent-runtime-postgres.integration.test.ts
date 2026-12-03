@@ -317,7 +317,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       `INSERT INTO workspace_automation_signals
         (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
          occurred_at, deduplication_key, provenance, payload, status)
-       VALUES ($1, $2, $2::text, 'manual', 'automation.manual_requested', $3,
+       VALUES ($1, $2::uuid, $2::uuid::text, 'manual', 'automation.manual_requested', $3,
          now(), $4, 'internal', '{}'::jsonb, 'matched')
        RETURNING id`,
       [fixture.workspaceId, automationId, `user:${fixture.userId}`, randomUUID()],
