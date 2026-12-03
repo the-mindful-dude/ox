@@ -72,6 +72,8 @@ export async function POST(request: Request, context: Context) {
     }
 
     const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot }).from(workspaceAutomationVersions).where(and(eq(workspaceAutomationVersions.workspaceId, endpoint.workspaceId), eq(workspaceAutomationVersions.automationId, endpoint.automationId), eq(workspaceAutomationVersions.version, automation.currentVersion))).limit(1);
+    const recent = await tx.execute(sql`select count(*)::int as count from automation_webhook_deliveries where endpoint_id = ${endpointId} and received_at >= now() - interval '1 minute'`);
+    if (Number((recent.rows[0] as { count?: number } | undefined)?.count ?? 0) >= 120) return { error: "rate_limited" as const };
     if (!version || !isRecord(version.snapshot)) return { error: "version_missing" as const };
     const [delivery] = await tx.insert(automationWebhookDeliveries).values({ workspaceId: endpoint.workspaceId, endpointId, deliveryKey }).onConflictDoNothing().returning({ id: automationWebhookDeliveries.id });
     if (!delivery) return { duplicate: true as const };
@@ -88,6 +90,7 @@ export async function POST(request: Request, context: Context) {
     if (result.error === "inactive") return NextResponse.json({ error: "Automation is not active." }, { status: 409 });
     if (result.error === "version_missing") return NextResponse.json({ error: "Automation version is unavailable." }, { status: 503 });
     if (result.error === "event_not_subscribed") return NextResponse.json({ error: "This event is not subscribed by the automation." }, { status: 422 });
+    if (result.error === "rate_limited") return NextResponse.json({ error: "Webhook endpoint rate limit exceeded. Retry later." }, { status: 429, headers: { "Retry-After": "60" } });
     return unauthorized();
   }
   if ("duplicate" in result) return NextResponse.json({ accepted: true, duplicate: true }, { status: 202 });
