@@ -14,6 +14,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Rebuilt responsive workspace shell and core preview pages.
 - [ ] Generate and commit a pnpm lockfile; make CI use frozen installs.
 - [ ] Add component tests and Playwright smoke tests for navigation, theme, source editing and approval interactions.
+- [x] Add focused unit coverage for workspace name normalization and URL-safe slug generation.
 - [ ] Verify desktop, tablet and mobile layouts and accessibility with an actual browser session.
 - [ ] Confirm Vercel project root, install command and build settings are correct for the monorepo.
 
@@ -22,7 +23,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Select Better Auth and document the authentication threat model.
 - [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
 - [x] Personal workspace bootstrap, owner membership and initial role checks.
-- [ ] Team workspace creation, invitations and full membership administration.
+- [x] Create additional team/project workspaces with normalized names, unique slugs, owner membership, audit activity and a 20-workspace account limit.
+- [x] Persist the active workspace in an HttpOnly same-site cookie; resolve it only through the authenticated user membership join and fall back safely to the personal workspace.
+- [x] Add a workspace switcher and create-workspace dialog to the unified application header.
+- [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; invitations and full membership administration remain outstanding.
 - [x] Enforce workspace scope in source and draft API operations.
 - [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
