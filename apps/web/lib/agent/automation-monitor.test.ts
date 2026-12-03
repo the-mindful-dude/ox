@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesMonitorCondition } from "./automation-monitor";
+import { matchesMonitorCondition } from "./automation-monitor-matching";
 describe("research monitor condition matching", () => {
   const entry = { externalId: "item-1", title: "Major cloud outage reported", description: "Regional service disruption", summary: "Customers affected", contentHash: "abc" };
   it("matches any configured keyword against normalized research text", () => {
