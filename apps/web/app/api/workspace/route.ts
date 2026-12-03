@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceMembers, workspaces } from "@/lib/db/schema";
@@ -71,15 +71,6 @@ export async function POST(request: NextRequest) {
 
   const slug = createWorkspaceSlug(name, crypto.randomUUID().slice(0, 12));
   const result = await db.transaction(async (tx) => {
-    // Serialize workspace creation per principal so concurrent requests cannot
-    // race past the account-level membership limit.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${session.user.id}))`);
-    const [count] = await tx
-      .select({ count: sql<number>`count(*)::int` })
-      .from(workspaceMembers)
-      .where(eq(workspaceMembers.userId, session.user.id));
-    if (Number(count?.count ?? 0) >= 20) return { limitReached: true as const };
-
     const [workspace] = await tx.insert(workspaces).values({
       name,
       slug,
@@ -109,13 +100,10 @@ export async function POST(request: NextRequest) {
       metadata: { name: workspace.name },
     });
 
-    return { limitReached: false as const, workspace: { ...workspace, role: "owner" as const, isPersonal: false } };
+    return { ...workspace, role: "owner" as const, isPersonal: false };
   });
 
-  if (result.limitReached) {
-    return NextResponse.json({ error: "This account has reached the 20-workspace limit." }, { status: 409 });
-  }
-  const created = result.workspace;
+  const created = result;
 
   const response = NextResponse.json({ workspace: created }, { status: 201 });
   response.cookies.set(ACTIVE_WORKSPACE_COOKIE, created.slug, COOKIE_OPTIONS);
