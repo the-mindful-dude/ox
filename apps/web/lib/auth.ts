@@ -19,12 +19,12 @@ function resolveBaseURL() {
   // Prefer the explicitly configured canonical origin. On Vercel previews,
   // VERCEL_BRANCH_URL is the stable branch alias; VERCEL_URL is a one-off
   // deployment hostname and must not silently become the OAuth callback URI.
-  const configured = asOrigin(process.env.BETTER_AUTH_URL);
-  if (configured) return configured;
   if (process.env.VERCEL_ENV === "preview") {
     const branchOrigin = asOrigin(process.env.VERCEL_BRANCH_URL);
     if (branchOrigin) return branchOrigin;
   }
+  const configured = asOrigin(process.env.BETTER_AUTH_URL);
+  if (configured) return configured;
   const productionOrigin = asOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL);
   if (process.env.VERCEL_ENV === "production" && productionOrigin) return productionOrigin;
   return asOrigin(process.env.VERCEL_URL) ?? "http://localhost:3000";
