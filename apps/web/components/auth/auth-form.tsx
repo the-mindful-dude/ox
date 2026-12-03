@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Github, LoaderCircle, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -10,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 
 export function AuthForm({ githubConfigured, initialError }: { githubConfigured: boolean; initialError?: string }) {
-  const router = useRouter();
   const [error, setError] = useState(initialError ?? "");
   const [pending, setPending] = useState(false);
 
@@ -22,8 +20,9 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
     try {
       const result = await authClient.signIn.social({
         provider: "github",
-        callbackURL: "/workspace",
-        errorCallbackURL: "/sign-in?error=github_oauth",
+        callbackURL: new URL("/workspace", window.location.origin).toString(),
+        errorCallbackURL: new URL("/sign-in?error=github_oauth", window.location.origin).toString(),
+        disableRedirect: true,
       });
 
       if (result.error) {
@@ -32,9 +31,15 @@ export function AuthForm({ githubConfigured, initialError }: { githubConfigured:
         return;
       }
 
-      router.refresh();
-    } catch {
-      setError("Unable to start GitHub authentication. Check the OAuth configuration and try again.");
+      const authorizationUrl = result.data?.url;
+      if (!authorizationUrl) throw new Error("GitHub did not return an authorization URL.");
+      const destination = new URL(authorizationUrl);
+      if (destination.protocol !== "https:" || destination.hostname !== "github.com") {
+        throw new Error("The authentication provider returned an unexpected destination.");
+      }
+      window.location.assign(destination.toString());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to start GitHub authentication. Check the OAuth configuration and try again.");
       setPending(false);
     }
   }
