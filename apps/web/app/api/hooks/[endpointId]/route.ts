@@ -42,14 +42,18 @@ export async function POST(request: Request, context: Context) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${endpointId}, 0))`);
     const [current] = await tx.select({ revokedAt: automationWebhookEndpoints.revokedAt }).from(automationWebhookEndpoints).where(eq(automationWebhookEndpoints.endpointId, endpointId)).for("update").limit(1);
     if (!current || current.revokedAt) return { error: "revoked" as const };
-    const [automation] = await tx.select({ status: workspaceAutomations.status, currentVersion: workspaceAutomations.currentVersion }).from(workspaceAutomations).where(and(eq(workspaceAutomations.id, endpoint.automationId), eq(workspaceAutomations.workspaceId, endpoint.workspaceId))).limit(1);
-    if (!automation || automation.status !== "active") return { error: "inactive" as const };
+    const [automation] = await tx.select({ status: workspaceAutomations.status, currentVersion: workspaceAutomations.currentVersion, triggerType: workspaceAutomations.triggerType, triggerConfig: workspaceAutomations.triggerConfig }).from(workspaceAutomations).where(and(eq(workspaceAutomations.id, endpoint.automationId), eq(workspaceAutomations.workspaceId, endpoint.workspaceId))).limit(1);
+    if (!automation || automation.status !== "active" || !["webhook", "integration_event"].includes(automation.triggerType)) return { error: "inactive" as const };
+    if (automation.triggerType === "integration_event") {
+      const config = automation.triggerConfig;
+      if (!isRecord(config) || !Array.isArray(config.eventTypes) || !config.eventTypes.includes(eventType)) return { error: "event_not_subscribed" as const };
+    }
     const [delivery] = await tx.insert(automationWebhookDeliveries).values({ workspaceId: endpoint.workspaceId, endpointId, deliveryKey }).onConflictDoNothing().returning({ id: automationWebhookDeliveries.id });
     if (!delivery) return { duplicate: true as const };
     const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot }).from(workspaceAutomationVersions).where(and(eq(workspaceAutomationVersions.workspaceId, endpoint.workspaceId), eq(workspaceAutomationVersions.automationId, endpoint.automationId), eq(workspaceAutomationVersions.version, automation.currentVersion))).limit(1);
     if (!version || !isRecord(version.snapshot)) return { error: "version_missing" as const };
     const occurredAt = new Date(timestamp * 1000);
-    const [signal] = await tx.insert(workspaceAutomationSignals).values({ workspaceId: endpoint.workspaceId, automationId: endpoint.automationId, triggerId: endpointId, triggerType: "webhook", schemaVersion: 1, eventType, sourceId: "webhook:" + endpointId, occurredAt, deduplicationKey: deliveryKey, provenance: "signed_webhook", payload: { body: payload, deliveryId: deliveryKey, receivedTimestamp: timestamp }, status: "matched" }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id });
+    const [signal] = await tx.insert(workspaceAutomationSignals).values({ workspaceId: endpoint.workspaceId, automationId: endpoint.automationId, triggerId: endpointId, triggerType: automation.triggerType, schemaVersion: 1, eventType, sourceId: automation.triggerType === "integration_event" ? "integration:" + String(isRecord(automation.triggerConfig) ? automation.triggerConfig.connectorId : "unknown") : "webhook:" + endpointId, occurredAt, deduplicationKey: deliveryKey, provenance: "signed_webhook", payload: { body: payload, deliveryId: deliveryKey, receivedTimestamp: timestamp }, status: "matched" }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id });
     if (!signal) return { duplicate: true as const };
     const [dispatch] = await tx.insert(workspaceAutomationDispatches).values({ workspaceId: endpoint.workspaceId, signalId: signal.id, automationId: endpoint.automationId, automationVersion: automation.currentVersion, idempotencyKey: "webhook:" + deliveryKey, definitionSnapshot: version.snapshot }).onConflictDoNothing().returning({ id: workspaceAutomationDispatches.id });
     if (!dispatch) return { duplicate: true as const };
@@ -60,6 +64,7 @@ export async function POST(request: Request, context: Context) {
   if ("error" in result) {
     if (result.error === "inactive") return NextResponse.json({ error: "Automation is not active." }, { status: 409 });
     if (result.error === "version_missing") return NextResponse.json({ error: "Automation version is unavailable." }, { status: 503 });
+    if (result.error === "event_not_subscribed") return NextResponse.json({ error: "This event is not subscribed by the automation." }, { status: 422 });
     return unauthorized();
   }
   if ("duplicate" in result) return NextResponse.json({ accepted: true, duplicate: true }, { status: 202 });
