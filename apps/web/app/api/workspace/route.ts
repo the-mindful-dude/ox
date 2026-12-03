@@ -64,22 +64,22 @@ export async function POST(request: NextRequest) {
     return response;
   }
 
-  const name = typeof payload.name === "string" ? payload.name.trim().replace(/\s+/g, " ") : "";
+  const name = normalizeWorkspaceName(payload.name);
   if (name.length < 2 || name.length > 64) {
     return NextResponse.json({ error: "Workspace name must be between 2 and 64 characters." }, { status: 400 });
   }
 
-  const [count] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(workspaceMembers)
-    .where(eq(workspaceMembers.userId, session.user.id));
-  if (Number(count?.count ?? 0) >= 20) {
-    return NextResponse.json({ error: "This account has reached the 20-workspace limit." }, { status: 409 });
-  }
+  const slug = createWorkspaceSlug(name, crypto.randomUUID().slice(0, 12));
+  const result = await db.transaction(async (tx) => {
+    // Serialize workspace creation per principal so concurrent requests cannot
+    // race past the account-level membership limit.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${session.user.id}))`);
+    const [count] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, session.user.id));
+    if (Number(count?.count ?? 0) >= 20) return { limitReached: true as const };
 
-  const slug = createWorkspaceSlug(name, crypto.randomUUID().slice(0, 8));
-
-  const created = await db.transaction(async (tx) => {
     const [workspace] = await tx.insert(workspaces).values({
       name,
       slug,
@@ -109,8 +109,13 @@ export async function POST(request: NextRequest) {
       metadata: { name: workspace.name },
     });
 
-    return { ...workspace, role: "owner" as const, isPersonal: false };
+    return { limitReached: false as const, workspace: { ...workspace, role: "owner" as const, isPersonal: false } };
   });
+
+  if (result.limitReached) {
+    return NextResponse.json({ error: "This account has reached the 20-workspace limit." }, { status: 409 });
+  }
+  const created = result.workspace;
 
   const response = NextResponse.json({ workspace: created }, { status: 201 });
   response.cookies.set(ACTIVE_WORKSPACE_COOKIE, created.slug, COOKIE_OPTIONS);
