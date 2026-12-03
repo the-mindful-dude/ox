@@ -263,7 +263,7 @@ export function AutomationsPage({ role }: { role: string }) {
             </div>}
           </div>)}
         </div>}
-        <p className="automation-dispatch-footnote">Internal events are drained by the configured daily worker schedule. This queue does not imply real-time delivery.</p>
+        <p className="automation-dispatch-footnote">Schedules, research monitors and internal events are evaluated on the configured daily worker cadence. Signed webhook and integration deliveries also attempt immediate queue dispatch.</p>
       </CardContent>
     </Card>
 
@@ -326,7 +326,7 @@ export function AutomationsPage({ role }: { role: string }) {
       <Card><CardHeader><CardTitle>Trigger catalogue</CardTitle><CardDescription>Typed entry points share one normalized signal contract.</CardDescription></CardHeader><CardContent className="automation-catalogue">
         {(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] as TriggerType[]).map((type) => {
           const Icon = triggerIcons[type];
-          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" || type === "schedule" || type === "webhook" || type === "integration_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "schedule" ? "Daily worker" : type === "webhook" || type === "integration_event" ? "Signed endpoint" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
+          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" || type === "schedule" || type === "webhook" || type === "integration_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "schedule" ? "Daily worker" : type === "webhook" || type === "integration_event" ? "Signed endpoint" : type === "monitor_condition" ? "Research ingestion" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
         })}
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Execution policy</CardTitle><CardDescription>Autonomy is an explicit permission boundary, not a prompt instruction.</CardDescription></CardHeader><CardContent className="automation-policy-list">
