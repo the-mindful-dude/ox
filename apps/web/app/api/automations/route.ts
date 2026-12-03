@@ -66,7 +66,17 @@ export async function GET() {
   return NextResponse.json({
     automations,
     signalCounts: Object.fromEntries(signals.map((signal) => [signal.status, Number(signal.count)])),
-    execution: { enabled: true, reason: "Operator-initiated runs are available for active manual automations. Scheduled, webhook, integration and monitor triggers are not connected yet." },
+    execution: {
+      enabled: true,
+      manual: { enabled: true },
+      internalEvents: {
+        enabled: true,
+        deliveryCadence: "daily_cron",
+        producers: ["content.created", "content.revised", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
+      },
+      unavailableTriggers: ["schedule", "webhook", "integration_event", "monitor_condition"],
+      reason: "Manual runs and the first internal-event producer pipeline are available. Internal-event dispatch currently drains on the daily cron schedule; other trigger adapters are not connected.",
+    },
   }, { headers: { "Cache-Control": "no-store" } });
 }
 
