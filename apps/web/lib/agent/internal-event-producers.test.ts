@@ -8,6 +8,8 @@ import { MAX_INTERNAL_EVENT_DEPTH } from "../../../../packages/agent-runtime/src
 describe("trusted internal event producer contracts", () => {
   it("allows only explicitly mapped producer and event pairs", () => {
     expect(isTrustedInternalEventProducer("content.lifecycle", "content.created")).toBe(true);
+    expect(isTrustedInternalEventProducer("content.lifecycle", "content.approved")).toBe(true);
+    expect(isTrustedInternalEventProducer("content.lifecycle", "content.scheduled")).toBe(true);
     expect(isTrustedInternalEventProducer("research.lifecycle", "research.ingested")).toBe(true);
     expect(isTrustedInternalEventProducer("research.lifecycle", "research.failed")).toBe(true);
     expect(isTrustedInternalEventProducer("agent.lifecycle", "agent.run.succeeded")).toBe(true);
