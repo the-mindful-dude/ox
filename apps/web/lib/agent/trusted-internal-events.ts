@@ -12,7 +12,7 @@ import {
   internalEventRunIdempotencyKey,
   MAX_INTERNAL_EVENT_DEPTH,
   resolveInternalEventSubscriptions,
-} from "@ox/agent-runtime/automation-resolver";
+} from "../../../../packages/agent-runtime/src/automation-resolver";
 
 const TRUSTED_PRODUCERS = new Set([
   "content.lifecycle",
