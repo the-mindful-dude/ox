@@ -241,6 +241,7 @@ export async function POST(request: Request, context: RouteContext) {
       snapshot,
       requestedBy: session.user.id,
     }).returning({ id: workspaceAutomationRuns.id, createdAt: workspaceAutomationRuns.createdAt });
+    if (!automationRun) throw new Error("automation_run_record_create_failed");
     await tx.update(workspaceAgentConversations).set({ lastMessageAt: now, updatedAt: now })
       .where(eq(workspaceAgentConversations.id, conversation.id));
     await tx.insert(activityEvents).values({
