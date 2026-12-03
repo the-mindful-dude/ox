@@ -354,7 +354,8 @@ export function AutomationsPage({ role }: { role: string }) {
           </>}
           {triggerType === "integration_event" && <>
             <div><Label htmlFor="automation-connector">Connector ID</Label><Input id="automation-connector" value={connectorId} onChange={(event) => setConnectorId(event.target.value)} placeholder="Connector identifier" /></div>
-            <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="issue.created, deployment.failed" /></div>
+            <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="github.push, github.pull_request" /></div>
+            <p className="automation-form-note">For native GitHub webhooks, set Connector ID to <code>github</code> and subscribe to events such as <code>github.push</code>, <code>github.pull_request</code>, <code>github.issues</code> or <code>github.release</code>. Create the automation, provision its webhook endpoint, then add that URL and the one-time signing secret in the GitHub repository Settings → Webhooks. OX verifies GitHub HMAC signature and delivery ID.</p>
           </>}
           {triggerType === "monitor_condition" && <>
             <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>

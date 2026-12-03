@@ -237,4 +237,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add an authenticated POST entry point for an external higher-frequency scheduler.
 - [ ] Provision and operate an external scheduler; current checked-in Vercel cron remains daily.
 - [ ] Expand monitor conditions beyond research-source keyword matching and add richer source/condition management.
-- [ ] Add provider-native integration subscription handshakes where supported; current integration events use the signed generic endpoint.
+- [x] Add a GitHub-native repository webhook delivery adapter using X-Hub-Signature-256, X-GitHub-Event normalization, UUID delivery deduplication and the existing durable dispatch queue. Repository webhook setup remains manual in GitHub.
+- [ ] Add provider-native app installation/subscription handshakes where supported; the GitHub adapter currently validates incoming repository webhooks but does not create/manage subscriptions through a GitHub App.

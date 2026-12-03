@@ -16,9 +16,10 @@ async function authorize(automationId: string) {
   if (!session) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) } as const;
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin"].includes(workspace.role)) return { response: NextResponse.json({ error: "Only workspace owners and admins can manage webhook secrets." }, { status: 403 }) } as const;
-  const [automation] = await getDb().select({ id: workspaceAutomations.id, status: workspaceAutomations.status, triggerType: workspaceAutomations.triggerType }).from(workspaceAutomations).where(and(eq(workspaceAutomations.id, automationId), eq(workspaceAutomations.workspaceId, workspace.id))).limit(1);
+  const [automation] = await getDb().select({ id: workspaceAutomations.id, status: workspaceAutomations.status, triggerType: workspaceAutomations.triggerType, triggerConfig: workspaceAutomations.triggerConfig }).from(workspaceAutomations).where(and(eq(workspaceAutomations.id, automationId), eq(workspaceAutomations.workspaceId, workspace.id))).limit(1);
   if (!automation) return { response: NextResponse.json({ error: "Automation not found." }, { status: 404 }) } as const;
-  if (automation.triggerType !== "webhook") return { response: NextResponse.json({ error: "This automation does not use a webhook trigger." }, { status: 409 }) } as const;
+  const isGitHubIntegration = automation.triggerType === "integration_event" && typeof automation.triggerConfig === "object" && automation.triggerConfig !== null && !Array.isArray(automation.triggerConfig) && (automation.triggerConfig as Record<string, unknown>).connectorId === "github";
+  if (automation.triggerType !== "webhook" && !isGitHubIntegration) return { response: NextResponse.json({ error: "Only webhook triggers and GitHub integration-event triggers can manage this endpoint." }, { status: 409 }) } as const;
   return { session, workspace, automation } as const;
 }
 export async function GET(request: Request, context: Context) {
