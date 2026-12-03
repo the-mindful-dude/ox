@@ -64,6 +64,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [eventTypes, setEventTypes] = useState("");
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
+  const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
   const canManage = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -135,7 +136,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
       const triggerConfig = triggerType === "schedule" ? { expression: scheduleExpression.trim(), timezone: triggerTimezone.trim() }
         : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
-        : triggerType === "monitor_condition" ? { monitorId: monitorId.trim(), conditionId: conditionId.trim() }
+        : triggerType === "monitor_condition" ? { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -144,7 +145,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId("");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
@@ -353,8 +354,8 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="issue.created, deployment.failed" /></div>
           </>}
           {triggerType === "monitor_condition" && <>
-            <div><Label htmlFor="automation-monitor">Monitor ID</Label><Input id="automation-monitor" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="Monitor identifier" /></div>
-            <div><Label htmlFor="automation-condition">Condition ID</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="Condition identifier" /></div>
+            <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
+            <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
           </>}
           {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, content.approved, research.ingested, publishing.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
           {triggerType === "webhook" && <p className="automation-form-note">After saving and activating the definition, use its Endpoint action to generate a one-time signing secret. Signed requests are dispatched immediately when accepted.</p>}
