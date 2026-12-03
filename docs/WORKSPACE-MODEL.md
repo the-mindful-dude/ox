@@ -8,7 +8,6 @@ OX treats a workspace as the tenant boundary for operational data, agents, autom
 - A user may create additional workspaces for a team, client or project.
 - The creator becomes the initial owner and receives a row in `workspace_members`.
 - Workspace membership, not a client-supplied identifier or role, is the authority for access.
-- The current account limit is 20 workspace memberships. This is a product guardrail, not a billing entitlement.
 
 ## Active workspace selection
 
