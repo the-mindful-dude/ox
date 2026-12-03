@@ -13,13 +13,35 @@ type Context = { params: Promise<{ endpointId: string }> };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function aad(workspaceId: number, automationId: string, endpointId: string) { return `automation-webhook:${workspaceId}:${automationId}:${endpointId}`; }
 function unauthorized() { return NextResponse.json({ error: "Invalid webhook authentication." }, { status: 401 }); }
+async function readBoundedBody(request: Request): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      total += chunk.byteLength;
+      if (total > WEBHOOK_MAX_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {
+    reader.releaseLock();
+  }
+}
 export async function POST(request: Request, context: Context) {
   const { endpointId } = await context.params;
   if (!/^[a-f0-9]{64}$/.test(endpointId)) return unauthorized();
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (contentLength > WEBHOOK_MAX_BODY_BYTES) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
-  const rawBody = await request.text();
-  if (Buffer.byteLength(rawBody, "utf8") > WEBHOOK_MAX_BODY_BYTES) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
+  const rawBody = await readBoundedBody(request);
+  if (rawBody === null) return NextResponse.json({ error: "Webhook payload exceeds 64 KiB." }, { status: 413 });
   const timestampText = request.headers.get("x-ox-timestamp") ?? "";
   const signatureHeader = request.headers.get("x-ox-signature") ?? "";
   if (!isFreshWebhookTimestamp(timestampText)) return unauthorized();
