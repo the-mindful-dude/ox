@@ -149,7 +149,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
 - [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable run snapshots remain outstanding.
 - [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
-- [ ] Add transactional signal intake that persists signal, run and outbox records atomically.
+- [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
 - [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
@@ -158,9 +158,9 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
 - [ ] Add automation pause/disable and workspace background-execution kill switches.
 - [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
-- [ ] Build a complete automation editor, trigger/monitor catalog, durable run history and execution timeline; the current registry/editor supports definition creation and lifecycle state only.
+- [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; active manual automations now support run-now and persisted run history, while external triggers remain configuration-only.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Add tenant-isolation, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass tests; current unit coverage is limited to signal-envelope validation.
+- [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; unit coverage currently verifies signal validation and observe/prepare tool boundaries.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
@@ -171,8 +171,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 ## Phase 1 — Identity, workspace and persistence (implementation update)
 
 - [x] Select Better Auth, Neon PostgreSQL and Drizzle ORM.
-- [x] Implement Better Auth email/password route handler and sign-in/sign-up screens.
-- [x] Configure database-backed authentication rate limits and 12-character minimum passwords.
+- [x] Implement Better Auth GitHub OAuth route handling and sign-in UI; sign-up redirects to sign-in and password authentication is disabled.
+- [x] Configure database-backed authentication rate limits; no password credential flow is enabled.
 - [x] Add server-side session resolution and cookie-only Next.js proxy check.
 - [x] Provision a personal workspace and owner membership on first authenticated access.
 - [x] Use text Better Auth user IDs and BIGINT workspace IDs consistently in the schema and SQL migrations.
