@@ -23,7 +23,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Select Better Auth and document the authentication threat model.
 - [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
 - [x] Personal workspace bootstrap, owner membership and initial role checks.
-- [x] Create additional team/project workspaces with normalized names, unique slugs, owner membership, audit activity and a 20-workspace account limit.
+- [x] Create additional team/project workspaces with normalized names, unique slugs, owner membership and audit activity.
 - [x] Persist the active workspace in an HttpOnly same-site cookie; resolve it only through the authenticated user membership join and fall back safely to the personal workspace.
 - [x] Add a workspace switcher and create-workspace dialog to the unified application header.
 - [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; invitations and full membership administration remain outstanding.
