@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateAutomationSignalEnvelope } from "../../../../packages/agent-runtime/src/automation";
+import { isAutomationToolExecutionAllowed, validateAutomationSignalEnvelope } from "../../../../packages/agent-runtime/src/automation";
 
 const validSignal = {
   id: "signal_01",
@@ -66,5 +66,19 @@ describe("automation signal envelope contract", () => {
     expect(validateAutomationSignalEnvelope({
       ...validSignal, payload: { note: "x".repeat(200) },
     }, 42, 100)).toEqual({ valid: false, reason: "payload_too_large" });
+  });
+});
+
+
+describe("automation tool execution policy", () => {
+  it("preserves interactive agent tools while failing closed for automation observe mode", () => {
+    expect(isAutomationToolExecutionAllowed({ message: "normal agent run" })).toBe(true);
+    expect(isAutomationToolExecutionAllowed({ automationExecution: { autonomy: "observe" } })).toBe(false);
+    expect(isAutomationToolExecutionAllowed({ automationExecution: { autonomy: "restricted" } })).toBe(false);
+    expect(isAutomationToolExecutionAllowed({ automationExecution: null })).toBe(false);
+  });
+
+  it("allows only prepare-mode automation runs to use workspace draft tools", () => {
+    expect(isAutomationToolExecutionAllowed({ automationExecution: { autonomy: "prepare" } })).toBe(true);
   });
 });
