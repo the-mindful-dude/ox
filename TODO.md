@@ -225,3 +225,16 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Document latest-due-slot catch-up while the worker remains on daily Vercel Hobby cron cadence.
 - [ ] Move dispatch to a higher-frequency worker before promising punctual recurring schedules.
 - [ ] Add signed webhook intake, connector event subscriptions and monitor-condition polling after their credential, replay and cursor contracts are reviewed.
+
+
+## Signed events, monitors and worker delivery (December 2026)
+
+- [x] Provision workspace-scoped webhook endpoints with encrypted one-time signing secrets, rotation and revocation.
+- [x] Verify HMAC-SHA256 signatures over exact raw bodies and timestamps; enforce a five-minute freshness window and payload bounds.
+- [x] Persist delivery replay keys, normalized signals and immutable dispatches transactionally.
+- [x] Support configured integration-event allowlists over the signed endpoint transport.
+- [x] Evaluate research-source keyword monitor conditions during ingestion and deduplicate by content fingerprint.
+- [x] Add an authenticated POST entry point for an external higher-frequency scheduler.
+- [ ] Provision and operate an external scheduler; current checked-in Vercel cron remains daily.
+- [ ] Expand monitor conditions beyond research-source keyword matching and add richer source/condition management.
+- [ ] Add provider-native integration subscription handshakes where supported; current integration events use the signed generic endpoint.
