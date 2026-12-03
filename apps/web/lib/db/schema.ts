@@ -650,3 +650,21 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
   uniqueIndex("workspace_automation_signals_dedup_unique").on(table.workspaceId, table.triggerId, table.deduplicationKey),
   index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
 ]);
+
+export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  signalId: uuid("signal_id").notNull().references(() => workspaceAutomationSignals.id, { onDelete: "restrict" }),
+  agentRunId: bigint("agent_run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_runs_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  uniqueIndex("workspace_automation_runs_agent_run_unique").on(table.agentRunId),
+  index("workspace_automation_runs_recent_idx").on(table.workspaceId, table.automationId, table.createdAt),
+]);
+
