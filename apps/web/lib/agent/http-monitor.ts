@@ -60,10 +60,10 @@ export async function probeHttpEndpoint(input: string): Promise<HttpProbeResult>
   const target = addresses[0]!;
   const started = performance.now();
   return new Promise((resolve) => {
-    let settled = false; let body = Buffer.alloc(0);
-    const finish = (result: HttpProbeResult) => { if (!settled) { settled = true; resolve(result); } };
+    let settled = false; let body = Buffer.alloc(0); let deadline: ReturnType<typeof setTimeout> | undefined;
+    const finish = (result: HttpProbeResult) => { if (!settled) { settled = true; if (deadline) clearTimeout(deadline); resolve(result); } };
     const request = httpsRequest(url, {
-      method: "GET", agent: false, timeout: HTTP_MONITOR_TIMEOUT_MS, maxHeaderSize: 8 * 1024,
+      method: "GET", agent: false, maxHeaderSize: 8 * 1024,
       headers: { accept: "text/html,application/json,text/plain;q=0.9,*/*;q=0.1", "accept-encoding": "identity", "user-agent": "OX-Monitor/1.0" },
       lookup: (_hostname, _options, callback) => callback(null, target.address, target.family),
       servername: url.hostname, rejectUnauthorized: true,
@@ -78,7 +78,7 @@ export async function probeHttpEndpoint(input: string): Promise<HttpProbeResult>
       response.on("end", () => finish({ ok: true, statusCode: response.statusCode ?? null, latencyMs: Math.round(performance.now() - started), contentHash: createHash("sha256").update(body).digest("hex"), bodyText: body.toString("utf8"), errorCode: null }));
       response.on("error", () => finish({ ok: false, statusCode: response.statusCode ?? null, latencyMs: Math.round(performance.now() - started), contentHash: null, bodyText: "", errorCode: "response_failed" }));
     });
-    request.on("timeout", () => { request.destroy(new Error("timeout")); finish({ ok: false, statusCode: null, latencyMs: Math.round(performance.now() - started), contentHash: null, bodyText: "", errorCode: "timeout" }); });
+    deadline = setTimeout(() => { request.destroy(new Error("timeout")); finish({ ok: false, statusCode: null, latencyMs: Math.round(performance.now() - started), contentHash: null, bodyText: "", errorCode: "timeout" }); }, HTTP_MONITOR_TIMEOUT_MS);
     request.on("error", (error: NodeJS.ErrnoException) => finish({ ok: false, statusCode: null, latencyMs: Math.round(performance.now() - started), contentHash: null, bodyText: "", errorCode: error.code === "CERT_HAS_EXPIRED" || error.code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ? "tls_invalid" : error.message === "timeout" ? "timeout" : "request_failed" }));
     request.end();
   });
