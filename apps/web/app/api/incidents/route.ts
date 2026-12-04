@@ -26,6 +26,8 @@ export async function GET() {
     firstSeenAt: workspaceMonitorIncidents.firstSeenAt, lastSeenAt: workspaceMonitorIncidents.lastSeenAt,
     occurrenceCount: workspaceMonitorIncidents.occurrenceCount,
     acknowledgedBy: workspaceMonitorIncidents.acknowledgedBy, acknowledgedAt: workspaceMonitorIncidents.acknowledgedAt,
+    assignedTo: workspaceMonitorIncidents.assignedTo, assignedAt: workspaceMonitorIncidents.assignedAt,
+    acknowledgementDueAt: workspaceMonitorIncidents.acknowledgementDueAt, escalatedAt: workspaceMonitorIncidents.escalatedAt,
     resolvedBy: workspaceMonitorIncidents.resolvedBy, resolvedAt: workspaceMonitorIncidents.resolvedAt,
     resolutionReason: workspaceMonitorIncidents.resolutionReason,
   }).from(workspaceMonitorIncidents)
@@ -78,7 +80,7 @@ export async function PATCH(request: Request) {
   const incidentId = typeof input.incidentId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.incidentId) ? input.incidentId : null;
   const action = input.action;
   const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
-  if (!incidentId || (action !== "acknowledge" && action !== "resolve" && action !== "assign" && action !== "update_policy")) return NextResponse.json({ error: "A valid incident ID and action are required." }, { status: 400 });
+  if (action !== "update_policy" && (!incidentId || (action !== "acknowledge" && action !== "resolve" && action !== "assign"))) return NextResponse.json({ error: "A valid incident ID and action are required." }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (action === "resolve" && !["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot resolve incidents." }, { status: 403 });
   if ((action === "assign" || action === "update_policy") && !["owner", "admin"].includes(workspace.role)) return NextResponse.json({ error: "Only workspace owners and admins can change incident operations settings." }, { status: 403 });
