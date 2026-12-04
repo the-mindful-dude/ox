@@ -83,7 +83,7 @@ export async function processHttpEndpointMonitors(limit = 5) {
         severity: classifyMonitorSeverity({ source: "http_endpoint", conditionMet, errorCode: result.errorCode, statusCode: result.statusCode, ...(config.expectedStatus !== undefined ? { expectedStatus: config.expectedStatus } : {}) }),
         title: new URL(config.url).hostname + " HTTP monitor",
         description: result.errorCode ? "Probe failed: " + result.errorCode : conditionMet ? "The endpoint did not satisfy its configured health conditions." : "The endpoint is responding within its configured conditions.",
-        payload: { statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, contentChanged },
+        payload: { hostname: new URL(config.url).hostname, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, contentChanged },
       });
       await tx.execute(sql`
         WITH current_version AS (

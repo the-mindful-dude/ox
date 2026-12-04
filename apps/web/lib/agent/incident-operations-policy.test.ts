@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  isMaintenanceWindowActive, isSuppressionRuleActive, normalizeIncidentCorrelationKey,
+  deriveIncidentCorrelationKey, isMaintenanceWindowActive, isSuppressionRuleActive, normalizeIncidentCorrelationKey,
   sanitizeRunbookMarkdown, validateMaintenanceWindow,
 } from "./incident-operations-policy";
 
@@ -9,6 +9,11 @@ describe("incident operations policy", () => {
   it("normalizes titles into stable correlation candidates", () => {
     expect(normalizeIncidentCorrelationKey("HTTP 503 — api.example.com")).toBe("http # api example com");
     expect(normalizeIncidentCorrelationKey("HTTP 504 — api.example.com")).toBe("http # api example com");
+  });
+  it("correlates different monitor types by a shared target host before falling back to title", () => {
+    expect(deriveIncidentCorrelationKey("api HTTP monitor", { hostname: "API.Example.com." })).toEqual({ key: "host:api.example.com", reason: "shared_monitor_target" });
+    expect(deriveIncidentCorrelationKey("TLS certificate warning", {})).toEqual({ key: "title:tls certificate warning", reason: "normalized_title" });
+    expect(deriveIncidentCorrelationKey("monitor", { hostname: "127.0.0.1" }).key).toBe("title:monitor");
   });
   it("keeps maintenance windows half-open and disabled windows inactive", () => {
     expect(isMaintenanceWindowActive({ startsAt: new Date(now.getTime()-1000), endsAt: new Date(now.getTime()+1000), enabled: true, now })).toBe(true);

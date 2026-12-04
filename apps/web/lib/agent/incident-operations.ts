@@ -106,11 +106,17 @@ export async function correlateActiveMonitorIncidents(tx: Tx, input: {
       AND first_seen_at >= now() - interval '15 minutes'
       AND (correlation_group_id IS DISTINCT FROM ${groupId}::uuid)
   `);
+  const relatedCount = peers.length + 1;
   await tx.execute(sql`
     INSERT INTO workspace_monitor_incident_events
       (workspace_id, incident_id, event_type, summary, metadata)
-    VALUES (${input.workspaceId}, ${input.incidentId}::uuid, 'occurrence',
-      'Related active incidents were correlated', ${JSON.stringify({ correlationGroupId: groupId, correlationWindowMinutes: 15, relatedIncidentCount: peers.length })}::jsonb)
+    SELECT ${input.workspaceId}, incident.id, 'occurrence',
+      'Incident joined a related-condition group',
+      ${JSON.stringify({ correlationGroupId: groupId, correlationWindowMinutes: 15, relatedIncidentCount: relatedCount, correlationReason: input.correlationKey.startsWith("host:") ? "shared_monitor_target" : "normalized_title" })}::jsonb
+    FROM workspace_monitor_incidents incident
+    WHERE incident.workspace_id = ${input.workspaceId}
+      AND incident.correlation_group_id = ${groupId}::uuid
+      AND incident.status IN ('open','acknowledged')
   `);
   return groupId;
 }

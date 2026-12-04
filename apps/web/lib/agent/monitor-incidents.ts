@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
-import { normalizeIncidentCorrelationKey } from "@/lib/agent/incident-operations-policy";
+import { deriveIncidentCorrelationKey } from "@/lib/agent/incident-operations-policy";
 import { correlateActiveMonitorIncidents, getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 type DatabaseTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -99,7 +99,8 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
     ON CONFLICT (workspace_id, step_order) DO NOTHING
   `);
   const fingerprint = `monitor-condition:${input.automationId}`;
-  const correlationKey = normalizeIncidentCorrelationKey(input.title);
+  const correlation = deriveIncidentCorrelationKey(input.title, input.payload);
+  const correlationKey = correlation.key;
   if (input.conditionMet) {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.workspaceId + ":" + correlationKey}, 0))`);
     const result = await tx.execute(sql`

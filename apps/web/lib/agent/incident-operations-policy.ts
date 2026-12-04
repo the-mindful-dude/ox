@@ -17,6 +17,19 @@ export function normalizeIncidentCorrelationKey(title: string) {
   return normalized.slice(0, 180) || "unclassified_monitor_condition";
 }
 
+
+export function deriveIncidentCorrelationKey(title: string, payload: Record<string, unknown>) {
+  const candidate = [payload.hostname, payload.host, payload.targetHost]
+    .find((value) => typeof value === "string" && value.length > 0) as string | undefined;
+  if (candidate) {
+    const hostname = candidate.trim().toLocaleLowerCase("en").replace(/\\.$/, "");
+    if (hostname.length <= 253 && /^[a-z0-9.-]+$/.test(hostname) && !hostname.startsWith(".") && !hostname.endsWith(".")) {
+      return { key: "host:" + hostname, reason: "shared_monitor_target" as const };
+    }
+  }
+  return { key: "title:" + normalizeIncidentCorrelationKey(title), reason: "normalized_title" as const };
+}
+
 export function isMaintenanceWindowActive(input: { startsAt: Date; endsAt: Date; enabled: boolean; now: Date }) {
   return input.enabled && input.startsAt.getTime() <= input.now.getTime() && input.endsAt.getTime() > input.now.getTime();
 }
