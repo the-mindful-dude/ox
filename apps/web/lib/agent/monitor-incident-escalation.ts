@@ -12,14 +12,15 @@ export async function processMonitorIncidentEscalations(limit = 50) {
 
   const overdue = await db.execute(sql`
     WITH due AS (
-      SELECT workspace_id, id, title, assigned_to, automation_id, severity
-      FROM workspace_monitor_incidents
-      WHERE status = 'open'
-        AND acknowledgement_due_at <= now()
-        AND acknowledgement_overdue_at IS NULL
-      ORDER BY acknowledgement_due_at ASC
+      SELECT i.workspace_id, i.id, i.title, i.assigned_to, i.automation_id, i.severity
+      FROM workspace_monitor_incidents i
+      JOIN workspace_monitor_policies p ON p.workspace_id = i.workspace_id AND p.escalation_enabled = true
+      WHERE i.status = 'open'
+        AND i.acknowledgement_due_at <= now()
+        AND i.acknowledgement_overdue_at IS NULL
+      ORDER BY i.acknowledgement_due_at ASC
       LIMIT ${boundedLimit}
-      FOR UPDATE SKIP LOCKED
+      FOR UPDATE OF i SKIP LOCKED
     ), marked AS (
       UPDATE workspace_monitor_incidents i
       SET acknowledgement_overdue_at = now(), updated_at = now()
