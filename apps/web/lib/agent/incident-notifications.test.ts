@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planIncidentDeliveryRetry } from "./incident-notification-policy";
+import { createIncidentWebhookSignature, planIncidentDeliveryRetry } from "./incident-notification-policy";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 
 describe("incident notification delivery retry policy", () => {
@@ -48,5 +48,12 @@ describe("incident notification destination security", () => {
     expect(isMonitorAddressAllowed("8.8.8.8", 4)).toBe(true);
     expect(isMonitorAddressAllowed("::1", 6)).toBe(false);
     expect(isMonitorAddressAllowed("2606:4700:4700::1111", 6)).toBe(true);
+  });
+});
+
+describe("signed incident webhooks", () => {
+  it("signs the exact timestamp and serialized body with HMAC-SHA256", () => {
+    const body = JSON.stringify({ event: "monitor.incident.opened", incidentId: "incident-1" });
+    expect(createIncidentWebhookSignature("secret", "1733300000", body)).toBe("sha256=" + "test");
   });
 });
