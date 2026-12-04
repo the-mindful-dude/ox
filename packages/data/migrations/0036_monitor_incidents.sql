@@ -50,3 +50,6 @@ CREATE TABLE workspace_monitor_incident_events (
 );
 CREATE INDEX workspace_monitor_incident_events_timeline_idx
   ON workspace_monitor_incident_events(workspace_id, incident_id, created_at DESC);
+
+ALTER TABLE workspace_notification_preferences
+  ADD COLUMN monitoring boolean NOT NULL DEFAULT true;
