@@ -63,9 +63,13 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
     )
     INSERT INTO workspace_monitor_escalation_steps
       (workspace_id, step_order, after_minutes, minimum_severity, recipient_type)
-    SELECT workspace_id, 1, 240, 'warning', 'workspace_admins' FROM created_policy
-    UNION ALL
-    SELECT workspace_id, 2, 720, 'critical', 'workspace_owners' FROM created_policy
+    SELECT created_policy.workspace_id, defaults.step_order, defaults.after_minutes,
+      defaults.minimum_severity, defaults.recipient_type
+    FROM created_policy
+    CROSS JOIN (VALUES
+      (1, 240, 'warning', 'workspace_admins'),
+      (2, 720, 'critical', 'workspace_owners')
+    ) AS defaults(step_order, after_minutes, minimum_severity, recipient_type)
     ON CONFLICT (workspace_id, step_order) DO NOTHING
   `);
   const fingerprint = `monitor-condition:${input.automationId}`;
