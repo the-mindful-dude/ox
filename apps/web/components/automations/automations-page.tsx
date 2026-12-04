@@ -72,6 +72,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [httpExpectedStatus, setHttpExpectedStatus] = useState("200");
   const [httpMaxLatency, setHttpMaxLatency] = useState("");
   const [httpContainsText, setHttpContainsText] = useState("");
+  const [httpJsonPath, setHttpJsonPath] = useState("");
+  const [httpJsonExpected, setHttpJsonExpected] = useState("");
   const [httpAlertOnChange, setHttpAlertOnChange] = useState(false);
   const canManage = ["owner", "admin", "editor"].includes(role);
 
@@ -147,7 +149,7 @@ export function AutomationsPage({ role }: { role: string }) {
         : triggerType === "monitor_condition" ? monitorMode === "http" ? {
           monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
           expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
-          ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), alertOnContentChange: httpAlertOnChange,
+          ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
         } : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
@@ -377,7 +379,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div><Label htmlFor="http-monitor-url">HTTPS endpoint URL</Label><Input id="http-monitor-url" type="url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="https://status.example.com/health" /></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div><div><Label htmlFor="http-monitor-status">Expected HTTP status</Label><Input id="http-monitor-status" type="number" min="100" max="599" value={httpExpectedStatus} onChange={(event) => setHttpExpectedStatus(event.target.value)} /></div></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-latency">Maximum latency (ms, optional)</Label><Input id="http-monitor-latency" type="number" min="100" max="30000" value={httpMaxLatency} onChange={(event) => setHttpMaxLatency(event.target.value)} placeholder="e.g. 2000" /></div><div><Label htmlFor="http-monitor-text">Required response text (optional)</Label><Input id="http-monitor-text" value={httpContainsText} onChange={(event) => setHttpContainsText(event.target.value)} placeholder="healthy" /></div></div>
-              <div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-json-path">JSONPath (optional)</Label><Input id="http-json-path" value={httpJsonPath} onChange={(event) => setHttpJsonPath(event.target.value)} placeholder="$.status" /></div><div><Label htmlFor="http-json-expected">Expected JSON value</Label><Input id="http-json-expected" value={httpJsonExpected} onChange={(event) => setHttpJsonExpected(event.target.value)} placeholder='"healthy"' /></div></div><div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
               <p className="automation-form-note">HTTPS only. OX blocks private, loopback and link-local destinations, resolves and pins public DNS addresses, refuses redirects, limits response bodies to 64 KiB and applies a 5-second timeout. Minimum interval is 5 minutes when a higher-frequency worker is configured; the current Vercel cron runs daily.</p>
             </>}
           </>}
