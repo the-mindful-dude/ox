@@ -700,6 +700,21 @@ export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states
 ]);
 
 
+export const workspaceHttpMonitorHistory = pgTable("workspace_http_monitor_history", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  conditionMet: boolean("condition_met").notNull(),
+  statusCode: integer("status_code"),
+  latencyMs: integer("latency_ms").notNull(),
+  errorCode: text("error_code"),
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_http_monitor_history_automation_fk" }).onDelete("cascade"),
+  index("workspace_http_monitor_history_recent_idx").on(table.workspaceId, table.automationId, table.checkedAt),
+]);
+
+
 export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
