@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { workspaceAutomations } from "@/lib/db/schema";
+import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
 import { inspectDnsRecords, inspectTlsCertificate, parseDnsMonitorConfig, parseTlsMonitorConfig } from "./dns-tls-monitor";
 
 type MonitorRow={id:string;workspaceId:number;currentVersion:number;triggerConfig:Record<string,unknown>};
@@ -35,6 +35,7 @@ export async function processDnsTlsMonitors(limit=5){
   const eventType=changed?"monitor.dns_changed":transitioned?(conditionMet?"monitor.condition_met":"monitor.condition_cleared"):previous.previous_condition_met===null&&conditionMet?"monitor.condition_met":null;
   await db.transaction(async tx=>{
    await tx.execute(sql`UPDATE workspace_http_monitor_states SET last_condition_met=${conditionMet},last_status_code=NULL,last_latency_ms=${latency},last_content_hash=${fingerprint},last_error_code=${errorCode},updated_at=now() WHERE workspace_id=${row.workspaceId} AND automation_id=${row.id}`);
+   await tx.insert(workspaceHttpMonitorHistory).values({workspaceId:row.workspaceId,automationId:row.id,conditionMet,statusCode:null,latencyMs:latency,errorCode});
    if(!eventType)return;
    const key=`dns-tls-monitor:${eventType}:${fingerprint??errorCode??"condition"}:${randomUUID()}`;
    await tx.execute(sql`
