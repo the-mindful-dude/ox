@@ -112,7 +112,7 @@ export async function PATCH(request: Request) {
         FROM workspace_members members
         LEFT JOIN workspace_notification_preferences preferences
           ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
-        WHERE members.workspace_id = ${workspace.id} AND COALESCE(preferences.system, true) = true
+        WHERE members.workspace_id = ${workspace.id} AND COALESCE(preferences.monitoring, true) = true
         ON CONFLICT (user_id, activity_event_id) DO NOTHING
       `);
     }
