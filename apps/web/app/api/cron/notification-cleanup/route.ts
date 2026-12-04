@@ -99,6 +99,17 @@ export async function GET(request: Request) {
     RETURNING id
   `);
 
+  const monitorHistoryCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const monitorHistoryCleanup = await db.execute(sql`
+    DELETE FROM workspace_http_monitor_history
+    WHERE id IN (
+      SELECT id FROM workspace_http_monitor_history
+      WHERE checked_at < ${monitorHistoryCutoff}
+      ORDER BY checked_at ASC, id ASC
+      LIMIT 2000
+    )
+    RETURNING id
+  `);
   const rateLimitCleanup = await db.execute(sql`
     DELETE FROM agent_api_rate_limits
     WHERE (bucket_hash, window_start) IN (
@@ -119,13 +130,16 @@ export async function GET(request: Request) {
       || deletedAttempts.length === MODEL_ATTEMPT_CLEANUP_BATCH_SIZE
       || rateLimitCleanup.rows.length === 2000
       || traceSpanCleanup.rows.length === 2000
-      || webhookDeliveryCleanup.rows.length === 2000,
+      || webhookDeliveryCleanup.rows.length === 2000
+      || monitorHistoryCleanup.rows.length === 2000,
     abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
     deletedRateLimitBuckets: rateLimitCleanup.rows.length,
     rateLimitRetentionDays: 2,
     deletedTraceSpans: traceSpanCleanup.rows.length,
     deletedWebhookDeliveries: webhookDeliveryCleanup.rows.length,
+    deletedMonitorHistoryEntries: monitorHistoryCleanup.rows.length,
+    monitorHistoryRetentionDays: 90,
     webhookDeliveryRetentionDays: 30,
     traceSpanRetentionDays: 90,
     modelAttemptCutoff: modelAttemptCutoff.toISOString(),
