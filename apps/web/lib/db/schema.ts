@@ -762,7 +762,7 @@ export const workspaceNotificationDestinations = pgTable("workspace_notification
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  provider: text("provider", { enum: ["webhook", "slack", "discord", "custom_http"] }).notNull(),
+  provider: text("provider", { enum: ["webhook", "slack", "discord", "custom_http", "email", "sms"] }).notNull(),
   endpointUrl: text("endpoint_url").notNull(),
   encryptedSecret: bytea("encrypted_secret").notNull(),
   keyVersion: text("key_version").notNull(),
