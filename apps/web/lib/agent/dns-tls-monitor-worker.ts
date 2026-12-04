@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
 import { applyMonitorIncidentState } from "./monitor-incidents";
+import { classifyMonitorSeverity } from "./monitor-incident-policy";
 import { inspectDnsRecords, inspectTlsCertificate, parseDnsMonitorConfig, parseTlsMonitorConfig } from "./dns-tls-monitor";
 
 type MonitorRow={id:string;workspaceId:number;currentVersion:number;triggerConfig:Record<string,unknown>};
@@ -47,7 +48,7 @@ export async function processDnsTlsMonitors(limit=5){
    await applyMonitorIncidentState(tx,{
     workspaceId:row.workspaceId,automationId:row.id,automationName:row.name,
     source:dns?"dns_records":"tls_certificate",conditionMet,
-    severity:errorCode||Boolean(tls&&conditionMet)? "critical":"warning",
+    severity:classifyMonitorSeverity({source:dns?"dns_records":"tls_certificate",conditionMet,errorCode,expired:Boolean(payload.expired)}),
     title:(dns?.hostname??tls?.hostname??"Monitor")+" "+(dns?"DNS":"TLS")+" monitor",
     description:errorCode?"Monitor probe failed: "+errorCode:tls&&conditionMet?"TLS certificate is expired or within its configured warning window.":conditionMet?"The monitor condition is not healthy.":"The monitor condition returned to normal.",
     payload:{...payload,conditionMet,errorCode,latencyMs:latency},
