@@ -803,6 +803,7 @@ export const workspaceNotificationDeliveries = pgTable("workspace_notification_d
   uniqueIndex("workspace_notification_delivery_idempotency_unique").on(table.destinationId, table.idempotencyKey),
   index("workspace_notification_deliveries_due_idx").on(table.status, table.availableAt, table.id),
   index("workspace_notification_deliveries_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_notification_deliveries_retention_idx").on(table.status, table.createdAt, table.id),
 ]);
 
 export const workspaceMonitorEscalationSteps = pgTable("workspace_monitor_escalation_steps", {
