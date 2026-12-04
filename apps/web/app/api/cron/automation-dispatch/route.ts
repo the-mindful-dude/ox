@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
 import { processDueScheduleTriggers } from "@/lib/agent/automation-schedule-worker";
 import { processHttpEndpointMonitors } from "@/lib/agent/http-monitor-worker";
+import { processDnsTlsMonitors } from "@/lib/agent/dns-tls-monitor-worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,8 +24,9 @@ export async function GET(request: Request) {
   try {
     const schedules = await processDueScheduleTriggers();
     const monitors = await processHttpEndpointMonitors();
+    const dnsTls = await processDnsTlsMonitors();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dispatch }, {
+    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, dispatch }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
@@ -43,8 +45,9 @@ export async function POST(request: Request) {
   try {
     const schedules = await processDueScheduleTriggers();
     const monitors = await processHttpEndpointMonitors();
+    const dnsTls = await processDnsTlsMonitors();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }
