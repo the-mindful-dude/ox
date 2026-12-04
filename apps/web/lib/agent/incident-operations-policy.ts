@@ -23,7 +23,7 @@ export function deriveIncidentCorrelationKey(title: string, payload: Record<stri
   const candidate = [payload.hostname, payload.host, payload.targetHost]
     .find((value) => typeof value === "string" && value.length > 0) as string | undefined;
   if (candidate) {
-    const hostname = candidate.trim().toLocaleLowerCase("en").replace(/\\.$/, "");
+    const hostname = candidate.trim().toLocaleLowerCase("en").replace(/\.$/, "");
     const labels = hostname.split(".");
     if (hostname.length <= 253 && isIP(hostname) === 0 && labels.length >= 2
       && labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
