@@ -1,0 +1,36 @@
+import { and, asc, eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { workspaceMonitorMaintenanceSchedules, workspaceMonitorMaintenanceOccurrences } from "@/lib/db/schema";
+import { buildMaintenanceOccurrences, type MaintenanceScheduleInput } from "@/lib/agent/maintenance-recurrence";
+
+export async function materializeRecurringMaintenanceOccurrences(input: { scheduleId?: string; limit?: number } = {}) {
+  const db = getDb();
+  const limit = Math.max(1, Math.min(input.limit ?? 50, 100));
+  const schedules = await db.select().from(workspaceMonitorMaintenanceSchedules)
+    .where(and(eq(workspaceMonitorMaintenanceSchedules.enabled, true),
+      ...(input.scheduleId ? [eq(workspaceMonitorMaintenanceSchedules.id, input.scheduleId)] : [])))
+    .orderBy(asc(workspaceMonitorMaintenanceSchedules.createdAt)).limit(limit);
+  let inserted = 0;
+  for (const schedule of schedules) {
+    const config: MaintenanceScheduleInput = {
+      timezone: schedule.timezone,
+      recurrence: schedule.recurrence as "daily" | "weekly",
+      daysOfWeek: schedule.daysOfWeek,
+      localStartTime: schedule.localStartTime,
+      durationMinutes: schedule.durationMinutes,
+      startsOn: schedule.startsOn,
+      endsOn: schedule.endsOn,
+    };
+    const occurrences = buildMaintenanceOccurrences(config, new Date(), 45);
+    if (!occurrences.length) continue;
+    const rows = await db.insert(workspaceMonitorMaintenanceOccurrences).values(occurrences.map((occurrence) => ({
+      workspaceId: schedule.workspaceId,
+      scheduleId: schedule.id,
+      occurrenceKey: occurrence.occurrenceKey,
+      startsAt: occurrence.startsAt,
+      endsAt: occurrence.endsAt,
+    }))).onConflictDoNothing().returning({ id: workspaceMonitorMaintenanceOccurrences.id });
+    inserted += rows.length;
+  }
+  return { schedulesChecked: schedules.length, occurrencesInserted: inserted };
+}

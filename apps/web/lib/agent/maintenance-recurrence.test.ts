@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { buildMaintenanceOccurrences, resolveZonedLocalTime, validateMaintenanceRecurrence } from "./maintenance-recurrence";
+
+describe("maintenance recurrence", () => {
+  it("validates timezone, duration and weekly weekday requirements", () => {
+    const base = { timezone: "Africa/Lagos", recurrence: "weekly" as const, daysOfWeek: [], localStartTime: "02:30", durationMinutes: 120, startsOn: "2026-12-01", endsOn: null };
+    expect(validateMaintenanceRecurrence(base)).toBe("weekdays_required");
+    expect(validateMaintenanceRecurrence({ ...base, daysOfWeek: [1, 3] })).toBeNull();
+    expect(validateMaintenanceRecurrence({ ...base, timezone: "Not/AZone", daysOfWeek: [1] })).toBe("invalid_timezone");
+    expect(validateMaintenanceRecurrence({ ...base, durationMinutes: 10081, daysOfWeek: [1] })).toBe("invalid_duration");
+  });
+
+  it("keeps a weekly wall-clock time stable across timezone offsets", () => {
+    const occurrences = buildMaintenanceOccurrences({
+      timezone: "America/New_York", recurrence: "weekly", daysOfWeek: [0],
+      localStartTime: "09:00", durationMinutes: 60, startsOn: "2026-03-01", endsOn: "2026-03-22",
+    }, new Date("2026-03-01T00:00:00Z"), 30);
+    expect(occurrences.map((item) => item.startsAt.toISOString())).toEqual([
+      "2026-03-01T14:00:00.000Z", "2026-03-08T13:00:00.000Z",
+      "2026-03-15T13:00:00.000Z", "2026-03-22T13:00:00.000Z",
+    ]);
+  });
+
+  it("skips nonexistent spring-forward wall times", () => {
+    expect(resolveZonedLocalTime({ year: 2026, month: 3, day: 8, hour: 2, minute: 30 }, "America/New_York")).toBeNull();
+  });
+
+  it("chooses the earlier occurrence of an ambiguous fall-back time", () => {
+    expect(resolveZonedLocalTime({ year: 2026, month: 11, day: 1, hour: 1, minute: 30 }, "America/New_York")?.toISOString()).toBe("2026-11-01T05:30:00.000Z");
+  });
+
+  it("does not materialize already-ended occurrences or dates outside the schedule", () => {
+    const occurrences = buildMaintenanceOccurrences({
+      timezone: "Africa/Lagos", recurrence: "daily", daysOfWeek: [],
+      localStartTime: "08:00", durationMinutes: 60, startsOn: "2026-12-01", endsOn: "2026-12-03",
+    }, new Date("2026-12-02T09:30:00Z"), 10);
+    expect(occurrences).toHaveLength(1);
+    expect(occurrences[0].occurrenceKey).toBe("2026-12-03T08:00");
+  });
+});
