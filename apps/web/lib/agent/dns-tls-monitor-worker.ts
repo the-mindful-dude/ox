@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
+import { applyMonitorIncidentState } from "./monitor-incidents";
 import { inspectDnsRecords, inspectTlsCertificate, parseDnsMonitorConfig, parseTlsMonitorConfig } from "./dns-tls-monitor";
 
 type MonitorRow={id:string;workspaceId:number;currentVersion:number;triggerConfig:Record<string,unknown>};
 export async function processDnsTlsMonitors(limit=5){
  const db=getDb();
- const rows=await db.select({id:workspaceAutomations.id,workspaceId:workspaceAutomations.workspaceId,currentVersion:workspaceAutomations.currentVersion,triggerConfig:workspaceAutomations.triggerConfig})
+ const rows=await db.select({name:workspaceAutomations.name,id:workspaceAutomations.id,workspaceId:workspaceAutomations.workspaceId,currentVersion:workspaceAutomations.currentVersion,triggerConfig:workspaceAutomations.triggerConfig})
   .from(workspaceAutomations).where(and(
    eq(workspaceAutomations.status,"active"),eq(workspaceAutomations.triggerType,"monitor_condition"),
    sql`${workspaceAutomations.triggerConfig}->>'monitorType' IN ('dns_records','tls_certificate')`,
@@ -43,6 +44,14 @@ export async function processDnsTlsMonitors(limit=5){
   await db.transaction(async tx=>{
    await tx.execute(sql`UPDATE workspace_http_monitor_states SET last_condition_met=${conditionMet},last_status_code=NULL,last_latency_ms=${latency},last_content_hash=${fingerprint},last_error_code=${errorCode},updated_at=now() WHERE workspace_id=${row.workspaceId} AND automation_id=${row.id}`);
    await tx.insert(workspaceHttpMonitorHistory).values({workspaceId:row.workspaceId,automationId:row.id,conditionMet,statusCode:null,latencyMs:latency,errorCode});
+   await applyMonitorIncidentState(tx,{
+    workspaceId:row.workspaceId,automationId:row.id,automationName:row.name,
+    source:dns?"dns_records":"tls_certificate",conditionMet,
+    severity:errorCode||Boolean(tls&&conditionMet)? "critical":"warning",
+    title:(dns?.hostname??tls?.hostname??"Monitor")+" "+(dns?"DNS":"TLS")+" monitor",
+    description:errorCode?"Monitor probe failed: "+errorCode:tls&&conditionMet?"TLS certificate is expired or within its configured warning window.":conditionMet?"The monitor condition is not healthy.":"The monitor condition returned to normal.",
+    payload:{...payload,conditionMet,errorCode,latencyMs:latency},
+   });
    if(!eventType)return;
    const key=`dns-tls-monitor:${eventType}:${fingerprint??errorCode??"condition"}:${randomUUID()}`;
    await tx.execute(sql`
