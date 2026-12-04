@@ -72,14 +72,17 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
             ELSE EXCLUDED.severity
           END,
           updated_at = now()
-        RETURNING id, (xmax = 0) AS created
+        RETURNING id, (xmax = 0) AS created, occurrence_count
       ), timeline AS (
         INSERT INTO workspace_monitor_incident_events (
           workspace_id, incident_id, event_type, summary, metadata
         )
-        SELECT ${input.workspaceId}, id, 'opened', ${input.title},
+        SELECT ${input.workspaceId}, id,
+          CASE WHEN created THEN 'opened' ELSE 'occurrence' END,
+          CASE WHEN created THEN ${input.title} ELSE 'Monitor remains unhealthy (' || occurrence_count::text || ' observations)' END,
           ${JSON.stringify({ source: input.source, severity: input.severity })}::jsonb
-        FROM incident WHERE created
+        FROM incident
+        WHERE created OR occurrence_count % 10 = 0
         RETURNING incident_id
       )
       SELECT id, created FROM incident
