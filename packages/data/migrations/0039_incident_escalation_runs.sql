@@ -13,7 +13,7 @@ CREATE TABLE workspace_monitor_incident_escalation_runs (
   id bigserial PRIMARY KEY,
   workspace_id bigint NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   incident_id uuid NOT NULL,
-  step_id uuid NOT NULL REFERENCES workspace_monitor_escalation_steps(id) ON DELETE CASCADE,
+  step_id uuid NOT NULL,
   recipient_type text NOT NULL CHECK (recipient_type IN ('assignee','workspace_admins','workspace_owners','member')),
   recipient_user_id text REFERENCES "user"(id) ON DELETE SET NULL,
   executed_at timestamptz NOT NULL DEFAULT now(),
