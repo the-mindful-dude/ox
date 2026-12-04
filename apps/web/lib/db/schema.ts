@@ -715,6 +715,46 @@ export const workspaceHttpMonitorHistory = pgTable("workspace_http_monitor_histo
 ]);
 
 
+export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  severity: text("severity", { enum: ["info", "warning", "critical"] }).notNull().default("warning"),
+  status: text("status", { enum: ["open", "acknowledged", "resolved"] }).notNull().default("open"),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  occurrenceCount: integer("occurrence_count").notNull().default(1),
+  acknowledgedBy: text("acknowledged_by").references(() => user.id, { onDelete: "set null" }),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  resolvedBy: text("resolved_by").references(() => user.id, { onDelete: "set null" }),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolutionReason: text("resolution_reason"),
+  latestPayload: jsonb("latest_payload").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_incident_automation_fk" }).onDelete("cascade"),
+  index("workspace_monitor_incidents_workspace_status_idx").on(table.workspaceId, table.status, table.lastSeenAt),
+  index("workspace_monitor_incidents_automation_recent_idx").on(table.workspaceId, table.automationId, table.firstSeenAt),
+]);
+
+export const workspaceMonitorIncidentEvents = pgTable("workspace_monitor_incident_events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  incidentId: uuid("incident_id").notNull().references(() => workspaceMonitorIncidents.id, { onDelete: "cascade" }),
+  eventType: text("event_type", { enum: ["opened", "occurrence", "acknowledged", "resolved", "reopened", "severity_changed"] }).notNull(),
+  actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  summary: text("summary").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_incident_event_workspace_fk" }).onDelete("cascade"),
+  index("workspace_monitor_incident_events_timeline_idx").on(table.workspaceId, table.incidentId, table.createdAt),
+]);
+
 export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
