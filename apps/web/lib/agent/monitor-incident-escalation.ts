@@ -49,7 +49,7 @@ async function createEscalationActivity(
   }).returning({ id: activityEvents.id });
   const suppression = await getIncidentSuppressionState(tx, { workspaceId: input.workspaceId, incidentId: input.incidentId });
   if (activity && !suppression.notifications) await notifyRecipients(tx, input.workspaceId, activity.id, input.recipientIds);
-  await enqueueIncidentNotification(tx, {
+  if (!suppression.notifications) await enqueueIncidentNotification(tx, {
     workspaceId: input.workspaceId, incidentId: input.incidentId,
     eventType: input.eventType, idempotencyKey: input.idempotencyKey,
     payload: { title: input.title, severity: input.severity, ...input.metadata },
@@ -93,6 +93,8 @@ export async function processMonitorIncidentEscalations(limit = 50) {
         isNull(workspaceMonitorIncidents.acknowledgementOverdueAt),
       )).for("update").limit(1);
       if (!incident) return false;
+      const suppression = await getIncidentSuppressionState(tx, { workspaceId: incident.workspaceId, incidentId: incident.id });
+      if (suppression.escalations) return false;
       await tx.update(workspaceMonitorIncidents).set({ acknowledgementOverdueAt: new Date(), updatedAt: new Date() })
         .where(and(eq(workspaceMonitorIncidents.workspaceId, incident.workspaceId), eq(workspaceMonitorIncidents.id, incident.id)));
       let recipientIds: string[] = [];
@@ -153,7 +155,10 @@ export async function processMonitorIncidentEscalations(limit = 50) {
           eq(workspaceMonitorIncidents.id, incident.id),
           eq(workspaceMonitorIncidents.status, "open"),
         )).for("update").limit(1);
-        if (!locked || !isEscalationStageDue({
+        if (!locked) return false;
+        const suppression = await getIncidentSuppressionState(tx, { workspaceId: locked.workspaceId, incidentId: locked.id });
+        if (suppression.escalations) return false;
+        if (!isEscalationStageDue({
           status: locked.status, severity: locked.severity as Severity, minimumSeverity: currentStep.minimumSeverity as Severity,
           firstSeenAt: locked.firstSeenAt, now: new Date(), afterMinutes: currentStep.afterMinutes, alreadyExecuted: false,
         })) return false;

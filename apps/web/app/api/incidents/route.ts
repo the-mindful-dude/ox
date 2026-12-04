@@ -10,6 +10,7 @@ import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { canTransitionIncident, incidentStatusAfterAction } from "@/lib/agent/monitor-incident-policy";
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
+import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -175,12 +176,13 @@ export async function PATCH(request: Request) {
       summary: summary + ": " + incident.title, metadata: { automationId: incident.automationId, reason: reason || null },
     }).returning({ id: activityEvents.id });
     if (action === "resolve" && activity) {
-      await enqueueIncidentNotification(tx, {
+      const suppression = await getIncidentSuppressionState(tx, { workspaceId: workspace.id, incidentId: incident.id });
+      if (!suppression.notifications) await enqueueIncidentNotification(tx, {
         workspaceId: workspace.id, incidentId: incident.id, eventType: "monitor.incident.resolved",
         idempotencyKey: incident.id + ":resolved",
         payload: { title: incident.title, automationId: incident.automationId, resolution: reason || "Manually resolved by workspace operator" },
       });
-      await tx.execute(sql`
+      if (!suppression.notifications) await tx.execute(sql`
         INSERT INTO workspace_notifications (workspace_id, user_id, activity_event_id)
         SELECT members.workspace_id, members.user_id, ${activity.id}
         FROM workspace_members members
