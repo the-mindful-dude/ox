@@ -91,7 +91,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [scheduleDays, setScheduleDays] = useState<number[]>([1,2,3,4,5]);
   const [scheduleLocalTime, setScheduleLocalTime] = useState("02:00");
   const [scheduleDuration, setScheduleDuration] = useState(120);
-  const [scheduleStartsOn, setScheduleStartsOn] = useState(() => { const date = new Date(); return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")).join("-"); });
+  const [scheduleStartsOn, setScheduleStartsOn] = useState(() => { const date = new Date(); return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-"); });
   const [scheduleEndsOn, setScheduleEndsOn] = useState("");
   const [scheduleSuppressNotifications, setScheduleSuppressNotifications] = useState(true);
   const [scheduleSuppressEscalations, setScheduleSuppressEscalations] = useState(true);
