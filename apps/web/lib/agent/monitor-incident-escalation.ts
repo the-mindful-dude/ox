@@ -17,8 +17,7 @@ export async function processMonitorIncidentEscalations(limit = 50) {
       WHERE p.escalation_enabled = true
         AND i.status = 'open'
         AND i.escalated_at IS NULL
-        AND i.severity <> 'info'
-        AND CASE p.minimum_escalation_severity
+                AND CASE p.minimum_escalation_severity
           WHEN 'critical' THEN i.severity = 'critical'
           WHEN 'warning' THEN i.severity IN ('warning','critical')
           ELSE true END
