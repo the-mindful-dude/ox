@@ -38,7 +38,7 @@ export function planIncidentDeliveryRetry(attemptCount: number, maxAttempts: num
 }
 
 type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string; apiKey?: string; to?: string; from?: string; accountSid?: string; authToken?: string };
-type DeliveryPayload = { event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
+type DeliveryPayload = { deliveryId: string; event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
 type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string };
 
 function providerBody(provider: string, payload: DeliveryPayload, config: DestinationConfig) {
@@ -75,7 +75,7 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
     headers["x-ox-timestamp"] = timestamp;
     headers["x-ox-signature"] = "sha256=" + signature;
     headers["x-ox-event"] = payload.event;
-    headers["x-ox-delivery"] = randomUUID();
+    headers["x-ox-delivery"] = payload.deliveryId;
   }
   if (provider === "custom_http" && config.bearerToken) headers.authorization = "Bearer " + config.bearerToken;
   return new Promise((resolve) => {
@@ -113,8 +113,7 @@ export async function processIncidentNotificationDeliveries(limit = 8) {
       SELECT q.id FROM workspace_notification_deliveries q
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
-       AND destination.enabled = true
-      WHERE ((q.status IN ('queued','retrying') AND q.available_at <= now())
+      WHERE ((q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled = true)
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes'))
       ORDER BY q.available_at ASC, q.id ASC
       LIMIT ${bounded}
@@ -144,7 +143,7 @@ export async function processIncidentNotificationDeliveries(limit = 8) {
     try {
       const config = decryptCredential<DestinationConfig>(row.encrypted_secret as Buffer, `incident-notification:${workspaceId}:${destinationId}`);
       const payload = {
-        event: String(row.event_type), incidentId: String(row.incident_id ?? ""),
+        deliveryId: String(id), event: String(row.event_type), incidentId: String(row.incident_id ?? ""),
         workspaceId, occurredAt: new Date(String(row.created_at)).toISOString(),
         data: row.payload as Record<string, unknown>,
       };
