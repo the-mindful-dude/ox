@@ -40,7 +40,10 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [filter, setFilter] = useState<"active" | "all">("active");
   const [query, setQuery] = useState("");
   const [severity, setSeverity] = useState<"all" | "critical" | "warning" | "info">("all");
+  const [policy, setPolicy] = useState<Policy>({ acknowledgementSlaMinutes: 60, escalationAfterMinutes: 240, minimumEscalationSeverity: "warning", escalationEnabled: true });
+  const [policyBusy, setPolicyBusy] = useState(false);
   const canResolve = ["owner", "admin", "editor"].includes(role);
+  const canManage = ["owner", "admin"].includes(role);
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/incidents", { cache: "no-store" });
@@ -109,7 +112,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           <label className="space-y-1 text-xs text-muted-foreground">Minimum severity
             <Select value={policy.minimumEscalationSeverity} onValueChange={(value) => setPolicy((current) => ({ ...current, minimumEscalationSeverity: value as Policy["minimumEscalationSeverity"] }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select>
           </label>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={policy.escalationEnabled} onChange={(event) => setPolicy((current) => ({ ...current, escalationEnabled: event.target.checked }))} /> Enable escalation</label>
+          <Button type="button" size="sm" variant={policy.escalationEnabled ? "secondary" : "outline"} onClick={() => setPolicy((current) => ({ ...current, escalationEnabled: !current.escalationEnabled }))}>{policy.escalationEnabled ? "Escalation enabled" : "Escalation disabled"}</Button>
         </div>
         <div className="flex justify-end"><Button size="sm" onClick={() => void savePolicy()} disabled={policyBusy}>{policyBusy ? "Saving…" : "Save policy"}</Button></div>
         <p className="text-[11px] text-muted-foreground">Worker cadence is currently daily on Vercel Hobby. SLA and escalation checks are evaluated when the worker runs; this is not real-time paging.</p>
