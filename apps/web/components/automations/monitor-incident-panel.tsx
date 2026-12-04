@@ -22,7 +22,10 @@ type Incident = {
 };
 type Member = { id: string; name: string; role: string };
 type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: number; minimumEscalationSeverity: "info" | "warning" | "critical"; escalationEnabled: boolean };
-type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy };
+type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning" | "critical"; recipientType: "assignee" | "workspace_admins" | "workspace_owners" | "member"; recipientUserId: string | null };
+type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
+type Delivery = { id: number; destinationId: string; eventType: string; status: string; attemptCount: number; lastErrorCode: string | null; lastStatusCode: number | null; createdAt: string };
+type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy; escalationSteps: EscalationStep[] };
 
 function relativeTime(value: string) {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
@@ -42,6 +45,18 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [severity, setSeverity] = useState<"all" | "critical" | "warning" | "info">("all");
   const [policy, setPolicy] = useState<Policy>({ acknowledgementSlaMinutes: 60, escalationAfterMinutes: 240, minimumEscalationSeverity: "warning", escalationEnabled: true });
   const [policyBusy, setPolicyBusy] = useState(false);
+  const [escalationSteps, setEscalationSteps] = useState<EscalationStep[]>([
+    { afterMinutes: 240, minimumSeverity: "warning", recipientType: "workspace_admins", recipientUserId: null },
+    { afterMinutes: 720, minimumSeverity: "critical", recipientType: "workspace_owners", recipientUserId: null },
+  ]);
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [destinationName, setDestinationName] = useState("");
+  const [destinationProvider, setDestinationProvider] = useState<Destination["provider"]>("webhook");
+  const [destinationUrl, setDestinationUrl] = useState("");
+  const [destinationBearer, setDestinationBearer] = useState("");
+  const [destinationBusy, setDestinationBusy] = useState(false);
+  const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
   const canResolve = ["owner", "admin", "editor"].includes(role);
   const canManage = ["owner", "admin"].includes(role);
 
@@ -51,14 +66,23 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     if (!response.ok) throw new Error(data.error || "Unable to load monitor incidents.");
     setPayload(data);
     if (data.policy) setPolicy(data.policy);
+    if (Array.isArray(data.escalationSteps)) setEscalationSteps(data.escalationSteps);
+  }, []);
+
+  const refreshDestinations = useCallback(async () => {
+    const response = await fetch("/api/incidents/destinations", { cache: "no-store" });
+    const data = await response.json() as { destinations?: Destination[]; deliveries?: Delivery[]; error?: string };
+    if (!response.ok) throw new Error(data.error || "Unable to load notification destinations.");
+    setDestinations(data.destinations ?? []);
+    setDeliveries(data.deliveries ?? []);
   }, []);
 
   useEffect(() => {
     let alive = true;
-    void refresh().catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Unable to load incidents."); })
+    void Promise.all([refresh(), ...(canManage ? [refreshDestinations()] : [])]).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Unable to load incident operations."); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [refresh]);
+  }, [refresh, refreshDestinations, canManage]);
 
   async function operate(incident: Incident, action: "acknowledge" | "resolve" | "assign", assignedTo?: string | null) {
     setBusyId(incident.id); setError("");
@@ -77,12 +101,43 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   async function savePolicy() {
     setPolicyBusy(true); setError("");
     try {
-      const response = await fetch("/api/incidents", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update_policy", policy }) });
+      const response = await fetch("/api/incidents", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update_policy", policy, escalationSteps }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Unable to save escalation policy.");
       await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save escalation policy."); }
     finally { setPolicyBusy(false); }
+  }
+
+  async function createDestination() {
+    setDestinationBusy(true); setError(""); setRevealedSecret(null);
+    try {
+      const response = await fetch("/api/incidents/destinations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: destinationName, provider: destinationProvider, url: destinationUrl, bearerToken: destinationBearer }) });
+      const data = await response.json() as { error?: string; signingSecret?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to create notification destination.");
+      setRevealedSecret(data.signingSecret ?? null);
+      setDestinationName(""); setDestinationUrl(""); setDestinationBearer("");
+      await refreshDestinations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create notification destination."); }
+    finally { setDestinationBusy(false); }
+  }
+
+  async function updateDestination(destination: Destination, enabled: boolean) {
+    try {
+      const response = await fetch("/api/incidents/destinations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: destination.id, enabled }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to update destination.");
+      await refreshDestinations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update destination."); }
+  }
+
+  async function disableDestination(destination: Destination) {
+    try {
+      const response = await fetch("/api/incidents/destinations", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: destination.id }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to disable destination.");
+      await refreshDestinations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to disable destination."); }
   }
 
   const incidents = (payload?.incidents ?? []).filter((incident) => (filter === "all" || incident.status !== "resolved")
@@ -115,7 +170,33 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           <Button type="button" size="sm" variant={policy.escalationEnabled ? "secondary" : "outline"} onClick={() => setPolicy((current) => ({ ...current, escalationEnabled: !current.escalationEnabled }))}>{policy.escalationEnabled ? "Escalation enabled" : "Escalation disabled"}</Button>
         </div>
         <div className="flex justify-end"><Button size="sm" onClick={() => void savePolicy()} disabled={policyBusy}>{policyBusy ? "Saving…" : "Save policy"}</Button></div>
+        <div className="space-y-3 border-t border-border/60 pt-3">
+          <div className="flex items-center justify-between gap-2"><div><h4 className="text-sm font-medium">Escalation chain</h4><p className="text-xs text-muted-foreground">Each stage runs once after its delay while the incident remains open.</p></div><Button size="sm" variant="outline" disabled={escalationSteps.length >= 10} onClick={() => setEscalationSteps((steps) => [...steps, { afterMinutes: 1440, minimumSeverity: "critical", recipientType: "workspace_admins", recipientUserId: null }])}>Add stage</Button></div>
+          {escalationSteps.map((step, index) => <div key={index} className="grid gap-2 rounded-md border border-border/60 p-2 sm:grid-cols-[100px_1fr_1fr_1fr_auto]">
+            <label className="space-y-1 text-[11px] text-muted-foreground">After (min)<Input type="number" min={5} max={10080} value={step.afterMinutes} onChange={(event) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, afterMinutes: Number(event.target.value) } : item))} /></label>
+            <label className="space-y-1 text-[11px] text-muted-foreground">Minimum severity<Select value={step.minimumSeverity} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, minimumSeverity: value as EscalationStep["minimumSeverity"] } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select></label>
+            <label className="space-y-1 text-[11px] text-muted-foreground">Recipient<Select value={step.recipientType} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientType: value as EscalationStep["recipientType"], recipientUserId: value === "member" ? item.recipientUserId : null } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="assignee">Assignee (admins if unassigned)</SelectItem><SelectItem value="workspace_admins">Workspace admins</SelectItem><SelectItem value="workspace_owners">Workspace owners</SelectItem><SelectItem value="member">Specific member</SelectItem></SelectContent></Select></label>
+            {step.recipientType === "member" && <label className="space-y-1 text-[11px] text-muted-foreground">Member<Select value={step.recipientUserId ?? ""} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientUserId: value } : item))}><SelectTrigger><SelectValue placeholder="Choose member" /></SelectTrigger><SelectContent>{(payload?.members ?? []).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></label>}
+            <Button size="sm" variant="ghost" className="self-end" onClick={() => setEscalationSteps((steps) => steps.filter((_, i) => i !== index))}>Remove</Button>
+          </div>)}
+        </div>
         <p className="text-[11px] text-muted-foreground">Worker cadence is currently daily on Vercel Hobby. SLA and escalation checks are evaluated when the worker runs; this is not real-time paging.</p>
+      </section>}
+      {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
+        <div><h3 className="text-sm font-semibold">External notification destinations</h3><p className="text-xs text-muted-foreground">Deliver incident events to signed webhooks, Slack or Discord. Custom HTTPS endpoints can use a bearer token.</p></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input value={destinationName} onChange={(event) => setDestinationName(event.target.value)} placeholder="Destination name" aria-label="Destination name" />
+          <Select value={destinationProvider} onValueChange={(value) => setDestinationProvider(value as Destination["provider"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="webhook">Signed webhook</SelectItem><SelectItem value="slack">Slack incoming webhook</SelectItem><SelectItem value="discord">Discord webhook</SelectItem><SelectItem value="custom_http">Custom HTTPS API</SelectItem></SelectContent></Select>
+          <Input value={destinationUrl} onChange={(event) => setDestinationUrl(event.target.value)} placeholder="https://…" aria-label="Destination HTTPS URL" className="sm:col-span-2" />
+          {destinationProvider === "custom_http" && <Input type="password" value={destinationBearer} onChange={(event) => setDestinationBearer(event.target.value)} placeholder="Optional bearer token" aria-label="Optional bearer token" className="sm:col-span-2" />}
+        </div>
+        <div className="flex justify-end"><Button size="sm" onClick={() => void createDestination()} disabled={destinationBusy || destinationName.trim().length < 2 || !destinationUrl.trim()}>{destinationBusy ? "Adding…" : "Add destination"}</Button></div>
+        {revealedSecret && <div className="rounded-md border border-border p-3 space-y-2"><p className="text-xs font-medium">Webhook signing secret — shown once</p><code className="block break-all text-xs">{revealedSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(revealedSecret)}>Copy signing secret</Button></div>}
+        <div className="space-y-2">{destinations.length === 0 ? <p className="text-xs text-muted-foreground">No external destinations configured.</p> : destinations.map((destination) => <div key={destination.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-2">
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{destination.name}</span><Badge variant={destination.enabled ? "secondary" : "outline"}>{destination.enabled ? "Enabled" : "Disabled"}</Badge></div><p className="text-xs text-muted-foreground">{destination.provider} · {destination.endpointUrl} · {destination.lastDeliveryStatus ?? "No delivery yet"}</p></div>
+          <div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => void updateDestination(destination, !destination.enabled)}>{destination.enabled ? "Pause" : "Enable"}</Button>{destination.enabled && <Button size="sm" variant="ghost" onClick={() => void disableDestination(destination)}>Disable</Button>}</div>
+        </div>)}</div>
+        <div className="border-t border-border/60 pt-3"><h4 className="mb-2 text-xs font-semibold">Recent delivery attempts</h4>{deliveries.length === 0 ? <p className="text-xs text-muted-foreground">No outbound attempts yet.</p> : <div className="space-y-1">{deliveries.slice(0,8).map((delivery) => <div key={delivery.id} className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-muted-foreground">{destinations.find((item) => item.id === delivery.destinationId)?.name ?? "Destination"} · {delivery.eventType}</span><span>{delivery.status} · attempt {delivery.attemptCount}{delivery.lastStatusCode ? " · HTTP " + delivery.lastStatusCode : ""}{delivery.lastErrorCode ? " · " + delivery.lastErrorCode : ""}</span></div>)}</div>}</div>
       </section>}
       <div className="flex items-center gap-2">
         <Button size="sm" variant={filter === "active" ? "secondary" : "ghost"} onClick={() => setFilter("active")}>Active</Button>
