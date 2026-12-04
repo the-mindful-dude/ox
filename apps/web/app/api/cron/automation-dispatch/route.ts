@@ -5,6 +5,7 @@ import { processDueScheduleTriggers } from "@/lib/agent/automation-schedule-work
 import { processHttpEndpointMonitors } from "@/lib/agent/http-monitor-worker";
 import { processDnsTlsMonitors } from "@/lib/agent/dns-tls-monitor-worker";
 import { processMonitorIncidentEscalations } from "@/lib/agent/monitor-incident-escalation";
+import { processIncidentNotificationDeliveries } from "@/lib/agent/incident-notifications";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,8 +28,9 @@ export async function GET(request: Request) {
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
     const escalations = await processMonitorIncidentEscalations();
+    const notifications = await processIncidentNotificationDeliveries();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, escalations, dispatch }, {
+    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, escalations, notifications, dispatch }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
@@ -49,8 +51,9 @@ export async function POST(request: Request) {
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
     const escalations = await processMonitorIncidentEscalations();
+    const notifications = await processIncidentNotificationDeliveries();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, escalations, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, escalations, notifications, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }
