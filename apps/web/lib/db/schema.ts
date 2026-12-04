@@ -13,6 +13,7 @@ import {
   integer,
   primaryKey,
   customType,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -323,6 +324,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
+  uniqueIndex("workspace_agent_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
@@ -612,6 +614,7 @@ export const workspaceAutomations = pgTable("workspace_automations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("workspace_automations_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt),
+  uniqueIndex("workspace_automations_workspace_id_unique").on(table.workspaceId, table.id),
 ]);
 
 export const workspaceAutomationVersions = pgTable("workspace_automation_versions", {
@@ -648,5 +651,114 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_automation_signals_dedup_unique").on(table.workspaceId, table.triggerId, table.deduplicationKey),
+  uniqueIndex("workspace_automation_signals_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
+]);
+
+
+export const workspaceAutomationDispatches = pgTable("workspace_automation_dispatches", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  signalId: uuid("signal_id").notNull().references(() => workspaceAutomationSignals.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  automationVersion: integer("automation_version").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  definitionSnapshot: jsonb("definition_snapshot").$type<Record<string, unknown>>().notNull(),
+  status: text("status", { enum: ["queued", "claimed", "dispatched", "dead_lettered", "cancelled"] }).notNull().default("queued"),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  claimToken: uuid("claim_token"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(8),
+  lastErrorCode: text("last_error_code"),
+  dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+  deadLetteredAt: timestamp("dead_lettered_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_dispatch_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  index("workspace_automation_dispatch_due_idx").on(table.availableAt, table.id).where(sql`${table.status} in ('queued', 'claimed')`),
+  index("workspace_automation_dispatch_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "workspace_automation_dispatch_signal_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_dispatch_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
+export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }).notNull(),
+  lastConditionMet: boolean("last_condition_met").notNull().default(false),
+  lastStatusCode: integer("last_status_code"),
+  lastLatencyMs: integer("last_latency_ms"),
+  lastContentHash: text("last_content_hash"),
+  lastErrorCode: text("last_error_code"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId], name: "workspace_http_monitor_states_pk" }),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_http_monitor_state_automation_fk" }).onDelete("cascade"),
+  index("workspace_http_monitor_state_due_idx").on(table.lastCheckedAt),
+]);
+
+
+export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  signalId: uuid("signal_id").references(() => workspaceAutomationSignals.id, { onDelete: "set null" }),
+  agentRunId: bigint("agent_run_id", { mode: "number" }).notNull().references(() => workspaceAgentRuns.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_runs_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  uniqueIndex("workspace_automation_runs_agent_run_unique").on(table.agentRunId),
+  index("workspace_automation_runs_recent_idx").on(table.workspaceId, table.automationId, table.createdAt),
+  index("workspace_automation_runs_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_runs_automation_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),
+]);
+
+
+
+export const workspaceAutomationScheduleCursors = pgTable("workspace_automation_schedule_cursors", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  lastEvaluatedAt: timestamp("last_evaluated_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId] }),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_schedule_cursor_workspace_fk" }).onDelete("cascade"),
+]);
+
+
+export const automationWebhookEndpoints = pgTable("automation_webhook_endpoints", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  endpointId: text("endpoint_id").notNull().unique(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  encryptedSecret: bytea("encrypted_secret").notNull(),
+  keyVersion: text("key_version").notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("automation_webhook_endpoint_workspace_automation_unique").on(table.workspaceId, table.automationId),
+  index("automation_webhook_endpoint_workspace_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "automation_webhook_endpoint_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
+export const automationWebhookDeliveries = pgTable("automation_webhook_deliveries", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  endpointId: text("endpoint_id").notNull().references(() => automationWebhookEndpoints.endpointId, { onDelete: "cascade" }),
+  deliveryKey: text("delivery_key").notNull(),
+  signalId: uuid("signal_id").references(() => workspaceAutomationSignals.id, { onDelete: "set null" }),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("automation_webhook_delivery_replay_unique").on(table.endpointId, table.deliveryKey),
+  index("automation_webhook_delivery_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
 ]);

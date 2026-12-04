@@ -155,3 +155,15 @@ export function validateAutomationSignalEnvelope(
     },
   };
 }
+
+
+/**
+ * Existing interactive agent runs retain their current tool policy. Automation
+ * runs fail closed: only the explicit prepare mode receives workspace tools.
+ */
+export function isAutomationToolExecutionAllowed(inputSnapshot: Record<string, unknown>): boolean {
+  if (!("automationExecution" in inputSnapshot)) return true;
+  const execution = inputSnapshot.automationExecution;
+  if (!execution || typeof execution !== "object" || Array.isArray(execution)) return false;
+  return (execution as Record<string, unknown>).autonomy === "prepare";
+}

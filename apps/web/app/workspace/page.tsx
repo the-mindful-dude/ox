@@ -9,5 +9,5 @@ export default async function WorkspacePage() {
   const session = await getCurrentSession();
   if (!session) redirect("/sign-in");
   const workspace = await ensurePersonalWorkspace(session.user.id);
-  return <Workspace user={{ name: session.user.name, email: session.user.email }} workspace={{ name: workspace.name, role: workspace.role }} />;
+  return <Workspace key={workspace.id} user={{ name: session.user.name, email: session.user.email }} workspace={{ id: workspace.id, slug: workspace.slug, name: workspace.name, role: workspace.role, isPersonal: workspace.isPersonal }} />;
 }

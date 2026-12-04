@@ -1,0 +1,16 @@
+import { describe, expect, it } from "vitest";
+import { matchesMonitorCondition } from "./automation-monitor-matching";
+describe("research monitor condition matching", () => {
+  const entry = { externalId: "item-1", title: "Major cloud outage reported", description: "Regional service disruption", summary: "Customers affected", contentHash: "abc" };
+  it("matches any configured keyword against normalized research text", () => {
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: ["security", "outage"], matchMode: "any" }, 7, entry)).toBe(true);
+  });
+  it("requires all configured keywords in all mode", () => {
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: ["cloud", "outage"], matchMode: "all" }, 7, entry)).toBe(true);
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: ["cloud", "breach"], matchMode: "all" }, 7, entry)).toBe(false);
+  });
+  it("does not cross source boundaries or accept malformed conditions", () => {
+    expect(matchesMonitorCondition({ sourceId: 8, keywords: ["outage"], matchMode: "any" }, 7, entry)).toBe(false);
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: [], matchMode: "any" }, 7, entry)).toBe(false);
+  });
+});

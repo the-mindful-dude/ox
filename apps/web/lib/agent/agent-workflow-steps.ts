@@ -11,6 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { processDemoRun } from "@/lib/agent/demo-provider";
 import { processGatewayRun } from "@/lib/agent/gateway-provider";
+import { recordAgentRunLifecycleEvent } from "@/lib/agent/trusted-internal-events";
 
 export type AgentWorkflowInput = {
   runId: number;
@@ -80,6 +81,7 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
         summary: "Agent run cancelled",
         metadata: {},
       });
+      await recordAgentRunLifecycleEvent(tx, { workspaceId: input.workspaceId, runId: input.runId, eventType: "agent.run.cancelled" });
       await tx.update(workspaceAgentOutbox).set({ completedAt: now, lastError: "cancelled" }).where(and(
         eq(workspaceAgentOutbox.runId, input.runId),
         eq(workspaceAgentOutbox.workspaceId, input.workspaceId),

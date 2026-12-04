@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowRight, Bot, Clock3, Pause, Play, Plus, Radio, ShieldCheck, Webhook, Workflow } from "lucide-react";
+import { Activity, ArrowRight, Bot, Clock3, History, Pause, Play, Plus, Radio, RefreshCw, RotateCcw, ShieldCheck, Webhook, Workflow, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,8 @@ type Automation = {
   currentVersion: number; createdAt: string; updatedAt: string;
 };
 type SignalCounts = Record<string, number>;
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
+type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -33,6 +35,11 @@ export function AutomationsPage({ role }: { role: string }) {
   const [signalCounts, setSignalCounts] = useState<SignalCounts>({});
   const [executionEnabled, setExecutionEnabled] = useState(false);
   const [executionReason, setExecutionReason] = useState("");
+  const [dispatches, setDispatches] = useState<Dispatch[]>([]);
+  const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
+  const [dispatchLoading, setDispatchLoading] = useState(false);
+  const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const canOperateQueue = ["owner", "admin"].includes(role);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -40,16 +47,32 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [changingId, setChangingId] = useState<string | null>(null);
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
+  const [webhookEndpoint, setWebhookEndpoint] = useState<{ url: string; revokedAt: string | null; lastReceivedAt: string | null } | null>(null);
+  const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
+  const [webhookBusy, setWebhookBusy] = useState(false);
+  const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
   const [autonomy, setAutonomy] = useState("observe");
   const [scheduleExpression, setScheduleExpression] = useState("0 9 * * *");
+  const [schedulePreset, setSchedulePreset] = useState("daily");
   const [triggerTimezone, setTriggerTimezone] = useState("UTC");
   const [connectorId, setConnectorId] = useState("");
   const [eventTypes, setEventTypes] = useState("");
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
+  const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
+  const [monitorMode, setMonitorMode] = useState<"research" | "http">("research");
+  const [httpMonitorUrl, setHttpMonitorUrl] = useState("");
+  const [httpMonitorInterval, setHttpMonitorInterval] = useState("60");
+  const [httpExpectedStatus, setHttpExpectedStatus] = useState("200");
+  const [httpMaxLatency, setHttpMaxLatency] = useState("");
+  const [httpContainsText, setHttpContainsText] = useState("");
+  const [httpAlertOnChange, setHttpAlertOnChange] = useState(false);
   const canManage = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -63,6 +86,12 @@ export function AutomationsPage({ role }: { role: string }) {
     setSignalCounts(payload.signalCounts ?? {});
     setExecutionEnabled(payload.execution?.enabled === true);
     setExecutionReason(payload.execution?.reason ?? "");
+    const queueResponse = await fetch("/api/automations/dispatches", { cache: "no-store" });
+    if (queueResponse.ok) {
+      const queuePayload = await queueResponse.json() as { dispatches?: Dispatch[]; counts?: Record<string, number> };
+      setDispatches(queuePayload.dispatches ?? []);
+      setDispatchCounts(queuePayload.counts ?? {});
+    }
   }, []);
 
   useEffect(() => {
@@ -78,13 +107,48 @@ export function AutomationsPage({ role }: { role: string }) {
   const draftCount = items.filter((item) => item.status === "draft").length;
   const signalCount = Object.values(signalCounts).reduce((sum, count) => sum + count, 0);
 
+  async function loadWebhook(item: Automation) {
+    setWebhookBusy(true); setWebhookSecret(null); setError('');
+    try {
+      const response = await fetch('/api/automations/' + item.id + '/webhook', { cache: 'no-store' });
+      const payload = await response.json() as { endpoint?: { url: string; revokedAt: string | null; lastReceivedAt: string | null } | null; error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to load webhook endpoint.');
+      setWebhookEndpoint(payload.endpoint ?? null); setWebhookOpenId(item.id);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to load webhook endpoint.'); }
+    finally { setWebhookBusy(false); }
+  }
+  async function rotateWebhook(item: Automation) {
+    setWebhookBusy(true); setError(''); setWebhookSecret(null);
+    try {
+      const response = await fetch('/api/automations/' + item.id + '/webhook', { method: 'POST' });
+      const payload = await response.json() as { endpoint?: { url: string }; signingSecret?: string; error?: string };
+      if (!response.ok || !payload.endpoint || !payload.signingSecret) throw new Error(payload.error || 'Unable to provision webhook endpoint.');
+      setWebhookEndpoint({ url: payload.endpoint.url, revokedAt: null, lastReceivedAt: null }); setWebhookSecret(payload.signingSecret); setWebhookOpenId(item.id);
+      setNotice('Webhook secret created. Copy it now; OX will not display it again.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to provision webhook endpoint.'); }
+    finally { setWebhookBusy(false); }
+  }
+  async function revokeWebhook(item: Automation) {
+    setWebhookBusy(true); setError('');
+    try {
+      const response = await fetch('/api/automations/' + item.id + '/webhook', { method: 'DELETE' });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'Unable to revoke webhook endpoint.');
+      setWebhookEndpoint((current) => current ? { ...current, revokedAt: new Date().toISOString() } : null); setWebhookSecret(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to revoke webhook endpoint.'); }
+    finally { setWebhookBusy(false); }
+  }
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
       const triggerConfig = triggerType === "schedule" ? { expression: scheduleExpression.trim(), timezone: triggerTimezone.trim() }
         : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
-        : triggerType === "monitor_condition" ? { monitorId: monitorId.trim(), conditionId: conditionId.trim() }
+        : triggerType === "monitor_condition" ? monitorMode === "http" ? {
+          monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
+          expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
+          ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), alertOnContentChange: httpAlertOnChange,
+        } : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -93,13 +157,61 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId("");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
     } finally { setSaving(false); }
+  }
+
+  async function loadRunHistory(item: Automation) {
+    if (historyOpenId === item.id) { setHistoryOpenId(null); return; }
+    setHistoryOpenId(item.id);
+    try {
+      const response = await fetch(`/api/automations/${item.id}/runs`, { cache: "no-store" });
+      const payload = await response.json() as { runs?: AutomationRun[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load run history.");
+      setHistoryByAutomation((current) => ({ ...current, [item.id]: payload.runs ?? [] }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load run history.");
+    }
+  }
+
+  async function operateDispatch(dispatch: Dispatch, action: "replay" | "cancel") {
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to update dispatch.");
+      await refresh();
+      setNotice(action === "replay" ? "Dispatch replayed." : "Dispatch cancelled.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update dispatch.");
+    } finally { setDispatchActionId(null); }
+  }
+
+  async function runAutomation(item: Automation) {
+    setRunningId(item.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/automations/${item.id}/runs`, {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
+      const payload = await response.json() as { run?: AutomationRun; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to start automation.");
+      setNotice(`Run #${payload.run?.id ?? "—"} queued. OX is processing the request.`);
+      const historyResponse = await fetch(`/api/automations/${item.id}/runs`, { cache: "no-store" });
+      const historyPayload = await historyResponse.json() as { runs?: AutomationRun[] };
+      if (historyResponse.ok) setHistoryByAutomation((current) => ({ ...current, [item.id]: historyPayload.runs ?? [] }));
+      setHistoryOpenId(item.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to start automation.");
+    } finally { setRunningId(null); }
   }
 
   async function changeStatus(item: Automation, status: Automation["status"]) {
@@ -136,10 +248,34 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Card className="automation-runtime-notice">
       <CardContent><span className="automation-runtime-icon"><ShieldCheck size={17} /></span>
-        <div><strong>{executionEnabled ? "Automation execution is enabled" : "Definitions are available; trigger execution is not enabled"}</strong>
+        <div><strong>{executionEnabled ? "Manual and internal-event runs are available" : "Definitions are available; trigger execution is not enabled"}</strong>
           <p>{executionReason || "No background worker is currently configured for these definitions."} External writes remain unavailable. Definitions can be authored and governed without implying that triggers are being delivered.</p>
         </div>
-        <Badge variant="outline">{executionEnabled ? "Runtime ready" : "Registry only"}</Badge>
+        <Badge variant="outline">{executionEnabled ? "Event + manual" : "Registry only"}</Badge>
+      </CardContent>
+    </Card>
+
+    <Card className="automation-dispatch-card">
+      <CardHeader className="section-card-header">
+        <div><CardTitle>Event dispatch queue</CardTitle><CardDescription>Internal events matched to active definitions and waiting for durable execution.</CardDescription></div>
+        <Button size="sm" variant="outline" disabled={dispatchLoading} onClick={() => { setDispatchLoading(true); void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to refresh the dispatch queue.")).finally(() => setDispatchLoading(false)); }}><RefreshCw size={13} /> Refresh</Button>
+      </CardHeader>
+      <CardContent>
+        <div className="automation-dispatch-metrics">
+          {["queued", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
+        </div>
+        {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <div className="automation-dispatch-list">
+          {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
+            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
+            <Badge variant={dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.status.replaceAll("_", " ")}</Badge>
+            <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
+            {canOperateQueue && <div className="automation-dispatch-actions">
+              {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
+              {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
+            </div>}
+          </div>)}
+        </div>}
+        <p className="automation-dispatch-footnote">Schedules, research monitors and internal events are evaluated on the configured daily worker cadence. Signed webhook and integration deliveries also attempt immediate queue dispatch.</p>
       </CardContent>
     </Card>
 
@@ -165,11 +301,33 @@ export function AutomationsPage({ role }: { role: string }) {
                 <p>{item.description || "No description supplied."}</p>
                 <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
               </div>
-              {canManage && item.status !== "archived" && <div className="automation-row-actions">
+              <div className="automation-row-actions">
+                {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
+                <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
+                {canOperateQueue && ["webhook", "integration_event"].includes(item.triggerType) && <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void loadWebhook(item)}><Webhook size={13} /> Endpoint</Button>}
+                {canManage && item.status !== "archived" && <>
+
                 {item.status === "active"
                   ? <Button size="sm" variant="outline" disabled={changingId === item.id} onClick={() => void changeStatus(item, "paused")}><Pause size={13} /> Pause</Button>
                   : <Button size="sm" variant="outline" disabled={changingId === item.id} onClick={() => void changeStatus(item, "active")}><Play size={13} /> Activate</Button>}
                 <Button size="sm" variant="ghost" disabled={changingId === item.id} onClick={() => void changeStatus(item, "archived")}>Archive</Button>
+                </>}
+              </div>
+              {webhookOpenId === item.id && <div className="automation-history">
+                <div><strong>Signed inbound endpoint</strong><small>HMAC-SHA256 · 5-minute timestamp window · 64 KiB payload limit</small></div>
+                {webhookEndpoint ? <><code>{webhookEndpoint.url}</code><Badge variant={webhookEndpoint.revokedAt ? "destructive" : "success"}>{webhookEndpoint.revokedAt ? "Revoked" : "Active"}</Badge>{webhookEndpoint.lastReceivedAt && <small>Last received {new Date(webhookEndpoint.lastReceivedAt).toLocaleString()}</small>}</> : <span>No endpoint provisioned.</span>}
+                {webhookSecret && <div><strong>Signing secret — shown once</strong><code>{webhookSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(webhookSecret)}>Copy secret</Button><small>Store this secret in the sending system. Rotating it invalidates the previous secret.</small></div>}
+                <div className="automation-row-actions">{!webhookEndpoint || webhookEndpoint.revokedAt ? <Button size="sm" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Generate signing secret</Button> : <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Rotate secret</Button>}{webhookEndpoint && !webhookEndpoint.revokedAt && <Button size="sm" variant="ghost" disabled={webhookBusy} onClick={() => void revokeWebhook(item)}>Revoke</Button>}<Button size="sm" variant="ghost" onClick={() => { setWebhookOpenId(null); setWebhookSecret(null); }}>Close</Button></div>
+              </div>}
+              {historyOpenId === item.id && <div className="automation-history">
+                {(historyByAutomation[item.id] ?? []).length === 0
+                  ? <span>No runs recorded yet.</span>
+                  : (historyByAutomation[item.id] ?? []).map((run) => <div key={run.id}>
+                    <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
+                    <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
+                    {run.resultSummary && <p>{run.resultSummary}</p>}
+                    {run.errorCode && <small>{run.errorCode}</small>}
+                  </div>)}
               </div>}
             </div>;
           })}</div>}
@@ -180,7 +338,7 @@ export function AutomationsPage({ role }: { role: string }) {
       <Card><CardHeader><CardTitle>Trigger catalogue</CardTitle><CardDescription>Typed entry points share one normalized signal contract.</CardDescription></CardHeader><CardContent className="automation-catalogue">
         {(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] as TriggerType[]).map((type) => {
           const Icon = triggerIcons[type];
-          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Workspace lifecycle events"}</small></span><Badge variant={type === "manual" ? "outline" : "secondary"}>{type === "manual" ? "Contracted" : "Planned"}</Badge></div>;
+          return <div key={type}><Icon size={15} /><span><strong>{triggerLabels[type]}</strong><small>{type === "manual" ? "Operator-initiated work" : type === "schedule" ? "Time-based recurring work" : type === "webhook" ? "Signed external event intake" : type === "integration_event" ? "Connector-originated changes" : type === "monitor_condition" ? "Thresholds and observed changes" : "Content, research, agent and publishing lifecycle events"}</small></span><Badge variant={type === "manual" || type === "internal_event" || type === "schedule" || type === "webhook" || type === "integration_event" ? "outline" : "secondary"}>{type === "manual" ? "Available" : type === "schedule" ? "Daily worker" : type === "webhook" || type === "integration_event" ? "Signed endpoint" : type === "monitor_condition" ? "Research / HTTPS" : type === "internal_event" ? "Daily dispatch" : "Planned"}</Badge></div>;
         })}
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Execution policy</CardTitle><CardDescription>Autonomy is an explicit permission boundary, not a prompt instruction.</CardDescription></CardHeader><CardContent className="automation-policy-list">
@@ -200,19 +358,31 @@ export function AutomationsPage({ role }: { role: string }) {
           <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
           <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
           {triggerType === "schedule" && <>
-            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder="0 9 * * *" /></div>
+            <div><Label>Schedule preset</Label><Select value={schedulePreset} onValueChange={(value) => { setSchedulePreset(value); const expressions: Record<string, string> = { daily: "0 9 * * *", weekdays: "0 9 * * 1-5", weekly: "0 9 * * 1", hourly: "0 * * * *" }; if (expressions[value]) setScheduleExpression(expressions[value]); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Daily at 09:00</SelectItem><SelectItem value="weekdays">Weekdays at 09:00</SelectItem><SelectItem value="weekly">Weekly on Monday at 09:00</SelectItem><SelectItem value="hourly">Hourly</SelectItem><SelectItem value="custom">Custom cron expression</SelectItem></SelectContent></Select></div>
+            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => { setSchedulePreset("custom"); setScheduleExpression(event.target.value); }} placeholder="0 9 * * *" /></div>
             <div><Label htmlFor="automation-timezone">IANA timezone</Label><Input id="automation-timezone" value={triggerTimezone} onChange={(event) => setTriggerTimezone(event.target.value)} placeholder="Africa/Lagos" /></div>
+            <p className="automation-form-note">Schedule evaluation currently runs on the daily worker. If several slots are missed, OX queues only the latest due slot. Configure an external worker scheduler for higher-frequency execution.</p>
           </>}
           {triggerType === "integration_event" && <>
             <div><Label htmlFor="automation-connector">Connector ID</Label><Input id="automation-connector" value={connectorId} onChange={(event) => setConnectorId(event.target.value)} placeholder="Connector identifier" /></div>
-            <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="issue.created, deployment.failed" /></div>
+            <div><Label htmlFor="automation-events">Event types</Label><Input id="automation-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="github.push, github.pull_request" /></div>
+            <p className="automation-form-note">For native GitHub webhooks, set Connector ID to <code>github</code> and subscribe to events such as <code>github.push</code>, <code>github.pull_request</code>, <code>github.issues</code> or <code>github.release</code>. Create the automation, provision its webhook endpoint, then add that URL and the one-time signing secret in the GitHub repository Settings → Webhooks. OX verifies GitHub HMAC signature and delivery ID.</p>
           </>}
           {triggerType === "monitor_condition" && <>
-            <div><Label htmlFor="automation-monitor">Monitor ID</Label><Input id="automation-monitor" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="Monitor identifier" /></div>
-            <div><Label htmlFor="automation-condition">Condition ID</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="Condition identifier" /></div>
+            <div><Label>Monitor type</Label><Select value={monitorMode} onValueChange={(value) => setMonitorMode(value as "research" | "http")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="research">Research source keywords</SelectItem><SelectItem value="http">HTTPS endpoint</SelectItem></SelectContent></Select></div>
+            {monitorMode === "research" ? <>
+              <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
+              <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
+            </> : <>
+              <div><Label htmlFor="http-monitor-url">HTTPS endpoint URL</Label><Input id="http-monitor-url" type="url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="https://status.example.com/health" /></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div><div><Label htmlFor="http-monitor-status">Expected HTTP status</Label><Input id="http-monitor-status" type="number" min="100" max="599" value={httpExpectedStatus} onChange={(event) => setHttpExpectedStatus(event.target.value)} /></div></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-latency">Maximum latency (ms, optional)</Label><Input id="http-monitor-latency" type="number" min="100" max="30000" value={httpMaxLatency} onChange={(event) => setHttpMaxLatency(event.target.value)} placeholder="e.g. 2000" /></div><div><Label htmlFor="http-monitor-text">Required response text (optional)</Label><Input id="http-monitor-text" value={httpContainsText} onChange={(event) => setHttpContainsText(event.target.value)} placeholder="healthy" /></div></div>
+              <div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
+              <p className="automation-form-note">HTTPS only. OX blocks private, loopback and link-local destinations, resolves and pins public DNS addresses, refuses redirects, limits response bodies to 64 KiB and applies a 5-second timeout. Minimum interval is 5 minutes when a higher-frequency worker is configured; the current Vercel cron runs daily.</p>
+            </>}
           </>}
-          {triggerType === "internal_event" && <div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.draft_created, research.brief_updated" /></div>}
-          {triggerType === "webhook" && <p className="automation-form-note">Webhook endpoint provisioning and signature-secret delivery are not enabled yet. This saves the trigger declaration only.</p>}
+          {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, content.approved, research.ingested, publishing.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
+          {triggerType === "webhook" && <p className="automation-form-note">After saving and activating the definition, use its Endpoint action to generate a one-time signing secret. Signed requests are dispatched immediately when accepted.</p>}
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>

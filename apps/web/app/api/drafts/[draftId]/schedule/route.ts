@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { parseScheduleDate } from "@/lib/content/content-lifecycle";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,7 +40,8 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
   }
 
   const idempotencyKey = randomUUID();
-  const result = await getDb().execute(sql`
+  const result = await getDb().transaction(async (tx) => {
+    const result = await tx.execute(sql`
     WITH eligible_account AS (
       SELECT id, platform
       FROM social_accounts
@@ -93,6 +95,19 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
     SELECT updated.id, updated.revision, updated.scheduled_at, updated.platform, inserted_job.id AS publishing_job_id
     FROM updated INNER JOIN inserted_job ON inserted_job.draft_id = updated.id
   `);
+    const row = result.rows[0] as { id: number; revision: number; platform: string } | undefined;
+    if (row) {
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: workspace.id,
+        producer: "content.lifecycle",
+        eventType: "content.scheduled",
+        sourceId: String(row.id),
+        deduplicationKey: `content.scheduled:${row.id}:${row.revision}`,
+        payload: { draftId: row.id, revision: row.revision, platform: row.platform, scheduledAt: parsed.scheduledAt.toISOString(), timezone: parsed.timezone, accountId },
+      });
+    }
+    return result;
+  });
 
   if (!result.rows[0]) {
     return NextResponse.json({ error: "Scheduling requires an approved current revision and a connected account with publish capability for the same platform." }, { status: 409 });
@@ -118,7 +133,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ draf
   if (!["owner", "admin", "editor"].includes(workspace.role)) {
     return NextResponse.json({ error: "Your workspace role cannot unschedule content." }, { status: 403 });
   }
-  const result = await getDb().execute(sql`
+  const result = await getDb().transaction(async (tx) => {
+    const result = await tx.execute(sql`
     WITH updated AS (
       UPDATE content_drafts
       SET status = 'approved', scheduled_at = NULL, target_account_id = NULL, updated_at = now()
@@ -140,7 +156,20 @@ export async function DELETE(request: Request, context: { params: Promise<{ draf
       FROM updated RETURNING id
     )
     SELECT id, revision FROM updated
-  `);
+    `);
+    const row = result.rows[0] as { id: number; revision: number } | undefined;
+    if (row) {
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: workspace.id,
+        producer: "content.lifecycle",
+        eventType: "content.unscheduled",
+        sourceId: String(row.id),
+        deduplicationKey: `content.unscheduled:${row.id}:${row.revision}`,
+        payload: { draftId: row.id, revision: row.revision },
+      });
+    }
+    return result;
+  });
   if (!result.rows[0]) return NextResponse.json({ error: "Scheduled draft not found or its approved revision is no longer current." }, { status: 409 });
   return NextResponse.json({ unscheduled: true, draftId, revision: result.rows[0].revision });
 }

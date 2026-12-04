@@ -14,6 +14,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Rebuilt responsive workspace shell and core preview pages.
 - [ ] Generate and commit a pnpm lockfile; make CI use frozen installs.
 - [ ] Add component tests and Playwright smoke tests for navigation, theme, source editing and approval interactions.
+- [x] Add focused unit coverage for workspace name normalization and URL-safe slug generation.
 - [ ] Verify desktop, tablet and mobile layouts and accessibility with an actual browser session.
 - [ ] Confirm Vercel project root, install command and build settings are correct for the monorepo.
 
@@ -22,7 +23,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Select Better Auth and document the authentication threat model.
 - [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
 - [x] Personal workspace bootstrap, owner membership and initial role checks.
-- [ ] Team workspace creation, invitations and full membership administration.
+- [x] Create additional team/project workspaces with normalized names, unique slugs, owner membership and audit activity.
+- [x] Persist the active workspace in an HttpOnly same-site cookie; resolve it only through the authenticated user membership join and fall back safely to the personal workspace.
+- [x] Add a workspace switcher and create-workspace dialog to the unified application header.
+- [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; invitations and full membership administration remain outstanding.
 - [x] Enforce workspace scope in source and draft API operations.
 - [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
@@ -145,11 +149,13 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 This phase expands OX from its first solution areas into a general-purpose, policy-governed operations platform. These are product capabilities to build; they must not be marked complete until the underlying trigger, persistence, execution and safety behavior exists.
 
-- [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Persistent definitions and trigger execution remain outstanding.
+- [x] Define provider-neutral automation status, trigger, autonomy, action-class, workflow-step and immutable definition-snapshot contracts; add normalized signal validation with trusted workspace binding, timestamp, recursion-depth and payload-size checks. Non-manual trigger execution remains outstanding.
 - [x] Define and persist the workspace-scoped signal ledger schema with schema versions, provenance, correlation/causation IDs, recursion depth and stable deduplication constraints; transactional intake and trigger authentication remain outstanding.
-- [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable run snapshots remain outstanding.
-- [ ] Add a trigger subscription resolver that matches signals to active automations and enforces tenant, connector and policy scope.
-- [ ] Add transactional signal intake that persists signal, run and outbox records atomically.
+- [x] Persist workspace-scoped automation definitions and immutable version snapshots transactionally; immutable version-pinned run snapshots are persisted and protected by database immutability enforcement.
+- [x] Add a deterministic internal-event subscription resolver with exact event-type matching, active-state checks, tenant isolation, bounded configuration validation, recursion-depth protection and stable run idempotency keys.
+- [x] Add server-only transactional internal-event intake with explicit producer/event allowlisting, payload bounds, deduplication, same-workspace resolution and version-pinned dispatch persistence.
+- [x] Restrict internal-event subscription configuration to event types emitted by connected trusted producers.
+- [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
 - [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
@@ -157,10 +163,13 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
 - [ ] Add automation pause/disable and workspace background-execution kill switches.
-- [ ] Add event-loop and duplicate-signal protection, dead-letter handling and operator replay controls.
-- [ ] Build a complete automation editor, trigger/monitor catalog, durable run history and execution timeline; the current registry/editor supports definition creation and lifecycle state only.
+- [x] Add a durable workspace-scoped automation dispatch queue with immutable version-pinned snapshots, idempotency, lease/claim fields, bounded attempts and dead-letter states; add bounded exponential retry policy tests.
+- [x] Implement a skip-locked, lease-reclaiming dispatch worker with claim-token-fenced completion, durable agent workflow handoff, observe/prepare enforcement, workspace budgets, retry/dead-letter policy, workspace queue inspection and audited dead-letter replay/cancel controls.
+- [x] Add the Automations UI dispatch queue panel with status counts, recent dispatches, refresh, and owner/admin replay/cancel actions.
+- [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Broader schedule/webhook/external integration/monitor adapters remain outstanding.
+- [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; active manual automations now support run-now and persisted run history, while external triggers remain configuration-only.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Add tenant-isolation, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass tests; current unit coverage is limited to signal-envelope validation.
+- [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; current coverage verifies run idempotency/snapshot immutability, signal validation and observe/prepare tool boundaries.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
@@ -171,8 +180,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 ## Phase 1 — Identity, workspace and persistence (implementation update)
 
 - [x] Select Better Auth, Neon PostgreSQL and Drizzle ORM.
-- [x] Implement Better Auth email/password route handler and sign-in/sign-up screens.
-- [x] Configure database-backed authentication rate limits and 12-character minimum passwords.
+- [x] Implement Better Auth GitHub OAuth route handling and sign-in UI; sign-up redirects to sign-in and password authentication is disabled.
+- [x] Configure database-backed authentication rate limits; no password credential flow is enabled.
 - [x] Add server-side session resolution and cookie-only Next.js proxy check.
 - [x] Provision a personal workspace and owner membership on first authenticated access.
 - [x] Use text Better Auth user IDs and BIGINT workspace IDs consistently in the schema and SQL migrations.
@@ -206,3 +215,27 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
 - [x] Add bounded run/tool event records, server-side tool registry and independent authorization policies.
 - [ ] Add streaming run events and expand the read-only tool catalog only after each tool has a reviewed permission and side-effect policy.
+
+
+## Schedule-trigger execution (December 2026)
+
+- [x] Add workspace/automation-scoped schedule evaluation cursors.
+- [x] Match five-field cron expressions in configured IANA timezones with DST-safe UTC slot identity.
+- [x] Persist normalized schedule signals and immutable version-pinned dispatch rows transactionally.
+- [x] Document latest-due-slot catch-up while the worker remains on daily Vercel Hobby cron cadence.
+- [ ] Move dispatch to a higher-frequency worker before promising punctual recurring schedules.
+- [ ] Add signed webhook intake, connector event subscriptions and monitor-condition polling after their credential, replay and cursor contracts are reviewed.
+
+
+## Signed events, monitors and worker delivery (December 2026)
+
+- [x] Provision workspace-scoped webhook endpoints with encrypted one-time signing secrets, rotation and revocation.
+- [x] Verify HMAC-SHA256 signatures over exact raw bodies and timestamps; enforce a five-minute freshness window and payload bounds.
+- [x] Persist delivery replay keys, normalized signals and immutable dispatches transactionally.
+- [x] Support configured integration-event allowlists over the signed endpoint transport.
+- [x] Evaluate research-source keyword monitor conditions during ingestion and deduplicate by content fingerprint.
+- [x] Add an authenticated POST entry point for an external higher-frequency scheduler.
+- [ ] Provision and operate an external scheduler; current checked-in Vercel cron remains daily.
+- [x] Expand monitor conditions beyond research-source keyword matching with public HTTPS endpoint monitoring.
+- [x] Add a GitHub-native repository webhook delivery adapter using X-Hub-Signature-256, X-GitHub-Event normalization, UUID delivery deduplication and the existing durable dispatch queue. Repository webhook setup remains manual in GitHub.
+- [ ] Add provider-native app installation/subscription handshakes where supported; the GitHub adapter currently validates incoming repository webhooks but does not create/manage subscriptions through a GitHub App.

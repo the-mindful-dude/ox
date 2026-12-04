@@ -5,6 +5,9 @@ import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-runtime/src/internal-event-producers";
+import { isValidCronExpression } from "@/lib/agent/automation-schedule";
+import { parseHttpMonitorConfig, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +15,7 @@ export const dynamic = "force-dynamic";
 const triggerTypes = new Set(["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"]);
 const autonomyModes = new Set(["observe", "prepare", "execute_approved", "bounded_autonomous", "restricted"]);
 const statuses = new Set(["draft", "active", "paused", "archived"]);
+const supportedInternalEventTypes = new Set<string>(Object.values(TRUSTED_INTERNAL_EVENT_PRODUCERS).flat());
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,23 +29,29 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
   if (type === "manual" && keys.length === 0) return {};
   if (type === "schedule") {
     if (typeof value.timezone !== "string" || value.timezone.length > 80
-      || typeof value.expression !== "string" || !/^[\d*/,-]+(?:\s+[\d*/,-]+){4}$/.test(value.expression)) return null;
+      || typeof value.expression !== "string" || !isValidCronExpression(value.expression)) return null;
     try { new Intl.DateTimeFormat("en-US", { timeZone: value.timezone }); } catch { return null; }
     return value;
   }
   if (type === "webhook") return Object.keys(value).length === 0 ? {} : null;
   if (type === "integration_event") {
-    return typeof value.connectorId === "string" && value.connectorId.length <= 120
+    return typeof value.connectorId === "string" && /^[a-z][a-z0-9_.-]{1,79}$/.test(value.connectorId)
       && Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
-      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
+      && value.eventTypes.every((item) => typeof item === "string" && /^[a-z][a-z0-9_.-]{2,79}$/.test(item)) ? value : null;
   }
   if (type === "monitor_condition") {
-    return typeof value.monitorId === "string" && value.monitorId.length <= 120
-      && typeof value.conditionId === "string" && value.conditionId.length <= 120 ? value : null;
+    if (value.monitorType === "http_endpoint") {
+      const config = parseHttpMonitorConfig(value);
+      return config && validateHttpMonitorUrl(config.url) ? config : null;
+    }
+    return Number.isSafeInteger(value.sourceId) && Number(value.sourceId) > 0
+      && Array.isArray(value.keywords) && value.keywords.length >= 1 && value.keywords.length <= 20
+      && value.keywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)
+      && (value.matchMode === "any" || value.matchMode === "all") ? value : null;
   }
   if (type === "internal_event") {
     return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
-      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120) ? value : null;
+      && value.eventTypes.every((item) => typeof item === "string" && item.length <= 120 && supportedInternalEventTypes.has(item)) ? value : null;
   }
   return null;
 }
@@ -66,7 +76,21 @@ export async function GET() {
   return NextResponse.json({
     automations,
     signalCounts: Object.fromEntries(signals.map((signal) => [signal.status, Number(signal.count)])),
-    execution: { enabled: false, reason: "Trigger adapters and the automation worker are not enabled yet." },
+    execution: {
+      enabled: true,
+      manual: { enabled: true },
+      webhooks: { enabled: true, signature: "HMAC-SHA256", timestampToleranceSeconds: 300, maxPayloadBytes: 65536 },
+      integrationEvents: { enabled: true, transport: "signed_webhook", eventAllowlistEnforced: true },
+      monitors: { enabled: true, source: "research_sources", matchModes: ["any", "all"], cadence: "research_ingestion" },
+      schedules: { enabled: true, cadence: "daily_worker", missedRunPolicy: "latest_due_slot" },
+      internalEvents: {
+        enabled: true,
+        deliveryCadence: "daily_cron",
+        producers: ["content.created", "content.revised", "content.approved", "content.rejected", "content.revision_requested", "content.scheduled", "content.unscheduled", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
+      },
+      unavailableTriggers: [],
+      reason: "Manual, signed webhook, generic signed integration-event, schedule, research monitor and internal lifecycle triggers are available. Webhook and integration deliveries attempt immediate dispatch; schedules, monitor matches and internal events use the daily worker/research-refresh cadence unless an external scheduler is configured. Provider-native subscription handshakes and monitor types beyond research-source keyword matching are not connected.",
+    },
   }, { headers: { "Cache-Control": "no-store" } });
 }
 

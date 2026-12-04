@@ -17,11 +17,28 @@ The current branch now includes the first persisted automation-registry slice:
 - Typed trigger and autonomy fields, bounded trigger configuration validation, and server-enforced restriction of execution autonomy to observe/prepare until an action catalog and approval evaluator exist.
 - A workspace-scoped signal ledger schema with schema version, provenance, event timestamps, correlation/causation identifiers, recursion depth, bounded JSON payload storage and a unique workspace/trigger/deduplication key.
 - A signal-envelope validator that binds workspace identity to trusted server context and rejects malformed trigger types, timestamps, provenance, recursion depth and oversized payloads.
+- A deterministic internal-event subscription resolver that matches exact event types only for active automations in the signal's workspace, rejects malformed versions/configuration and excessive recursion depth, and emits stable logical-run idempotency keys.
 - Authenticated workspace API operations for listing, creating and changing definition lifecycle state, plus an Automations workspace registry/editor surface.
 
-This is a registry and persistence foundation, not a functioning background automation runtime. Activating a definition changes its registry lifecycle state only. The API explicitly reports that trigger execution is disabled. No schedule dispatcher, webhook receiver, integration subscription resolver, monitor poller, automation run/outbox dispatcher, workflow-step executor or approval-gated action adapter is connected yet. Do not represent the current registry as monitoring or executing work in the background.
+The internal-event path now has a server-only transactional intake module with an explicit producer/event allowlist, bounded payload validation, deduplication, same-workspace subscription resolution and immutable version-pinned dispatch insertion. Real producers are connected at the transaction boundary for content creation/revision/approval/rejection/revision-request/scheduling/unscheduling, research ingestion success/failure, agent run success/failure/cancellation and publishing success/retry/failure/uncertain outcomes. Agent-originated events carry causation and increment recursion depth; events at the configured depth boundary are suppressed to prevent feedback loops. A protected cron endpoint claims due work with PostgreSQL row locks and skip-locked concurrency, reclaims expired claims, fences completion with claim tokens, creates durable agent runs/outbox records, and starts the existing agent workflow. Observe/prepare policies and workspace run budgets are checked before run creation. Queue inspection is workspace-scoped; owner/admin operators can replay dead letters or cancel queued work with audit events. The same protected worker now evaluates active schedule definitions. Schedule cursors are workspace/automation scoped and schedule slots use UTC instants for idempotency while cron fields are matched in the configured IANA timezone. Because the current Vercel Hobby-compatible worker runs daily, the schedule adapter uses an explicit latest-due-slot catch-up policy; it does not promise minute-level delivery. This remains a first execution slice, not a general-purpose background automation runtime. Only server domain code may call the trusted producer; it is not exposed as a client API. Signed webhook intake, external integration subscriptions, monitor polling, a general workflow-step executor and approval-gated external action adapters remain unconnected. Internal events are currently drained on the configured daily cron cadence, not near-real-time. Do not represent those other trigger types as monitoring or executing work in the background.
 
 The first registry release intentionally permits only observe and prepare autonomy. External writes are denied in the immutable initial policy snapshot. Definitions are workspace-scoped and all mutation operations derive the workspace and principal from the authenticated session rather than request-supplied identifiers.
+
+## Manual execution slice (December 2026)
+
+Active manual-trigger definitions can now be run by an authenticated workspace owner, admin or editor. Each request creates, in one database transaction:
+
+- A normalized internal signal with an idempotency key and provenance.
+- A version-pinned automation execution record.
+- A dedicated agent conversation and immutable input snapshot.
+- A durable agent run, initial timeline event and outbox entry.
+- An activity audit event.
+
+The run is started through the existing durable agent workflow and remains visible in the automation run history. The existing workspace run budgets and message rate limits apply. Duplicate requests with the same idempotency key return the original run.
+
+Automation observe mode is enforced in the gateway by withholding all tools. Prepare mode receives only the existing bounded workspace tools, which can search saved evidence and create internal research briefs or content drafts. Publishing, approvals and external writes are not available through this automation path.
+
+This is a deliberately narrow first executable path. Schedule, webhook, integration-event and monitor-condition definitions remain configuration-only; no background polling or event subscription is implied by activating those definitions.
 
 ## Core entities
 
@@ -206,3 +223,24 @@ Templates are versioned starting points, not privileged code paths. They use the
 9. Add reusable templates and cross-workspace administration where team workspaces exist.
 
 Each stage requires PostgreSQL concurrency tests, tenant-isolation tests, permission tests and recovery tests before it is considered complete.
+
+## Signed inbound events and monitoring
+
+Webhook and integration-event definitions can provision one workspace-scoped endpoint. Owners/admins generate or rotate a random signing secret; the secret is encrypted at rest with the existing AES-256-GCM credential vault and is returned only once. Public delivery requires `X-OX-Timestamp`, `X-OX-Signature: sha256=<hex HMAC-SHA256>` and optionally `X-OX-Delivery`; the signature covers `<timestamp>.<exact raw body>`. Timestamps outside a five-minute window are rejected, payloads are capped at 64 KiB, event types are syntax checked, and delivery IDs are unique per endpoint to prevent replay. Revocation is immediate. Integration-event automations additionally enforce their configured event-type allowlist and connector ID.
+
+Accepted signed deliveries are committed as normalized signals plus immutable version-pinned dispatch records. The endpoint then attempts to wake the durable queue worker in the request; if that attempt fails, the durable queue remains and the scheduled worker can retry. This is best-effort near-real-time dispatch, not an exactly-once execution guarantee.
+
+Monitor-condition definitions currently evaluate keyword conditions (`any` or `all`) against research entries from a selected workspace research source. Matching content hashes become stable idempotency keys, and signal/dispatch creation shares the research-ingestion transaction. Research source polling remains on the daily Vercel Hobby cron schedule.
+
+## Higher-frequency worker deployment
+
+`POST /api/cron/automation-dispatch` is an authenticated external scheduler entry point. It accepts either `AUTOMATION_WORKER_SECRET` or `CRON_SECRET` (the dedicated secret is preferred for external schedulers), and evaluates due schedules before draining the queue. Configure an external scheduler to POST at the required cadence to obtain higher-frequency schedule/monitor dispatch. This repository change does not provision an external scheduler; the checked-in Vercel cron remains daily on Hobby-compatible settings. Do not describe the system as minute-accurate until a scheduler is configured and operational.
+
+Webhook secret management requires `OAUTH_ENCRYPTION_KEY` (32-byte base64 key). `AUTOMATION_WORKER_SECRET` is optional and should be a high-entropy secret distinct from user-facing webhook signing secrets.
+
+GitHub repository webhook deliveries are supported as a provider-specific integration-event adapter. The endpoint verifies GitHub raw-body HMAC signatures, validates delivery UUIDs, maps an explicit event allowlist to github.<event>, and checks the automation connectorId and event subscription before creating a durable dispatch. Repository webhook creation and event selection remain manual in GitHub; GitHub App installation and subscription lifecycle management are not implemented. See docs/GITHUB-WEBHOOKS.md.
+
+
+## HTTPS endpoint monitors
+
+The `monitor_condition` trigger also supports `monitorType: "http_endpoint"` for public HTTPS availability, exact status, latency, required-text and optional content-change checks. Polling state is workspace/automation scoped and durable. See [HTTP monitoring](./HTTP-MONITORING.md) for configuration, security boundaries and scheduler cadence.

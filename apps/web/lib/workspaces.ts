@@ -1,9 +1,33 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
 import { workspaceMembers, workspaces } from "@/lib/db/schema";
+import { createWorkspaceSlug, normalizeWorkspaceName } from "./workspace-naming";
+
+export const ACTIVE_WORKSPACE_COOKIE = "ox-workspace";
+export { createWorkspaceSlug, normalizeWorkspaceName } from "./workspace-naming";
 
 export async function ensurePersonalWorkspace(userId: string) {
   const db = getDb();
+  const cookieStore = await cookies();
+  const selectedSlug = cookieStore.get(ACTIVE_WORKSPACE_COOKIE)?.value;
+
+  if (selectedSlug) {
+    const [selected] = await db
+      .select({
+        id: workspaces.id,
+        name: workspaces.name,
+        slug: workspaces.slug,
+        role: workspaceMembers.role,
+        timezone: workspaces.timezone,
+        isPersonal: workspaces.isPersonal,
+      })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+      .where(and(eq(workspaceMembers.userId, userId), eq(workspaces.slug, selectedSlug)))
+      .limit(1);
+    if (selected) return selected;
+  }
 
   const existingMembership = await db
     .select({
@@ -12,6 +36,7 @@ export async function ensurePersonalWorkspace(userId: string) {
       slug: workspaces.slug,
       role: workspaceMembers.role,
       timezone: workspaces.timezone,
+      isPersonal: workspaces.isPersonal,
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
@@ -23,12 +48,7 @@ export async function ensurePersonalWorkspace(userId: string) {
   const slug = "workspace-" + crypto.randomUUID().slice(0, 12);
   await db
     .insert(workspaces)
-    .values({
-      name: "My workspace",
-      slug,
-      ownerUserId: userId,
-      isPersonal: true,
-    })
+    .values({ name: "My workspace", slug, ownerUserId: userId, isPersonal: true })
     .onConflictDoNothing({
       target: workspaces.ownerUserId,
       where: eq(workspaces.isPersonal, true),
@@ -42,8 +62,7 @@ export async function ensurePersonalWorkspace(userId: string) {
 
   if (!workspace) throw new Error("Unable to initialize the personal workspace.");
 
-  await db
-    .insert(workspaceMembers)
+  await db.insert(workspaceMembers)
     .values({ workspaceId: workspace.id, userId, role: "owner" })
     .onConflictDoNothing();
 
@@ -53,11 +72,31 @@ export async function ensurePersonalWorkspace(userId: string) {
     slug: workspace.slug,
     role: "owner" as const,
     timezone: workspace.timezone,
+    isPersonal: true,
   };
+}
+
+export async function getWorkspacesForUser(userId: string) {
+  const db = getDb();
+  return db
+    .select({
+      id: workspaces.id,
+      name: workspaces.name,
+      slug: workspaces.slug,
+      role: workspaceMembers.role,
+      isPersonal: workspaces.isPersonal,
+      timezone: workspaces.timezone,
+    })
+    .from(workspaceMembers)
+    .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+    .where(eq(workspaceMembers.userId, userId))
+    .orderBy(desc(workspaces.isPersonal), workspaces.name);
 }
 
 export async function getWorkspaceForUser(userId: string, workspaceId?: number) {
   const db = getDb();
+  const cookieStore = await cookies();
+  const selectedSlug = cookieStore.get(ACTIVE_WORKSPACE_COOKIE)?.value;
   const query = db
     .select({
       id: workspaces.id,
@@ -70,7 +109,9 @@ export async function getWorkspaceForUser(userId: string, workspaceId?: number) 
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
     .where(workspaceId
       ? and(eq(workspaceMembers.userId, userId), eq(workspaces.id, workspaceId))
-      : eq(workspaceMembers.userId, userId))
+      : selectedSlug
+        ? and(eq(workspaceMembers.userId, userId), eq(workspaces.slug, selectedSlug))
+        : and(eq(workspaceMembers.userId, userId), eq(workspaces.isPersonal, true)))
     .limit(1);
 
   const [workspace] = await query;

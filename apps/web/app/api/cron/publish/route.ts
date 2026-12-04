@@ -8,6 +8,7 @@ import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social
 import { isSocialProvider } from "@/lib/integrations/provider-registry";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
 import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,6 +72,14 @@ async function finishFailure(input: {
         eq(contentDrafts.status, "publishing"),
       ));
     }
+    await recordTrustedInternalEvent(tx, {
+      workspaceId: input.workspaceId,
+      producer: "publishing.lifecycle",
+      eventType: uncertain ? "publishing.uncertain" : retry ? "publishing.retry_scheduled" : "publishing.failed",
+      sourceId: String(input.id),
+      deduplicationKey: `publishing.${status}:${input.id}:${input.attempt}`,
+      payload: { publishingJobId: input.id, errorCode: input.code, attempt: input.attempt, status },
+    });
     await tx.insert(activityEvents).values({
       workspaceId: input.workspaceId,
       eventType: uncertain ? "publishing.uncertain" : retry ? "publishing.retry_scheduled" : "publishing.failed",
@@ -229,6 +238,14 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
         eq(contentDrafts.id, job.draftId), eq(contentDrafts.workspaceId, job.workspaceId),
         eq(contentDrafts.revision, job.revision), eq(contentDrafts.status, "publishing"),
       ));
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: job.workspaceId,
+        producer: "publishing.lifecycle",
+        eventType: "publishing.succeeded",
+        sourceId: String(job.id),
+        deduplicationKey: `publishing.succeeded:${job.id}`,
+        payload: { publishingJobId: job.id, draftId: job.draftId, platform: job.platform, providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl },
+      });
       await tx.insert(activityEvents).values({
         workspaceId: job.workspaceId, eventType: "content.published", entityType: "content_draft",
         entityId: String(job.draftId), summary: "Approved content published",
@@ -256,17 +273,49 @@ export async function GET(request: Request) {
   }
 
   // An expired in-flight lease may already have reached the provider. Quarantine it
-  // rather than replaying a non-idempotent external write and risking a duplicate.
-  const stale = await getDb().update(publishingJobs).set({
-    status: "uncertain", errorCode: "publishing_lease_expired",
-    leaseToken: null, leaseExpiresAt: null, finishedAt: new Date(),
-  }).where(and(eq(publishingJobs.status, "publishing"), lte(publishingJobs.leaseExpiresAt, new Date())))
-    .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId });
-  for (const job of stale) {
-    await getDb().insert(activityEvents).values({
-      workspaceId: job.workspaceId, eventType: "publishing.uncertain", entityType: "publishing_job",
-      entityId: String(job.id), summary: "Publishing lease expired; provider outcome needs reconciliation",
-      metadata: { code: "publishing_lease_expired" },
+  // transactionally rather than replaying a non-idempotent external write.
+  const staleCandidates = await getDb().select({
+    id: publishingJobs.id,
+    workspaceId: publishingJobs.workspaceId,
+    attemptCount: publishingJobs.attemptCount,
+  }).from(publishingJobs).where(and(
+    eq(publishingJobs.status, "publishing"),
+    lte(publishingJobs.leaseExpiresAt, new Date()),
+  )).orderBy(asc(publishingJobs.leaseExpiresAt)).limit(100);
+
+  for (const candidate of staleCandidates) {
+    await getDb().transaction(async (tx) => {
+      const now = new Date();
+      const [stale] = await tx.update(publishingJobs).set({
+        status: "uncertain",
+        errorCode: "publishing_lease_expired",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        finishedAt: now,
+      }).where(and(
+        eq(publishingJobs.id, candidate.id),
+        eq(publishingJobs.workspaceId, candidate.workspaceId),
+        eq(publishingJobs.status, "publishing"),
+        lte(publishingJobs.leaseExpiresAt, now),
+      )).returning({ id: publishingJobs.id, attemptCount: publishingJobs.attemptCount });
+      if (!stale) return;
+
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: candidate.workspaceId,
+        producer: "publishing.lifecycle",
+        eventType: "publishing.uncertain",
+        sourceId: String(candidate.id),
+        deduplicationKey: `publishing.uncertain:${candidate.id}:${stale.attemptCount}`,
+        payload: { publishingJobId: candidate.id, attempt: stale.attemptCount, errorCode: "publishing_lease_expired" },
+      });
+      await tx.insert(activityEvents).values({
+        workspaceId: candidate.workspaceId,
+        eventType: "publishing.uncertain",
+        entityType: "publishing_job",
+        entityId: String(candidate.id),
+        summary: "Publishing lease expired; provider outcome needs reconciliation",
+        metadata: { code: "publishing_lease_expired" },
+      });
     });
   }
 

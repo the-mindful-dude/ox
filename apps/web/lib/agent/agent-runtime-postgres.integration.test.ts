@@ -295,4 +295,69 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     const approvalNotification = await pool.query("SELECT id FROM workspace_notifications WHERE user_id = $1 AND activity_event_id = $2", [fixture.userId, approvalEvent.rows[0].id]);
     expect(approvalNotification.rowCount).toBe(0);
   });
+
+  it("persists version-pinned automation runs and enforces workspace idempotency", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const automation = await pool.query(
+      `INSERT INTO workspace_automations
+        (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
+       VALUES ($1, $2, 'Integration test automation', 'Prepare a safe workspace artifact', 'active', 'manual', 'prepare', 1)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.userId],
+    );
+    const automationId = automation.rows[0].id as string;
+    const snapshot = { version: 1, autonomy: "prepare", workflow: { steps: [] } };
+    await pool.query(
+      `INSERT INTO workspace_automation_versions (workspace_id, automation_id, version, snapshot, created_by)
+       VALUES ($1, $2, 1, $3::jsonb, $4)`,
+      [fixture.workspaceId, automationId, JSON.stringify(snapshot), fixture.userId],
+    );
+    const signal = await pool.query(
+      `INSERT INTO workspace_automation_signals
+        (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+         occurred_at, deduplication_key, provenance, payload, status)
+       VALUES ($1, $2::uuid, $2::uuid::text, 'manual', 'automation.manual_requested', $3,
+         now(), $4, 'internal', '{}'::jsonb, 'matched')
+       RETURNING id`,
+      [fixture.workspaceId, automationId, `user:${fixture.userId}`, randomUUID()],
+    );
+    const first = await pool.query(
+      `INSERT INTO workspace_automation_runs
+        (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+       VALUES ($1, $2, $3, $4, 1, 'manual-request-001', $5::jsonb, $6)
+       RETURNING id`,
+      [fixture.workspaceId, automationId, signal.rows[0].id, fixture.runId, JSON.stringify(snapshot), fixture.userId],
+    );
+    expect(first.rowCount).toBe(1);
+
+    const secondConversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id, created_by) VALUES ($1, $2) RETURNING id",
+      [fixture.workspaceId, fixture.userId],
+    );
+    const secondRun = await pool.query(
+      `INSERT INTO workspace_agent_runs (workspace_id, conversation_id, requested_by, idempotency_key)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [fixture.workspaceId, secondConversation.rows[0].id, fixture.userId, randomUUID()],
+    );
+    await expect(pool.query(
+      `INSERT INTO workspace_automation_runs
+        (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+       VALUES ($1, $2, $3, $4, 1, 'manual-request-001', $5::jsonb, $6)`,
+      [fixture.workspaceId, automationId, signal.rows[0].id, secondRun.rows[0].id, JSON.stringify(snapshot), fixture.userId],
+    )).rejects.toMatchObject({ code: "23505" });
+
+    await expect(pool.query(
+      "UPDATE workspace_automation_runs SET snapshot = $2::jsonb WHERE id = $1",
+      [first.rows[0].id, JSON.stringify({ version: 2 })],
+    )).rejects.toMatchObject({ code: "P0001" });
+
+    const stored = await pool.query(
+      "SELECT version, snapshot FROM workspace_automation_runs WHERE id = $1 AND workspace_id = $2",
+      [first.rows[0].id, fixture.workspaceId],
+    );
+    expect(stored.rows[0].version).toBe(1);
+    expect(stored.rows[0].snapshot).toEqual(snapshot);
+  });
+
 });
