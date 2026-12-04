@@ -18,6 +18,18 @@ export async function getIncidentSuppressionState(tx: Tx, input: { workspaceId: 
           AND maintenance_window.suppress_notifications = true
           AND (maintenance_window.automation_id IS NULL OR maintenance_window.automation_id = incident.automation_id)
       ) OR EXISTS (
+        SELECT 1 FROM workspace_monitor_maintenance_occurrences occurrence
+        JOIN workspace_monitor_maintenance_schedules schedule
+          ON schedule.workspace_id = occurrence.workspace_id AND schedule.id = occurrence.schedule_id
+        JOIN workspace_monitor_incidents incident
+          ON incident.workspace_id = schedule.workspace_id
+        WHERE incident.workspace_id = ${input.workspaceId}
+          AND incident.id = ${input.incidentId}::uuid
+          AND schedule.enabled = true
+          AND occurrence.starts_at <= now() AND occurrence.ends_at > now()
+          AND schedule.suppress_notifications = true
+          AND (schedule.automation_id IS NULL OR schedule.automation_id = incident.automation_id)
+      ) OR EXISTS (
         SELECT 1 FROM workspace_monitor_alert_suppressions suppression_rule
         JOIN workspace_monitor_incidents incident
           ON incident.workspace_id = suppression_rule.workspace_id
@@ -38,6 +50,18 @@ export async function getIncidentSuppressionState(tx: Tx, input: { workspaceId: 
           AND maintenance_window.starts_at <= now() AND maintenance_window.ends_at > now()
           AND maintenance_window.suppress_escalations = true
           AND (maintenance_window.automation_id IS NULL OR maintenance_window.automation_id = incident.automation_id)
+      ) OR EXISTS (
+        SELECT 1 FROM workspace_monitor_maintenance_occurrences occurrence
+        JOIN workspace_monitor_maintenance_schedules schedule
+          ON schedule.workspace_id = occurrence.workspace_id AND schedule.id = occurrence.schedule_id
+        JOIN workspace_monitor_incidents incident
+          ON incident.workspace_id = schedule.workspace_id
+        WHERE incident.workspace_id = ${input.workspaceId}
+          AND incident.id = ${input.incidentId}::uuid
+          AND schedule.enabled = true
+          AND occurrence.starts_at <= now() AND occurrence.ends_at > now()
+          AND schedule.suppress_escalations = true
+          AND (schedule.automation_id IS NULL OR schedule.automation_id = incident.automation_id)
       ) OR EXISTS (
         SELECT 1 FROM workspace_monitor_alert_suppressions suppression_rule
         JOIN workspace_monitor_incidents incident

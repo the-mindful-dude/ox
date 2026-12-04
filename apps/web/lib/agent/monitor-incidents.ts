@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
 import { normalizeIncidentCorrelationKey } from "@/lib/agent/incident-operations-policy";
-import { correlateActiveMonitorIncidents } from "@/lib/agent/incident-operations";
+import { correlateActiveMonitorIncidents, getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 type DatabaseTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
@@ -58,9 +58,19 @@ async function publishIncidentActivity(
           AND (rule.automation_id IS NULL OR rule.automation_id = ${input.automationId})
           AND (rule.severity IS NULL OR rule.severity = ${input.severity})
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM workspace_monitor_maintenance_occurrences occurrence
+        JOIN workspace_monitor_maintenance_schedules schedule
+          ON schedule.workspace_id = occurrence.workspace_id AND schedule.id = occurrence.schedule_id
+        WHERE schedule.workspace_id = ${input.workspaceId} AND schedule.enabled = true
+          AND occurrence.starts_at <= now() AND occurrence.ends_at > now()
+          AND schedule.suppress_notifications = true
+          AND (schedule.automation_id IS NULL OR schedule.automation_id = ${input.automationId})
+      )
     ON CONFLICT (user_id, activity_event_id) DO NOTHING
   `);
-  await enqueueIncidentNotification(tx, {
+  const suppression = await getIncidentSuppressionState(tx, { workspaceId: input.workspaceId, incidentId });
+  if (!suppression.notifications) await enqueueIncidentNotification(tx, {
     workspaceId: input.workspaceId,
     incidentId,
     eventType: eventType === "opened" ? "monitor.incident.opened" : "monitor.incident.resolved",
