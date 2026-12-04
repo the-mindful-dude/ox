@@ -1,7 +1,4 @@
-ALTER TABLE workspace_monitor_policies
-  ADD COLUMN escalation_steps jsonb NOT NULL DEFAULT '[{"afterMinutes":240,"minimumSeverity":"warning","recipient":"workspace_admins"},{"afterMinutes":720,"minimumSeverity":"critical","recipient":"workspace_owners"}]'::jsonb;
-
-CREATE TABLE workspace_notification_destinations (
+ CREATE TABLE workspace_notification_destinations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id bigint NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   name text NOT NULL CHECK (length(name) BETWEEN 2 AND 80),
