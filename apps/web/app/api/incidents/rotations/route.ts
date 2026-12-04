@@ -115,6 +115,12 @@ export async function PATCH(request: Request) {
   }
   try {
     await getDb().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":on-call-rotations"}, 0))`);
+      if (updates.enabled === true && !existing.enabled) {
+        const [count] = await tx.select({ count: sql<number>`count(*)::int` }).from(workspaceMonitorOnCallRotations)
+          .where(and(eq(workspaceMonitorOnCallRotations.workspaceId, auth.workspace.id), eq(workspaceMonitorOnCallRotations.enabled, true)));
+        if (Number(count?.count ?? 0) >= 20) throw new Error("rotation_active_limit");
+      }
       if (parsed) {
         const memberships = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
           .where(and(eq(workspaceMembers.workspaceId, auth.workspace.id), inArray(workspaceMembers.userId, parsed.memberIds)));
@@ -128,6 +134,7 @@ export async function PATCH(request: Request) {
     });
   } catch (error) {
     if (error instanceof Error && error.message === "rotation_membership_invalid") return NextResponse.json({ error: "Every rotation member must belong to this workspace." }, { status: 400 });
+    if (error instanceof Error && error.message === "rotation_active_limit") return NextResponse.json({ error: "A workspace can have at most 20 active on-call rotations." }, { status: 409 });
     throw error;
   }
   return NextResponse.json({ updated: true });
