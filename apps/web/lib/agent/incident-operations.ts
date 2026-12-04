@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 
@@ -7,46 +8,46 @@ export async function getIncidentSuppressionState(tx: Tx, input: { workspaceId: 
   const result = await tx.execute(sql`
     SELECT
       EXISTS (
-        SELECT 1 FROM workspace_monitor_maintenance_windows window
+        SELECT 1 FROM workspace_monitor_maintenance_windows maintenance_window
         JOIN workspace_monitor_incidents incident
-          ON incident.workspace_id = window.workspace_id
+          ON incident.workspace_id = maintenance_window.workspace_id
         WHERE incident.workspace_id = ${input.workspaceId}
           AND incident.id = ${input.incidentId}::uuid
-          AND window.enabled = true
-          AND window.starts_at <= now() AND window.ends_at > now()
-          AND window.suppress_notifications = true
-          AND (window.automation_id IS NULL OR window.automation_id = incident.automation_id)
+          AND maintenance_window.enabled = true
+          AND maintenance_window.starts_at <= now() AND maintenance_window.ends_at > now()
+          AND maintenance_window.suppress_notifications = true
+          AND (maintenance_window.automation_id IS NULL OR maintenance_window.automation_id = incident.automation_id)
       ) OR EXISTS (
-        SELECT 1 FROM workspace_monitor_alert_suppressions rule
+        SELECT 1 FROM workspace_monitor_alert_suppressions suppression_rule
         JOIN workspace_monitor_incidents incident
-          ON incident.workspace_id = rule.workspace_id
+          ON incident.workspace_id = suppression_rule.workspace_id
         WHERE incident.workspace_id = ${input.workspaceId}
           AND incident.id = ${input.incidentId}::uuid
-          AND rule.enabled = true
-          AND rule.starts_at <= now() AND rule.ends_at > now()
-          AND (rule.automation_id IS NULL OR rule.automation_id = incident.automation_id)
-          AND (rule.severity IS NULL OR rule.severity = incident.severity)
+          AND suppression_rule.enabled = true
+          AND suppression_rule.starts_at <= now() AND suppression_rule.ends_at > now()
+          AND (suppression_rule.automation_id IS NULL OR suppression_rule.automation_id = incident.automation_id)
+          AND (suppression_rule.severity IS NULL OR suppression_rule.severity = incident.severity)
       ) AS notifications_suppressed,
       EXISTS (
-        SELECT 1 FROM workspace_monitor_maintenance_windows window
+        SELECT 1 FROM workspace_monitor_maintenance_windows maintenance_window
         JOIN workspace_monitor_incidents incident
-          ON incident.workspace_id = window.workspace_id
+          ON incident.workspace_id = maintenance_window.workspace_id
         WHERE incident.workspace_id = ${input.workspaceId}
           AND incident.id = ${input.incidentId}::uuid
-          AND window.enabled = true
-          AND window.starts_at <= now() AND window.ends_at > now()
-          AND window.suppress_escalations = true
-          AND (window.automation_id IS NULL OR window.automation_id = incident.automation_id)
+          AND maintenance_window.enabled = true
+          AND maintenance_window.starts_at <= now() AND maintenance_window.ends_at > now()
+          AND maintenance_window.suppress_escalations = true
+          AND (maintenance_window.automation_id IS NULL OR maintenance_window.automation_id = incident.automation_id)
       ) OR EXISTS (
-        SELECT 1 FROM workspace_monitor_alert_suppressions rule
+        SELECT 1 FROM workspace_monitor_alert_suppressions suppression_rule
         JOIN workspace_monitor_incidents incident
-          ON incident.workspace_id = rule.workspace_id
+          ON incident.workspace_id = suppression_rule.workspace_id
         WHERE incident.workspace_id = ${input.workspaceId}
           AND incident.id = ${input.incidentId}::uuid
-          AND rule.enabled = true
-          AND rule.starts_at <= now() AND rule.ends_at > now()
-          AND (rule.automation_id IS NULL OR rule.automation_id = incident.automation_id)
-          AND (rule.severity IS NULL OR rule.severity = incident.severity)
+          AND suppression_rule.enabled = true
+          AND suppression_rule.starts_at <= now() AND suppression_rule.ends_at > now()
+          AND (suppression_rule.automation_id IS NULL OR suppression_rule.automation_id = incident.automation_id)
+          AND (suppression_rule.severity IS NULL OR suppression_rule.severity = incident.severity)
       ) AS escalations_suppressed
   `);
   const row = (result as unknown as { rows?: Array<{ notifications_suppressed: boolean; escalations_suppressed: boolean }> }).rows?.[0];
@@ -71,7 +72,7 @@ export async function correlateActiveMonitorIncidents(tx: Tx, input: {
   `);
   const peers = (peersResult as unknown as { rows?: Array<{ id: string; correlation_group_id: string | null }> }).rows ?? [];
   if (!peers.length) return null;
-  const groupId = peers.find((peer) => peer.correlation_group_id)?.correlation_group_id ?? crypto.randomUUID();
+  const groupId = peers.find((peer) => peer.correlation_group_id)?.correlation_group_id ?? randomUUID();
   await tx.execute(sql`
     UPDATE workspace_monitor_incidents
     SET correlation_group_id = ${groupId}::uuid, updated_at = now()

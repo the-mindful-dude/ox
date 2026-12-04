@@ -28,5 +28,6 @@ describe("incident operations policy", () => {
     expect(validateMaintenanceWindow({ name: "DB upgrade", startsAt: new Date(now.getTime()+1000), endsAt: new Date(now.getTime()+2000) }, now)).toBeNull();
     expect(validateMaintenanceWindow({ name: "x", startsAt: now, endsAt: new Date(now.getTime()+1000) }, now)).toBe("invalid_name");
     expect(validateMaintenanceWindow({ name: "DB upgrade", startsAt: now, endsAt: new Date(now.getTime()+31*86400_000) }, now)).toBe("invalid_duration");
+    expect(validateMaintenanceWindow({ name: "Old window", startsAt: new Date(now.getTime()-86400_000), endsAt: new Date(now.getTime()-1000) }, now)).toBe("window_expired");
   });
 });
