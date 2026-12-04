@@ -25,10 +25,10 @@ export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const schedules = await processDueScheduleTriggers();
+    const notifications = await processIncidentNotificationDeliveries();
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
     const escalations = await processMonitorIncidentEscalations();
-    const notifications = await processIncidentNotificationDeliveries();
     const dispatch = await processAutomationDispatchQueue();
     return NextResponse.json({ worker: "automation-dispatch", schedules, monitors, dnsTls, escalations, notifications, dispatch }, {
       headers: { "Cache-Control": "no-store" },
