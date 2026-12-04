@@ -40,7 +40,7 @@ async function publishIncidentActivity(
     LEFT JOIN workspace_notification_preferences preferences
       ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
     WHERE members.workspace_id = ${input.workspaceId}
-      AND COALESCE(preferences.system, true) = true
+      AND COALESCE(preferences.monitoring, true) = true
     ON CONFLICT (user_id, activity_event_id) DO NOTHING
   `);
 }
