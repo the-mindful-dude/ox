@@ -13,9 +13,22 @@ export function normalizeMonitorHostname(input:string):string|null{
 }
 async function publicAnswers(host:string){const rows=await lookup(host,{all:true,verbatim:true});if(!rows.length||rows.some(x=>!isPublicMonitorAddress(x.address,x.family)))throw new Error("blocked_address");return rows;}
 export type DnsRecordType="A"|"AAAA"|"CNAME"|"MX"|"TXT";
+
+export type DnsMonitorConfig={monitorType:"dns_records";hostname:string;recordTypes:DnsRecordType[];intervalMinutes:number};
+export type TlsMonitorConfig={monitorType:"tls_certificate";hostname:string;warningDays:number;intervalMinutes:number};
+export function parseDnsMonitorConfig(value:unknown):DnsMonitorConfig|null{
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;const v=value as Record<string,unknown>;
+ if(v.monitorType!=="dns_records"||typeof v.hostname!=="string"||!normalizeMonitorHostname(v.hostname)||!Array.isArray(v.recordTypes)||v.recordTypes.length<1||v.recordTypes.length>5||!v.recordTypes.every(x=>["A","AAAA","CNAME","MX","TXT"].includes(String(x)))||!Number.isInteger(v.intervalMinutes)||Number(v.intervalMinutes)<5||Number(v.intervalMinutes)>1440)return null;
+ return {monitorType:"dns_records",hostname:v.hostname,recordTypes:v.recordTypes as DnsRecordType[],intervalMinutes:Number(v.intervalMinutes)};
+}
+export function parseTlsMonitorConfig(value:unknown):TlsMonitorConfig|null{
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;const v=value as Record<string,unknown>;
+ if(v.monitorType!=="tls_certificate"||typeof v.hostname!=="string"||!normalizeMonitorHostname(v.hostname)||!Number.isInteger(v.warningDays)||Number(v.warningDays)<1||Number(v.warningDays)>365||!Number.isInteger(v.intervalMinutes)||Number(v.intervalMinutes)<5||Number(v.intervalMinutes)>1440)return null;
+ return {monitorType:"tls_certificate",hostname:v.hostname,warningDays:Number(v.warningDays),intervalMinutes:Number(v.intervalMinutes)};
+}
+
 export async function inspectDnsRecords(hostInput:string,types:DnsRecordType[]){
  const host=normalizeMonitorHostname(hostInput);if(!host||!types.length||types.length>5)throw new Error("invalid_target");
- const answers=await publicAnswers(host);void answers;
  const records:Record<string,string[]>={};
  for(const type of [...new Set(types)].sort()){
   try{
