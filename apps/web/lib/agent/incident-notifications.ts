@@ -94,10 +94,13 @@ export async function processIncidentNotificationDeliveries(limit = 20) {
   const bounded = Math.max(1, Math.min(limit, 50));
   const claimed = await db.execute(sql`
     WITH candidates AS (
-      SELECT id FROM workspace_notification_deliveries
-      WHERE ((status IN ('queued','retrying') AND available_at <= now())
-        OR (status = 'claimed' AND claimed_at < now() - interval '5 minutes'))
-      ORDER BY available_at ASC, id ASC
+      SELECT q.id FROM workspace_notification_deliveries q
+      JOIN workspace_notification_destinations destination
+        ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
+       AND destination.enabled = true
+      WHERE ((q.status IN ('queued','retrying') AND q.available_at <= now())
+        OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes'))
+      ORDER BY q.available_at ASC, q.id ASC
       LIMIT ${bounded}
       FOR UPDATE SKIP LOCKED
     ), updated AS (
