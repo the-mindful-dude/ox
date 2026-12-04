@@ -97,7 +97,9 @@ export async function POST(request: Request) {
     config = { url: url.toString(), accountSid, authToken, from, to };
   } else {
     const parsed = validateHttpMonitorUrl(urlInput);
-    if (!parsed || !providerHostAllowed(provider, parsed.hostname)) return NextResponse.json({ error: "Destination must be a public HTTPS URL. Slack and Discord destinations must use their official webhook hosts." }, { status: 400 });
+    if (!parsed || !providerHostAllowed(provider, parsed.hostname)
+      || (provider === "slack" && !parsed.pathname.startsWith("/services/"))
+      || (provider === "discord" && !parsed.pathname.startsWith("/api/webhooks/"))) return NextResponse.json({ error: "Destination must be a public HTTPS URL. Slack and Discord destinations must use their official incoming-webhook paths." }, { status: 400 });
     url = parsed;
     const bearerToken = typeof body.bearerToken === "string" ? body.bearerToken : "";
     if (bearerToken.length > 512) return NextResponse.json({ error: "Credential is too long." }, { status: 400 });
