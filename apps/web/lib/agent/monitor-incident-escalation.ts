@@ -1,110 +1,167 @@
-import { sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import {
+  activityEvents, workspaceMembers, workspaceMonitorEscalationSteps,
+  workspaceMonitorIncidentEscalationRuns, workspaceMonitorIncidentEvents,
+  workspaceMonitorIncidents, workspaceMonitorPolicies,
+  workspaceNotificationPreferences, workspaceNotifications,
+} from "@/lib/db/schema";
+import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
 
-/**
- * Applies acknowledgement deadlines and one-time escalations.
- * The delivery channel is the OX inbox; cadence is bounded by the configured
- * worker schedule (daily on Vercel Hobby unless an external scheduler is set).
- */
+type Severity = "info" | "warning" | "critical";
+function severityMatches(actual: Severity, minimum: Severity) {
+  const rank = { info: 0, warning: 1, critical: 2 };
+  return rank[actual] >= rank[minimum];
+}
+
+async function notifyRecipients(tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], workspaceId: number, activityId: number, userIds: string[]) {
+  if (!userIds.length) return;
+  const preferences = await tx.select({ userId: workspaceNotificationPreferences.userId })
+    .from(workspaceMembers)
+    .leftJoin(workspaceNotificationPreferences, and(
+      eq(workspaceNotificationPreferences.workspaceId, workspaceMembers.workspaceId),
+      eq(workspaceNotificationPreferences.userId, workspaceMembers.userId),
+    ))
+    .where(and(
+      eq(workspaceMembers.workspaceId, workspaceId),
+      inArray(workspaceMembers.userId, userIds),
+      // Missing preference rows default to enabled.
+    ));
+  const enabled = new Set(preferences.map((row) => row.userId));
+  for (const userId of userIds) {
+    if (!enabled.has(userId)) continue;
+    await tx.insert(workspaceNotifications).values({ workspaceId, userId, activityEventId: activityId }).onConflictDoNothing();
+  }
+}
+
+async function createEscalationActivity(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  input: { workspaceId: number; incidentId: string; title: string; severity: Severity; eventType: "monitor.incident.acknowledgement_overdue" | "monitor.incident.escalated"; summary: string; metadata: Record<string, unknown>; recipientIds: string[]; idempotencyKey: string },
+) {
+  await tx.insert(workspaceMonitorIncidentEvents).values({
+    workspaceId: input.workspaceId, incidentId: input.incidentId,
+    eventType: input.eventType.endsWith("overdue") ? "acknowledgement_overdue" : "escalated",
+    summary: input.summary, metadata: input.metadata,
+  });
+  const [activity] = await tx.insert(activityEvents).values({
+    workspaceId: input.workspaceId, eventType: input.eventType,
+    entityType: "monitor_incident", entityId: input.incidentId,
+    summary: input.summary, metadata: input.metadata,
+  }).returning({ id: activityEvents.id });
+  if (activity) await notifyRecipients(tx, input.workspaceId, activity.id, input.recipientIds);
+  await enqueueIncidentNotification(tx, {
+    workspaceId: input.workspaceId, incidentId: input.incidentId,
+    eventType: input.eventType, idempotencyKey: input.idempotencyKey,
+    payload: { title: input.title, severity: input.severity, ...input.metadata },
+  });
+}
+
 export async function processMonitorIncidentEscalations(limit = 50) {
   const db = getDb();
-  const boundedLimit = Math.max(1, Math.min(limit, 100));
+  const bounded = Math.max(1, Math.min(limit, 100));
+  let acknowledgementOverdue = 0;
+  let escalated = 0;
 
-  const overdue = await db.execute(sql`
-    WITH due AS (
-      SELECT i.workspace_id, i.id, i.title, i.assigned_to, i.automation_id, i.severity
-      FROM workspace_monitor_incidents i
-      JOIN workspace_monitor_policies p ON p.workspace_id = i.workspace_id AND p.escalation_enabled = true
-      WHERE i.status = 'open'
-        AND i.acknowledgement_due_at <= now()
-        AND i.acknowledgement_overdue_at IS NULL
-      ORDER BY i.acknowledgement_due_at ASC
-      LIMIT ${boundedLimit}
-      FOR UPDATE OF i SKIP LOCKED
-    ), marked AS (
-      UPDATE workspace_monitor_incidents i
-      SET acknowledgement_overdue_at = now(), updated_at = now()
-      FROM due d
-      WHERE i.workspace_id = d.workspace_id AND i.id = d.id
-        AND i.acknowledgement_overdue_at IS NULL
-      RETURNING i.workspace_id, i.id, i.title, i.assigned_to, i.automation_id, i.severity
-    ), events AS (
-      INSERT INTO workspace_monitor_incident_events
-        (workspace_id, incident_id, event_type, summary, metadata)
-      SELECT workspace_id, id, 'acknowledgement_overdue', 'Acknowledgement deadline missed',
-        jsonb_build_object('stage', 'acknowledgement_sla', 'severity', severity)
-      FROM marked RETURNING workspace_id, incident_id
-    ), activity AS (
-      INSERT INTO activity_events (workspace_id, event_type, entity_type, entity_id, summary, metadata)
-      SELECT workspace_id, 'monitor.incident.acknowledgement_overdue', 'monitor_incident', id,
-        'Acknowledgement overdue: ' || title,
-        jsonb_build_object('automationId', automation_id, 'severity', severity)
-      FROM marked RETURNING id, workspace_id, entity_id
-    )
-    INSERT INTO workspace_notifications (workspace_id, user_id, activity_event_id)
-    SELECT a.workspace_id, members.user_id, a.id
-    FROM activity a
-    JOIN workspace_monitor_incidents i ON i.workspace_id = a.workspace_id AND i.id = a.entity_id::uuid
-    JOIN workspace_members members ON members.workspace_id = a.workspace_id
-    LEFT JOIN workspace_notification_preferences preferences
-      ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
-    WHERE ((i.assigned_to IS NOT NULL AND members.user_id = i.assigned_to)
-       OR (i.assigned_to IS NULL AND members.role IN ('owner','admin')))
-      AND COALESCE(preferences.monitoring, true) = true
-    ON CONFLICT (user_id, activity_event_id) DO NOTHING
-    RETURNING id
-  `);
+  const overdueCandidates = await db.select({
+    workspaceId: workspaceMonitorIncidents.workspaceId,
+    id: workspaceMonitorIncidents.id,
+    title: workspaceMonitorIncidents.title,
+    severity: workspaceMonitorIncidents.severity,
+    assignedTo: workspaceMonitorIncidents.assignedTo,
+  }).from(workspaceMonitorIncidents)
+    .innerJoin(workspaceMonitorPolicies, and(
+      eq(workspaceMonitorPolicies.workspaceId, workspaceMonitorIncidents.workspaceId),
+      eq(workspaceMonitorPolicies.escalationEnabled, true),
+    ))
+    .where(and(
+      eq(workspaceMonitorIncidents.status, "open"),
+      lte(workspaceMonitorIncidents.acknowledgementDueAt, new Date()),
+      isNull(workspaceMonitorIncidents.acknowledgementOverdueAt),
+    )).orderBy(asc(workspaceMonitorIncidents.acknowledgementDueAt)).limit(bounded);
 
-  const escalated = await db.execute(sql`
-    WITH candidates AS (
-      SELECT i.workspace_id, i.id, i.title, i.severity, i.automation_id,
-             p.escalation_after_minutes
-      FROM workspace_monitor_incidents i
-      JOIN workspace_monitor_policies p ON p.workspace_id = i.workspace_id
-      WHERE p.escalation_enabled = true
-        AND i.status = 'open'
-        AND i.escalated_at IS NULL
-        AND CASE p.minimum_escalation_severity
-          WHEN 'critical' THEN i.severity = 'critical'
-          WHEN 'warning' THEN i.severity IN ('warning','critical')
-          ELSE true END
-        AND i.first_seen_at <= now() - make_interval(mins => p.escalation_after_minutes)
-      ORDER BY i.first_seen_at ASC
-      LIMIT ${boundedLimit}
-      FOR UPDATE OF i SKIP LOCKED
-    ), marked AS (
-      UPDATE workspace_monitor_incidents i
-      SET escalated_at = now(), updated_at = now()
-      FROM candidates c
-      WHERE i.workspace_id = c.workspace_id AND i.id = c.id
-        AND i.escalated_at IS NULL
-      RETURNING i.workspace_id, i.id, i.title, i.severity, i.automation_id
-    ), events AS (
-      INSERT INTO workspace_monitor_incident_events
-        (workspace_id, incident_id, event_type, summary, metadata)
-      SELECT workspace_id, id, 'escalated', 'Unacknowledged incident escalated to workspace administrators',
-        jsonb_build_object('stage', 'administrator_escalation', 'severity', severity)
-      FROM marked RETURNING workspace_id, incident_id
-    ), activity AS (
-      INSERT INTO activity_events (workspace_id, event_type, entity_type, entity_id, summary, metadata)
-      SELECT m.workspace_id, 'monitor.incident.escalated', 'monitor_incident', m.id,
-        'Incident escalation: ' || m.title,
-        jsonb_build_object('automationId', m.automation_id, 'severity', m.severity)
-      FROM marked m RETURNING id, workspace_id
-    )
-    INSERT INTO workspace_notifications (workspace_id, user_id, activity_event_id)
-    SELECT a.workspace_id, members.user_id, a.id
-    FROM activity a
-    JOIN workspace_members members ON members.workspace_id = a.workspace_id
-    LEFT JOIN workspace_notification_preferences preferences
-      ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
-    WHERE members.role IN ('owner','admin')
-      AND COALESCE(preferences.monitoring, true) = true
-    ON CONFLICT (user_id, activity_event_id) DO NOTHING
-    RETURNING id
-  `);
+  for (const candidate of overdueCandidates) {
+    const didProcess = await db.transaction(async (tx) => {
+      const [incident] = await tx.select().from(workspaceMonitorIncidents).where(and(
+        eq(workspaceMonitorIncidents.workspaceId, candidate.workspaceId),
+        eq(workspaceMonitorIncidents.id, candidate.id),
+        eq(workspaceMonitorIncidents.status, "open"),
+        isNull(workspaceMonitorIncidents.acknowledgementOverdueAt),
+      )).for("update").limit(1);
+      if (!incident) return false;
+      await tx.update(workspaceMonitorIncidents).set({ acknowledgementOverdueAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(workspaceMonitorIncidents.workspaceId, incident.workspaceId), eq(workspaceMonitorIncidents.id, incident.id)));
+      let recipientIds: string[] = [];
+      if (incident.assignedTo) recipientIds = [incident.assignedTo];
+      else recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+        .where(and(eq(workspaceMembers.workspaceId, incident.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
+      await createEscalationActivity(tx, {
+        workspaceId: incident.workspaceId, incidentId: incident.id, title: incident.title,
+        severity: incident.severity as Severity, eventType: "monitor.incident.acknowledgement_overdue",
+        summary: "Acknowledgement deadline missed: " + incident.title,
+        metadata: { stage: "acknowledgement_sla", severity: incident.severity },
+        recipientIds, idempotencyKey: incident.id + ":acknowledgement_overdue",
+      });
+      return true;
+    });
+    if (didProcess) acknowledgementOverdue++;
+  }
 
-  const overdueRows = (overdue as unknown as { rows?: unknown[] }).rows ?? [];
-  const escalatedRows = (escalated as unknown as { rows?: unknown[] }).rows ?? [];
-  return { acknowledgementOverdue: overdueRows.length, escalated: escalatedRows.length };
+  const incidents = await db.select({
+    workspaceId: workspaceMonitorIncidents.workspaceId, id: workspaceMonitorIncidents.id,
+    title: workspaceMonitorIncidents.title, severity: workspaceMonitorIncidents.severity,
+    assignedTo: workspaceMonitorIncidents.assignedTo, firstSeenAt: workspaceMonitorIncidents.firstSeenAt,
+  }).from(workspaceMonitorIncidents).innerJoin(workspaceMonitorPolicies, and(
+    eq(workspaceMonitorPolicies.workspaceId, workspaceMonitorIncidents.workspaceId),
+    eq(workspaceMonitorPolicies.escalationEnabled, true),
+  )).where(eq(workspaceMonitorIncidents.status, "open"))
+    .orderBy(asc(workspaceMonitorIncidents.firstSeenAt)).limit(bounded);
+
+  for (const incident of incidents) {
+    const steps = await db.select().from(workspaceMonitorEscalationSteps)
+      .where(and(eq(workspaceMonitorEscalationSteps.workspaceId, incident.workspaceId), eq(workspaceMonitorEscalationSteps.enabled, true)))
+      .orderBy(asc(workspaceMonitorEscalationSteps.stepOrder));
+    for (const step of steps) {
+      if (Date.now() - incident.firstSeenAt.getTime() < step.afterMinutes * 60_000) continue;
+      if (!severityMatches(incident.severity as Severity, step.minimumSeverity as Severity)) continue;
+      const didProcess = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(workspaceMonitorIncidents).where(and(
+          eq(workspaceMonitorIncidents.workspaceId, incident.workspaceId),
+          eq(workspaceMonitorIncidents.id, incident.id),
+          eq(workspaceMonitorIncidents.status, "open"),
+        )).for("update").limit(1);
+        if (!locked) return false;
+        const [run] = await tx.insert(workspaceMonitorIncidentEscalationRuns).values({
+          workspaceId: incident.workspaceId, incidentId: incident.id, stepId: step.id,
+          recipientType: step.recipientType, recipientUserId: step.recipientUserId,
+        }).onConflictDoNothing().returning({ id: workspaceMonitorIncidentEscalationRuns.id });
+        if (!run) return false;
+        if (!locked.escalatedAt) await tx.update(workspaceMonitorIncidents).set({ escalatedAt: new Date(), updatedAt: new Date() })
+          .where(and(eq(workspaceMonitorIncidents.workspaceId, locked.workspaceId), eq(workspaceMonitorIncidents.id, locked.id)));
+        let recipientIds: string[] = [];
+        if (step.recipientType === "assignee") {
+          if (locked.assignedTo) recipientIds = [locked.assignedTo];
+          else recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+            .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
+        } else if (step.recipientType === "workspace_admins" || step.recipientType === "workspace_owners") {
+          const roles = step.recipientType === "workspace_admins" ? ["owner", "admin"] : ["owner"];
+          recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+            .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, roles)))).map((row) => row.userId);
+        } else if (step.recipientType === "member" && step.recipientUserId) {
+          const [membership] = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+            .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), eq(workspaceMembers.userId, step.recipientUserId))).limit(1);
+          if (membership) recipientIds = [membership.userId];
+        }
+        await createEscalationActivity(tx, {
+          workspaceId: locked.workspaceId, incidentId: locked.id, title: locked.title,
+          severity: locked.severity as Severity, eventType: "monitor.incident.escalated",
+          summary: "Escalation stage " + step.stepOrder + ": " + locked.title,
+          metadata: { stage: "escalation_chain", stepOrder: step.stepOrder, afterMinutes: step.afterMinutes, recipientType: step.recipientType, severity: locked.severity },
+          recipientIds, idempotencyKey: locked.id + ":escalation:" + step.id,
+        });
+        return true;
+      });
+      if (didProcess) escalated++;
+    }
+  }
+  return { acknowledgementOverdue, escalated };
 }
