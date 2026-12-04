@@ -21,6 +21,7 @@ CREATE TABLE workspace_monitor_incidents (
   CONSTRAINT workspace_monitor_incident_automation_fk
     FOREIGN KEY (workspace_id, automation_id)
     REFERENCES workspace_automations(workspace_id, id) ON DELETE CASCADE,
+  CONSTRAINT workspace_monitor_incident_workspace_id_unique UNIQUE (workspace_id, id),
   CONSTRAINT workspace_monitor_incident_ack_state_ck
     CHECK ((status <> 'acknowledged') OR (acknowledged_by IS NOT NULL AND acknowledged_at IS NOT NULL)),
   CONSTRAINT workspace_monitor_incident_resolve_state_ck
