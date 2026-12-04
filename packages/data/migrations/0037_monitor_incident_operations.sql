@@ -2,6 +2,7 @@ ALTER TABLE workspace_monitor_incidents
   ADD COLUMN assigned_to text REFERENCES "user"(id) ON DELETE SET NULL,
   ADD COLUMN assigned_at timestamptz,
   ADD COLUMN acknowledgement_due_at timestamptz,
+  ADD COLUMN acknowledgement_overdue_at timestamptz,
   ADD COLUMN escalated_at timestamptz;
 
 ALTER TABLE workspace_monitor_incident_events
@@ -23,3 +24,7 @@ CREATE TABLE workspace_monitor_policies (
   updated_by text REFERENCES "user"(id) ON DELETE SET NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX workspace_monitor_incidents_ack_overdue_idx
+  ON workspace_monitor_incidents(workspace_id, acknowledgement_due_at)
+  WHERE status = 'open' AND acknowledgement_overdue_at IS NULL;
