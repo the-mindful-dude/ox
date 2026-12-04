@@ -8,6 +8,7 @@ import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-runtime/src/internal-event-producers";
 import { isValidCronExpression } from "@/lib/agent/automation-schedule";
 import { parseHttpMonitorConfig, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
+import { parseDnsMonitorConfig, parseTlsMonitorConfig } from "@/lib/agent/dns-tls-monitor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +41,8 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
       && value.eventTypes.every((item) => typeof item === "string" && /^[a-z][a-z0-9_.-]{2,79}$/.test(item)) ? value : null;
   }
   if (type === "monitor_condition") {
+    if (value.monitorType === "dns_records") return parseDnsMonitorConfig(value);
+    if (value.monitorType === "tls_certificate") return parseTlsMonitorConfig(value);
     if (value.monitorType === "http_endpoint") {
       const config = parseHttpMonitorConfig(value);
       return config && validateHttpMonitorUrl(config.url) ? config : null;
@@ -81,7 +84,7 @@ export async function GET() {
       manual: { enabled: true },
       webhooks: { enabled: true, signature: "HMAC-SHA256", timestampToleranceSeconds: 300, maxPayloadBytes: 65536 },
       integrationEvents: { enabled: true, transport: "signed_webhook", eventAllowlistEnforced: true },
-      monitors: { enabled: true, source: "research_sources", matchModes: ["any", "all"], cadence: "research_ingestion" },
+      monitors: { enabled: true, source: ["research_sources", "https_endpoint", "dns_records", "tls_certificate"], matchModes: ["any", "all"], cadence: "daily_worker" },
       schedules: { enabled: true, cadence: "daily_worker", missedRunPolicy: "latest_due_slot" },
       internalEvents: {
         enabled: true,
@@ -89,7 +92,7 @@ export async function GET() {
         producers: ["content.created", "content.revised", "content.approved", "content.rejected", "content.revision_requested", "content.scheduled", "content.unscheduled", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
       },
       unavailableTriggers: [],
-      reason: "Manual, signed webhook, generic signed integration-event, schedule, research monitor and internal lifecycle triggers are available. Webhook and integration deliveries attempt immediate dispatch; schedules, monitor matches and internal events use the daily worker/research-refresh cadence unless an external scheduler is configured. Provider-native subscription handshakes and monitor types beyond research-source keyword matching are not connected.",
+      reason: "Manual, signed webhook, generic signed integration-event, schedule, research, HTTPS, DNS record and TLS certificate monitors and internal lifecycle triggers are available. Webhook and integration deliveries attempt immediate dispatch; schedules, monitor matches and internal events use the daily worker/research-refresh cadence unless an external scheduler is configured. Provider-native subscription handshakes and DNS and TLS monitors use bounded public-hostname inspection; provider-native subscription handshakes remain unimplemented.",
     },
   }, { headers: { "Cache-Control": "no-store" } });
 }
