@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
   activityEvents, workspaceAutomations,
-  workspaceMonitorIncidentEvents, workspaceMonitorIncidents, workspaceMembers, user, workspaceMonitorPolicies, workspaceMonitorEscalationSteps,
+  workspaceMonitorIncidentEvents, workspaceMonitorIncidents, workspaceMembers, user, workspaceMonitorPolicies, workspaceMonitorEscalationSteps, workspaceMonitorOnCallRotations,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -94,18 +94,25 @@ export async function PATCH(request: Request) {
     if (!policy || !Number.isInteger(ack) || Number(ack) < 5 || Number(ack) > 10080 || !Number.isInteger(escalation) || Number(escalation) < 5 || Number(escalation) > 10080 || !["info","warning","critical"].includes(String(policy.minimumEscalationSeverity)) || typeof policy.escalationEnabled !== "boolean" || steps.length > 10) return NextResponse.json({ error: "Invalid incident escalation policy." }, { status: 400 });
     const escalationEnabled = policy?.escalationEnabled === true;
     const minimumEscalationSeverity = policy?.minimumEscalationSeverity as "info"|"warning"|"critical";
-    const normalizedSteps: Array<{ afterMinutes: number; minimumSeverity: "info"|"warning"|"critical"; recipientType: "assignee"|"workspace_admins"|"workspace_owners"|"member"; recipientUserId: string | null }> = [];
+    const normalizedSteps: Array<{ afterMinutes: number; minimumSeverity: "info"|"warning"|"critical"; recipientType: "assignee"|"workspace_admins"|"workspace_owners"|"member"|"on_call_rotation"; recipientUserId: string | null; recipientRotationId: string | null }> = [];
     for (const raw of steps) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
       const step = raw as Record<string, unknown>;
-      if (!Number.isInteger(step.afterMinutes) || Number(step.afterMinutes) < 5 || Number(step.afterMinutes) > 10080 || !["info","warning","critical"].includes(String(step.minimumSeverity)) || !["assignee","workspace_admins","workspace_owners","member"].includes(String(step.recipientType))) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
+      if (!Number.isInteger(step.afterMinutes) || Number(step.afterMinutes) < 5 || Number(step.afterMinutes) > 10080 || !["info","warning","critical"].includes(String(step.minimumSeverity)) || !["assignee","workspace_admins","workspace_owners","member","on_call_rotation"].includes(String(step.recipientType))) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
       const recipientUserId = step.recipientType === "member" && typeof step.recipientUserId === "string" && step.recipientUserId.length <= 256 ? step.recipientUserId : null;
       if (step.recipientType === "member" && !recipientUserId) return NextResponse.json({ error: "Member escalation steps require a workspace member." }, { status: 400 });
       if (recipientUserId) {
         const [membership] = await getDb().select({ userId: workspaceMembers.userId }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, recipientUserId))).limit(1);
         if (!membership) return NextResponse.json({ error: "Escalation recipients must belong to this workspace." }, { status: 400 });
       }
-      normalizedSteps.push({ afterMinutes: Number(step.afterMinutes), minimumSeverity: step.minimumSeverity as "info"|"warning"|"critical", recipientType: step.recipientType as "assignee"|"workspace_admins"|"workspace_owners"|"member", recipientUserId });
+      const recipientRotationId = step.recipientType === "on_call_rotation" && typeof step.recipientRotationId === "string" ? step.recipientRotationId : null;
+      if (step.recipientType === "on_call_rotation" && !recipientRotationId) return NextResponse.json({ error: "On-call escalation steps require a rotation." }, { status: 400 });
+      if (recipientRotationId) {
+        const [rotation] = await getDb().select({ id: workspaceMonitorOnCallRotations.id }).from(workspaceMonitorOnCallRotations)
+          .where(and(eq(workspaceMonitorOnCallRotations.workspaceId, workspace.id), eq(workspaceMonitorOnCallRotations.id, recipientRotationId), eq(workspaceMonitorOnCallRotations.enabled, true))).limit(1);
+        if (!rotation) return NextResponse.json({ error: "Escalation rotations must be enabled in this workspace." }, { status: 400 });
+      }
+      normalizedSteps.push({ afterMinutes: Number(step.afterMinutes), minimumSeverity: step.minimumSeverity as "info"|"warning"|"critical", recipientType: step.recipientType as "assignee"|"workspace_admins"|"workspace_owners"|"member"|"on_call_rotation", recipientUserId, recipientRotationId });
     }
     for (let index = 1; index < normalizedSteps.length; index++) {
       if (normalizedSteps[index]!.afterMinutes <= normalizedSteps[index - 1]!.afterMinutes) return NextResponse.json({ error: "Escalation stages must be ordered by increasing delay." }, { status: 400 });
