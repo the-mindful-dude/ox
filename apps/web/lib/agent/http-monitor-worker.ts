@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
 import { applyMonitorIncidentState } from "./monitor-incidents";
+import { classifyMonitorSeverity } from "./monitor-incident-policy";
 import { parseHttpMonitorConfig, probeHttpEndpoint, readSafeJsonPath } from "./http-monitor";
 type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
 function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
@@ -79,7 +80,7 @@ export async function processHttpEndpointMonitors(limit = 5) {
       await applyMonitorIncidentState(tx, {
         workspaceId: automation.workspaceId, automationId: automation.id, automationName: automation.name,
         source: "http_endpoint", conditionMet,
-        severity: result.errorCode || result.statusCode !== (config.expectedStatus ?? 200) ? "critical" : "warning",
+        severity: classifyMonitorSeverity({ source: "http_endpoint", conditionMet, errorCode: result.errorCode, statusCode: result.statusCode, expectedStatus: config.expectedStatus }),
         title: new URL(config.url).hostname + " HTTP monitor",
         description: result.errorCode ? "Probe failed: " + result.errorCode : conditionMet ? "The endpoint did not satisfy its configured health conditions." : "The endpoint is responding within its configured conditions.",
         payload: { statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, contentChanged },
