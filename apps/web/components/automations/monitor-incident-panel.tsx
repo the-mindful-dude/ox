@@ -145,6 +145,16 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update delivery."); }
   }
 
+  async function rotateDestination(destination: Destination) {
+    try {
+      const response = await fetch(`/api/incidents/destinations/${destination.id}/rotate`, { method: "POST" });
+      const data = await response.json() as { error?: string; signingSecret?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to rotate webhook secret.");
+      setRevealedSecret(data.signingSecret ?? null);
+      await refreshDestinations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to rotate webhook secret."); }
+  }
+
   async function testDestination(destination: Destination) {
     try {
       const response = await fetch(`/api/incidents/destinations/${destination.id}/test`, { method: "POST" });
@@ -215,7 +225,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         {revealedSecret && <div className="rounded-md border border-border p-3 space-y-2"><p className="text-xs font-medium">Webhook signing secret — shown once</p><code className="block break-all text-xs">{revealedSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(revealedSecret)}>Copy signing secret</Button></div>}
         <div className="space-y-2">{destinations.length === 0 ? <p className="text-xs text-muted-foreground">No external destinations configured.</p> : destinations.map((destination) => <div key={destination.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-2">
           <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{destination.name}</span><Badge variant={destination.enabled ? "secondary" : "outline"}>{destination.enabled ? "Enabled" : "Disabled"}</Badge></div><p className="text-xs text-muted-foreground">{destination.provider} · {destination.endpointUrl} · {destination.lastDeliveryStatus ?? "No delivery yet"}</p></div>
-          <div className="flex gap-1">{destination.enabled && <Button size="sm" variant="outline" onClick={() => void testDestination(destination)}>Test</Button>}<Button size="sm" variant="outline" onClick={() => void updateDestination(destination, !destination.enabled)}>{destination.enabled ? "Pause" : "Enable"}</Button>{destination.enabled && <Button size="sm" variant="ghost" onClick={() => void disableDestination(destination)}>Disable</Button>}</div>
+          <div className="flex gap-1">{destination.enabled && <Button size="sm" variant="outline" onClick={() => void testDestination(destination)}>Test</Button>}{destination.enabled && destination.provider === "webhook" && <Button size="sm" variant="outline" onClick={() => void rotateDestination(destination)}>Rotate secret</Button>}<Button size="sm" variant="outline" onClick={() => void updateDestination(destination, !destination.enabled)}>{destination.enabled ? "Pause" : "Enable"}</Button>{destination.enabled && <Button size="sm" variant="ghost" onClick={() => void disableDestination(destination)}>Disable</Button>}</div>
         </div>)}</div>
         <div className="border-t border-border/60 pt-3"><h4 className="mb-2 text-xs font-semibold">Recent delivery attempts</h4>{deliveries.length === 0 ? <p className="text-xs text-muted-foreground">No outbound attempts yet.</p> : <div className="space-y-1">{deliveries.slice(0,8).map((delivery) => <div key={delivery.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="text-muted-foreground">{destinations.find((item) => item.id === delivery.destinationId)?.name ?? "Destination"} · {delivery.eventType}</span><span className="flex items-center gap-2">{delivery.status} · attempt {delivery.attemptCount}{delivery.lastStatusCode ? " · HTTP " + delivery.lastStatusCode : ""}{delivery.lastErrorCode ? " · " + delivery.lastErrorCode : ""}{delivery.status === "dead_lettered" && <Button size="sm" variant="outline" onClick={() => void operateDelivery(delivery, "replay")}>Replay</Button>}{["queued","retrying"].includes(delivery.status) && <Button size="sm" variant="ghost" onClick={() => void operateDelivery(delivery, "cancel")}>Cancel</Button>}</span></div>)}</div>}</div>
       </section>}
