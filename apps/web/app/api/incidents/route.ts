@@ -106,7 +106,7 @@ export async function PATCH(request: Request) {
         if (!membership) return NextResponse.json({ error: "Escalation recipients must belong to this workspace." }, { status: 400 });
       }
       const recipientRotationId = step.recipientType === "on_call_rotation" && typeof step.recipientRotationId === "string" ? step.recipientRotationId : null;
-      if (step.recipientType === "on_call_rotation" && !recipientRotationId) return NextResponse.json({ error: "On-call escalation steps require a rotation." }, { status: 400 });
+      if (step.recipientType === "on_call_rotation" && (!recipientRotationId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipientRotationId))) return NextResponse.json({ error: "On-call escalation steps require a valid rotation." }, { status: 400 });
       if (recipientRotationId) {
         const [rotation] = await getDb().select({ id: workspaceMonitorOnCallRotations.id }).from(workspaceMonitorOnCallRotations)
           .where(and(eq(workspaceMonitorOnCallRotations.workspaceId, workspace.id), eq(workspaceMonitorOnCallRotations.id, recipientRotationId), eq(workspaceMonitorOnCallRotations.enabled, true))).limit(1);
