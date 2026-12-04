@@ -100,9 +100,9 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   });
 }
 
-export async function processIncidentNotificationDeliveries(limit = 8) {
+export async function processIncidentNotificationDeliveries(limit = 4) {
   const db = getDb();
-  const bounded = Math.max(1, Math.min(limit, 12));
+  const bounded = Math.max(1, Math.min(limit, 8));
   const claimed = await db.execute(sql`
     WITH candidates AS (
       SELECT q.id FROM workspace_notification_deliveries q
