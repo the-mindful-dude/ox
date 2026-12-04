@@ -1,6 +1,6 @@
 import { resolve4, resolve6, resolveCname, resolveMx, resolveTxt, lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
-import { connect as tlsConnect } from "node:tls";
+import { connect as tlsConnect, checkServerIdentity } from "node:tls";
 import { createHash } from "node:crypto";
 
 const blocked4 = new BlockList();
@@ -31,7 +31,7 @@ export async function inspectTlsCertificate(hostInput:string,warningDays=30){
  const addresses=await publicAnswers(host);const target=addresses[0]!;
  return new Promise<{hostname:string;validFrom:string;validTo:string;daysRemaining:number;expired:boolean;warning:boolean;fingerprint:string}>((resolve,reject)=>{
   let done=false;const finish=(error?:Error,value?:{hostname:string;validFrom:string;validTo:string;daysRemaining:number;expired:boolean;warning:boolean;fingerprint:string})=>{if(done)return;done=true;clearTimeout(timer);socket.destroy();error?reject(error):resolve(value!);};
-  const socket=tlsConnect({host:target.address,family:target.family,port:443,servername:host,rejectUnauthorized:true,checkServerIdentity:(_name,cert)=>require("node:tls").checkServerIdentity(host,cert),lookup:(_hostname:any,_options:any,callback:any)=>callback(null,target.address,target.family)});
+  const socket=tlsConnect({host:target.address,family:target.family,port:443,servername:host,rejectUnauthorized:true,checkServerIdentity:(_name,cert)=>checkServerIdentity(host,cert),lookup:(_hostname:any,_options:any,callback:any)=>callback(null,target.address,target.family)});
   const timer=setTimeout(()=>finish(new Error("tls_timeout")),5000);
   socket.once("secureConnect",()=>{const cert=socket.getPeerCertificate();if(!cert.valid_to||!cert.valid_from||!cert.fingerprint256)return finish(new Error("certificate_unavailable"));const expiry=Date.parse(cert.valid_to);const daysRemaining=Math.floor((expiry-Date.now())/86_400_000);finish(undefined,{hostname:host,validFrom:cert.valid_from,validTo:cert.valid_to,daysRemaining,expired:daysRemaining<0,warning:daysRemaining<=warningDays,fingerprint:cert.fingerprint256});});
   socket.once("error",()=>finish(new Error("tls_validation_failed")));
