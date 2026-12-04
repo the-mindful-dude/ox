@@ -29,6 +29,7 @@ export async function GET() {
       agent: stored.agent,
       research: stored.research,
       system: stored.system,
+      monitoring: stored.monitoring,
     } : DEFAULT_NOTIFICATION_PREFERENCES,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
@@ -51,7 +52,8 @@ export async function PATCH(request: Request) {
     : parsed.category === "publishing" ? { publishing: parsed.enabled, updatedAt }
     : parsed.category === "agent" ? { agent: parsed.enabled, updatedAt }
     : parsed.category === "research" ? { research: parsed.enabled, updatedAt }
-    : { system: parsed.enabled, updatedAt };
+    : parsed.category === "system" ? { system: parsed.enabled, updatedAt }
+    : { monitoring: parsed.enabled, updatedAt };
 
   await getDb().insert(workspaceNotificationPreferences).values({
     workspaceId: workspace.id,
