@@ -20,6 +20,7 @@ type Automation = {
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
 type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
+type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -49,6 +50,9 @@ export function AutomationsPage({ role }: { role: string }) {
   const [changingId, setChangingId] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [monitorHistoryOpenId, setMonitorHistoryOpenId] = useState<string | null>(null);
+  const [monitorHistoryByAutomation, setMonitorHistoryByAutomation] = useState<Record<string, MonitorCheck[]>>({});
+  const [monitorHistoryBusyId, setMonitorHistoryBusyId] = useState<string | null>(null);
   const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
   const [webhookEndpoint, setWebhookEndpoint] = useState<{ url: string; revokedAt: string | null; lastReceivedAt: string | null } | null>(null);
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
@@ -66,7 +70,9 @@ export function AutomationsPage({ role }: { role: string }) {
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
   const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
-  const [monitorMode, setMonitorMode] = useState<"research" | "http">("research");
+  const [monitorMode, setMonitorMode] = useState<"research" | "http" | "dns" | "tls">("research");
+  const [dnsRecordTypes, setDnsRecordTypes] = useState("A,AAAA,CNAME");
+  const [tlsWarningDays, setTlsWarningDays] = useState("30");
   const [httpMonitorUrl, setHttpMonitorUrl] = useState("");
   const [httpMonitorInterval, setHttpMonitorInterval] = useState("60");
   const [httpExpectedStatus, setHttpExpectedStatus] = useState("200");
@@ -150,7 +156,9 @@ export function AutomationsPage({ role }: { role: string }) {
           monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
           expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
           ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
-        } : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
+        } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval) }
+        : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval) }
+        : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -161,7 +169,7 @@ export function AutomationsPage({ role }: { role: string }) {
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
       setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
-      setEventTypes(""); setMonitorId(""); setConditionId("");
+      setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
@@ -181,6 +189,17 @@ export function AutomationsPage({ role }: { role: string }) {
     }
   }
 
+  async function loadMonitorHistory(item: Automation) {
+    if (monitorHistoryOpenId === item.id) { setMonitorHistoryOpenId(null); return; }
+    setMonitorHistoryOpenId(item.id); setMonitorHistoryBusyId(item.id); setError("");
+    try {
+      const response = await fetch("/api/automations/" + item.id + "/monitor-history?days=30&limit=100", { cache: "no-store" });
+      const payload = await response.json() as { checks?: MonitorCheck[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load monitor history.");
+      setMonitorHistoryByAutomation((current) => ({ ...current, [item.id]: payload.checks ?? [] }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load monitor history."); }
+    finally { setMonitorHistoryBusyId(null); }
+  }
   async function operateDispatch(dispatch: Dispatch, action: "replay" | "cancel") {
     setDispatchActionId(dispatch.id); setError(""); setNotice("");
     try {
