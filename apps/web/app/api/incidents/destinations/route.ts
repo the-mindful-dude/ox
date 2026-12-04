@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
@@ -107,6 +107,9 @@ export async function POST(request: Request) {
   const id = randomUUID();
   const encrypted = encryptCredential(config, `incident-notification:${auth.workspace.id}:${id}`);
   const db = getDb();
+  const [activeCount] = await db.select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDestinations)
+    .where(and(eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id), eq(workspaceNotificationDestinations.enabled, true)));
+  if (Number(activeCount?.count ?? 0) >= 20) return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
   await db.insert(workspaceNotificationDestinations).values({
     id, workspaceId: auth.workspace.id, name, provider, endpointUrl: url.origin,
     encryptedSecret: encrypted, keyVersion: CREDENTIAL_KEY_VERSION,
@@ -123,8 +126,14 @@ export async function PATCH(request: Request) {
   if (!body || typeof body.id !== "string") return NextResponse.json({ error: "A destination ID is required." }, { status: 400 });
   const set: Record<string, unknown> = { updatedAt: new Date() };
   if (typeof body.enabled === "boolean") set.enabled = body.enabled;
-  if (typeof body.name === "string" && body.name.trim().length >= 2 && body.name.trim().length <= 80) set.name = body.name.trim();
-  if (Array.isArray(body.eventTypes) && body.eventTypes.length > 0 && body.eventTypes.length <= EVENT_TYPES.length && body.eventTypes.every((event) => EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) set.eventTypes = body.eventTypes;
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 80) return NextResponse.json({ error: "Destination name must be 2–80 characters." }, { status: 400 });
+    set.name = body.name.trim();
+  }
+  if (body.eventTypes !== undefined) {
+    if (!Array.isArray(body.eventTypes) || body.eventTypes.length < 1 || body.eventTypes.length > EVENT_TYPES.length || !body.eventTypes.every((event) => EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) return NextResponse.json({ error: "Invalid destination event filter." }, { status: 400 });
+    set.eventTypes = body.eventTypes;
+  }
   const result = await getDb().update(workspaceNotificationDestinations).set(set)
     .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
     .returning({ id: workspaceNotificationDestinations.id });
