@@ -29,6 +29,14 @@ describe("maintenance recurrence", () => {
     expect(resolveZonedLocalTime({ year: 2026, month: 11, day: 1, hour: 1, minute: 30 }, "America/New_York")?.toISOString()).toBe("2026-11-01T05:30:00.000Z");
   });
 
+  it("does not materialize future schedules beyond the rolling horizon", () => {
+    const occurrences = buildMaintenanceOccurrences({
+      timezone: "Africa/Lagos", recurrence: "daily", daysOfWeek: [],
+      localStartTime: "08:00", durationMinutes: 60, startsOn: "2027-06-01", endsOn: null,
+    }, new Date("2026-12-02T00:00:00Z"), 45);
+    expect(occurrences).toHaveLength(0);
+  });
+
   it("does not materialize already-ended occurrences or dates outside the schedule", () => {
     const occurrences = buildMaintenanceOccurrences({
       timezone: "Africa/Lagos", recurrence: "daily", daysOfWeek: [],

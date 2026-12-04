@@ -16,7 +16,7 @@ type Analytics = {
   };
   trend: Array<{ day: string; count: number }>;
   severity: Array<{ severity: string; count: number }>;
-  services: Array<{ automationId: string; name: string; total: number; active: number; resolved: number; meanTimeToResolveMinutes: number | null; acknowledgementSlaPercent: number | null }>;
+  services: Array<{ automationId: string; name: string; total: number; active: number; resolved: number; meanTimeToResolveMinutes: number | null; acknowledgementSlaPercent: number | null; checks: number; healthyChecks: number; uptimePercent: number | null; meanLatencyMs: number | null; p95LatencyMs: number | null }>;
 };
 
 function duration(value: number | null) {
@@ -80,9 +80,9 @@ export function MonitorIncidentAnalyticsPanel() {
         </div>
         <section className="rounded-lg border border-border/70 p-3">
           <div className="mb-3 flex items-center gap-2 text-sm font-medium"><Clock3 size={14} /> Monitor service performance</div>
-          {data.services.length === 0 ? <p className="text-xs text-muted-foreground">No monitor incidents in this period.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead className="text-muted-foreground"><tr><th className="pb-2 font-medium">Monitor</th><th className="pb-2 font-medium">Incidents</th><th className="pb-2 font-medium">Active</th><th className="pb-2 font-medium">MTTR</th><th className="pb-2 font-medium">Ack SLA</th></tr></thead><tbody>{data.services.map((service) => <tr key={service.automationId} className="border-t border-border/60"><td className="py-2 pr-3 font-medium">{service.name}</td><td className="py-2 tabular-nums">{service.total}</td><td className="py-2 tabular-nums">{service.active}</td><td className="py-2 tabular-nums">{duration(service.meanTimeToResolveMinutes)}</td><td className="py-2 tabular-nums">{service.acknowledgementSlaPercent === null ? "—" : service.acknowledgementSlaPercent + "%"}</td></tr>)}</tbody></table></div>}
+          {data.services.length === 0 ? <p className="text-xs text-muted-foreground">No monitor incidents in this period.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead className="text-muted-foreground"><tr><th className="pb-2 font-medium">Monitor</th><th className="pb-2 font-medium">Incidents</th><th className="pb-2 font-medium">Active</th><th className="pb-2 font-medium">Uptime</th><th className="pb-2 font-medium">P95 latency</th><th className="pb-2 font-medium">MTTR</th><th className="pb-2 font-medium">Ack SLA</th></tr></thead><tbody>{data.services.map((service) => <tr key={service.automationId} className="border-t border-border/60"><td className="py-2 pr-3 font-medium">{service.name}</td><td className="py-2 tabular-nums">{service.total}</td><td className="py-2 tabular-nums">{service.active}</td><td className="py-2 tabular-nums">{service.uptimePercent === null ? "—" : service.uptimePercent + "%"}</td><td className="py-2 tabular-nums">{service.p95LatencyMs === null ? "—" : Math.round(service.p95LatencyMs) + "ms"}</td><td className="py-2 tabular-nums">{duration(service.meanTimeToResolveMinutes)}</td><td className="py-2 tabular-nums">{service.acknowledgementSlaPercent === null ? "—" : service.acknowledgementSlaPercent + "%"}</td></tr>)}</tbody></table></div>}
         </section>
-        <p className="text-[10px] text-muted-foreground">Window: {data.days} days · Calculated from incident lifecycle timestamps; SLA measures acknowledgements completed by their configured due time. Updated {new Date(data.generatedAt).toLocaleString()}.</p>
+        <p className="text-[10px] text-muted-foreground">Window: {data.days} days · Uptime is healthy probes divided by recorded probes; response-time percentiles use recorded monitor checks. SLA counts acknowledged incidents and unacknowledged incidents whose deadline has passed. Updated {new Date(data.generatedAt).toLocaleString()}.</p>
       </>}
     </CardContent>
   </Card>;

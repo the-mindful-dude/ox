@@ -29,7 +29,7 @@ export async function GET(request: Request) {
         FILTER (WHERE acknowledged_at IS NOT NULL)::float8 AS mean_time_to_acknowledge_minutes,
       AVG(EXTRACT(EPOCH FROM (resolved_at - first_seen_at)) / 60)
         FILTER (WHERE resolved_at IS NOT NULL)::float8 AS mean_time_to_resolve_minutes,
-      COUNT(*) FILTER (WHERE acknowledged_at IS NOT NULL AND acknowledgement_due_at IS NOT NULL)::int AS acknowledged_with_sla,
+      COUNT(*) FILTER (WHERE acknowledgement_due_at IS NOT NULL AND (acknowledged_at IS NOT NULL OR acknowledgement_due_at < now()))::int AS acknowledged_with_sla,
       COUNT(*) FILTER (WHERE acknowledged_at IS NOT NULL AND acknowledgement_due_at IS NOT NULL AND acknowledged_at <= acknowledgement_due_at)::int AS acknowledged_within_sla
       FROM workspace_monitor_incidents
       WHERE workspace_id = ${workspace.id}
@@ -42,21 +42,41 @@ export async function GET(request: Request) {
       FROM workspace_monitor_incidents
       WHERE workspace_id = ${workspace.id} AND first_seen_at >= now() - make_interval(days => ${days})
       GROUP BY severity ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END`),
-    db.execute(sql`SELECT automation.id AS "automationId", automation.name,
-      COUNT(incident.id)::int AS total,
-      COUNT(incident.id) FILTER (WHERE incident.status IN ('open','acknowledged'))::int AS active,
-      COUNT(incident.id) FILTER (WHERE incident.status = 'resolved')::int AS resolved,
-      AVG(EXTRACT(EPOCH FROM (incident.resolved_at - incident.first_seen_at)) / 60)
-        FILTER (WHERE incident.resolved_at IS NOT NULL)::float8 AS mean_time_to_resolve_minutes,
-      COUNT(incident.id) FILTER (WHERE incident.acknowledged_at IS NOT NULL AND incident.acknowledgement_due_at IS NOT NULL)::int AS sla_total,
-      COUNT(incident.id) FILTER (WHERE incident.acknowledged_at IS NOT NULL AND incident.acknowledgement_due_at IS NOT NULL AND incident.acknowledged_at <= incident.acknowledgement_due_at)::int AS sla_met
-      FROM workspace_automations automation
-      JOIN workspace_monitor_incidents incident
-        ON incident.workspace_id = automation.workspace_id AND incident.automation_id = automation.id
-      WHERE automation.workspace_id = ${workspace.id}
-        AND incident.first_seen_at >= now() - make_interval(days => ${days})
-      GROUP BY automation.id, automation.name
-      ORDER BY total DESC, active DESC LIMIT 10`),
+    db.execute(sql`WITH incident_metrics AS (
+      SELECT automation_id, COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE status IN ('open','acknowledged'))::int AS active,
+        COUNT(*) FILTER (WHERE status = 'resolved')::int AS resolved,
+        AVG(EXTRACT(EPOCH FROM (resolved_at - first_seen_at)) / 60)
+          FILTER (WHERE resolved_at IS NOT NULL)::float8 AS mean_time_to_resolve_minutes,
+        COUNT(*) FILTER (WHERE acknowledgement_due_at IS NOT NULL AND (acknowledged_at IS NOT NULL OR acknowledgement_due_at < now()))::int AS sla_total,
+        COUNT(*) FILTER (WHERE acknowledged_at IS NOT NULL AND acknowledgement_due_at IS NOT NULL AND acknowledged_at <= acknowledgement_due_at)::int AS sla_met
+      FROM workspace_monitor_incidents
+      WHERE workspace_id = ${workspace.id} AND first_seen_at >= now() - make_interval(days => ${days})
+      GROUP BY automation_id
+    ), probe_metrics AS (
+      SELECT automation_id, COUNT(*)::int AS checks,
+        COUNT(*) FILTER (WHERE condition_met = false)::int AS healthy_checks,
+        AVG(latency_ms)::float8 AS mean_latency_ms,
+        percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)::float8 AS p95_latency_ms
+      FROM workspace_http_monitor_history
+      WHERE workspace_id = ${workspace.id} AND checked_at >= now() - make_interval(days => ${days})
+      GROUP BY automation_id
+    )
+    SELECT automation.id AS "automationId", automation.name,
+      COALESCE(incident_metrics.total, 0)::int AS total,
+      COALESCE(incident_metrics.active, 0)::int AS active,
+      COALESCE(incident_metrics.resolved, 0)::int AS resolved,
+      incident_metrics.mean_time_to_resolve_minutes,
+      incident_metrics.sla_total, incident_metrics.sla_met,
+      COALESCE(probe_metrics.checks, 0)::int AS checks,
+      COALESCE(probe_metrics.healthy_checks, 0)::int AS healthy_checks,
+      probe_metrics.mean_latency_ms, probe_metrics.p95_latency_ms
+    FROM workspace_automations automation
+    LEFT JOIN incident_metrics ON incident_metrics.automation_id = automation.id
+    LEFT JOIN probe_metrics ON probe_metrics.automation_id = automation.id
+    WHERE automation.workspace_id = ${workspace.id}
+      AND (COALESCE(incident_metrics.total, 0) > 0 OR COALESCE(probe_metrics.checks, 0) > 0)
+    ORDER BY COALESCE(incident_metrics.active, 0) DESC, COALESCE(incident_metrics.total, 0) DESC LIMIT 10`),
   ]);
   const rows = (result: unknown) => (result as { rows?: Array<Record<string, unknown>> }).rows ?? [];
   const summary = rows(summaryResult)[0] ?? {};
@@ -81,6 +101,10 @@ export async function GET(request: Request) {
       active: Number(row.active), resolved: Number(row.resolved),
       meanTimeToResolveMinutes: row.mean_time_to_resolve_minutes === null ? null : Number(row.mean_time_to_resolve_minutes),
       acknowledgementSlaPercent: Number(row.sla_total) ? Math.round(Number(row.sla_met) / Number(row.sla_total) * 100) : null,
+      checks: Number(row.checks ?? 0), healthyChecks: Number(row.healthy_checks ?? 0),
+      uptimePercent: Number(row.checks) ? Number((Number(row.healthy_checks) / Number(row.checks) * 100).toFixed(2)) : null,
+      meanLatencyMs: row.mean_latency_ms === null ? null : Number(row.mean_latency_ms),
+      p95LatencyMs: row.p95_latency_ms === null ? null : Number(row.p95_latency_ms),
     })),
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

@@ -86,9 +86,9 @@ export function buildMaintenanceOccurrences(input: MaintenanceScheduleInput, now
   const today = { year: todayParts.year, month: todayParts.month, day: todayParts.day };
   const startsOn = parseDate(input.startsOn)!;
   const from = dateKey(startsOn) > dateKey(today) ? startsOn : today;
+  const horizonEnd = dateKey(addCalendarDays(today, Math.min(90, Math.max(1, horizonDays))));
   const output: MaintenanceOccurrence[] = [];
-  for (let offset = 0; offset <= Math.min(90, Math.max(1, horizonDays)); offset++) {
-    const date = addCalendarDays(from, offset);
+  for (let date = from; dateKey(date) <= horizonEnd; date = addCalendarDays(date, 1)) {
     const key = dateKey(date);
     if (input.endsOn && key > input.endsOn) break;
     const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay();
