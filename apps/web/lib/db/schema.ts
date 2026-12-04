@@ -762,7 +762,7 @@ export const workspaceMonitorIncidentEvents = pgTable("workspace_monitor_inciden
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   incidentId: uuid("incident_id").notNull().references(() => workspaceMonitorIncidents.id, { onDelete: "cascade" }),
-  eventType: text("event_type", { enum: ["opened", "occurrence", "acknowledged", "resolved", "reopened", "severity_changed", "assigned", "escalated"] }).notNull(),
+  eventType: text("event_type", { enum: ["opened", "occurrence", "acknowledged", "resolved", "reopened", "severity_changed", "assigned", "escalated", "acknowledgement_overdue"] }).notNull(),
   actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
   summary: text("summary").notNull(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
