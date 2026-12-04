@@ -23,8 +23,12 @@ DNS record changes remain informational automation signals and do not create inc
 Workspace owners/admins can configure:
 - Acknowledgement SLA (5 minutes to 7 days).
 - An ordered escalation chain of up to 10 stages.
-- Each stage's delay, minimum severity, and recipient: current assignee, workspace admins, workspace owners, or a specific workspace member.
+- Each stage's delay, minimum severity, and recipient: current assignee, workspace admins, workspace owners, a specific workspace member, or an on-call rotation.
 - Whether escalation is enabled.
+
+### On-call rotations
+
+Owners/admins can configure up to 20 active workspace rotations. Each rotation has an ordered roster of 1–50 current workspace members, a start timestamp and a repeating handoff interval from 60 minutes to 7 days. The active recipient is computed deterministically from elapsed intervals since the start timestamp; roster order determines the handoff sequence. Removing a workspace member automatically removes that member from rotation rosters through a composite membership foreign key. If a rotation is disabled, has no members, or has not started yet, an escalation stage falls back to workspace admins. Escalation execution snapshots the selected rotation and recipient for audit history.
 
 New incidents receive an acknowledgement deadline from the workspace policy. When an open incident passes that deadline, OX writes an overdue timeline/activity event and notifies its assignee; unassigned incidents notify workspace owners/admins. Escalation stages execute once per incident and stage, in order, while the incident remains open and its severity meets the configured threshold. Stage execution is persisted under a unique incident/stage key to prevent duplicate escalation on worker retries. A specific member recipient is revalidated against workspace membership when the policy is saved and again when delivery recipients are resolved.
 
