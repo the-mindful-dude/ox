@@ -86,12 +86,12 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [maintenanceSchedules, setMaintenanceSchedules] = useState<MaintenanceSchedule[]>([]);
   const [scheduleName, setScheduleName] = useState("");
   const [scheduleReason, setScheduleReason] = useState("");
-  const [scheduleTimezone, setScheduleTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [scheduleTimezone, setScheduleTimezone] = useState("UTC");
   const [scheduleRecurrence, setScheduleRecurrence] = useState<"daily" | "weekly">("weekly");
   const [scheduleDays, setScheduleDays] = useState<number[]>([1,2,3,4,5]);
   const [scheduleLocalTime, setScheduleLocalTime] = useState("02:00");
   const [scheduleDuration, setScheduleDuration] = useState(120);
-  const [scheduleStartsOn, setScheduleStartsOn] = useState(() => { const date = new Date(); return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-"); });
+  const [scheduleStartsOn, setScheduleStartsOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [scheduleEndsOn, setScheduleEndsOn] = useState("");
   const [scheduleSuppressNotifications, setScheduleSuppressNotifications] = useState(true);
   const [scheduleSuppressEscalations, setScheduleSuppressEscalations] = useState(true);
@@ -148,6 +148,12 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     if (!response.ok) throw new Error(data.error || "Unable to load notification destinations.");
     setDestinations(data.destinations ?? []);
     setDeliveries(data.deliveries ?? []);
+  }, []);
+
+  useEffect(() => {
+    const date = new Date();
+    setScheduleTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    setScheduleStartsOn([date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-"));
   }, []);
 
   useEffect(() => {
