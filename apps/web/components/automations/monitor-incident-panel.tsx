@@ -125,7 +125,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     ]);
     const [runbookData, maintenanceData] = await Promise.all([
       runbookResponse.json() as Promise<{ runbooks?: Runbook[]; error?: string }>,
-      maintenanceResponse.json() as Promise<{ windows?: MaintenanceWindow[]; suppressions?: SuppressionRule[]; error?: string }>,
+      maintenanceResponse.json() as Promise<{ windows?: MaintenanceWindow[]; suppressions?: SuppressionRule[]; schedules?: MaintenanceSchedule[]; error?: string }>,
     ]);
     if (!runbookResponse.ok) throw new Error(runbookData.error || "Unable to load incident runbooks.");
     if (!maintenanceResponse.ok) throw new Error(maintenanceData.error || "Unable to load maintenance rules.");

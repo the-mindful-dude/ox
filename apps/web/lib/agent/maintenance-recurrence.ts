@@ -16,7 +16,7 @@ const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function parseDate(value: string): { year: number; month: number; day: number } | null {
   if (!DATE.test(value)) return null;
-  const [year, month, day] = value.split("-").map(Number);
+  const [year = Number.NaN, month = Number.NaN, day = Number.NaN] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day
     ? { year, month, day } : null;
@@ -93,7 +93,7 @@ export function buildMaintenanceOccurrences(input: MaintenanceScheduleInput, now
     if (input.endsOn && key > input.endsOn) break;
     const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay();
     if (input.recurrence === "weekly" && !input.daysOfWeek.includes(weekday)) continue;
-    const [hour, minute] = input.localStartTime.split(":").map(Number);
+    const [hour = 0, minute = 0] = input.localStartTime.split(":").map(Number);
     const startsAt = resolveZonedLocalTime({ ...date, hour, minute }, input.timezone);
     if (!startsAt) continue;
     const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
