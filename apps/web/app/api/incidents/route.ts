@@ -78,7 +78,7 @@ export async function PATCH(request: Request) {
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 }); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "An incident action is required." }, { status: 400 });
-  const input = body as { incidentId?: unknown; action?: unknown; reason?: unknown; assignedTo?: unknown; policy?: unknown };
+  const input = body as { incidentId?: unknown; action?: unknown; reason?: unknown; assignedTo?: unknown; policy?: unknown; escalationSteps?: unknown };
   const incidentId = typeof input.incidentId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.incidentId) ? input.incidentId : null;
   const action = input.action;
   const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
