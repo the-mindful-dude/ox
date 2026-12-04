@@ -738,6 +738,7 @@ export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", 
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_incident_automation_fk" }).onDelete("cascade"),
+  uniqueIndex("workspace_monitor_incident_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_monitor_incidents_workspace_status_idx").on(table.workspaceId, table.status, table.lastSeenAt),
   index("workspace_monitor_incidents_automation_recent_idx").on(table.workspaceId, table.automationId, table.firstSeenAt),
 ]);
