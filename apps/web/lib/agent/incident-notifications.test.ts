@@ -54,6 +54,6 @@ describe("incident notification destination security", () => {
 describe("signed incident webhooks", () => {
   it("signs the exact timestamp and serialized body with HMAC-SHA256", () => {
     const body = JSON.stringify({ event: "monitor.incident.opened", incidentId: "incident-1" });
-    expect(createIncidentWebhookSignature("secret", "1733300000", body)).toBe("sha256=" + "test");
+    expect(createIncidentWebhookSignature("secret", "1733300000", body)).toBe("sha256=c63a55322b5278f5939e416917e2cdb8059db13f8e3c882d7a3ca44818f631d4");
   });
 });
