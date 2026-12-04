@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
@@ -153,6 +153,8 @@ export async function DELETE(request: Request) {
     .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
     .returning({ id: workspaceNotificationDestinations.id });
   if (!result.length) return NextResponse.json({ error: "Destination not found." }, { status: 404 });
+  await getDb().update(workspaceNotificationDeliveries).set({ status: "cancelled", claimToken: null, updatedAt: new Date() })
+    .where(and(eq(workspaceNotificationDeliveries.destinationId, body.id), eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id), inArray(workspaceNotificationDeliveries.status, ["queued", "retrying"])));
   await getDb().insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.disabled", entityType: "notification_destination", entityId: body.id, summary: "Incident notification destination disabled", metadata: {} });
   return NextResponse.json({ disabled: true });
 }
