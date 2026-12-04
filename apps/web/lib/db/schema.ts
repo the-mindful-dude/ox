@@ -547,6 +547,7 @@ export const workspaceNotificationPreferences = pgTable("workspace_notification_
   agent: boolean("agent").notNull().default(true),
   research: boolean("research").notNull().default(true),
   system: boolean("system").notNull().default(true),
+  monitoring: boolean("monitoring").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   primaryKey({ columns: [table.workspaceId, table.userId] }),
