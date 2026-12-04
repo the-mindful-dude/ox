@@ -37,14 +37,15 @@ export function planIncidentDeliveryRetry(attemptCount: number, maxAttempts: num
   return { status: "retrying" as const, availableAt: new Date(now.getTime() + delayMs) };
 }
 
-type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string };
+type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string; apiKey?: string; to?: string; from?: string; accountSid?: string; authToken?: string };
 type DeliveryPayload = { event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
 type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string };
 
-function providerBody(provider: string, payload: DeliveryPayload) {
-  const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor incident")} — incident ${payload.incidentId}`;
+function providerBody(provider: string, payload: DeliveryPayload, config: DestinationConfig) {
+  const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor incident")} — incident ${payload.incidentId || "test"}`;
   if (provider === "slack") return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }, { type: "context", elements: [{ type: "mrkdwn", text: `Workspace ${payload.workspaceId} · ${payload.occurredAt}` }] }] };
   if (provider === "discord") return { content: text };
+  if (provider === "email") return { from: config.from, to: [config.to], subject: `OX incident: ${String(payload.data.title ?? payload.event)}`, text: text + `\nWorkspace: ${payload.workspaceId}\nSeverity: ${String(payload.data.severity ?? "info")}\nOccurred: ${payload.occurredAt}` };
   return payload;
 }
 
@@ -56,9 +57,19 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   catch { return { ok: false, statusCode: null, errorCode: "dns_failed", responseExcerpt: "" }; }
   if (!addresses.length || addresses.some((entry) => !isMonitorAddressAllowed(entry.address, entry.family))) return { ok: false, statusCode: null, errorCode: "blocked_address", responseExcerpt: "" };
   const target = addresses[0]!;
-  const body = JSON.stringify(providerBody(provider, payload));
   const timestamp = Math.floor(Date.now() / 1000).toString();
-  const headers: Record<string, string> = { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "user-agent": "OX-Incident-Delivery/1.0" };
+  let body: string;
+  const headers: Record<string, string> = { "user-agent": "OX-Incident-Delivery/1.0" };
+  if (provider === "sms") {
+    body = new URLSearchParams({ To: config.to ?? "", From: config.from ?? "", Body: `[${payload.event}] ${String(payload.data.title ?? "OX monitor alert")} — severity ${String(payload.data.severity ?? "info")}` }).toString();
+    headers["content-type"] = "application/x-www-form-urlencoded";
+    headers.authorization = "Basic " + Buffer.from((config.accountSid ?? "") + ":" + (config.authToken ?? "")).toString("base64");
+  } else {
+    body = JSON.stringify(providerBody(provider, payload, config));
+    headers["content-type"] = "application/json";
+    if (provider === "email" && config.apiKey) headers.authorization = "Bearer " + config.apiKey;
+  }
+  headers["content-length"] = String(Buffer.byteLength(body));
   if (provider === "webhook" && config.signingSecret) {
     const signature = createHmac("sha256", config.signingSecret).update(timestamp + "." + body).digest("hex");
     headers["x-ox-timestamp"] = timestamp;
