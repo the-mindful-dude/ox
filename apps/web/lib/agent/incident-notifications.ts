@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 import { createIncidentWebhookSignature, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
+import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 export type IncidentNotificationEvent =
@@ -18,6 +19,8 @@ export async function enqueueIncidentNotification(
   tx: Tx,
   input: { workspaceId: number; incidentId: string; eventType: IncidentNotificationEvent; idempotencyKey: string; payload: Record<string, unknown> },
 ) {
+  const suppression = await getIncidentSuppressionState(tx, { workspaceId: input.workspaceId, incidentId: input.incidentId });
+  if (suppression.notifications) return;
   await tx.execute(sql`
     INSERT INTO workspace_notification_deliveries
       (workspace_id, destination_id, event_type, incident_id, idempotency_key, payload)

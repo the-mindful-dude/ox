@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
+import { normalizeIncidentCorrelationKey } from "@/lib/agent/incident-operations-policy";
+import { correlateActiveMonitorIncidents, getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 type DatabaseTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
@@ -42,6 +44,20 @@ async function publishIncidentActivity(
       ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
     WHERE members.workspace_id = ${input.workspaceId}
       AND COALESCE(preferences.monitoring, true) = true
+      AND NOT EXISTS (
+        SELECT 1 FROM workspace_monitor_maintenance_windows window
+        WHERE window.workspace_id = ${input.workspaceId} AND window.enabled = true
+          AND window.starts_at <= now() AND window.ends_at > now()
+          AND window.suppress_notifications = true
+          AND (window.automation_id IS NULL OR window.automation_id = ${input.automationId})
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM workspace_monitor_alert_suppressions rule
+        WHERE rule.workspace_id = ${input.workspaceId} AND rule.enabled = true
+          AND rule.starts_at <= now() AND rule.ends_at > now()
+          AND (rule.automation_id IS NULL OR rule.automation_id = ${input.automationId})
+          AND (rule.severity IS NULL OR rule.severity = ${input.severity})
+      )
     ON CONFLICT (user_id, activity_event_id) DO NOTHING
   `);
   await enqueueIncidentNotification(tx, {
@@ -73,14 +89,26 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
     ON CONFLICT (workspace_id, step_order) DO NOTHING
   `);
   const fingerprint = `monitor-condition:${input.automationId}`;
+  const correlationKey = normalizeIncidentCorrelationKey(input.title);
   if (input.conditionMet) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.workspaceId + ":" + correlationKey}, 0))`);
     const result = await tx.execute(sql`
       WITH incident AS (
         INSERT INTO workspace_monitor_incidents (
-          workspace_id, automation_id, fingerprint, title, description, severity, status,
-          first_seen_at, last_seen_at, occurrence_count, latest_payload, acknowledgement_due_at
+          workspace_id, automation_id, fingerprint, correlation_key, runbook_id, runbook_snapshot,
+          title, description, severity, status, first_seen_at, last_seen_at, occurrence_count, latest_payload, acknowledgement_due_at
         ) VALUES (
-          ${input.workspaceId}, ${input.automationId}, ${fingerprint}, ${input.title},
+          ${input.workspaceId}, ${input.automationId}, ${fingerprint}, ${correlationKey},
+          (SELECT id FROM workspace_monitor_runbooks WHERE workspace_id = ${input.workspaceId}
+            AND enabled = true AND severity = ${input.severity}
+            AND (automation_id IS NULL OR automation_id = ${input.automationId})
+            ORDER BY (automation_id IS NOT NULL) DESC, updated_at DESC LIMIT 1),
+          COALESCE((SELECT jsonb_build_object('id', id, 'title', title, 'bodyMarkdown', body_markdown, 'severity', severity)
+            FROM workspace_monitor_runbooks WHERE workspace_id = ${input.workspaceId}
+              AND enabled = true AND severity = ${input.severity}
+              AND (automation_id IS NULL OR automation_id = ${input.automationId})
+            ORDER BY (automation_id IS NOT NULL) DESC, updated_at DESC LIMIT 1), '{}'::jsonb),
+          ${input.title},
           ${input.description}, ${input.severity}, 'open', now(), now(), 1,
           ${JSON.stringify(input.payload)}::jsonb,
           now() + make_interval(mins => COALESCE((SELECT acknowledgement_sla_minutes FROM workspace_monitor_policies WHERE workspace_id = ${input.workspaceId}), 60))
@@ -117,6 +145,7 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
     const rows = (result as unknown as { rows?: Array<{ id: string; created: boolean }> }).rows ?? [];
     const incident = rows[0];
     if (incident?.created) {
+      await correlateActiveMonitorIncidents(tx, { workspaceId: input.workspaceId, incidentId: incident.id, correlationKey });
       await publishIncidentActivity(tx, input, incident.id, "opened");
       return { incidentId: incident.id, transition: "opened" as const };
     }

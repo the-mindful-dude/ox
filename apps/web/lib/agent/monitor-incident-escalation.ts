@@ -9,6 +9,7 @@ import {
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
 import { isEscalationStageDue, type MonitorSeverity } from "@/lib/agent/monitor-escalation-policy";
 import { getCurrentOnCallMember } from "@/lib/agent/on-call-rotation";
+import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 type Severity = MonitorSeverity;
 
@@ -46,7 +47,8 @@ async function createEscalationActivity(
     entityType: "monitor_incident", entityId: input.incidentId,
     summary: input.summary, metadata: input.metadata,
   }).returning({ id: activityEvents.id });
-  if (activity) await notifyRecipients(tx, input.workspaceId, activity.id, input.recipientIds);
+  const suppression = await getIncidentSuppressionState(tx, { workspaceId: input.workspaceId, incidentId: input.incidentId });
+  if (activity && !suppression.notifications) await notifyRecipients(tx, input.workspaceId, activity.id, input.recipientIds);
   await enqueueIncidentNotification(tx, {
     workspaceId: input.workspaceId, incidentId: input.incidentId,
     eventType: input.eventType, idempotencyKey: input.idempotencyKey,
@@ -128,6 +130,8 @@ export async function processMonitorIncidentEscalations(limit = 50) {
       .where(and(eq(workspaceMonitorEscalationSteps.workspaceId, incident.workspaceId), eq(workspaceMonitorEscalationSteps.enabled, true)))
       .orderBy(asc(workspaceMonitorEscalationSteps.stepOrder));
     for (const step of steps) {
+      const suppressionState = await db.transaction(async (tx) => getIncidentSuppressionState(tx, { workspaceId: incident.workspaceId, incidentId: incident.id }));
+      if (suppressionState.escalations) continue;
       if (!isEscalationStageDue({
         status: "open", severity: incident.severity as Severity, minimumSeverity: step.minimumSeverity as Severity,
         firstSeenAt: incident.firstSeenAt, now: new Date(), afterMinutes: step.afterMinutes, alreadyExecuted: false,
