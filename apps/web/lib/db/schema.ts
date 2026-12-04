@@ -758,6 +758,69 @@ export const workspaceMonitorPolicies = pgTable("workspace_monitor_policies", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const workspaceNotificationDestinations = pgTable("workspace_notification_destinations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  provider: text("provider", { enum: ["webhook", "slack", "discord", "custom_http"] }).notNull(),
+  endpointUrl: text("endpoint_url").notNull(),
+  encryptedSecret: bytea("encrypted_secret"),
+  keyVersion: text("key_version"),
+  eventTypes: text("event_types").array().notNull().default(sql`ARRAY['monitor.incident.opened','monitor.incident.acknowledgement_overdue','monitor.incident.escalated','monitor.incident.resolved']::text[]`),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  lastDeliveryAt: timestamp("last_delivery_at", { withTimezone: true }),
+  lastDeliveryStatus: text("last_delivery_status", { enum: ["succeeded", "failed"] }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_notification_destinations_workspace_id_unique").on(table.workspaceId, table.id),
+  index("workspace_notification_destinations_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
+]);
+
+export const workspaceNotificationDeliveries = pgTable("workspace_notification_deliveries", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  destinationId: uuid("destination_id").notNull(),
+  eventType: text("event_type").notNull(),
+  incidentId: uuid("incident_id"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  status: text("status", { enum: ["queued", "claimed", "succeeded", "retrying", "dead_lettered", "cancelled"] }).notNull().default("queued"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(8),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  claimToken: uuid("claim_token"),
+  lastStatusCode: integer("last_status_code"),
+  lastErrorCode: text("last_error_code"),
+  responseExcerpt: text("response_excerpt"),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.destinationId], foreignColumns: [workspaceNotificationDestinations.workspaceId, workspaceNotificationDestinations.id], name: "workspace_notification_delivery_destination_fk" }).onDelete("cascade"),
+  uniqueIndex("workspace_notification_delivery_idempotency_unique").on(table.destinationId, table.idempotencyKey),
+  index("workspace_notification_deliveries_due_idx").on(table.status, table.availableAt, table.id),
+  index("workspace_notification_deliveries_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+]);
+
+export const workspaceMonitorEscalationSteps = pgTable("workspace_monitor_escalation_steps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  stepOrder: integer("step_order").notNull(),
+  afterMinutes: integer("after_minutes").notNull(),
+  minimumSeverity: text("minimum_severity", { enum: ["info", "warning", "critical"] }).notNull(),
+  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member"] }).notNull(),
+  recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_escalation_steps_workspace_order_unique").on(table.workspaceId, table.stepOrder),
+  index("workspace_monitor_escalation_steps_workspace_idx").on(table.workspaceId, table.stepOrder),
+]);
+
 export const workspaceMonitorIncidentEvents = pgTable("workspace_monitor_incident_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
