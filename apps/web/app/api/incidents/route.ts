@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
-  activityEvents, workspaceAutomations, workspaceMembers,
+  activityEvents, workspaceAutomations,
   workspaceMonitorIncidentEvents, workspaceMonitorIncidents,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
@@ -44,7 +44,10 @@ export async function GET() {
   }).from(workspaceMonitorIncidentEvents)
     .where(and(eq(workspaceMonitorIncidentEvents.workspaceId, workspace.id), inArray(workspaceMonitorIncidentEvents.incidentId, ids)))
     .orderBy(desc(workspaceMonitorIncidentEvents.createdAt)).limit(300) : [];
-  const timelines = Object.groupBy(events, (event) => event.incidentId);
+  const timelines = events.reduce<Record<string, typeof events>>((groups, event) => {
+    (groups[event.incidentId] ??= []).push(event);
+    return groups;
+  }, {});
   const [counts] = await db.select({
     open: sql<number>`count(*) FILTER (WHERE status = 'open')::int`,
     acknowledged: sql<number>`count(*) FILTER (WHERE status = 'acknowledged')::int`,
