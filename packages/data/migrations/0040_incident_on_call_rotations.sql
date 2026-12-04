@@ -55,3 +55,6 @@ ALTER TABLE workspace_monitor_incident_escalation_runs
 ALTER TABLE workspace_monitor_incident_escalation_runs
   ADD CONSTRAINT workspace_monitor_incident_escalation_runs_recipient_type_check
   CHECK (recipient_type IN ('assignee','workspace_admins','workspace_owners','member','on_call_rotation'));
+
+ALTER TABLE workspace_monitor_incident_escalation_runs
+  ADD COLUMN recipient_rotation_id uuid;
