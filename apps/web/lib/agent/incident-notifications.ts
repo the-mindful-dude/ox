@@ -44,7 +44,7 @@ type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | 
 function providerBody(provider: string, payload: DeliveryPayload, config: DestinationConfig) {
   const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor incident")} — incident ${payload.incidentId || "test"}`;
   if (provider === "slack") return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }, { type: "context", elements: [{ type: "mrkdwn", text: `Workspace ${payload.workspaceId} · ${payload.occurredAt}` }] }] };
-  if (provider === "discord") return { content: text };
+  if (provider === "discord") return { content: text, allowed_mentions: { parse: [] } };
   if (provider === "email") return { from: config.from, to: [config.to], subject: `OX incident: ${String(payload.data.title ?? payload.event)}`, text: text + `\nWorkspace: ${payload.workspaceId}\nSeverity: ${String(payload.data.severity ?? "info")}\nOccurred: ${payload.occurredAt}` };
   return payload;
 }
@@ -61,7 +61,7 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   let body: string;
   const headers: Record<string, string> = { "user-agent": "OX-Incident-Delivery/1.0" };
   if (provider === "sms") {
-    body = new URLSearchParams({ To: config.to ?? "", From: config.from ?? "", Body: `[${payload.event}] ${String(payload.data.title ?? "OX monitor alert")} — severity ${String(payload.data.severity ?? "info")}` }).toString();
+    body = new URLSearchParams({ To: config.to ?? "", From: config.from ?? "", Body: `[${payload.event}] ${String(payload.data.title ?? "OX monitor alert")} — severity ${String(payload.data.severity ?? "info")}`.slice(0, 1400) }).toString();
     headers["content-type"] = "application/x-www-form-urlencoded";
     headers.authorization = "Basic " + Buffer.from((config.accountSid ?? "") + ":" + (config.authToken ?? "")).toString("base64");
   } else {
@@ -81,13 +81,18 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   return new Promise((resolve) => {
     let settled = false;
     let responseText = "";
+    let responseBytes = 0;
     const finish = (result: SendResult) => { if (!settled) { settled = true; clearTimeout(timer); resolve(result); } };
     const request = httpsRequest(url, {
       method: "POST", agent: false, maxHeaderSize: 8 * 1024, headers,
       lookup: (_hostname, _options, callback) => callback(null, target.address, target.family),
       servername: url.hostname, rejectUnauthorized: true,
     }, (response) => {
-      response.on("data", (chunk: Buffer) => { if (responseText.length < 512) responseText += chunk.toString("utf8").slice(0, 512 - responseText.length); });
+      response.on("data", (chunk: Buffer) => {
+        responseBytes += chunk.byteLength;
+        if (responseBytes > 8 * 1024) { response.destroy(); finish({ ok: false, statusCode: response.statusCode ?? null, errorCode: "response_too_large", responseExcerpt: responseText.slice(0, 512) }); return; }
+        if (responseText.length < 512) responseText += chunk.toString("utf8").slice(0, 512 - responseText.length);
+      });
       response.on("end", () => {
         const statusCode = response.statusCode ?? 0;
         finish({ ok: statusCode >= 200 && statusCode < 300, statusCode, errorCode: statusCode >= 200 && statusCode < 300 ? null : statusCode === 429 ? "rate_limited" : statusCode >= 500 ? "remote_server_error" : "remote_rejected", responseExcerpt: responseText.replace(/[\r\n\t]+/g, " ").slice(0, 512) });
