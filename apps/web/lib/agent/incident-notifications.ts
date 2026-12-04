@@ -121,11 +121,10 @@ export async function processIncidentNotificationDeliveries(limit = 8) {
       FROM candidates c WHERE d.id = c.id
       RETURNING d.*
     )
-    SELECT u.*, d.provider, d.endpoint_url, d.encrypted_secret, d.key_version
+    SELECT u.*, d.provider, d.endpoint_url, d.encrypted_secret, d.key_version, d.enabled AS destination_enabled
     FROM updated u
     JOIN workspace_notification_destinations d
       ON d.workspace_id = u.workspace_id AND d.id = u.destination_id
-    WHERE d.enabled = true
   `);
   const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
   let succeeded = 0, retrying = 0, deadLettered = 0;
@@ -133,6 +132,10 @@ export async function processIncidentNotificationDeliveries(limit = 8) {
     const id = Number(row.id), workspaceId = Number(row.workspace_id);
     const destinationId = String(row.destination_id), claimToken = String(row.claim_token);
     const provider = String(row.provider), attemptCount = Number(row.attempt_count), maxAttempts = Number(row.max_attempts);
+    if (row.destination_enabled !== true) {
+      await db.execute(sql`UPDATE workspace_notification_deliveries SET status='cancelled', claim_token=NULL, updated_at=now() WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'`);
+      continue;
+    }
     try {
       const config = decryptCredential<DestinationConfig>(row.encrypted_secret as Buffer, `incident-notification:${workspaceId}:${destinationId}`);
       const payload = {
