@@ -821,6 +821,20 @@ export const workspaceMonitorEscalationSteps = pgTable("workspace_monitor_escala
   index("workspace_monitor_escalation_steps_workspace_idx").on(table.workspaceId, table.stepOrder),
 ]);
 
+export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor_incident_escalation_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  incidentId: uuid("incident_id").notNull(),
+  stepId: uuid("step_id").notNull().references(() => workspaceMonitorEscalationSteps.id, { onDelete: "cascade" }),
+  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member"] }).notNull(),
+  recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "set null" }),
+  executedAt: timestamp("executed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_escalation_run_incident_fk" }).onDelete("cascade"),
+  uniqueIndex("workspace_monitor_escalation_run_once_unique").on(table.workspaceId, table.incidentId, table.stepId),
+  index("workspace_monitor_escalation_runs_recent_idx").on(table.workspaceId, table.executedAt),
+]);
+
 export const workspaceMonitorIncidentEvents = pgTable("workspace_monitor_incident_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
