@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
+import { applyMonitorIncidentState } from "./monitor-incidents";
 import { parseHttpMonitorConfig, probeHttpEndpoint, readSafeJsonPath } from "./http-monitor";
 type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
 function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
@@ -18,7 +19,7 @@ function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitor
 }
 export async function processHttpEndpointMonitors(limit = 5) {
   const db = getDb();
-  const automations = await db.select({ id: workspaceAutomations.id, workspaceId: workspaceAutomations.workspaceId, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig })
+  const automations = await db.select({ name: workspaceAutomations.name, id: workspaceAutomations.id, workspaceId: workspaceAutomations.workspaceId, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig })
     .from(workspaceAutomations)
     .where(and(
       eq(workspaceAutomations.status, "active"),
@@ -75,6 +76,14 @@ export async function processHttpEndpointMonitors(limit = 5) {
       const fingerprint = result.contentHash ?? `${result.statusCode ?? "none"}:${result.errorCode ?? "ok"}:${result.latencyMs}`;
       const deduplicationKey = `http-monitor:${eventType}:${fingerprint}:${randomUUID()}`;
       const payload = { monitorType: "http_endpoint", hostname: new URL(config.url).hostname, eventType, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, conditionMet, contentChanged };
+      await applyMonitorIncidentState(tx, {
+        workspaceId: automation.workspaceId, automationId: automation.id, automationName: automation.name,
+        source: "http_endpoint", conditionMet,
+        severity: result.errorCode || result.statusCode !== (config.expectedStatus ?? 200) ? "critical" : "warning",
+        title: new URL(config.url).hostname + " HTTP monitor",
+        description: result.errorCode ? "Probe failed: " + result.errorCode : conditionMet ? "The endpoint did not satisfy its configured health conditions." : "The endpoint is responding within its configured conditions.",
+        payload: { statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, contentChanged },
+      });
       await tx.execute(sql`
         WITH current_version AS (
           SELECT v.snapshot FROM workspace_automation_versions v
