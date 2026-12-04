@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
   if (bearerToken.length > 512) return NextResponse.json({ error: "Credential is too long." }, { status: 400 });
   const signingSecret = provider === "webhook" ? randomBytes(32).toString("base64url") : undefined;
   const config: DestinationConfig = { url: url.toString(), ...(signingSecret ? { signingSecret } : {}), ...(bearerToken ? { bearerToken } : {}) };
-  const id = crypto.randomUUID();
+  const id = randomUUID();
   const encrypted = encryptCredential(config, `incident-notification:${auth.workspace.id}:${id}`);
   const db = getDb();
   await db.insert(workspaceNotificationDestinations).values({
