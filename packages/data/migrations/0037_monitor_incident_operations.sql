@@ -9,7 +9,7 @@ ALTER TABLE workspace_monitor_incident_events
   DROP CONSTRAINT workspace_monitor_incident_events_event_type_check;
 ALTER TABLE workspace_monitor_incident_events
   ADD CONSTRAINT workspace_monitor_incident_events_event_type_check
-  CHECK (event_type IN ('opened','occurrence','acknowledged','resolved','reopened','severity_changed','assigned','escalated'));
+  CHECK (event_type IN ('opened','occurrence','acknowledged','resolved','reopened','severity_changed','assigned','escalated','acknowledgement_overdue'));
 
 CREATE INDEX workspace_monitor_incidents_ack_deadline_idx
   ON workspace_monitor_incidents(workspace_id, acknowledgement_due_at)
