@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle2, CircleAlert, Clock3, RefreshCw, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -91,9 +92,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
       </div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px]">
         <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search incidents or monitors…" aria-label="Search incidents" />
-        <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={severity} onChange={(event) => setSeverity(event.target.value as typeof severity)} aria-label="Filter by severity">
-          <option value="all">All severities</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="info">Info</option>
-        </select>
+        <Select value={severity} onValueChange={(value) => setSeverity(value as typeof severity)}><SelectTrigger aria-label="Filter by severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All severities</SelectItem><SelectItem value="critical">Critical</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="info">Info</SelectItem></SelectContent></Select>
       </div>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       {loading ? <p className="text-sm text-muted-foreground">Loading incident register…</p>
