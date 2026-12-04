@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   const startsAt = typeof input.startsAt === "string" ? new Date(input.startsAt) : new Date(NaN);
   const endsAt = typeof input.endsAt === "string" ? new Date(input.endsAt) : new Date(NaN);
   const automationId = input.automationId === null || input.automationId === undefined || input.automationId === "" ? null : typeof input.automationId === "string" && UUID.test(input.automationId) ? input.automationId : undefined;
-  const invalid = validateMaintenanceWindow({ name, reason, startsAt, endsAt });
+  const invalid = kind === "schedule" ? null : validateMaintenanceWindow({ name, reason, startsAt, endsAt });
   if (invalid || automationId === undefined) return NextResponse.json({ error: "Provide a valid name, optional automation, and a window no longer than 30 days." }, { status: 400 });
   if (automationId) {
     const scoped = await getDb().execute(sql`SELECT id FROM workspace_automations WHERE workspace_id=${workspace.id} AND id=${automationId}::uuid LIMIT 1`);
@@ -77,10 +77,11 @@ export async function POST(request: Request) {
     const recurrenceError = validateMaintenanceRecurrence(schedule);
     if (recurrenceError) return NextResponse.json({ error: "Invalid recurring maintenance schedule: " + recurrenceError + "." }, { status: 400 });
     const db = getDb();
-    const existingSchedules = await db.execute(sql`SELECT COUNT(*)::int AS count FROM workspace_monitor_maintenance_schedules WHERE workspace_id=${workspace.id}`);
-    const scheduleCount = Number((existingSchedules as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? 0);
-    if (scheduleCount >= 100) return NextResponse.json({ error: "A workspace can have at most 100 recurring maintenance schedules." }, { status: 409 });
     const created = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"maintenance-schedules:" + workspace.id}, 0))`);
+      const existingSchedules = await tx.execute(sql`SELECT COUNT(*)::int AS count FROM workspace_monitor_maintenance_schedules WHERE workspace_id=${workspace.id}`);
+      const scheduleCount = Number((existingSchedules as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? 0);
+      if (scheduleCount >= 100) return null;
       const result = await tx.execute(sql`INSERT INTO workspace_monitor_maintenance_schedules
         (workspace_id, automation_id, name, reason, timezone, recurrence, days_of_week, local_start_time,
           duration_minutes, starts_on, ends_on, suppress_notifications, suppress_escalations, created_by)
@@ -97,8 +98,11 @@ export async function POST(request: Request) {
           ${JSON.stringify({ automationId, timezone: schedule.timezone, recurrence: schedule.recurrence, daysOfWeek: schedule.daysOfWeek, localStartTime: schedule.localStartTime, durationMinutes: schedule.durationMinutes })}::jsonb)`);
       return row as { id: string } | undefined;
     });
-    if (created?.id) await materializeRecurringMaintenanceOccurrences({ scheduleId: created.id, limit: 1 });
-    return NextResponse.json({ schedule: created }, { status: 201 });
+    if (!created) return NextResponse.json({ error: "A workspace can have at most 100 recurring maintenance schedules." }, { status: 409 });
+    let materializationPending = false;
+    try { await materializeRecurringMaintenanceOccurrences({ scheduleId: created.id, limit: 1 }); }
+    catch { materializationPending = true; }
+    return NextResponse.json({ schedule: created, materializationPending }, { status: 201 });
   }
   if (kind === "window") {
     const suppressNotifications = input.suppressNotifications !== false;
