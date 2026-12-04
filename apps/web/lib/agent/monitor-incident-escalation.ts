@@ -91,8 +91,12 @@ export async function processMonitorIncidentEscalations(limit = 50) {
       await tx.update(workspaceMonitorIncidents).set({ acknowledgementOverdueAt: new Date(), updatedAt: new Date() })
         .where(and(eq(workspaceMonitorIncidents.workspaceId, incident.workspaceId), eq(workspaceMonitorIncidents.id, incident.id)));
       let recipientIds: string[] = [];
-      if (incident.assignedTo) recipientIds = [incident.assignedTo];
-      else recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+      if (incident.assignedTo) {
+        const [assignee] = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+          .where(and(eq(workspaceMembers.workspaceId, incident.workspaceId), eq(workspaceMembers.userId, incident.assignedTo))).limit(1);
+        if (assignee) recipientIds = [assignee.userId];
+      }
+      if (!recipientIds.length) recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
         .where(and(eq(workspaceMembers.workspaceId, incident.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
       await createEscalationActivity(tx, {
         workspaceId: incident.workspaceId, incidentId: incident.id, title: incident.title,
@@ -139,8 +143,12 @@ export async function processMonitorIncidentEscalations(limit = 50) {
           .where(and(eq(workspaceMonitorIncidents.workspaceId, locked.workspaceId), eq(workspaceMonitorIncidents.id, locked.id)));
         let recipientIds: string[] = [];
         if (step.recipientType === "assignee") {
-          if (locked.assignedTo) recipientIds = [locked.assignedTo];
-          else recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+          if (locked.assignedTo) {
+            const [assignee] = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+              .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), eq(workspaceMembers.userId, locked.assignedTo))).limit(1);
+            if (assignee) recipientIds = [assignee.userId];
+          }
+          if (!recipientIds.length) recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
             .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
         } else if (step.recipientType === "workspace_admins" || step.recipientType === "workspace_owners") {
           const roles = step.recipientType === "workspace_admins" ? ["owner", "admin"] : ["owner"];
