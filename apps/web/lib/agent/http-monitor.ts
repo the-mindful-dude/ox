@@ -55,11 +55,11 @@ export function isMonitorAddressAllowed(address: string, family: number): boolea
 }
 /** Restricted JSONPath: root, dot properties and numeric array indexes only. */
 export function isSafeJsonPath(path: string): boolean {
-  return path.length >= 2 && path.length <= 200 && /^\\$(?:\\.[A-Za-z_][A-Za-z0-9_]{0,63}|\\[(?:0|[1-9][0-9]{0,5})\\])*$/.test(path);
+  return path.length >= 2 && path.length <= 200 && /^\$(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}|\[(?:0|[1-9][0-9]{0,5})\])*$/.test(path);
 }
 export function readSafeJsonPath(value: unknown, path: string): { found: boolean; value?: unknown } {
   if (!isSafeJsonPath(path)) return { found: false };
-  const tokens = path.slice(1).match(/\\.[A-Za-z_][A-Za-z0-9_]*|\\[\\d+\\]/g) ?? [];
+  const tokens = path.slice(1).match(/\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\]/g) ?? [];
   let current: unknown = value;
   for (const token of tokens) {
     const key = token.startsWith(".") ? token.slice(1) : Number(token.slice(1, -1));
