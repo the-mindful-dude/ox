@@ -23,7 +23,7 @@ type Incident = {
 type Member = { id: string; name: string; role: string };
 type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: number; minimumEscalationSeverity: "info" | "warning" | "critical"; escalationEnabled: boolean };
 type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning" | "critical"; recipientType: "assignee" | "workspace_admins" | "workspace_owners" | "member"; recipientUserId: string | null };
-type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
+type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
 type Delivery = { id: number; destinationId: string; eventType: string; status: string; attemptCount: number; lastErrorCode: string | null; lastStatusCode: number | null; createdAt: string };
 type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy; escalationSteps: EscalationStep[] };
 
@@ -55,6 +55,11 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [destinationProvider, setDestinationProvider] = useState<Destination["provider"]>("webhook");
   const [destinationUrl, setDestinationUrl] = useState("");
   const [destinationBearer, setDestinationBearer] = useState("");
+  const [destinationApiKey, setDestinationApiKey] = useState("");
+  const [destinationAccountSid, setDestinationAccountSid] = useState("");
+  const [destinationAuthToken, setDestinationAuthToken] = useState("");
+  const [destinationFrom, setDestinationFrom] = useState("");
+  const [destinationTo, setDestinationTo] = useState("");
   const [destinationBusy, setDestinationBusy] = useState(false);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
   const canResolve = ["owner", "admin", "editor"].includes(role);
@@ -112,11 +117,11 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   async function createDestination() {
     setDestinationBusy(true); setError(""); setRevealedSecret(null);
     try {
-      const response = await fetch("/api/incidents/destinations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: destinationName, provider: destinationProvider, url: destinationUrl, bearerToken: destinationBearer }) });
+      const response = await fetch("/api/incidents/destinations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: destinationName, provider: destinationProvider, url: destinationUrl, bearerToken: destinationBearer, apiKey: destinationApiKey, accountSid: destinationAccountSid, authToken: destinationAuthToken, from: destinationFrom, to: destinationTo }) });
       const data = await response.json() as { error?: string; signingSecret?: string };
       if (!response.ok) throw new Error(data.error || "Unable to create notification destination.");
       setRevealedSecret(data.signingSecret ?? null);
-      setDestinationName(""); setDestinationUrl(""); setDestinationBearer("");
+      setDestinationName(""); setDestinationUrl(""); setDestinationBearer(""); setDestinationApiKey(""); setDestinationAccountSid(""); setDestinationAuthToken(""); setDestinationFrom(""); setDestinationTo("");
       await refreshDestinations();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create notification destination."); }
     finally { setDestinationBusy(false); }
@@ -204,11 +209,13 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <div><h3 className="text-sm font-semibold">External notification destinations</h3><p className="text-xs text-muted-foreground">Deliver incident events to signed webhooks, Slack or Discord. Custom HTTPS endpoints can use a bearer token.</p></div>
         <div className="grid gap-2 sm:grid-cols-2">
           <Input value={destinationName} onChange={(event) => setDestinationName(event.target.value)} placeholder="Destination name" aria-label="Destination name" />
-          <Select value={destinationProvider} onValueChange={(value) => setDestinationProvider(value as Destination["provider"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="webhook">Signed webhook</SelectItem><SelectItem value="slack">Slack incoming webhook</SelectItem><SelectItem value="discord">Discord webhook</SelectItem><SelectItem value="custom_http">Custom HTTPS API</SelectItem></SelectContent></Select>
-          <Input value={destinationUrl} onChange={(event) => setDestinationUrl(event.target.value)} placeholder="https://…" aria-label="Destination HTTPS URL" className="sm:col-span-2" />
+          <Select value={destinationProvider} onValueChange={(value) => setDestinationProvider(value as Destination["provider"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="webhook">Signed webhook</SelectItem><SelectItem value="slack">Slack incoming webhook</SelectItem><SelectItem value="discord">Discord webhook</SelectItem><SelectItem value="custom_http">Custom HTTPS API</SelectItem><SelectItem value="email">Email · Resend</SelectItem><SelectItem value="sms">SMS · Twilio</SelectItem></SelectContent></Select>
+          {["webhook","slack","discord","custom_http"].includes(destinationProvider) && <Input value={destinationUrl} onChange={(event) => setDestinationUrl(event.target.value)} placeholder="https://…" aria-label="Destination HTTPS URL" className="sm:col-span-2" />}
           {destinationProvider === "custom_http" && <Input type="password" value={destinationBearer} onChange={(event) => setDestinationBearer(event.target.value)} placeholder="Optional bearer token" aria-label="Optional bearer token" className="sm:col-span-2" />}
+          {destinationProvider === "email" && <><Input type="password" value={destinationApiKey} onChange={(event) => setDestinationApiKey(event.target.value)} placeholder="Resend API key" aria-label="Resend API key" /><Input value={destinationFrom} onChange={(event) => setDestinationFrom(event.target.value)} placeholder="Verified sender email" aria-label="Verified sender email" /><Input value={destinationTo} onChange={(event) => setDestinationTo(event.target.value)} placeholder="Recipient email" aria-label="Recipient email" /></>}
+          {destinationProvider === "sms" && <><Input value={destinationAccountSid} onChange={(event) => setDestinationAccountSid(event.target.value)} placeholder="Twilio Account SID" aria-label="Twilio Account SID" /><Input type="password" value={destinationAuthToken} onChange={(event) => setDestinationAuthToken(event.target.value)} placeholder="Twilio Auth Token" aria-label="Twilio Auth Token" /><Input value={destinationFrom} onChange={(event) => setDestinationFrom(event.target.value)} placeholder="From number (+E.164)" aria-label="From phone number" /><Input value={destinationTo} onChange={(event) => setDestinationTo(event.target.value)} placeholder="To number (+E.164)" aria-label="To phone number" /></>}
         </div>
-        <div className="flex justify-end"><Button size="sm" onClick={() => void createDestination()} disabled={destinationBusy || destinationName.trim().length < 2 || !destinationUrl.trim()}>{destinationBusy ? "Adding…" : "Add destination"}</Button></div>
+        <div className="flex justify-end"><Button size="sm" onClick={() => void createDestination()} disabled={destinationBusy || destinationName.trim().length < 2 || (["webhook","slack","discord","custom_http"].includes(destinationProvider) && !destinationUrl.trim()) || (destinationProvider === "email" && (!destinationApiKey || !destinationFrom || !destinationTo)) || (destinationProvider === "sms" && (!destinationAccountSid || !destinationAuthToken || !destinationFrom || !destinationTo))}>{destinationBusy ? "Adding…" : "Add destination"}</Button></div>
         {revealedSecret && <div className="rounded-md border border-border p-3 space-y-2"><p className="text-xs font-medium">Webhook signing secret — shown once</p><code className="block break-all text-xs">{revealedSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(revealedSecret)}>Copy signing secret</Button></div>}
         <div className="space-y-2">{destinations.length === 0 ? <p className="text-xs text-muted-foreground">No external destinations configured.</p> : destinations.map((destination) => <div key={destination.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-2">
           <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{destination.name}</span><Badge variant={destination.enabled ? "secondary" : "outline"}>{destination.enabled ? "Enabled" : "Disabled"}</Badge></div><p className="text-xs text-muted-foreground">{destination.provider} · {destination.endpointUrl} · {destination.lastDeliveryStatus ?? "No delivery yet"}</p></div>
