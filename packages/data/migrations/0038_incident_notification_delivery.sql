@@ -2,7 +2,7 @@
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id bigint NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   name text NOT NULL CHECK (length(name) BETWEEN 2 AND 80),
-  provider text NOT NULL CHECK (provider IN ('webhook','slack','discord','custom_http')),
+  provider text NOT NULL CHECK (provider IN ('webhook','slack','discord','custom_http','email','sms')),
   endpoint_url text NOT NULL CHECK (length(endpoint_url) BETWEEN 8 AND 2048),
   encrypted_secret bytea NOT NULL,
   key_version text NOT NULL,
