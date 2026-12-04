@@ -38,7 +38,7 @@ export function parseHttpMonitorConfig(value: unknown): HttpMonitorConfig | null
     ...(config.maxLatencyMs !== undefined ? { maxLatencyMs: config.maxLatencyMs as number } : {}),
     ...(config.containsText !== undefined ? { containsText: config.containsText as string } : {}),
     ...(config.alertOnContentChange !== undefined ? { alertOnContentChange: config.alertOnContentChange } : {}),
-    ...(config.jsonPath !== undefined ? { jsonPath: config.jsonPath as string, jsonExpected: config.jsonExpected as string } : {}) };
+    ...(config.jsonPath !== undefined ? { jsonPath: config.jsonPath as string, jsonExpected: JSON.stringify(JSON.parse(config.jsonExpected as string)) } : {}) };
 }
 export function validateHttpMonitorUrl(input: string): URL | null {
   try {
