@@ -97,7 +97,7 @@ export async function PATCH(request: Request) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
       const step = raw as Record<string, unknown>;
       if (!Number.isInteger(step.afterMinutes) || Number(step.afterMinutes) < 5 || Number(step.afterMinutes) > 10080 || !["info","warning","critical"].includes(String(step.minimumSeverity)) || !["assignee","workspace_admins","workspace_owners","member"].includes(String(step.recipientType))) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
-      const recipientUserId = step.recipientType === "member" && typeof step.recipientUserId === "string" ? step.recipientUserId : null;
+      const recipientUserId = step.recipientType === "member" && typeof step.recipientUserId === "string" && step.recipientUserId.length <= 256 ? step.recipientUserId : null;
       if (step.recipientType === "member" && !recipientUserId) return NextResponse.json({ error: "Member escalation steps require a workspace member." }, { status: 400 });
       if (recipientUserId) {
         const [membership] = await getDb().select({ userId: workspaceMembers.userId }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, recipientUserId))).limit(1);
@@ -106,7 +106,7 @@ export async function PATCH(request: Request) {
       normalizedSteps.push({ afterMinutes: Number(step.afterMinutes), minimumSeverity: step.minimumSeverity as "info"|"warning"|"critical", recipientType: step.recipientType as "assignee"|"workspace_admins"|"workspace_owners"|"member", recipientUserId });
     }
     for (let index = 1; index < normalizedSteps.length; index++) {
-      if (normalizedSteps[index]!.afterMinutes < normalizedSteps[index - 1]!.afterMinutes) return NextResponse.json({ error: "Escalation stages must be ordered by increasing delay." }, { status: 400 });
+      if (normalizedSteps[index]!.afterMinutes <= normalizedSteps[index - 1]!.afterMinutes) return NextResponse.json({ error: "Escalation stages must be ordered by increasing delay." }, { status: 400 });
     }
     await getDb().transaction(async (tx) => {
       await tx.insert(workspaceMonitorPolicies).values({ workspaceId: workspace.id, acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() }).onConflictDoUpdate({ target: workspaceMonitorPolicies.workspaceId, set: { acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() } });
