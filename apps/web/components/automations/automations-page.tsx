@@ -325,6 +325,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-row-actions">
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
                 <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
+                {item.triggerType === "monitor_condition" && item.status !== "archived" && <Button size="sm" variant="ghost" disabled={monitorHistoryBusyId === item.id} onClick={() => void loadMonitorHistory(item)}><Activity size={13} /> {monitorHistoryOpenId === item.id ? "Hide checks" : "Checks"}</Button>}
                 {canOperateQueue && ["webhook", "integration_event"].includes(item.triggerType) && <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void loadWebhook(item)}><Webhook size={13} /> Endpoint</Button>}
                 {canManage && item.status !== "archived" && <>
 
@@ -339,6 +340,13 @@ export function AutomationsPage({ role }: { role: string }) {
                 {webhookEndpoint ? <><code>{webhookEndpoint.url}</code><Badge variant={webhookEndpoint.revokedAt ? "destructive" : "success"}>{webhookEndpoint.revokedAt ? "Revoked" : "Active"}</Badge>{webhookEndpoint.lastReceivedAt && <small>Last received {new Date(webhookEndpoint.lastReceivedAt).toLocaleString()}</small>}</> : <span>No endpoint provisioned.</span>}
                 {webhookSecret && <div><strong>Signing secret — shown once</strong><code>{webhookSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(webhookSecret)}>Copy secret</Button><small>Store this secret in the sending system. Rotating it invalidates the previous secret.</small></div>}
                 <div className="automation-row-actions">{!webhookEndpoint || webhookEndpoint.revokedAt ? <Button size="sm" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Generate signing secret</Button> : <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Rotate secret</Button>}{webhookEndpoint && !webhookEndpoint.revokedAt && <Button size="sm" variant="ghost" disabled={webhookBusy} onClick={() => void revokeWebhook(item)}>Revoke</Button>}<Button size="sm" variant="ghost" onClick={() => { setWebhookOpenId(null); setWebhookSecret(null); }}>Close</Button></div>
+              </div>}
+              {monitorHistoryOpenId === item.id && <div className="automation-history">
+                <div><strong>Monitor check history</strong><small>Last 30 days · up to 100 checks · workspace-scoped</small></div>
+                {(monitorHistoryByAutomation[item.id] ?? []).length === 0 ? <span>No monitor checks recorded in this period.</span> : (monitorHistoryByAutomation[item.id] ?? []).map((check) => <div key={check.id}>
+                  <span><strong>{check.conditionMet ? "Condition met / unhealthy" : "Condition clear"}</strong><small>{new Date(check.checkedAt).toLocaleString()} · {check.latencyMs} ms{check.statusCode ? " · HTTP " + check.statusCode : ""}</small></span>
+                  <Badge variant={check.errorCode ? "destructive" : check.conditionMet ? "secondary" : "success"}>{check.errorCode ?? (check.conditionMet ? "Alert" : "Healthy")}</Badge>
+                </div>)}
               </div>}
               {historyOpenId === item.id && <div className="automation-history">
                 {(historyByAutomation[item.id] ?? []).length === 0
