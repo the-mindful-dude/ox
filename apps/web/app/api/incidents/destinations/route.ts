@@ -141,11 +141,23 @@ export async function PATCH(request: Request) {
     if (!Array.isArray(body.eventTypes) || body.eventTypes.length < 1 || body.eventTypes.length > EVENT_TYPES.length || !body.eventTypes.every((event) => EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) return NextResponse.json({ error: "Invalid destination event filter." }, { status: 400 });
     set.eventTypes = body.eventTypes;
   }
-  const result = await getDb().update(workspaceNotificationDestinations).set(set)
-    .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
-    .returning({ id: workspaceNotificationDestinations.id });
-  if (!result.length) return NextResponse.json({ error: "Destination not found." }, { status: 404 });
-  await getDb().insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.updated", entityType: "notification_destination", entityId: body.id, summary: "Incident notification destination updated", metadata: { enabled: body.enabled ?? null } });
+  const updateResult = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":incident-notification-destinations"}, 0))`);
+    const [existing] = await tx.select({ id: workspaceNotificationDestinations.id, enabled: workspaceNotificationDestinations.enabled })
+      .from(workspaceNotificationDestinations).where(and(eq(workspaceNotificationDestinations.id, body.id as string), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id))).limit(1);
+    if (!existing) return "not_found" as const;
+    if (set.enabled === true && !existing.enabled) {
+      const [activeCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDestinations)
+        .where(and(eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id), eq(workspaceNotificationDestinations.enabled, true)));
+      if (Number(activeCount?.count ?? 0) >= 20) return "limit" as const;
+    }
+    await tx.update(workspaceNotificationDestinations).set(set)
+      .where(and(eq(workspaceNotificationDestinations.id, body.id as string), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)));
+    await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.updated", entityType: "notification_destination", entityId: body.id as string, summary: "Incident notification destination updated", metadata: { enabled: body.enabled ?? null } });
+    return "updated" as const;
+  });
+  if (updateResult === "not_found") return NextResponse.json({ error: "Destination not found." }, { status: 404 });
+  if (updateResult === "limit") return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
   return NextResponse.json({ updated: true });
 }
 
