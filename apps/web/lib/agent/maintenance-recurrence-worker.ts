@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceMonitorMaintenanceSchedules, workspaceMonitorMaintenanceOccurrences } from "@/lib/db/schema";
 import { buildMaintenanceOccurrences, type MaintenanceScheduleInput } from "@/lib/agent/maintenance-recurrence";
@@ -32,5 +32,14 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
     }))).onConflictDoNothing().returning({ id: workspaceMonitorMaintenanceOccurrences.id });
     inserted += rows.length;
   }
-  return { schedulesChecked: schedules.length, occurrencesInserted: inserted };
+  const expired = await db.execute(sql`WITH expired AS (
+    SELECT id FROM workspace_monitor_maintenance_occurrences
+    WHERE ends_at < now() - interval '90 days'
+    ORDER BY ends_at ASC LIMIT 2000
+  )
+  DELETE FROM workspace_monitor_maintenance_occurrences occurrence
+  USING expired WHERE occurrence.id = expired.id
+  RETURNING occurrence.id`);
+  const occurrencesPruned = (expired as unknown as { rows?: unknown[] }).rows?.length ?? 0;
+  return { schedulesChecked: schedules.length, occurrencesInserted: inserted, occurrencesPruned };
 }
