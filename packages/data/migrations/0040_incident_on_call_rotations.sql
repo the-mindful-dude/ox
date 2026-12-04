@@ -49,3 +49,9 @@ ALTER TABLE workspace_monitor_escalation_steps
   ADD CONSTRAINT workspace_monitor_escalation_steps_rotation_fk
   FOREIGN KEY (workspace_id, recipient_rotation_id)
   REFERENCES workspace_monitor_on_call_rotations(workspace_id, id) ON DELETE CASCADE;
+
+ALTER TABLE workspace_monitor_incident_escalation_runs
+  DROP CONSTRAINT workspace_monitor_incident_escalation_runs_recipient_type_check;
+ALTER TABLE workspace_monitor_incident_escalation_runs
+  ADD CONSTRAINT workspace_monitor_incident_escalation_runs_recipient_type_check
+  CHECK (recipient_type IN ('assignee','workspace_admins','workspace_owners','member','on_call_rotation'));
