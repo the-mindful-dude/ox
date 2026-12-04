@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       startsOn: typeof input.startsOn === "string" ? input.startsOn : "",
       endsOn: typeof input.endsOn === "string" && input.endsOn ? input.endsOn : null,
     };
+    if (name.length < 2 || name.length > 120) return NextResponse.json({ error: "Schedule name must be between 2 and 120 characters." }, { status: 400 });
     const recurrenceError = validateMaintenanceRecurrence(schedule);
     if (recurrenceError) return NextResponse.json({ error: "Invalid recurring maintenance schedule: " + recurrenceError + "." }, { status: 400 });
     const db = getDb();
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
           duration_minutes, starts_on, ends_on, suppress_notifications, suppress_escalations, created_by)
         VALUES (${workspace.id}, ${automationId}::uuid, ${name}, ${reason}, ${schedule.timezone}, ${schedule.recurrence},
           ${schedule.daysOfWeek}::integer[], ${schedule.localStartTime}, ${schedule.durationMinutes},
-          ${schedule.startsOn}::date, ${schedule.endsOn}::date, true, true, ${session.user.id})
+          ${schedule.startsOn}::date, ${schedule.endsOn}::date, ${input.suppressNotifications !== false}, ${input.suppressEscalations !== false}, ${session.user.id})
         RETURNING id, name, timezone, recurrence, days_of_week AS "daysOfWeek",
           local_start_time AS "localStartTime", duration_minutes AS "durationMinutes",
           starts_on AS "startsOn", ends_on AS "endsOn", enabled`);
@@ -95,7 +96,7 @@ export async function POST(request: Request) {
       await tx.execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, summary, metadata)
         VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_schedule.created', 'monitor_maintenance_schedule',
           ${"Recurring maintenance schedule created: " + name},
-          ${JSON.stringify({ automationId, timezone: schedule.timezone, recurrence: schedule.recurrence, daysOfWeek: schedule.daysOfWeek, localStartTime: schedule.localStartTime, durationMinutes: schedule.durationMinutes })}::jsonb)`);
+          ${JSON.stringify({ automationId, timezone: schedule.timezone, recurrence: schedule.recurrence, daysOfWeek: schedule.daysOfWeek, localStartTime: schedule.localStartTime, durationMinutes: schedule.durationMinutes, suppressNotifications: input.suppressNotifications !== false, suppressEscalations: input.suppressEscalations !== false })}::jsonb)`);
       return row as { id: string } | undefined;
     });
     if (!created) return NextResponse.json({ error: "A workspace can have at most 100 recurring maintenance schedules." }, { status: 409 });

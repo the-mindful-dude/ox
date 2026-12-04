@@ -32,7 +32,7 @@ type Delivery = { id: number; destinationId: string; eventType: string; status: 
 type Runbook = { id: string; title: string; bodyMarkdown: string; severity: "info" | "warning" | "critical"; enabled: boolean; automationId: string | null };
 type MaintenanceWindow = { id: string; name: string; reason: string; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean; enabled: boolean };
 type SuppressionRule = { id: string; reason: string; severity: "info" | "warning" | "critical" | null; startsAt: string; endsAt: string; enabled: boolean };
-type MaintenanceSchedule = { id: string; name: string; reason: string; timezone: string; recurrence: "daily" | "weekly"; daysOfWeek: number[]; localStartTime: string; durationMinutes: number; startsOn: string; endsOn: string | null; enabled: boolean };
+type MaintenanceSchedule = { id: string; name: string; reason: string; timezone: string; recurrence: "daily" | "weekly"; daysOfWeek: number[]; localStartTime: string; durationMinutes: number; startsOn: string; endsOn: string | null; suppressNotifications: boolean; suppressEscalations: boolean; enabled: boolean };
 const INCIDENT_EVENTS = [
   { value: "monitor.incident.opened", label: "Opened" },
   { value: "monitor.incident.acknowledgement_overdue", label: "Acknowledgement overdue" },
@@ -93,6 +93,8 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [scheduleDuration, setScheduleDuration] = useState(120);
   const [scheduleStartsOn, setScheduleStartsOn] = useState(() => { const date = new Date(); return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")).join("-"); });
   const [scheduleEndsOn, setScheduleEndsOn] = useState("");
+  const [scheduleSuppressNotifications, setScheduleSuppressNotifications] = useState(true);
+  const [scheduleSuppressEscalations, setScheduleSuppressEscalations] = useState(true);
   const [maintenanceName, setMaintenanceName] = useState("");
   const [maintenanceReason, setMaintenanceReason] = useState("");
   const [maintenanceStartsAt, setMaintenanceStartsAt] = useState("");
@@ -234,6 +236,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         recurrence: scheduleRecurrence, daysOfWeek: scheduleRecurrence === "weekly" ? scheduleDays : [],
         localStartTime: scheduleLocalTime, durationMinutes: scheduleDuration,
         startsOn: scheduleStartsOn, endsOn: scheduleEndsOn || null,
+        suppressNotifications: scheduleSuppressNotifications, suppressEscalations: scheduleSuppressEscalations,
       }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Unable to create recurring maintenance schedule.");
@@ -395,10 +398,11 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           <label className="space-y-1 text-xs text-muted-foreground">Ends on (optional)<Input type="date" value={scheduleEndsOn} min={scheduleStartsOn} onChange={(event) => setScheduleEndsOn(event.target.value)} /></label>
         </div>
         {scheduleRecurrence === "weekly" && <div className="flex flex-wrap gap-1">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day, index) => <Button key={day} size="sm" type="button" variant={scheduleDays.includes(index) ? "secondary" : "outline"} onClick={() => setScheduleDays((days) => days.includes(index) ? days.filter((value) => value !== index) : [...days, index].sort())}>{day}</Button>)}</div>}
+        <div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant={scheduleSuppressNotifications ? "secondary" : "outline"} onClick={() => setScheduleSuppressNotifications((value) => !value)}>{scheduleSuppressNotifications ? "Suppress notifications" : "Allow notifications"}</Button><Button size="sm" type="button" variant={scheduleSuppressEscalations ? "secondary" : "outline"} onClick={() => setScheduleSuppressEscalations((value) => !value)}>{scheduleSuppressEscalations ? "Suppress escalation" : "Allow escalation"}</Button></div>
         <div className="flex justify-end"><Button size="sm" onClick={() => void createRecurringMaintenance()} disabled={scheduleName.trim().length < 2 || !scheduleTimezone.trim() || !scheduleLocalTime || !scheduleStartsOn || scheduleDuration < 5 || scheduleDuration > 10080 || (scheduleRecurrence === "weekly" && scheduleDays.length === 0)}>Create recurring schedule</Button></div>
         <div className="space-y-2">{maintenanceSchedules.length === 0 ? <p className="text-xs text-muted-foreground">No recurring schedules configured.</p> : maintenanceSchedules.map((schedule) => <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2">
           <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{schedule.name}</span><Badge variant={schedule.enabled ? "secondary" : "outline"}>{schedule.enabled ? "Enabled" : "Paused"}</Badge></div>
-            <p className="text-xs text-muted-foreground">{schedule.recurrence === "daily" ? "Daily" : ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].filter((_, index) => schedule.daysOfWeek.includes(index)).join(", ")} · {schedule.localStartTime} {schedule.timezone} · {schedule.durationMinutes} min</p></div>
+            <p className="text-xs text-muted-foreground">{schedule.recurrence === "daily" ? "Daily" : ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].filter((_, index) => schedule.daysOfWeek.includes(index)).join(", ")} · {schedule.localStartTime} {schedule.timezone} · {schedule.durationMinutes} min · {schedule.suppressNotifications ? "notifications suppressed" : "notifications allowed"} · {schedule.suppressEscalations ? "escalations suppressed" : "escalations allowed"}</p></div>
           <Button size="sm" variant="outline" onClick={() => void toggleMaintenanceRule("schedule", schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Enable"}</Button>
         </div>)}</div>
         <p className="text-[11px] text-muted-foreground">The worker materializes upcoming occurrences 45 days ahead. The current daily cron refreshes that horizon once per day; an external scheduler is required for higher-frequency evaluation.</p>
