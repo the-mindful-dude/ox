@@ -202,7 +202,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <p className="text-[11px] text-muted-foreground">Worker cadence is currently daily on Vercel Hobby. SLA and escalation checks are evaluated when the worker runs; this is not real-time paging.</p>
       </section>}
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
-        <div><h3 className="text-sm font-semibold">External notification destinations</h3><p className="text-xs text-muted-foreground">Deliver incident events to signed webhooks, Slack or Discord. Custom HTTPS endpoints can use a bearer token.</p></div>
+        <div><h3 className="text-sm font-semibold">External notification destinations</h3><p className="text-xs text-muted-foreground">Deliver incident events to signed webhooks, Slack, Discord, Resend email or Twilio SMS. Custom HTTPS endpoints can use a bearer token.</p></div>
         <div className="grid gap-2 sm:grid-cols-2">
           <Input value={destinationName} onChange={(event) => setDestinationName(event.target.value)} placeholder="Destination name" aria-label="Destination name" />
           <Select value={destinationProvider} onValueChange={(value) => setDestinationProvider(value as Destination["provider"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="webhook">Signed webhook</SelectItem><SelectItem value="slack">Slack incoming webhook</SelectItem><SelectItem value="discord">Discord webhook</SelectItem><SelectItem value="custom_http">Custom HTTPS API</SelectItem><SelectItem value="email">Email · Resend</SelectItem><SelectItem value="sms">SMS · Twilio</SelectItem></SelectContent></Select>
