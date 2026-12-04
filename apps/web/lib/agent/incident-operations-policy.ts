@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { MonitorSeverity } from "@/lib/agent/monitor-escalation-policy";
 
 export type IncidentSuppressionContext = {
@@ -23,7 +24,9 @@ export function deriveIncidentCorrelationKey(title: string, payload: Record<stri
     .find((value) => typeof value === "string" && value.length > 0) as string | undefined;
   if (candidate) {
     const hostname = candidate.trim().toLocaleLowerCase("en").replace(/\\.$/, "");
-    if (hostname.length <= 253 && /^[a-z0-9.-]+$/.test(hostname) && !hostname.startsWith(".") && !hostname.endsWith(".")) {
+    const labels = hostname.split(".");
+    if (hostname.length <= 253 && isIP(hostname) === 0 && labels.length >= 2
+      && labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
       return { key: "host:" + hostname, reason: "shared_monitor_target" as const };
     }
   }
