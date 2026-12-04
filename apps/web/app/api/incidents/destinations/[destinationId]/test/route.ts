@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
@@ -25,6 +25,9 @@ export async function POST(request: Request, context: Context) {
       eq(workspaceNotificationDestinations.workspaceId, workspace.id),
     )).limit(1);
   if (!destination || !destination.enabled) return NextResponse.json({ error: "Enabled destination not found." }, { status: 404 });
+  const recentTests = await getDb().select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDeliveries)
+    .where(and(eq(workspaceNotificationDeliveries.workspaceId, workspace.id), eq(workspaceNotificationDeliveries.destinationId, destinationId), eq(workspaceNotificationDeliveries.eventType, "monitor.incident.test"), gt(workspaceNotificationDeliveries.createdAt, new Date(Date.now() - 60_000))));
+  if (Number(recentTests[0]?.count ?? 0) >= 3) return NextResponse.json({ error: "A destination can receive at most three test deliveries per minute." }, { status: 429 });
   const [delivery] = await getDb().insert(workspaceNotificationDeliveries).values({
     workspaceId: workspace.id, destinationId, eventType: "monitor.incident.test",
     idempotencyKey: "test:" + randomUUID(),
