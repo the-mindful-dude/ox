@@ -33,6 +33,8 @@ export async function inspectDnsRecords(hostInput:string,types:DnsRecordType[]){
  for(const type of [...new Set(types)].sort()){
   try{
    const values=type==="A"?await resolve4(host):type==="AAAA"?await resolve6(host):type==="CNAME"?await resolveCname(host):type==="MX"?(await resolveMx(host)).map(x=>`${x.priority} ${x.exchange}`): (await resolveTxt(host)).map(x=>x.join(""));
+   if(type==="A"&&values.some(value=>!isPublicMonitorAddress(String(value),4)))throw new Error("blocked_address");
+   if(type==="AAAA"&&values.some(value=>!isPublicMonitorAddress(String(value),6)))throw new Error("blocked_address");
    records[type]=values.map(v=>String(v).trim()).sort().slice(0,100);
   }catch(error){const code=(error as NodeJS.ErrnoException).code;if(code==="ENODATA"||code==="ENOTFOUND")records[type]=[];else throw new Error("dns_lookup_failed");}
  }
