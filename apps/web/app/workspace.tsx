@@ -755,7 +755,7 @@ function NotificationMenu({ onNavigate }: { onNavigate: (section: Section) => vo
               <DropdownMenuItem key={item.id} className={item.readAt ? "notification-item" : "notification-item notification-item-unread"} onSelect={() => {
                 if (!item.readAt) void markRead(item.id);
                 setOpen(false);
-                onNavigate("activity");
+                onNavigate(item.eventType.startsWith("monitor.incident.") ? "incidents" : "activity");
               }}>
                 <span className="notification-item-indicator">{item.readAt ? <Check size={13} /> : <span />}</span>
                 <span className="notification-item-copy"><strong>{item.summary}</strong><small>{formatActivityType(item.eventType)} · {formatRelativeTime(item.createdAt)}</small></span>
