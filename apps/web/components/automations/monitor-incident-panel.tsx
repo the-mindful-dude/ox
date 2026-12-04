@@ -17,9 +17,12 @@ type Incident = {
   severity: "info" | "warning" | "critical"; status: "open" | "acknowledged" | "resolved";
   firstSeenAt: string; lastSeenAt: string; occurrenceCount: number;
   acknowledgedAt: string | null; resolvedAt: string | null; resolutionReason: string | null;
+  assignedTo: string | null; assignedAt: string | null; acknowledgementDueAt: string | null; escalatedAt: string | null;
   events: IncidentEvent[];
 };
-type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number } };
+type Member = { id: string; name: string; role: string };
+type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: number; minimumEscalationSeverity: "info" | "warning" | "critical"; escalationEnabled: boolean };
+type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy };
 
 function relativeTime(value: string) {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
@@ -44,6 +47,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     const data = await response.json() as Payload & { error?: string };
     if (!response.ok) throw new Error(data.error || "Unable to load monitor incidents.");
     setPayload(data);
+    if (data.policy) setPolicy(data.policy);
   }, []);
 
   useEffect(() => {
@@ -53,18 +57,29 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     return () => { alive = false; };
   }, [refresh]);
 
-  async function operate(incident: Incident, action: "acknowledge" | "resolve") {
+  async function operate(incident: Incident, action: "acknowledge" | "resolve" | "assign", assignedTo?: string | null) {
     setBusyId(incident.id); setError("");
     try {
       const response = await fetch("/api/incidents", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ incidentId: incident.id, action }),
+        body: JSON.stringify({ incidentId: incident.id, action, ...(action === "assign" ? { assignedTo: assignedTo || null } : {}) }),
       });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Unable to update incident.");
       await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update incident."); }
     finally { setBusyId(null); }
+  }
+
+  async function savePolicy() {
+    setPolicyBusy(true); setError("");
+    try {
+      const response = await fetch("/api/incidents", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ incidentId: "00000000-0000-4000-8000-000000000000", action: "update_policy", policy }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to save escalation policy.");
+      await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save escalation policy."); }
+    finally { setPolicyBusy(false); }
   }
 
   const incidents = (payload?.incidents ?? []).filter((incident) => (filter === "all" || incident.status !== "resolved")
@@ -86,6 +101,19 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <div className="rounded-lg border border-border/70 p-3"><div className="text-xs text-muted-foreground">Acknowledged</div><div className="text-xl font-semibold tabular-nums">{payload?.counts.acknowledged ?? "—"}</div></div>
         <div className="rounded-lg border border-border/70 p-3"><div className="text-xs text-muted-foreground">Resolved</div><div className="text-xl font-semibold tabular-nums">{payload?.counts.resolved ?? "—"}</div></div>
       </div>
+      {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
+        <div><h3 className="text-sm font-semibold">Escalation policy</h3><p className="text-xs text-muted-foreground">Unacknowledged incidents are escalated to workspace owners and admins after the configured delay.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-xs text-muted-foreground">Acknowledgement SLA (minutes)<Input type="number" min={5} max={10080} value={policy.acknowledgementSlaMinutes} onChange={(event) => setPolicy((current) => ({ ...current, acknowledgementSlaMinutes: Number(event.target.value) }))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Escalate after (minutes)<Input type="number" min={5} max={10080} value={policy.escalationAfterMinutes} onChange={(event) => setPolicy((current) => ({ ...current, escalationAfterMinutes: Number(event.target.value) }))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Minimum severity
+            <Select value={policy.minimumEscalationSeverity} onValueChange={(value) => setPolicy((current) => ({ ...current, minimumEscalationSeverity: value as Policy["minimumEscalationSeverity"] }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={policy.escalationEnabled} onChange={(event) => setPolicy((current) => ({ ...current, escalationEnabled: event.target.checked }))} /> Enable escalation</label>
+        </div>
+        <div className="flex justify-end"><Button size="sm" onClick={() => void savePolicy()} disabled={policyBusy}>{policyBusy ? "Saving…" : "Save policy"}</Button></div>
+        <p className="text-[11px] text-muted-foreground">Worker cadence is currently daily on Vercel Hobby. SLA and escalation checks are evaluated when the worker runs; this is not real-time paging.</p>
+      </section>}
       <div className="flex items-center gap-2">
         <Button size="sm" variant={filter === "active" ? "secondary" : "ghost"} onClick={() => setFilter("active")}>Active</Button>
         <Button size="sm" variant={filter === "all" ? "secondary" : "ghost"} onClick={() => setFilter("all")}>All incidents</Button>
@@ -113,6 +141,9 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           <p className="mt-1 text-xs text-muted-foreground">{incident.description}</p>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span>{incident.automationName}</span><span>{incident.occurrenceCount} observations</span>
+            {incident.assignedTo && <span>Assigned to {payload?.members.find((member) => member.id === incident.assignedTo)?.name ?? "workspace member"}</span>}
+            {incident.acknowledgementDueAt && incident.status === "open" && <span>Acknowledge by {new Date(incident.acknowledgementDueAt).toLocaleString()}</span>}
+            {incident.escalatedAt && <span className="text-destructive">Escalated {relativeTime(incident.escalatedAt)}</span>}
             <span>First seen {new Date(incident.firstSeenAt).toLocaleString()}</span>
           </div>
           <details className="mt-3 border-t border-border/60 pt-2">
@@ -123,7 +154,9 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
             </div>)}</div>
             {incident.resolutionReason && <p className="mt-2 text-xs text-muted-foreground">Resolution: {incident.resolutionReason}</p>}
           </details>
-          {incident.status !== "resolved" && <div className="mt-3 flex flex-wrap justify-end gap-2">
+          {incident.status !== "resolved" && <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            {canManage && <Select value={incident.assignedTo ?? "unassigned"} onValueChange={(value) => void operate(incident, "assign", value === "unassigned" ? null : value)}><SelectTrigger className="w-[190px] h-8 text-xs"><SelectValue placeholder="Assign owner" /></SelectTrigger><SelectContent><SelectItem value="unassigned">Unassigned</SelectItem>{(payload?.members ?? []).map((member) => <SelectItem key={member.id} value={member.id}>{member.name} · {member.role}</SelectItem>)}</SelectContent></Select>}
+
             {incident.status === "open" && <Button size="sm" variant="outline" disabled={busyId === incident.id} onClick={() => void operate(incident, "acknowledge")}><CircleAlert size={13} /> Acknowledge</Button>}
             {canResolve && <Button size="sm" disabled={busyId === incident.id} onClick={() => void operate(incident, "resolve")}><CheckCircle2 size={13} /> Resolve</Button>}
           </div>}
