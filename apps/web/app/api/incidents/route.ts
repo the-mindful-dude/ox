@@ -104,6 +104,9 @@ export async function PATCH(request: Request) {
       }
       normalizedSteps.push({ afterMinutes: Number(step.afterMinutes), minimumSeverity: step.minimumSeverity as "info"|"warning"|"critical", recipientType: step.recipientType as "assignee"|"workspace_admins"|"workspace_owners"|"member", recipientUserId });
     }
+    for (let index = 1; index < normalizedSteps.length; index++) {
+      if (normalizedSteps[index]!.afterMinutes < normalizedSteps[index - 1]!.afterMinutes) return NextResponse.json({ error: "Escalation stages must be ordered by increasing delay." }, { status: 400 });
+    }
     await getDb().transaction(async (tx) => {
       await tx.insert(workspaceMonitorPolicies).values({ workspaceId: workspace.id, acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() }).onConflictDoUpdate({ target: workspaceMonitorPolicies.workspaceId, set: { acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() } });
       await tx.delete(workspaceMonitorEscalationSteps).where(eq(workspaceMonitorEscalationSteps.workspaceId, workspace.id));
