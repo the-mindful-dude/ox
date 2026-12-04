@@ -138,6 +138,7 @@ export async function PATCH(request: Request) {
     .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
     .returning({ id: workspaceNotificationDestinations.id });
   if (!result.length) return NextResponse.json({ error: "Destination not found." }, { status: 404 });
+  await getDb().insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.updated", entityType: "notification_destination", entityId: body.id, summary: "Incident notification destination updated", metadata: { enabled: body.enabled ?? null } });
   return NextResponse.json({ updated: true });
 }
 
@@ -150,5 +151,6 @@ export async function DELETE(request: Request) {
     .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
     .returning({ id: workspaceNotificationDestinations.id });
   if (!result.length) return NextResponse.json({ error: "Destination not found." }, { status: 404 });
+  await getDb().insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.disabled", entityType: "notification_destination", entityId: body.id, summary: "Incident notification destination disabled", metadata: {} });
   return NextResponse.json({ disabled: true });
 }
