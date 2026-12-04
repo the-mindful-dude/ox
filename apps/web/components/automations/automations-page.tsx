@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { MonitorHealthSummary } from "./monitor-health-summary";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
@@ -343,6 +344,7 @@ export function AutomationsPage({ role }: { role: string }) {
               </div>}
               {monitorHistoryOpenId === item.id && <div className="automation-history">
                 <div><strong>Monitor check history</strong><small>Last 30 days · up to 100 checks · workspace-scoped</small></div>
+                <MonitorHealthSummary automationId={item.id} />
                 {(monitorHistoryByAutomation[item.id] ?? []).length === 0 ? <span>No monitor checks recorded in this period.</span> : (monitorHistoryByAutomation[item.id] ?? []).map((check) => <div key={check.id}>
                   <span><strong>{check.conditionMet ? "Condition met / unhealthy" : "Condition clear"}</strong><small>{new Date(check.checkedAt).toLocaleString()} · {check.latencyMs} ms{check.statusCode ? " · HTTP " + check.statusCode : ""}</small></span>
                   <Badge variant={check.errorCode ? "destructive" : check.conditionMet ? "secondary" : "success"}>{check.errorCode ?? (check.conditionMet ? "Alert" : "Healthy")}</Badge>
