@@ -39,6 +39,10 @@ export async function POST(request: Request) {
   const severity = input.severity;
   const automationId = input.automationId === null || input.automationId === undefined || input.automationId === "" ? null : typeof input.automationId === "string" && UUID.test(input.automationId) ? input.automationId : undefined;
   if (title.length < 2 || title.length > 120 || !markdown || !["info","warning","critical"].includes(String(severity)) || automationId === undefined) return NextResponse.json({ error: "Provide a title, runbook markdown, severity and a valid optional automation ID." }, { status: 400 });
+  if (automationId) {
+    const scoped = await getDb().execute(sql`SELECT id FROM workspace_automations WHERE workspace_id=${workspace.id} AND id=${automationId}::uuid LIMIT 1`);
+    if (!(scoped as unknown as { rows?: unknown[] }).rows?.length) return NextResponse.json({ error: "The selected automation is not in this workspace." }, { status: 400 });
+  }
   const result = await getDb().execute(sql`
     INSERT INTO workspace_monitor_runbooks (workspace_id, automation_id, title, body_markdown, severity, created_by, updated_by)
     VALUES (${workspace.id}, ${automationId}::uuid, ${title}, ${markdown}, ${severity}, ${session.user.id}, ${session.user.id})
@@ -61,13 +65,20 @@ export async function PATCH(request: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "A runbook action is required." }, { status: 400 });
   const input = body as Record<string, unknown>;
   if (typeof input.id !== "string" || !UUID.test(input.id)) return NextResponse.json({ error: "A valid runbook ID is required." }, { status: 400 });
-  if (typeof input.enabled === "boolean") {
+  if (typeof input.enabled === "boolean" && Object.keys(input).every((key) => ["id","enabled"].includes(key))) {
     const result = await getDb().execute(sql`UPDATE workspace_monitor_runbooks SET enabled=${input.enabled}, updated_by=${session.user.id}, updated_at=now()
       WHERE workspace_id=${workspace.id} AND id=${input.id}::uuid RETURNING id, enabled`);
     const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
     return row ? NextResponse.json({ runbook: row }) : NextResponse.json({ error: "Runbook not found." }, { status: 404 });
   }
-  return NextResponse.json({ error: "Only enable/disable is supported for existing runbooks. Create a new version to preserve incident snapshots." }, { status: 400 });
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  const markdown = typeof input.bodyMarkdown === "string" ? sanitizeRunbookMarkdown(input.bodyMarkdown) : "";
+  if (title.length < 2 || title.length > 120 || !markdown || !["info","warning","critical"].includes(String(input.severity))) return NextResponse.json({ error: "Provide a title, body and valid severity." }, { status: 400 });
+  const result = await getDb().execute(sql`UPDATE workspace_monitor_runbooks SET title=${title}, body_markdown=${markdown},
+    severity=${input.severity}, updated_by=${session.user.id}, updated_at=now()
+    WHERE workspace_id=${workspace.id} AND id=${input.id}::uuid RETURNING id, title, severity, enabled`);
+  const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
+  return row ? NextResponse.json({ runbook: row }) : NextResponse.json({ error: "Runbook not found." }, { status: 404 });
 }
 
 export async function DELETE(request: Request) {

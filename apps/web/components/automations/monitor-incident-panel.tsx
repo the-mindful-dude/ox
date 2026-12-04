@@ -339,7 +339,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         </div>)}</div>
       </section>}
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
-        <div><h3 className="text-sm font-semibold">Maintenance windows and alert suppression</h3><p className="text-xs text-muted-foreground">Monitoring and incident history continue. Matching windows/rules suppress notifications and escalation only. One-time UTC intervals, up to 30 days.</p></div>
+        <div><h3 className="text-sm font-semibold">Maintenance windows and alert suppression</h3><p className="text-xs text-muted-foreground">Monitoring and incident history continue. Matching windows/rules suppress notifications and escalation only. One-time intervals entered in your local time and stored as UTC instants, up to 30 days.</p></div>
         <div className="grid gap-2 sm:grid-cols-2">
           <Input value={maintenanceName} onChange={(event) => setMaintenanceName(event.target.value)} placeholder="Window or rule name" aria-label="Maintenance window name" />
           <Input value={maintenanceReason} onChange={(event) => setMaintenanceReason(event.target.value)} placeholder="Reason (required for suppression)" aria-label="Maintenance reason" />

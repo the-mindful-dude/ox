@@ -49,6 +49,10 @@ export async function POST(request: Request) {
   const automationId = input.automationId === null || input.automationId === undefined || input.automationId === "" ? null : typeof input.automationId === "string" && UUID.test(input.automationId) ? input.automationId : undefined;
   const invalid = validateMaintenanceWindow({ name, reason, startsAt, endsAt });
   if (invalid || automationId === undefined) return NextResponse.json({ error: "Provide a valid name, optional automation, and a window no longer than 30 days." }, { status: 400 });
+  if (automationId) {
+    const scoped = await getDb().execute(sql`SELECT id FROM workspace_automations WHERE workspace_id=${workspace.id} AND id=${automationId}::uuid LIMIT 1`);
+    if (!(scoped as unknown as { rows?: unknown[] }).rows?.length) return NextResponse.json({ error: "The selected automation is not in this workspace." }, { status: 400 });
+  }
   if (kind === "window") {
     const suppressNotifications = input.suppressNotifications !== false;
     const suppressEscalations = input.suppressEscalations !== false;
@@ -72,6 +76,9 @@ export async function POST(request: Request) {
       VALUES (${workspace.id}, ${automationId}::uuid, ${severity}, ${reason}, ${startsAt.toISOString()}::timestamptz,
         ${endsAt.toISOString()}::timestamptz, ${session.user.id})
       RETURNING id, reason, severity, starts_at AS "startsAt", ends_at AS "endsAt", enabled`);
+    await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, summary, metadata)
+      VALUES (${workspace.id}, ${session.user.id}, 'monitor.alert_suppression.created', 'monitor_alert_suppression', ${"Alert suppression created: " + reason},
+        ${JSON.stringify({ automationId, severity, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() })}::jsonb)`);
     return NextResponse.json({ suppression: (result as unknown as { rows?: unknown[] }).rows?.[0] }, { status: 201 });
   }
   return NextResponse.json({ error: "Kind must be window or suppression." }, { status: 400 });
