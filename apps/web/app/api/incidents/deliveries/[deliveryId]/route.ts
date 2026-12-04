@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceNotificationDeliveries } from "@/lib/db/schema";
+import { activityEvents, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -23,6 +23,14 @@ export async function PATCH(request: Request, context: Context) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
   const action = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).action : null;
   if (action !== "replay" && action !== "cancel") return NextResponse.json({ error: "Action must be replay or cancel." }, { status: 400 });
+  if (action === "replay") {
+    const [delivery] = await getDb().select({ destinationId: workspaceNotificationDeliveries.destinationId })
+      .from(workspaceNotificationDeliveries).where(and(eq(workspaceNotificationDeliveries.id, id), eq(workspaceNotificationDeliveries.workspaceId, workspace.id))).limit(1);
+    if (!delivery) return NextResponse.json({ error: "Delivery not found." }, { status: 404 });
+    const [destination] = await getDb().select({ enabled: workspaceNotificationDestinations.enabled })
+      .from(workspaceNotificationDestinations).where(and(eq(workspaceNotificationDestinations.id, delivery.destinationId), eq(workspaceNotificationDestinations.workspaceId, workspace.id))).limit(1);
+    if (!destination?.enabled) return NextResponse.json({ error: "Enable the destination before replaying this delivery." }, { status: 409 });
+  }
   const allowed: Array<"dead_lettered" | "queued" | "retrying"> = action === "replay" ? ["dead_lettered"] : ["queued", "retrying"];
   const result = await getDb().update(workspaceNotificationDeliveries).set(action === "replay" ? {
     status: "queued", attemptCount: 0, availableAt: new Date(), claimedAt: null, claimToken: null,
