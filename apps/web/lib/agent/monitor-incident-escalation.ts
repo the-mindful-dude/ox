@@ -55,7 +55,7 @@ export async function processMonitorIncidentEscalations(limit = 50) {
     WHERE members.role IN ('owner','admin')
       AND COALESCE(preferences.monitoring, true) = true
     ON CONFLICT (user_id, activity_event_id) DO NOTHING
-    RETURNING activity_event_id
+    RETURNING id
   `);
   const rows = (result as unknown as { rows?: unknown[] }).rows ?? [];
   return { escalated: rows.length };
