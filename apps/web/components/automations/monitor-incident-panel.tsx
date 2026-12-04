@@ -22,7 +22,8 @@ type Incident = {
 };
 type Member = { id: string; name: string; role: string };
 type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: number; minimumEscalationSeverity: "info" | "warning" | "critical"; escalationEnabled: boolean };
-type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning" | "critical"; recipientType: "assignee" | "workspace_admins" | "workspace_owners" | "member"; recipientUserId: string | null };
+type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning" | "critical"; recipientType: "assignee" | "workspace_admins" | "workspace_owners" | "member" | "on_call_rotation"; recipientUserId: string | null; recipientRotationId: string | null };
+type Rotation = { id: string; name: string; rotationIntervalMinutes: number; startsAt: string; enabled: boolean; members: Array<{ userId: string; name: string; position: number }> };
 type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
 type Delivery = { id: number; destinationId: string; eventType: string; status: string; attemptCount: number; lastErrorCode: string | null; lastStatusCode: number | null; createdAt: string };
 const INCIDENT_EVENTS = [
@@ -52,8 +53,8 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [policy, setPolicy] = useState<Policy>({ acknowledgementSlaMinutes: 60, escalationAfterMinutes: 240, minimumEscalationSeverity: "warning", escalationEnabled: true });
   const [policyBusy, setPolicyBusy] = useState(false);
   const [escalationSteps, setEscalationSteps] = useState<EscalationStep[]>([
-    { afterMinutes: 240, minimumSeverity: "warning", recipientType: "workspace_admins", recipientUserId: null },
-    { afterMinutes: 720, minimumSeverity: "critical", recipientType: "workspace_owners", recipientUserId: null },
+    { afterMinutes: 240, minimumSeverity: "warning", recipientType: "workspace_admins", recipientUserId: null, recipientRotationId: null },
+    { afterMinutes: 720, minimumSeverity: "critical", recipientType: "workspace_owners", recipientUserId: null, recipientRotationId: null },
   ]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
@@ -68,6 +69,13 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [destinationTo, setDestinationTo] = useState("");
   const [destinationBusy, setDestinationBusy] = useState(false);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
+  const [rotations, setRotations] = useState<Rotation[]>([]);
+  const [rotationName, setRotationName] = useState("");
+  const [rotationInterval, setRotationInterval] = useState(1440);
+  const [rotationStartsAt, setRotationStartsAt] = useState("");
+  const [rotationMemberCandidate, setRotationMemberCandidate] = useState("");
+  const [rotationMemberIds, setRotationMemberIds] = useState<string[]>([]);
+  const [rotationBusy, setRotationBusy] = useState(false);
   const canResolve = ["owner", "admin", "editor"].includes(role);
   const canManage = ["owner", "admin"].includes(role);
 
@@ -80,6 +88,13 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     if (Array.isArray(data.escalationSteps)) setEscalationSteps(data.escalationSteps);
   }, []);
 
+  const refreshRotations = useCallback(async () => {
+    const response = await fetch("/api/incidents/rotations", { cache: "no-store" });
+    const data = await response.json() as { rotations?: Rotation[]; error?: string };
+    if (!response.ok) throw new Error(data.error || "Unable to load on-call rotations.");
+    setRotations(data.rotations ?? []);
+  }, []);
+
   const refreshDestinations = useCallback(async () => {
     const response = await fetch("/api/incidents/destinations", { cache: "no-store" });
     const data = await response.json() as { destinations?: Destination[]; deliveries?: Delivery[]; error?: string };
@@ -90,10 +105,10 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([refresh(), ...(canManage ? [refreshDestinations()] : [])]).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Unable to load incident operations."); })
+    void Promise.all([refresh(), ...(canManage ? [refreshDestinations(), refreshRotations()] : [])]).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Unable to load incident operations."); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [refresh, refreshDestinations, canManage]);
+  }, [refresh, refreshDestinations, refreshRotations, canManage]);
 
   async function operate(incident: Incident, action: "acknowledge" | "resolve" | "assign", assignedTo?: string | null) {
     setBusyId(incident.id); setError("");
@@ -118,6 +133,27 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
       await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save escalation policy."); }
     finally { setPolicyBusy(false); }
+  }
+
+  async function createRotation() {
+    setRotationBusy(true); setError("");
+    try {
+      const response = await fetch("/api/incidents/rotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: rotationName, rotationIntervalMinutes: rotationInterval, ...(rotationStartsAt ? { startsAt: new Date(rotationStartsAt).toISOString() } : {}), memberIds: rotationMemberIds }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to create on-call rotation.");
+      setRotationName(""); setRotationStartsAt(""); setRotationMemberIds([]); setRotationMemberCandidate("");
+      await refreshRotations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create on-call rotation."); }
+    finally { setRotationBusy(false); }
+  }
+
+  async function toggleRotation(rotation: Rotation) {
+    try {
+      const response = await fetch("/api/incidents/rotations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: rotation.id, enabled: !rotation.enabled }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to update on-call rotation.");
+      await refreshRotations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update on-call rotation."); }
   }
 
   async function createDestination() {
@@ -219,16 +255,28 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         </div>
         <div className="flex justify-end"><Button size="sm" onClick={() => void savePolicy()} disabled={policyBusy}>{policyBusy ? "Saving…" : "Save policy"}</Button></div>
         <div className="space-y-3 border-t border-border/60 pt-3">
-          <div className="flex items-center justify-between gap-2"><div><h4 className="text-sm font-medium">Escalation chain</h4><p className="text-xs text-muted-foreground">Each stage runs once after its delay while the incident remains open.</p></div><Button size="sm" variant="outline" disabled={escalationSteps.length >= 10} onClick={() => setEscalationSteps((steps) => [...steps, { afterMinutes: 1440, minimumSeverity: "critical", recipientType: "workspace_admins", recipientUserId: null }])}>Add stage</Button></div>
+          <div className="flex items-center justify-between gap-2"><div><h4 className="text-sm font-medium">Escalation chain</h4><p className="text-xs text-muted-foreground">Each stage runs once after its delay while the incident remains open.</p></div><Button size="sm" variant="outline" disabled={escalationSteps.length >= 10} onClick={() => setEscalationSteps((steps) => [...steps, { afterMinutes: 1440, minimumSeverity: "critical", recipientType: "workspace_admins", recipientUserId: null, recipientRotationId: null }])}>Add stage</Button></div>
           {escalationSteps.map((step, index) => <div key={index} className="grid gap-2 rounded-md border border-border/60 p-2 sm:grid-cols-[100px_1fr_1fr_1fr_auto]">
             <label className="space-y-1 text-[11px] text-muted-foreground">After (min)<Input type="number" min={5} max={10080} value={step.afterMinutes} onChange={(event) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, afterMinutes: Number(event.target.value) } : item))} /></label>
             <label className="space-y-1 text-[11px] text-muted-foreground">Minimum severity<Select value={step.minimumSeverity} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, minimumSeverity: value as EscalationStep["minimumSeverity"] } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select></label>
-            <label className="space-y-1 text-[11px] text-muted-foreground">Recipient<Select value={step.recipientType} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientType: value as EscalationStep["recipientType"], recipientUserId: value === "member" ? item.recipientUserId : null } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="assignee">Assignee (admins if unassigned)</SelectItem><SelectItem value="workspace_admins">Workspace admins</SelectItem><SelectItem value="workspace_owners">Workspace owners</SelectItem><SelectItem value="member">Specific member</SelectItem></SelectContent></Select></label>
-            {step.recipientType === "member" && <label className="space-y-1 text-[11px] text-muted-foreground">Member<Select value={step.recipientUserId ?? ""} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientUserId: value } : item))}><SelectTrigger><SelectValue placeholder="Choose member" /></SelectTrigger><SelectContent>{(payload?.members ?? []).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></label>}
+            <label className="space-y-1 text-[11px] text-muted-foreground">Recipient<Select value={step.recipientType} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientType: value as EscalationStep["recipientType"], recipientUserId: value === "member" ? item.recipientUserId : null, recipientRotationId: value === "on_call_rotation" ? item.recipientRotationId : null } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="assignee">Assignee (admins if unassigned)</SelectItem><SelectItem value="workspace_admins">Workspace admins</SelectItem><SelectItem value="workspace_owners">Workspace owners</SelectItem><SelectItem value="member">Specific member</SelectItem><SelectItem value="on_call_rotation">On-call rotation</SelectItem></SelectContent></Select></label>
+            {step.recipientType === "member" && <label className="space-y-1 text-[11px] text-muted-foreground">Member<Select value={step.recipientUserId ?? ""} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientUserId: value } : item))}><SelectTrigger><SelectValue placeholder="Choose member" /></SelectTrigger><SelectContent>{(payload?.members ?? []).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></label>}{step.recipientType === "on_call_rotation" && <label className="space-y-1 text-[11px] text-muted-foreground">Rotation<Select value={step.recipientRotationId ?? ""} onValueChange={(value) => setEscalationSteps((steps) => steps.map((item, i) => i === index ? { ...item, recipientRotationId: value } : item))}><SelectTrigger><SelectValue placeholder="Choose rotation" /></SelectTrigger><SelectContent>{rotations.filter((rotation) => rotation.enabled).map((rotation) => <SelectItem key={rotation.id} value={rotation.id}>{rotation.name} · {rotation.members.length} members</SelectItem>)}</SelectContent></Select></label>}
             <Button size="sm" variant="ghost" className="self-end" onClick={() => setEscalationSteps((steps) => steps.filter((_, i) => i !== index))}>Remove</Button>
           </div>)}
         </div>
         <p className="text-[11px] text-muted-foreground">Worker cadence is currently daily on Vercel Hobby. SLA and escalation checks are evaluated when the worker runs; this is not real-time paging.</p>
+      </section>}
+      {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
+        <div><h3 className="text-sm font-semibold">On-call rotations</h3><p className="text-xs text-muted-foreground">Rotate the primary recipient across an ordered workspace roster on a repeating handoff interval. If no rotation member is active, escalation falls back to workspace admins.</p></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input value={rotationName} onChange={(event) => setRotationName(event.target.value)} placeholder="Rotation name" aria-label="Rotation name" />
+          <label className="space-y-1 text-xs text-muted-foreground">Handoff interval (minutes)<Input type="number" min={60} max={10080} value={rotationInterval} onChange={(event) => setRotationInterval(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground sm:col-span-2">Rotation starts at (optional)<Input type="datetime-local" value={rotationStartsAt} onChange={(event) => setRotationStartsAt(event.target.value)} /></label>
+        </div>
+        <div className="flex flex-wrap gap-2"><Select value={rotationMemberCandidate} onValueChange={setRotationMemberCandidate}><SelectTrigger className="min-w-[220px] flex-1"><SelectValue placeholder="Add workspace member" /></SelectTrigger><SelectContent>{(payload?.members ?? []).filter((member) => !rotationMemberIds.includes(member.id)).map((member) => <SelectItem key={member.id} value={member.id}>{member.name} · {member.role}</SelectItem>)}</SelectContent></Select><Button size="sm" variant="outline" disabled={!rotationMemberCandidate || rotationMemberIds.length >= 50} onClick={() => { setRotationMemberIds((ids) => [...ids, rotationMemberCandidate]); setRotationMemberCandidate(""); }}>Add member</Button></div>
+        {rotationMemberIds.length > 0 && <div className="flex flex-wrap gap-1">{rotationMemberIds.map((id, index) => <Badge key={id} variant="secondary">{index + 1}. {payload?.members.find((member) => member.id === id)?.name ?? id}<button className="ml-1" aria-label="Remove rotation member" onClick={() => setRotationMemberIds((ids) => ids.filter((item) => item !== id))}>×</button></Badge>)}</div>}
+        <div className="flex justify-end"><Button size="sm" onClick={() => void createRotation()} disabled={rotationBusy || rotationName.trim().length < 2 || rotationMemberIds.length < 1 || rotationInterval < 60 || rotationInterval > 10080}>{rotationBusy ? "Creating…" : "Create rotation"}</Button></div>
+        <div className="space-y-2">{rotations.length === 0 ? <p className="text-xs text-muted-foreground">No on-call rotations configured.</p> : rotations.map((rotation) => <div key={rotation.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-2"><div><div className="flex items-center gap-2"><span className="text-sm font-medium">{rotation.name}</span><Badge variant={rotation.enabled ? "secondary" : "outline"}>{rotation.enabled ? "Enabled" : "Disabled"}</Badge></div><p className="text-xs text-muted-foreground">Handoff every {rotation.rotationIntervalMinutes} min · {rotation.members.map((member) => member.name).join(" → ")}</p></div><Button size="sm" variant="outline" onClick={() => void toggleRotation(rotation)}>{rotation.enabled ? "Pause" : "Enable"}</Button></div>)}</div>
       </section>}
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
         <div><h3 className="text-sm font-semibold">External notification destinations</h3><p className="text-xs text-muted-foreground">Deliver incident events to signed webhooks, Slack, Discord, Resend email or Twilio SMS. Custom HTTPS endpoints can use a bearer token.</p></div>
