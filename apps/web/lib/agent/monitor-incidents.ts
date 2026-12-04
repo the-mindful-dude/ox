@@ -52,11 +52,12 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
       WITH incident AS (
         INSERT INTO workspace_monitor_incidents (
           workspace_id, automation_id, fingerprint, title, description, severity, status,
-          first_seen_at, last_seen_at, occurrence_count, latest_payload
+          first_seen_at, last_seen_at, occurrence_count, latest_payload, acknowledgement_due_at
         ) VALUES (
           ${input.workspaceId}, ${input.automationId}, ${fingerprint}, ${input.title},
           ${input.description}, ${input.severity}, 'open', now(), now(), 1,
-          ${JSON.stringify(input.payload)}::jsonb
+          ${JSON.stringify(input.payload)}::jsonb,
+          now() + make_interval(mins => COALESCE((SELECT acknowledgement_sla_minutes FROM workspace_monitor_policies WHERE workspace_id = ${input.workspaceId}), 60))
         )
         ON CONFLICT (workspace_id, automation_id, fingerprint)
           WHERE status IN ('open','acknowledged')
