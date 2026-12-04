@@ -30,7 +30,7 @@ export async function processMonitorIncidentEscalations(limit = 50) {
     ), events AS (
       INSERT INTO workspace_monitor_incident_events
         (workspace_id, incident_id, event_type, summary, metadata)
-      SELECT workspace_id, id, 'escalated', 'Acknowledgement deadline missed',
+      SELECT workspace_id, id, 'acknowledgement_overdue', 'Acknowledgement deadline missed',
         jsonb_build_object('stage', 'acknowledgement_sla', 'severity', severity)
       FROM marked RETURNING workspace_id, incident_id
     ), activity AS (
@@ -47,9 +47,9 @@ export async function processMonitorIncidentEscalations(limit = 50) {
     JOIN workspace_members members ON members.workspace_id = a.workspace_id
     LEFT JOIN workspace_notification_preferences preferences
       ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
-    WHERE (i.assigned_to IS NOT NULL AND members.user_id = i.assigned_to)
-       OR (i.assigned_to IS NULL AND members.role IN ('owner','admin'))
-    AND COALESCE(preferences.monitoring, true) = true
+    WHERE ((i.assigned_to IS NOT NULL AND members.user_id = i.assigned_to)
+       OR (i.assigned_to IS NULL AND members.role IN ('owner','admin')))
+      AND COALESCE(preferences.monitoring, true) = true
     ON CONFLICT (user_id, activity_event_id) DO NOTHING
     RETURNING id
   `);
