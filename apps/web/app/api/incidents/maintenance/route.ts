@@ -5,6 +5,8 @@ import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { validateMaintenanceWindow } from "@/lib/agent/incident-operations-policy";
+import { validateMaintenanceRecurrence } from "@/lib/agent/maintenance-recurrence";
+import { materializeRecurringMaintenanceOccurrences } from "@/lib/agent/maintenance-recurrence-worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +18,7 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const db = getDb();
-  const [windows, suppressions] = await Promise.all([
+  const [windows, suppressions, schedules] = await Promise.all([
     db.execute(sql`SELECT id, automation_id AS "automationId", name, reason, starts_at AS "startsAt", ends_at AS "endsAt",
       suppress_notifications AS "suppressNotifications", suppress_escalations AS "suppressEscalations", enabled
       FROM workspace_monitor_maintenance_windows WHERE workspace_id=${workspace.id}
@@ -24,10 +26,17 @@ export async function GET() {
     db.execute(sql`SELECT id, automation_id AS "automationId", severity, reason, starts_at AS "startsAt", ends_at AS "endsAt", enabled
       FROM workspace_monitor_alert_suppressions WHERE workspace_id=${workspace.id}
       ORDER BY starts_at DESC LIMIT 100`),
+    db.execute(sql`SELECT id, automation_id AS "automationId", name, reason, timezone, recurrence,
+      days_of_week AS "daysOfWeek", local_start_time AS "localStartTime", duration_minutes AS "durationMinutes",
+      starts_on AS "startsOn", ends_on AS "endsOn", suppress_notifications AS "suppressNotifications",
+      suppress_escalations AS "suppressEscalations", enabled
+      FROM workspace_monitor_maintenance_schedules WHERE workspace_id=${workspace.id}
+      ORDER BY created_at DESC LIMIT 100`),
   ]);
   return NextResponse.json({
     windows: (windows as unknown as { rows?: unknown[] }).rows ?? [],
     suppressions: (suppressions as unknown as { rows?: unknown[] }).rows ?? [],
+    schedules: (schedules as unknown as { rows?: unknown[] }).rows ?? [],
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -52,6 +61,41 @@ export async function POST(request: Request) {
   if (automationId) {
     const scoped = await getDb().execute(sql`SELECT id FROM workspace_automations WHERE workspace_id=${workspace.id} AND id=${automationId}::uuid LIMIT 1`);
     if (!(scoped as unknown as { rows?: unknown[] }).rows?.length) return NextResponse.json({ error: "The selected automation is not in this workspace." }, { status: 400 });
+  }
+  if (kind === "schedule") {
+    const recurrence = input.recurrence;
+    const daysOfWeek = Array.isArray(input.daysOfWeek) ? input.daysOfWeek as number[] : [];
+    const schedule = {
+      timezone: typeof input.timezone === "string" ? input.timezone : "",
+      recurrence: recurrence as "daily" | "weekly",
+      daysOfWeek,
+      localStartTime: typeof input.localStartTime === "string" ? input.localStartTime : "",
+      durationMinutes: Number(input.durationMinutes),
+      startsOn: typeof input.startsOn === "string" ? input.startsOn : "",
+      endsOn: typeof input.endsOn === "string" && input.endsOn ? input.endsOn : null,
+    };
+    const recurrenceError = validateMaintenanceRecurrence(schedule);
+    if (recurrenceError) return NextResponse.json({ error: "Invalid recurring maintenance schedule: " + recurrenceError + "." }, { status: 400 });
+    const db = getDb();
+    const created = await db.transaction(async (tx) => {
+      const result = await tx.execute(sql`INSERT INTO workspace_monitor_maintenance_schedules
+        (workspace_id, automation_id, name, reason, timezone, recurrence, days_of_week, local_start_time,
+          duration_minutes, starts_on, ends_on, suppress_notifications, suppress_escalations, created_by)
+        VALUES (${workspace.id}, ${automationId}::uuid, ${name}, ${reason}, ${schedule.timezone}, ${schedule.recurrence},
+          ${schedule.daysOfWeek}::integer[], ${schedule.localStartTime}, ${schedule.durationMinutes},
+          ${schedule.startsOn}::date, ${schedule.endsOn}::date, true, true, ${session.user.id})
+        RETURNING id, name, timezone, recurrence, days_of_week AS "daysOfWeek",
+          local_start_time AS "localStartTime", duration_minutes AS "durationMinutes",
+          starts_on AS "startsOn", ends_on AS "endsOn", enabled`);
+      const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
+      await tx.execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, summary, metadata)
+        VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_schedule.created', 'monitor_maintenance_schedule',
+          ${"Recurring maintenance schedule created: " + name},
+          ${JSON.stringify({ automationId, timezone: schedule.timezone, recurrence: schedule.recurrence, daysOfWeek: schedule.daysOfWeek, localStartTime: schedule.localStartTime, durationMinutes: schedule.durationMinutes })}::jsonb)`);
+      return row as { id: string } | undefined;
+    });
+    if (created?.id) await materializeRecurringMaintenanceOccurrences({ scheduleId: created.id, limit: 1 });
+    return NextResponse.json({ schedule: created }, { status: 201 });
   }
   if (kind === "window") {
     const suppressNotifications = input.suppressNotifications !== false;
@@ -94,12 +138,17 @@ export async function PATCH(request: Request) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "A rule action is required." }, { status: 400 });
   const input = body as Record<string, unknown>;
-  if (!UUID.test(String(input.id)) || typeof input.enabled !== "boolean" || !["window","suppression"].includes(String(input.kind))) return NextResponse.json({ error: "Invalid maintenance rule update." }, { status: 400 });
-  const table = input.kind === "window" ? "workspace_monitor_maintenance_windows" : "workspace_monitor_alert_suppressions";
+  if (!UUID.test(String(input.id)) || typeof input.enabled !== "boolean" || !["window","suppression","schedule"].includes(String(input.kind))) return NextResponse.json({ error: "Invalid maintenance rule update." }, { status: 400 });
+  const table = input.kind === "window" ? "workspace_monitor_maintenance_windows" : input.kind === "suppression" ? "workspace_monitor_alert_suppressions" : "workspace_monitor_maintenance_schedules";
   const result = await getDb().execute(sql`UPDATE ${sql.raw(table)} SET enabled=${input.enabled}, updated_at=now()
     WHERE workspace_id=${workspace.id} AND id=${String(input.id)}::uuid RETURNING id, enabled`);
   const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
-  return row ? NextResponse.json({ rule: row }) : NextResponse.json({ error: "Rule not found." }, { status: 404 });
+  if (!row) return NextResponse.json({ error: "Rule not found." }, { status: 404 });
+  await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
+    VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_rule.updated', ${String(input.kind)}, ${String(input.id)},
+      ${"Maintenance rule " + (input.enabled ? "enabled" : "disabled")}, ${JSON.stringify({ enabled: input.enabled, kind: input.kind })}::jsonb)`);
+  if (input.kind === "schedule" && input.enabled) await materializeRecurringMaintenanceOccurrences({ scheduleId: String(input.id), limit: 1 });
+  return NextResponse.json({ rule: row });
 }
 
 export async function DELETE(request: Request) {
@@ -111,10 +160,14 @@ export async function DELETE(request: Request) {
   const url = new URL(request.url);
   const kind = url.searchParams.get("kind");
   const id = url.searchParams.get("id");
-  if (!id || !UUID.test(id) || !["window","suppression"].includes(String(kind))) return NextResponse.json({ error: "Invalid maintenance rule identifier." }, { status: 400 });
-  const table = kind === "window" ? "workspace_monitor_maintenance_windows" : "workspace_monitor_alert_suppressions";
+  if (!id || !UUID.test(id) || !["window","suppression","schedule"].includes(String(kind))) return NextResponse.json({ error: "Invalid maintenance rule identifier." }, { status: 400 });
+  const table = kind === "window" ? "workspace_monitor_maintenance_windows" : kind === "suppression" ? "workspace_monitor_alert_suppressions" : "workspace_monitor_maintenance_schedules";
   const result = await getDb().execute(sql`UPDATE ${sql.raw(table)} SET enabled=false, updated_at=now()
     WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING id`);
   const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
-  return row ? NextResponse.json({ deleted: true }) : NextResponse.json({ error: "Rule not found." }, { status: 404 });
+  if (!row) return NextResponse.json({ error: "Rule not found." }, { status: 404 });
+  await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
+    VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_rule.disabled', ${String(kind)}, ${id},
+      'Maintenance rule disabled', ${JSON.stringify({ kind })}::jsonb)`);
+  return NextResponse.json({ deleted: true });
 }
