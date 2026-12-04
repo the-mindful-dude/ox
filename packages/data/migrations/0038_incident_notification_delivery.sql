@@ -44,7 +44,7 @@ CREATE TABLE workspace_notification_deliveries (
   FOREIGN KEY (workspace_id, destination_id)
     REFERENCES workspace_notification_destinations(workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, incident_id)
-    REFERENCES workspace_monitor_incidents(workspace_id, id) ON DELETE SET NULL,
+    REFERENCES workspace_monitor_incidents(workspace_id, id) ON DELETE SET NULL (incident_id),
   UNIQUE (destination_id, idempotency_key)
 );
 CREATE INDEX workspace_notification_deliveries_due_idx
