@@ -110,6 +110,20 @@ export async function GET(request: Request) {
     )
     RETURNING id
   `);
+  const deliveryRetentionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const deadLetterRetentionCutoff = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000);
+  const outboundDeliveryCleanup = await db.execute(sql`
+    DELETE FROM workspace_notification_deliveries
+    WHERE id IN (
+      SELECT id FROM workspace_notification_deliveries
+      WHERE (status IN ('succeeded','cancelled') AND created_at < ${deliveryRetentionCutoff})
+         OR (status = 'dead_lettered' AND created_at < ${deadLetterRetentionCutoff})
+      ORDER BY created_at ASC, id ASC
+      LIMIT 2000
+    )
+    RETURNING id
+  `);
+
   const rateLimitCleanup = await db.execute(sql`
     DELETE FROM agent_api_rate_limits
     WHERE (bucket_hash, window_start) IN (
@@ -131,7 +145,8 @@ export async function GET(request: Request) {
       || rateLimitCleanup.rows.length === 2000
       || traceSpanCleanup.rows.length === 2000
       || webhookDeliveryCleanup.rows.length === 2000
-      || monitorHistoryCleanup.rows.length === 2000,
+      || monitorHistoryCleanup.rows.length === 2000
+      || outboundDeliveryCleanup.rows.length === 2000,
     abandonedModelAttempts: abandonedAttempts.length,
     deletedModelAttempts: deletedAttempts.length,
     deletedRateLimitBuckets: rateLimitCleanup.rows.length,
@@ -139,6 +154,9 @@ export async function GET(request: Request) {
     deletedTraceSpans: traceSpanCleanup.rows.length,
     deletedWebhookDeliveries: webhookDeliveryCleanup.rows.length,
     deletedMonitorHistoryEntries: monitorHistoryCleanup.rows.length,
+    deletedOutboundNotificationDeliveries: outboundDeliveryCleanup.rows.length,
+    outboundDeliveryRetentionDays: 90,
+    deadLetterRetentionDays: 180,
     monitorHistoryRetentionDays: 90,
     webhookDeliveryRetentionDays: 30,
     traceSpanRetentionDays: 90,
