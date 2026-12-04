@@ -801,7 +801,7 @@ export const workspaceNotificationDeliveries = pgTable("workspace_notification_d
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.destinationId], foreignColumns: [workspaceNotificationDestinations.workspaceId, workspaceNotificationDestinations.id], name: "workspace_notification_delivery_destination_fk" }).onDelete("cascade"),
   uniqueIndex("workspace_notification_delivery_idempotency_unique").on(table.destinationId, table.idempotencyKey),
-  index("workspace_notification_deliveries_due_idx").on(table.status, table.availableAt, table.id),
+  index("workspace_notification_deliveries_due_idx").on(table.status, table.availableAt, table.id).where(sql`${table.status} IN ('queued','retrying','claimed')`),
   index("workspace_notification_deliveries_workspace_recent_idx").on(table.workspaceId, table.createdAt),
   index("workspace_notification_deliveries_retention_idx").on(table.status, table.createdAt, table.id),
 ]);
