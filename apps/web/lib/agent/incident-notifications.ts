@@ -1,11 +1,11 @@
-import { createHmac } from "node:crypto";
+ 
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
-import { planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
+import { createIncidentWebhookSignature, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
 
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 export type IncidentNotificationEvent =
@@ -66,9 +66,8 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   }
   headers["content-length"] = String(Buffer.byteLength(body));
   if (provider === "webhook" && config.signingSecret) {
-    const signature = createHmac("sha256", config.signingSecret).update(timestamp + "." + body).digest("hex");
     headers["x-ox-timestamp"] = timestamp;
-    headers["x-ox-signature"] = "sha256=" + signature;
+    headers["x-ox-signature"] = createIncidentWebhookSignature(config.signingSecret, timestamp, body);
     headers["x-ox-event"] = payload.event;
     headers["x-ox-delivery"] = payload.deliveryId;
   }
