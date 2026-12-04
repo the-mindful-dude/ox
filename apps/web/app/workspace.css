@@ -734,7 +734,6 @@
 /* Header and section navigation refinements */
 .workspace-header-brand { min-width:0; }
 .workspace-switch { flex:0 1 auto; }
-.workspace-header-actions .account-trigger { max-width:42px; }
 .workspace-header-actions .account-trigger .ui-avatar { flex:0 0 auto; }
 .workspace-tabs::-webkit-scrollbar { height:4px; }
 .workspace-tabs::-webkit-scrollbar-thumb { border-radius:99px; background:var(--ox-border-strong); }
