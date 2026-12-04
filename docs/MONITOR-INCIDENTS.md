@@ -80,3 +80,13 @@ Every incident stores a workspace-scoped event timeline. Opening, acknowledgemen
 ## Operational notes
 
 The worker evaluates acknowledgement deadlines, escalation and outbound deliveries when it runs. The current Vercel Hobby-compatible cron is daily; configured sub-daily intervals need an external scheduler. Deadlines are therefore operational targets, not real-time guarantees. Resend and Twilio require the workspace to supply its own provider credentials and bear provider charges. OX does not provision those accounts or credentials. Provider delivery can be delayed by worker cadence, provider rate limits or transient network errors. This incident register is not a real-time paging/SLA system.
+
+## Runbooks, maintenance and alert correlation
+
+Owners/admins can create workspace runbooks with severity and optional automation scope. The most specific enabled runbook matching an incident is snapshotted onto the incident at creation; later edits or disabling a runbook do not rewrite an existing incident's operational instructions. Runbook content is bounded Markdown. Raw HTML tags are stripped before storage; Markdown remains content only and is never executed.
+
+Maintenance windows are explicit, one-time UTC intervals with a maximum duration of 30 days. A window can apply to one automation or the whole workspace and independently suppress inbox/external notifications and escalation. Monitoring probes, health history, incident creation, occurrence counts and recovery continue during a window. Alert suppression rules can additionally scope by automation and severity. Both types have an enable/disable control and are workspace-audited. When overlapping rules exist, any matching active rule suppresses the corresponding side effect; disabling one rule does not override another active rule.
+
+Active incidents are correlated as a group when their normalized titles match within a 15-minute window in the same workspace. Correlation is additive: it does not merge incident records, alter ownership, combine timelines or suppress independent recovery. The group is a navigation/triage hint, not a root-cause assertion. Correlation never crosses workspace boundaries.
+
+The current maintenance model is intentionally non-recurring. It uses absolute timestamps; calendar recurrence and timezone/DST rules are not implied. Maintenance windows and suppression rules are evaluated when incident notifications and escalation workers run, so the existing worker-cadence limitation still applies.

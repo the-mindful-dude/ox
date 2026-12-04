@@ -40,6 +40,5 @@ export function validateMaintenanceWindow(input: { name: string; startsAt: Date;
   if (!Number.isFinite(input.startsAt.getTime()) || !Number.isFinite(input.endsAt.getTime())) return "invalid_time" as const;
   if (input.endsAt <= input.startsAt || input.endsAt.getTime() - input.startsAt.getTime() > 30 * 24 * 60 * 60 * 1000) return "invalid_duration" as const;
   if (input.reason && input.reason.length > 500) return "invalid_reason" as const;
-  if (input.startsAt.getTime() < now.getTime() - 5 * 60_000) return "start_in_past" as const;
   return null;
 }

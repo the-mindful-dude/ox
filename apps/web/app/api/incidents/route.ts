@@ -21,6 +21,8 @@ export async function GET() {
   const db = getDb();
   const incidents = await db.select({
     id: workspaceMonitorIncidents.id, automationId: workspaceMonitorIncidents.automationId,
+    correlationGroupId: workspaceMonitorIncidents.correlationGroupId,
+    runbookSnapshot: workspaceMonitorIncidents.runbookSnapshot,
     automationName: workspaceAutomations.name, title: workspaceMonitorIncidents.title,
     description: workspaceMonitorIncidents.description, severity: workspaceMonitorIncidents.severity,
     status: workspaceMonitorIncidents.status, fingerprint: workspaceMonitorIncidents.fingerprint,

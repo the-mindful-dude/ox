@@ -716,6 +716,61 @@ export const workspaceHttpMonitorHistory = pgTable("workspace_http_monitor_histo
 ]);
 
 
+export const workspaceMonitorRunbooks = pgTable("workspace_monitor_runbooks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id"),
+  title: text("title").notNull(),
+  bodyMarkdown: text("body_markdown").notNull(),
+  severity: text("severity", { enum: ["info", "warning", "critical"] }).notNull().default("warning"),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_runbooks_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_runbooks_automation_fk" }).onDelete("cascade"),
+  index("workspace_monitor_runbooks_match_idx").on(table.workspaceId, table.enabled, table.severity, table.automationId),
+]);
+
+export const workspaceMonitorMaintenanceWindows = pgTable("workspace_monitor_maintenance_windows", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id"),
+  name: text("name").notNull(),
+  reason: text("reason").notNull().default(""),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  suppressNotifications: boolean("suppress_notifications").notNull().default(true),
+  suppressEscalations: boolean("suppress_escalations").notNull().default(true),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_maintenance_windows_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_maintenance_windows_automation_fk" }).onDelete("cascade"),
+  index("workspace_monitor_maintenance_windows_active_idx").on(table.workspaceId, table.startsAt, table.endsAt).where(sql`${table.enabled} = true`),
+]);
+
+export const workspaceMonitorAlertSuppressions = pgTable("workspace_monitor_alert_suppressions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id"),
+  severity: text("severity", { enum: ["info", "warning", "critical"] }),
+  reason: text("reason").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_alert_suppressions_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_alert_suppressions_automation_fk" }).onDelete("cascade"),
+  index("workspace_monitor_alert_suppressions_active_idx").on(table.workspaceId, table.startsAt, table.endsAt).where(sql`${table.enabled} = true`),
+]);
+
 export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
@@ -748,6 +803,8 @@ export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", 
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_incident_automation_fk" }).onDelete("cascade"),
   uniqueIndex("workspace_monitor_incident_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.runbookId], foreignColumns: [workspaceMonitorRunbooks.workspaceId, workspaceMonitorRunbooks.id], name: "workspace_monitor_incident_runbook_fk" }).onDelete("set null"),
+  index("workspace_monitor_incidents_correlation_idx").on(table.workspaceId, table.correlationKey, table.firstSeenAt).where(sql`${table.status} IN ('open','acknowledged')`),
   index("workspace_monitor_incidents_workspace_status_idx").on(table.workspaceId, table.status, table.lastSeenAt),
   index("workspace_monitor_incidents_automation_recent_idx").on(table.workspaceId, table.automationId, table.firstSeenAt),
 ]);
