@@ -1,8 +1,8 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
+import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 
@@ -17,14 +17,148 @@ export async function enqueueIncidentNotification(
   tx: Tx,
   input: { workspaceId: number; incidentId: string; eventType: IncidentNotificationEvent; idempotencyKey: string; payload: Record<string, unknown> },
 ) {
-  await tx.insert(workspaceNotificationDeliveries).select(
-    tx.select({
-      workspaceId: workspaceNotificationDestinations.workspaceId,
-      destinationId: workspaceNotificationDestinations.id,
-      eventType: tx.$with ? workspaceNotificationDestinations.provider : workspaceNotificationDestinations.provider,
-      incidentId: tx.$with ? workspaceNotificationDestinations.id : workspaceNotificationDestinations.id,
-      idempotencyKey: tx.$with ? workspaceNotificationDestinations.id : workspaceNotificationDestinations.id,
-      payload: tx.$with ? workspaceNotificationDestinations.id : workspaceNotificationDestinations.id,
-    }).from(workspaceNotificationDestinations).where(sql`false`)
-  );
+  await tx.execute(sql`
+    INSERT INTO workspace_notification_deliveries
+      (workspace_id, destination_id, event_type, incident_id, idempotency_key, payload)
+    SELECT d.workspace_id, d.id, ${input.eventType}, ${input.incidentId}::uuid,
+      ${input.idempotencyKey}, ${JSON.stringify(input.payload)}::jsonb
+    FROM workspace_notification_destinations d
+    WHERE d.workspace_id = ${input.workspaceId}
+      AND d.enabled = true
+      AND ${input.eventType} = ANY(d.event_types)
+    ON CONFLICT (destination_id, idempotency_key) DO NOTHING
+  `);
+}
+
+export function planIncidentDeliveryRetry(attemptCount: number, maxAttempts: number, retryable: boolean, now = new Date()) {
+  if (!Number.isInteger(attemptCount) || attemptCount < 1 || !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20 || !(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("incident_delivery_retry_state_invalid");
+  if (!retryable || attemptCount >= maxAttempts) return { status: "dead_lettered" as const, availableAt: null };
+  const delayMs = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attemptCount - 1, 10));
+  return { status: "retrying" as const, availableAt: new Date(now.getTime() + delayMs) };
+}
+
+type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string };
+type DeliveryPayload = { event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
+type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string };
+
+function providerBody(provider: string, payload: DeliveryPayload) {
+  const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor incident")} — incident ${payload.incidentId}`;
+  if (provider === "slack") return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }, { type: "context", elements: [{ type: "mrkdwn", text: `Workspace ${payload.workspaceId} · ${payload.occurredAt}` }] }] };
+  if (provider === "discord") return { content: text };
+  return payload;
+}
+
+async function postPinned(urlInput: string, provider: string, config: DestinationConfig, payload: DeliveryPayload): Promise<SendResult> {
+  const url = validateHttpMonitorUrl(urlInput);
+  if (!url) return { ok: false, statusCode: null, errorCode: "invalid_target", responseExcerpt: "" };
+  let addresses;
+  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }); }
+  catch { return { ok: false, statusCode: null, errorCode: "dns_failed", responseExcerpt: "" }; }
+  if (!addresses.length || addresses.some((entry) => !isMonitorAddressAllowed(entry.address, entry.family))) return { ok: false, statusCode: null, errorCode: "blocked_address", responseExcerpt: "" };
+  const target = addresses[0]!;
+  const body = JSON.stringify(providerBody(provider, payload));
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const headers: Record<string, string> = { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "user-agent": "OX-Incident-Delivery/1.0" };
+  if (provider === "webhook" && config.signingSecret) {
+    const signature = createHmac("sha256", config.signingSecret).update(timestamp + "." + body).digest("hex");
+    headers["x-ox-timestamp"] = timestamp;
+    headers["x-ox-signature"] = "sha256=" + signature;
+    headers["x-ox-event"] = payload.event;
+    headers["x-ox-delivery"] = randomUUID();
+  }
+  if (provider === "custom_http" && config.bearerToken) headers.authorization = "Bearer " + config.bearerToken;
+  return new Promise((resolve) => {
+    let settled = false;
+    let responseText = "";
+    const finish = (result: SendResult) => { if (!settled) { settled = true; clearTimeout(timer); resolve(result); } };
+    const request = httpsRequest(url, {
+      method: "POST", agent: false, maxHeaderSize: 8 * 1024, headers,
+      lookup: (_hostname, _options, callback) => callback(null, target.address, target.family),
+      servername: url.hostname, rejectUnauthorized: true,
+    }, (response) => {
+      response.on("data", (chunk: Buffer) => { if (responseText.length < 512) responseText += chunk.toString("utf8").slice(0, 512 - responseText.length); });
+      response.on("end", () => {
+        const statusCode = response.statusCode ?? 0;
+        finish({ ok: statusCode >= 200 && statusCode < 300, statusCode, errorCode: statusCode >= 200 && statusCode < 300 ? null : statusCode === 429 ? "rate_limited" : statusCode >= 500 ? "remote_server_error" : "remote_rejected", responseExcerpt: responseText.replace(/[\r\n\t]+/g, " ").slice(0, 512) });
+      });
+      response.on("error", () => finish({ ok: false, statusCode: response.statusCode ?? null, errorCode: "response_failed", responseExcerpt: "" }));
+    });
+    const timer = setTimeout(() => { request.destroy(); finish({ ok: false, statusCode: null, errorCode: "timeout", responseExcerpt: "" }); }, 5_000);
+    request.on("error", () => finish({ ok: false, statusCode: null, errorCode: "request_failed", responseExcerpt: "" }));
+    request.end(body);
+  });
+}
+
+export async function processIncidentNotificationDeliveries(limit = 20) {
+  const db = getDb();
+  const bounded = Math.max(1, Math.min(limit, 50));
+  const claimed = await db.execute(sql`
+    WITH candidates AS (
+      SELECT id FROM workspace_notification_deliveries
+      WHERE ((status IN ('queued','retrying') AND available_at <= now())
+        OR (status = 'claimed' AND claimed_at < now() - interval '5 minutes'))
+      ORDER BY available_at ASC, id ASC
+      LIMIT ${bounded}
+      FOR UPDATE SKIP LOCKED
+    ), updated AS (
+      UPDATE workspace_notification_deliveries d
+      SET status = 'claimed', claimed_at = now(), claim_token = gen_random_uuid(),
+          attempt_count = d.attempt_count + 1, updated_at = now()
+      FROM candidates c WHERE d.id = c.id
+      RETURNING d.*
+    )
+    SELECT u.*, d.provider, d.endpoint_url, d.encrypted_secret, d.key_version
+    FROM updated u
+    JOIN workspace_notification_destinations d
+      ON d.workspace_id = u.workspace_id AND d.id = u.destination_id
+    WHERE d.enabled = true
+  `);
+  const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
+  let succeeded = 0, retrying = 0, deadLettered = 0;
+  for (const row of rows) {
+    const id = Number(row.id), workspaceId = Number(row.workspace_id);
+    const destinationId = String(row.destination_id), claimToken = String(row.claim_token);
+    const provider = String(row.provider), attemptCount = Number(row.attempt_count), maxAttempts = Number(row.max_attempts);
+    try {
+      const config = decryptCredential<DestinationConfig>(row.encrypted_secret as Buffer, `incident-notification:${workspaceId}:${destinationId}`);
+      const payload = {
+        event: String(row.event_type), incidentId: String(row.incident_id ?? ""),
+        workspaceId, occurredAt: new Date(String(row.created_at)).toISOString(),
+        data: row.payload as Record<string, unknown>,
+      };
+      const result = await postPinned(config.url, provider, config, payload);
+      if (result.ok) {
+        await db.execute(sql`
+          UPDATE workspace_notification_deliveries SET status='succeeded', delivered_at=now(),
+            last_status_code=${result.statusCode}, last_error_code=NULL, response_excerpt=${result.responseExcerpt},
+            claim_token=NULL, updated_at=now()
+          WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
+        `);
+        await db.execute(sql`UPDATE workspace_notification_destinations SET last_delivery_at=now(), last_delivery_status='succeeded', updated_at=now() WHERE workspace_id=${workspaceId} AND id=${destinationId}::uuid`);
+        succeeded++;
+      } else {
+        const retryable = result.statusCode === null || result.statusCode === 429 || (result.statusCode >= 500);
+        const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, retryable);
+        await db.execute(sql`
+          UPDATE workspace_notification_deliveries SET status=${plan.status},
+            available_at=COALESCE(${plan.availableAt ?? null}::timestamptz, available_at),
+            last_status_code=${result.statusCode}, last_error_code=${result.errorCode},
+            response_excerpt=${result.responseExcerpt}, claim_token=NULL, updated_at=now()
+          WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
+        `);
+        await db.execute(sql`UPDATE workspace_notification_destinations SET last_delivery_at=now(), last_delivery_status='failed', updated_at=now() WHERE workspace_id=${workspaceId} AND id=${destinationId}::uuid`);
+        if (plan.status === "retrying") retrying++; else deadLettered++;
+      }
+    } catch {
+      const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, true);
+      await db.execute(sql`
+        UPDATE workspace_notification_deliveries SET status=${plan.status},
+          available_at=COALESCE(${plan.availableAt ?? null}::timestamptz, available_at),
+          last_error_code='delivery_configuration_invalid', claim_token=NULL, updated_at=now()
+        WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
+      `);
+      if (plan.status === "retrying") retrying++; else deadLettered++;
+    }
+  }
+  return { claimed: rows.length, succeeded, retrying, deadLettered };
 }
