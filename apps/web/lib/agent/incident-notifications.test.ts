@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { planIncidentDeliveryRetry } from "./incident-notifications";
+import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 
 describe("incident notification delivery retry policy", () => {
   const now = new Date("2026-12-04T12:00:00.000Z");
@@ -27,5 +28,25 @@ describe("incident notification delivery retry policy", () => {
     expect(() => planIncidentDeliveryRetry(0, 8, true, now)).toThrow("incident_delivery_retry_state_invalid");
     expect(() => planIncidentDeliveryRetry(1, 21, true, now)).toThrow("incident_delivery_retry_state_invalid");
     expect(() => planIncidentDeliveryRetry(1, 8, true, new Date("invalid"))).toThrow("incident_delivery_retry_state_invalid");
+  });
+});
+
+describe("incident notification destination security", () => {
+  it("accepts only HTTPS destinations on the standard port", () => {
+    expect(validateHttpMonitorUrl("https://hooks.slack.com/services/example")).not.toBeNull();
+    expect(validateHttpMonitorUrl("http://example.com/hook")).toBeNull();
+    expect(validateHttpMonitorUrl("https://example.com:8443/hook")).toBeNull();
+    expect(validateHttpMonitorUrl("https://localhost/hook")).toBeNull();
+    expect(validateHttpMonitorUrl("https://127.0.0.1/hook")).toBeNull();
+  });
+
+  it("blocks private, loopback and link-local addresses", () => {
+    expect(isMonitorAddressAllowed("10.0.0.4", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("127.0.0.1", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("169.254.10.2", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("192.168.1.1", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("8.8.8.8", 4)).toBe(true);
+    expect(isMonitorAddressAllowed("::1", 6)).toBe(false);
+    expect(isMonitorAddressAllowed("2606:4700:4700::1111", 6)).toBe(true);
   });
 });
