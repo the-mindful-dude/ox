@@ -806,14 +806,44 @@ export const workspaceNotificationDeliveries = pgTable("workspace_notification_d
   index("workspace_notification_deliveries_retention_idx").on(table.status, table.createdAt, table.id),
 ]);
 
+export const workspaceMonitorOnCallRotations = pgTable("workspace_monitor_on_call_rotations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  rotationIntervalMinutes: integer("rotation_interval_minutes").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull().defaultNow(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_on_call_rotations_workspace_id_unique").on(table.workspaceId, table.id),
+  index("workspace_monitor_on_call_rotations_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
+]);
+
+export const workspaceMonitorOnCallRotationMembers = pgTable("workspace_monitor_on_call_rotation_members", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  rotationId: uuid("rotation_id").notNull(),
+  userId: text("user_id").notNull(),
+  position: integer("position").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.rotationId, table.userId] }),
+  uniqueIndex("workspace_monitor_on_call_rotation_members_position_unique").on(table.workspaceId, table.rotationId, table.position),
+  foreignKey({ columns: [table.workspaceId, table.rotationId], foreignColumns: [workspaceMonitorOnCallRotations.workspaceId, workspaceMonitorOnCallRotations.id], name: "workspace_monitor_on_call_rotation_members_rotation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.userId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_on_call_rotation_members_member_fk" }).onDelete("cascade"),
+  index("workspace_monitor_on_call_rotation_members_order_idx").on(table.workspaceId, table.rotationId, table.position),
+]);
+
 export const workspaceMonitorEscalationSteps = pgTable("workspace_monitor_escalation_steps", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   stepOrder: integer("step_order").notNull(),
   afterMinutes: integer("after_minutes").notNull(),
   minimumSeverity: text("minimum_severity", { enum: ["info", "warning", "critical"] }).notNull(),
-  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member"] }).notNull(),
+  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation"] }).notNull(),
   recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "cascade" }),
+  recipientRotationId: uuid("recipient_rotation_id"),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
