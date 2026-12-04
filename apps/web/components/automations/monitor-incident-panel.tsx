@@ -183,7 +183,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <div className="rounded-lg border border-border/70 p-3"><div className="text-xs text-muted-foreground">Resolved</div><div className="text-xl font-semibold tabular-nums">{payload?.counts.resolved ?? "—"}</div></div>
       </div>
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
-        <div><h3 className="text-sm font-semibold">Escalation policy</h3><p className="text-xs text-muted-foreground">Unacknowledged incidents are escalated to workspace owners and admins after the configured delay.</p></div>
+        <div><h3 className="text-sm font-semibold">Escalation policy</h3><p className="text-xs text-muted-foreground">Unacknowledged incidents follow the ordered stages below; each stage has its own delay, severity threshold and recipient.</p></div>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <label className="space-y-1 text-xs text-muted-foreground">Acknowledgement SLA (minutes)<Input type="number" min={5} max={10080} value={policy.acknowledgementSlaMinutes} onChange={(event) => setPolicy((current) => ({ ...current, acknowledgementSlaMinutes: Number(event.target.value) }))} /></label>
           <Button type="button" size="sm" variant={policy.escalationEnabled ? "secondary" : "outline"} onClick={() => setPolicy((current) => ({ ...current, escalationEnabled: !current.escalationEnabled }))}>{policy.escalationEnabled ? "Escalation enabled" : "Escalation disabled"}</Button>
