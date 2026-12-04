@@ -7,3 +7,7 @@ Both adapters reject IP literals, localhost and local names and validate every r
 Migration 0035 adds workspace-scoped monitor check history metadata for HTTP, DNS and TLS probes. Apply only through the normal reviewed migration process; it has not been applied to Neon.
 
 HTTP endpoint monitors also support a constrained JSONPath selector (`$.status`, `$.checks[0].state`) and expected JSON literal. Only property and numeric-index traversal is accepted; no filters, wildcards, recursive descent or executable expressions. Monitor history is workspace-scoped and readable through `/api/automations/{automationId}/monitor-history` with bounded limit and time-window parameters. History is retained for 90 days and pruned in batches by the existing authenticated notification-cleanup worker.
+
+## Incident response
+
+Monitor failures now create deduplicated workspace incidents with severity, occurrence counts, acknowledgement and resolution state. Healthy observations automatically resolve an active incident; a later failure creates a new incident rather than rewriting the previous resolution. Incident events are retained in a workspace-scoped timeline and opening/recovery notices are delivered through the personal notification inbox when the user's dedicated monitoring preference is enabled. See [Monitor incidents](./MONITOR-INCIDENTS.md) for lifecycle and permission details. Migration 0036 adds the incident register, event timeline and monitoring notification preference; it has not been applied to Neon.
