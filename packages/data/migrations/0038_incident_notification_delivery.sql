@@ -66,3 +66,6 @@ CREATE TABLE workspace_monitor_escalation_steps (
 );
 CREATE INDEX workspace_monitor_escalation_steps_workspace_idx
   ON workspace_monitor_escalation_steps(workspace_id, step_order);
+
+CREATE INDEX workspace_notification_deliveries_retention_idx
+  ON workspace_notification_deliveries(status, created_at, id);
