@@ -199,7 +199,7 @@ export async function processMonitorIncidentEscalations(limit = 50) {
           if (!recipientIds.length) recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
             .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
         }
-        if (run && recipientIds[0]) await tx.update(workspaceMonitorIncidentEscalationRuns).set({ recipientUserId: recipientIds[0] })
+        if (run && recipientIds[0] && ["assignee", "member", "on_call_rotation"].includes(currentStep.recipientType)) await tx.update(workspaceMonitorIncidentEscalationRuns).set({ recipientUserId: recipientIds[0] })
           .where(and(eq(workspaceMonitorIncidentEscalationRuns.workspaceId, locked.workspaceId), eq(workspaceMonitorIncidentEscalationRuns.incidentId, locked.id), eq(workspaceMonitorIncidentEscalationRuns.stepId, currentStep.id)));
         await createEscalationActivity(tx, {
           workspaceId: locked.workspaceId, incidentId: locked.id, title: locked.title,
