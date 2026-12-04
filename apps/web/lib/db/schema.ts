@@ -730,6 +730,10 @@ export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", 
   occurrenceCount: integer("occurrence_count").notNull().default(1),
   acknowledgedBy: text("acknowledged_by").references(() => user.id, { onDelete: "set null" }),
   acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  assignedTo: text("assigned_to").references(() => user.id, { onDelete: "set null" }),
+  assignedAt: timestamp("assigned_at", { withTimezone: true }),
+  acknowledgementDueAt: timestamp("acknowledgement_due_at", { withTimezone: true }),
+  escalatedAt: timestamp("escalated_at", { withTimezone: true }),
   resolvedBy: text("resolved_by").references(() => user.id, { onDelete: "set null" }),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolutionReason: text("resolution_reason"),
@@ -743,11 +747,21 @@ export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", 
   index("workspace_monitor_incidents_automation_recent_idx").on(table.workspaceId, table.automationId, table.firstSeenAt),
 ]);
 
+export const workspaceMonitorPolicies = pgTable("workspace_monitor_policies", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  acknowledgementSlaMinutes: integer("acknowledgement_sla_minutes").notNull().default(60),
+  escalationAfterMinutes: integer("escalation_after_minutes").notNull().default(240),
+  minimumEscalationSeverity: text("minimum_escalation_severity", { enum: ["info", "warning", "critical"] }).notNull().default("warning"),
+  escalationEnabled: boolean("escalation_enabled").notNull().default(true),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const workspaceMonitorIncidentEvents = pgTable("workspace_monitor_incident_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   incidentId: uuid("incident_id").notNull().references(() => workspaceMonitorIncidents.id, { onDelete: "cascade" }),
-  eventType: text("event_type", { enum: ["opened", "occurrence", "acknowledged", "resolved", "reopened", "severity_changed"] }).notNull(),
+  eventType: text("event_type", { enum: ["opened", "occurrence", "acknowledged", "resolved", "reopened", "severity_changed", "assigned", "escalated"] }).notNull(),
   actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
   summary: text("summary").notNull(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
