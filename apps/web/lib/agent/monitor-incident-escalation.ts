@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   activityEvents, workspaceMembers, workspaceMonitorEscalationSteps,
@@ -16,7 +16,7 @@ function severityMatches(actual: Severity, minimum: Severity) {
 
 async function notifyRecipients(tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], workspaceId: number, activityId: number, userIds: string[]) {
   if (!userIds.length) return;
-  const preferences = await tx.select({ userId: workspaceNotificationPreferences.userId })
+  const preferences = await tx.select({ userId: workspaceMembers.userId })
     .from(workspaceMembers)
     .leftJoin(workspaceNotificationPreferences, and(
       eq(workspaceNotificationPreferences.workspaceId, workspaceMembers.workspaceId),
@@ -25,7 +25,7 @@ async function notifyRecipients(tx: Parameters<Parameters<ReturnType<typeof getD
     .where(and(
       eq(workspaceMembers.workspaceId, workspaceId),
       inArray(workspaceMembers.userId, userIds),
-      // Missing preference rows default to enabled.
+      or(isNull(workspaceNotificationPreferences.userId), eq(workspaceNotificationPreferences.monitoring, true)),
     ));
   const enabled = new Set(preferences.map((row) => row.userId));
   for (const userId of userIds) {
