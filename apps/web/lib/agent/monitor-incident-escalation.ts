@@ -7,12 +7,9 @@ import {
   workspaceNotificationPreferences, workspaceNotifications,
 } from "@/lib/db/schema";
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
+import { isEscalationStageDue, type MonitorSeverity } from "@/lib/agent/monitor-escalation-policy";
 
-type Severity = "info" | "warning" | "critical";
-function severityMatches(actual: Severity, minimum: Severity) {
-  const rank = { info: 0, warning: 1, critical: 2 };
-  return rank[actual] >= rank[minimum];
-}
+type Severity = MonitorSeverity;
 
 async function notifyRecipients(tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], workspaceId: number, activityId: number, userIds: string[]) {
   if (!userIds.length) return;
@@ -125,8 +122,10 @@ export async function processMonitorIncidentEscalations(limit = 50) {
       .where(and(eq(workspaceMonitorEscalationSteps.workspaceId, incident.workspaceId), eq(workspaceMonitorEscalationSteps.enabled, true)))
       .orderBy(asc(workspaceMonitorEscalationSteps.stepOrder));
     for (const step of steps) {
-      if (Date.now() - incident.firstSeenAt.getTime() < step.afterMinutes * 60_000) continue;
-      if (!severityMatches(incident.severity as Severity, step.minimumSeverity as Severity)) continue;
+      if (!isEscalationStageDue({
+        status: "open", severity: incident.severity as Severity, minimumSeverity: step.minimumSeverity as Severity,
+        firstSeenAt: incident.firstSeenAt, now: new Date(), afterMinutes: step.afterMinutes, alreadyExecuted: false,
+      })) continue;
       const didProcess = await db.transaction(async (tx) => {
         const [locked] = await tx.select().from(workspaceMonitorIncidents).where(and(
           eq(workspaceMonitorIncidents.workspaceId, incident.workspaceId),
