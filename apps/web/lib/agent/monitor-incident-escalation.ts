@@ -3,11 +3,12 @@ import { getDb } from "@/lib/db";
 import {
   activityEvents, workspaceMembers, workspaceMonitorEscalationSteps,
   workspaceMonitorIncidentEscalationRuns, workspaceMonitorIncidentEvents,
-  workspaceMonitorIncidents, workspaceMonitorPolicies,
+  workspaceMonitorIncidents, workspaceMonitorPolicies, workspaceMonitorOnCallRotations, workspaceMonitorOnCallRotationMembers,
   workspaceNotificationPreferences, workspaceNotifications,
 } from "@/lib/db/schema";
 import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
 import { isEscalationStageDue, type MonitorSeverity } from "@/lib/agent/monitor-escalation-policy";
+import { getCurrentOnCallMember } from "@/lib/agent/on-call-rotation";
 
 type Severity = MonitorSeverity;
 
@@ -155,6 +156,7 @@ export async function processMonitorIncidentEscalations(limit = 50) {
         const [run] = await tx.insert(workspaceMonitorIncidentEscalationRuns).values({
           workspaceId: incident.workspaceId, incidentId: incident.id, stepId: currentStep.id,
           recipientType: currentStep.recipientType, recipientUserId: currentStep.recipientUserId,
+          recipientRotationId: currentStep.recipientRotationId,
         }).onConflictDoNothing().returning({ id: workspaceMonitorIncidentEscalationRuns.id });
         if (!run) return false;
         if (!locked.escalatedAt) await tx.update(workspaceMonitorIncidents).set({ escalatedAt: new Date(), updatedAt: new Date() })
@@ -176,12 +178,34 @@ export async function processMonitorIncidentEscalations(limit = 50) {
           const [membership] = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
             .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), eq(workspaceMembers.userId, currentStep.recipientUserId))).limit(1);
           if (membership) recipientIds = [membership.userId];
+        } else if (currentStep.recipientType === "on_call_rotation" && currentStep.recipientRotationId) {
+          const [rotation] = await tx.select().from(workspaceMonitorOnCallRotations).where(and(
+            eq(workspaceMonitorOnCallRotations.workspaceId, locked.workspaceId),
+            eq(workspaceMonitorOnCallRotations.id, currentStep.recipientRotationId),
+            eq(workspaceMonitorOnCallRotations.enabled, true),
+          )).for("update").limit(1);
+          if (rotation) {
+            const roster = await tx.select({ userId: workspaceMonitorOnCallRotationMembers.userId, position: workspaceMonitorOnCallRotationMembers.position })
+              .from(workspaceMonitorOnCallRotationMembers).where(and(
+                eq(workspaceMonitorOnCallRotationMembers.workspaceId, locked.workspaceId),
+                eq(workspaceMonitorOnCallRotationMembers.rotationId, rotation.id),
+              )).orderBy(asc(workspaceMonitorOnCallRotationMembers.position));
+            const onCallUserId = getCurrentOnCallMember({
+              startsAt: rotation.startsAt, intervalMinutes: rotation.rotationIntervalMinutes,
+              now: new Date(), members: roster,
+            });
+            if (onCallUserId) recipientIds = [onCallUserId];
+          }
+          if (!recipientIds.length) recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+            .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
         }
+        if (run && recipientIds[0]) await tx.update(workspaceMonitorIncidentEscalationRuns).set({ recipientUserId: recipientIds[0] })
+          .where(and(eq(workspaceMonitorIncidentEscalationRuns.workspaceId, locked.workspaceId), eq(workspaceMonitorIncidentEscalationRuns.incidentId, locked.id), eq(workspaceMonitorIncidentEscalationRuns.stepId, currentStep.id)));
         await createEscalationActivity(tx, {
           workspaceId: locked.workspaceId, incidentId: locked.id, title: locked.title,
           severity: locked.severity as Severity, eventType: "monitor.incident.escalated",
           summary: "Escalation stage " + currentStep.stepOrder + ": " + locked.title,
-          metadata: { stage: "escalation_chain", stepOrder: currentStep.stepOrder, afterMinutes: currentStep.afterMinutes, recipientType: currentStep.recipientType, severity: locked.severity },
+          metadata: { stage: "escalation_chain", stepOrder: currentStep.stepOrder, afterMinutes: currentStep.afterMinutes, recipientType: currentStep.recipientType, recipientRotationId: currentStep.recipientRotationId, severity: locked.severity },
           recipientIds, idempotencyKey: locked.id + ":escalation:" + step.id,
         });
         return true;
