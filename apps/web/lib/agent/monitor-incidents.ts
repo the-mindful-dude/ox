@@ -1,0 +1,116 @@
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+
+type DatabaseTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+type MonitorIncidentInput = {
+  workspaceId: number;
+  automationId: string;
+  automationName: string;
+  source: string;
+  conditionMet: boolean;
+  severity: "info" | "warning" | "critical";
+  title: string;
+  description: string;
+  payload: Record<string, unknown>;
+};
+
+async function publishIncidentActivity(
+  tx: DatabaseTransaction,
+  input: MonitorIncidentInput,
+  incidentId: string,
+  eventType: "opened" | "resolved",
+) {
+  const summary = eventType === "opened"
+    ? `Monitor incident opened: ${input.title}`
+    : `Monitor recovered: ${input.title}`;
+  await tx.execute(sql`
+    WITH activity AS (
+      INSERT INTO activity_events (workspace_id, event_type, entity_type, entity_id, summary, metadata)
+      VALUES (
+        ${input.workspaceId}, ${eventType === "opened" ? "monitor.incident.opened" : "monitor.incident.resolved"},
+        'monitor_incident', ${incidentId}, ${summary},
+        ${JSON.stringify({ automationId: input.automationId, severity: input.severity, source: input.source })}::jsonb
+      ) RETURNING id
+    )
+    INSERT INTO workspace_notifications (workspace_id, user_id, activity_event_id)
+    SELECT ${input.workspaceId}, members.user_id, activity.id
+    FROM workspace_members members
+    CROSS JOIN activity
+    LEFT JOIN workspace_notification_preferences preferences
+      ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
+    WHERE members.workspace_id = ${input.workspaceId}
+      AND COALESCE(preferences.system, true) = true
+    ON CONFLICT (user_id, activity_event_id) DO NOTHING
+  `);
+}
+
+export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: MonitorIncidentInput) {
+  const fingerprint = `monitor-condition:${input.automationId}`;
+  if (input.conditionMet) {
+    const result = await tx.execute(sql`
+      WITH incident AS (
+        INSERT INTO workspace_monitor_incidents (
+          workspace_id, automation_id, fingerprint, title, description, severity, status,
+          first_seen_at, last_seen_at, occurrence_count, latest_payload
+        ) VALUES (
+          ${input.workspaceId}, ${input.automationId}, ${fingerprint}, ${input.title},
+          ${input.description}, ${input.severity}, 'open', now(), now(), 1,
+          ${JSON.stringify(input.payload)}::jsonb
+        )
+        ON CONFLICT (workspace_id, automation_id, fingerprint)
+          WHERE status IN ('open','acknowledged')
+        DO UPDATE SET
+          last_seen_at = now(),
+          occurrence_count = workspace_monitor_incidents.occurrence_count + 1,
+          latest_payload = EXCLUDED.latest_payload,
+          title = EXCLUDED.title,
+          description = EXCLUDED.description,
+          severity = CASE
+            WHEN EXCLUDED.severity = 'critical' THEN 'critical'
+            WHEN workspace_monitor_incidents.severity = 'critical' THEN 'critical'
+            ELSE EXCLUDED.severity
+          END,
+          updated_at = now()
+        RETURNING id, (xmax = 0) AS created
+      ), timeline AS (
+        INSERT INTO workspace_monitor_incident_events (
+          workspace_id, incident_id, event_type, summary, metadata
+        )
+        SELECT ${input.workspaceId}, id, 'opened', ${input.title},
+          ${JSON.stringify({ source: input.source, severity: input.severity })}::jsonb
+        FROM incident WHERE created
+        RETURNING incident_id
+      )
+      SELECT id, created FROM incident
+    `);
+    const rows = (result as unknown as { rows?: Array<{ id: string; created: boolean }> }).rows ?? [];
+    const incident = rows[0];
+    if (incident?.created) {
+      await publishIncidentActivity(tx, input, incident.id, "opened");
+      return { incidentId: incident.id, transition: "opened" as const };
+    }
+    return { incidentId: incident?.id ?? null, transition: "updated" as const };
+  }
+
+  const resolved = await tx.execute(sql`
+    UPDATE workspace_monitor_incidents
+    SET status = 'resolved', resolved_at = now(), updated_at = now(),
+        resolution_reason = 'Monitor condition returned to normal'
+    WHERE workspace_id = ${input.workspaceId}
+      AND automation_id = ${input.automationId}
+      AND fingerprint = ${fingerprint}
+      AND status IN ('open','acknowledged')
+    RETURNING id
+  `);
+  const rows = (resolved as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+  const incident = rows[0];
+  if (!incident) return { incidentId: null, transition: "unchanged" as const };
+  await tx.execute(sql`
+    INSERT INTO workspace_monitor_incident_events (workspace_id, incident_id, event_type, summary, metadata)
+    VALUES (${input.workspaceId}, ${incident.id}, 'resolved', 'Monitor condition recovered',
+      ${JSON.stringify({ source: input.source, recovery: "automatic" })}::jsonb)
+  `);
+  await publishIncidentActivity(tx, input, incident.id, "resolved");
+  return { incidentId: incident.id, transition: "resolved" as const };
+}
