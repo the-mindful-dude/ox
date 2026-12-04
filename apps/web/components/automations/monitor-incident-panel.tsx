@@ -77,7 +77,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   async function savePolicy() {
     setPolicyBusy(true); setError("");
     try {
-      const response = await fetch("/api/incidents", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ incidentId: "00000000-0000-4000-8000-000000000000", action: "update_policy", policy }) });
+      const response = await fetch("/api/incidents", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update_policy", policy }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Unable to save escalation policy.");
       await refresh();
