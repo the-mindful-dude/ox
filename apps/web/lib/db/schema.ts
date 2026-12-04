@@ -860,6 +860,7 @@ export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor
   stepId: uuid("step_id").notNull(),
   recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation"] }).notNull(),
   recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "set null" }),
+  recipientRotationId: uuid("recipient_rotation_id"),
   executedAt: timestamp("executed_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_escalation_run_incident_fk" }).onDelete("cascade"),
