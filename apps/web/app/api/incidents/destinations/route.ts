@@ -109,15 +109,20 @@ export async function POST(request: Request) {
   const id = randomUUID();
   const encrypted = encryptCredential(config, `incident-notification:${auth.workspace.id}:${id}`);
   const db = getDb();
-  const [activeCount] = await db.select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDestinations)
-    .where(and(eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id), eq(workspaceNotificationDestinations.enabled, true)));
-  if (Number(activeCount?.count ?? 0) >= 20) return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
-  await db.insert(workspaceNotificationDestinations).values({
-    id, workspaceId: auth.workspace.id, name, provider, endpointUrl: url.origin,
-    encryptedSecret: encrypted, keyVersion: CREDENTIAL_KEY_VERSION,
-    eventTypes: eventTypes as string[], createdBy: auth.session.user.id,
+  const created = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":incident-notification-destinations"}, 0))`);
+    const [activeCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDestinations)
+      .where(and(eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id), eq(workspaceNotificationDestinations.enabled, true)));
+    if (Number(activeCount?.count ?? 0) >= 20) return false;
+    await tx.insert(workspaceNotificationDestinations).values({
+      id, workspaceId: auth.workspace.id, name, provider, endpointUrl: url.origin,
+      encryptedSecret: encrypted, keyVersion: CREDENTIAL_KEY_VERSION,
+      eventTypes: eventTypes as string[], createdBy: auth.session.user.id,
+    });
+    await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.created", entityType: "notification_destination", entityId: id, summary: "Incident notification destination created", metadata: { provider, name, hostname: url.hostname } });
+    return true;
   });
-  await db.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.created", entityType: "notification_destination", entityId: id, summary: "Incident notification destination created", metadata: { provider, name, hostname: url.hostname } });
+  if (!created) return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
   return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}), ...(provider === "email" ? { provider: "Resend", credentialNotice: "API key is encrypted and never returned." } : {}), ...(provider === "sms" ? { provider: "Twilio", credentialNotice: "Account credentials are encrypted and never returned." } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
