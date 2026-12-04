@@ -104,9 +104,9 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
       AND automation_id = ${input.automationId}
       AND fingerprint = ${fingerprint}
       AND status IN ('open','acknowledged')
-    RETURNING id
+    RETURNING id, severity
   `);
-  const rows = (resolved as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+  const rows = (resolved as unknown as { rows?: Array<{ id: string; severity: "info" | "warning" | "critical" }> }).rows ?? [];
   const incident = rows[0];
   if (!incident) return { incidentId: null, transition: "unchanged" as const };
   await tx.execute(sql`
@@ -114,6 +114,6 @@ export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: 
     VALUES (${input.workspaceId}, ${incident.id}, 'resolved', 'Monitor condition recovered',
       ${JSON.stringify({ source: input.source, recovery: "automatic" })}::jsonb)
   `);
-  await publishIncidentActivity(tx, input, incident.id, "resolved");
+  await publishIncidentActivity(tx, { ...input, severity: incident.severity }, incident.id, "resolved");
   return { incidentId: incident.id, transition: "resolved" as const };
 }
