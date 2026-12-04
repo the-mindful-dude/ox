@@ -2151,6 +2151,7 @@ function NotificationPreferencesPanel() {
     { id: "agent", label: "OX agent runs", description: "Agent completion, failure and cancellation updates." },
     { id: "research", label: "Research activity", description: "Source ingestion and saved research brief updates." },
     { id: "system", label: "Workspace updates", description: "Other operational and administrative events." },
+    { id: "monitoring", label: "Monitor incidents", description: "New monitor incidents and automatic recovery notices." },
   ];
 
   useEffect(() => {
