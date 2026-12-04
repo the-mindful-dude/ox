@@ -150,7 +150,7 @@ export async function processMonitorIncidentEscalations(limit = 50) {
           if (!recipientIds.length) recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
             .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
         } else if (step.recipientType === "workspace_admins" || step.recipientType === "workspace_owners") {
-          const roles = step.recipientType === "workspace_admins" ? ["owner", "admin"] : ["owner"];
+          const roles: Array<"owner" | "admin"> = step.recipientType === "workspace_admins" ? ["owner", "admin"] : ["owner"];
           recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
             .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, roles)))).map((row) => row.userId);
         } else if (step.recipientType === "member" && step.recipientUserId) {
