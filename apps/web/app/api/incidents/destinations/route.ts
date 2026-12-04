@@ -153,7 +153,7 @@ export async function DELETE(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const auth = await authorize(); if ("response" in auth) return auth.response;
   const body = await readBody(request);
-  if (!body || typeof body.id !== "string") return NextResponse.json({ error: "A destination ID is required." }, { status: 400 });
+  if (!body || typeof body.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) return NextResponse.json({ error: "A valid destination ID is required." }, { status: 400 });
   const result = await getDb().update(workspaceNotificationDestinations).set({ enabled: false, updatedAt: new Date() })
     .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
     .returning({ id: workspaceNotificationDestinations.id });
