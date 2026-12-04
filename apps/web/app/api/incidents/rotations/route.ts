@@ -103,7 +103,7 @@ export async function PATCH(request: Request) {
     eq(workspaceMonitorOnCallRotations.id, body.id), eq(workspaceMonitorOnCallRotations.workspaceId, auth.workspace.id),
   )).limit(1);
   if (!existing) return NextResponse.json({ error: "On-call rotation not found." }, { status: 404 });
-  const updates: Record<string, unknown> = { updatedAt: new Date() };
+  const updates: { updatedAt: Date; enabled?: boolean; name?: string; rotationIntervalMinutes?: number; startsAt?: Date } = { updatedAt: new Date() };
   if (body.enabled !== undefined) {
     if (typeof body.enabled !== "boolean") return NextResponse.json({ error: "enabled must be boolean." }, { status: 400 });
     updates.enabled = body.enabled;
@@ -113,18 +113,23 @@ export async function PATCH(request: Request) {
     parsed = parseRotationInput({ name: body.name ?? existing.name, rotationIntervalMinutes: body.rotationIntervalMinutes ?? existing.rotationIntervalMinutes, startsAt: body.startsAt ?? existing.startsAt.toISOString(), memberIds: body.memberIds ?? (await getDb().select({ userId: workspaceMonitorOnCallRotationMembers.userId }).from(workspaceMonitorOnCallRotationMembers).where(and(eq(workspaceMonitorOnCallRotationMembers.workspaceId, auth.workspace.id), eq(workspaceMonitorOnCallRotationMembers.rotationId, existing.id))).orderBy(workspaceMonitorOnCallRotationMembers.position)).map((member) => member.userId) });
     if (!parsed) return NextResponse.json({ error: "Invalid rotation settings or member roster." }, { status: 400 });
   }
-  await getDb().transaction(async (tx) => {
-    if (parsed) {
-      const memberships = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
-        .where(and(eq(workspaceMembers.workspaceId, auth.workspace.id), inArray(workspaceMembers.userId, parsed.memberIds)));
-      if (memberships.length !== parsed.memberIds.length) throw new Error("rotation_membership_invalid");
-      updates.name = parsed.name; updates.rotationIntervalMinutes = parsed.rotationIntervalMinutes; updates.startsAt = parsed.startsAt;
-      await tx.delete(workspaceMonitorOnCallRotationMembers).where(and(eq(workspaceMonitorOnCallRotationMembers.workspaceId, auth.workspace.id), eq(workspaceMonitorOnCallRotationMembers.rotationId, existing.id)));
-      await tx.insert(workspaceMonitorOnCallRotationMembers).values(parsed.memberIds.map((userId, index) => ({ workspaceId: auth.workspace.id, rotationId: existing.id, userId, position: index + 1 })));
-    }
-    await tx.update(workspaceMonitorOnCallRotations).set(updates).where(and(eq(workspaceMonitorOnCallRotations.workspaceId, auth.workspace.id), eq(workspaceMonitorOnCallRotations.id, existing.id)));
-    await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.on_call_rotation.updated", entityType: "on_call_rotation", entityId: existing.id, summary: "On-call rotation updated", metadata: { enabled: updates.enabled ?? existing.enabled } });
-  }).catch((error) => { if (error instanceof Error && error.message === "rotation_membership_invalid") throw error; throw error; });
+  try {
+    await getDb().transaction(async (tx) => {
+      if (parsed) {
+        const memberships = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+          .where(and(eq(workspaceMembers.workspaceId, auth.workspace.id), inArray(workspaceMembers.userId, parsed.memberIds)));
+        if (memberships.length !== parsed.memberIds.length) throw new Error("rotation_membership_invalid");
+        updates.name = parsed.name; updates.rotationIntervalMinutes = parsed.rotationIntervalMinutes; updates.startsAt = parsed.startsAt;
+        await tx.delete(workspaceMonitorOnCallRotationMembers).where(and(eq(workspaceMonitorOnCallRotationMembers.workspaceId, auth.workspace.id), eq(workspaceMonitorOnCallRotationMembers.rotationId, existing.id)));
+        await tx.insert(workspaceMonitorOnCallRotationMembers).values(parsed.memberIds.map((userId, index) => ({ workspaceId: auth.workspace.id, rotationId: existing.id, userId, position: index + 1 })));
+      }
+      await tx.update(workspaceMonitorOnCallRotations).set(updates).where(and(eq(workspaceMonitorOnCallRotations.workspaceId, auth.workspace.id), eq(workspaceMonitorOnCallRotations.id, existing.id)));
+      await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.on_call_rotation.updated", entityType: "on_call_rotation", entityId: existing.id, summary: "On-call rotation updated", metadata: { enabled: updates.enabled ?? existing.enabled } });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "rotation_membership_invalid") return NextResponse.json({ error: "Every rotation member must belong to this workspace." }, { status: 400 });
+    throw error;
+  }
   return NextResponse.json({ updated: true });
 }
 
