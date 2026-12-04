@@ -46,6 +46,7 @@ async function publishIncidentActivity(
 }
 
 export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: MonitorIncidentInput) {
+  await tx.execute(sql`INSERT INTO workspace_monitor_policies (workspace_id) VALUES (${input.workspaceId}) ON CONFLICT (workspace_id) DO NOTHING`);
   const fingerprint = `monitor-condition:${input.automationId}`;
   if (input.conditionMet) {
     const result = await tx.execute(sql`
