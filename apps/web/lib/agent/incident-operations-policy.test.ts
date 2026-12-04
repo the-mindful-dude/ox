@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isMaintenanceWindowActive, isSuppressionRuleActive, normalizeIncidentCorrelationKey,
   sanitizeRunbookMarkdown, validateMaintenanceWindow,
-} from "@/lib/agent/incident-operations-policy";
+} from "./incident-operations-policy";
 
 describe("incident operations policy", () => {
   const now = new Date("2026-12-04T12:00:00.000Z");
