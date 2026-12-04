@@ -2,13 +2,18 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
-import { parseHttpMonitorConfig, probeHttpEndpoint } from "./http-monitor";
+import { parseHttpMonitorConfig, probeHttpEndpoint, readSafeJsonPath } from "./http-monitor";
 type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
 function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
   if (!result.ok) return true;
   if (result.statusCode !== (config.expectedStatus ?? 200)) return true;
   if (config.maxLatencyMs !== undefined && result.latencyMs > config.maxLatencyMs) return true;
   if (config.containsText !== undefined && !result.bodyText.includes(config.containsText)) return true;
+  if (config.jsonPath && config.jsonExpected !== undefined) {
+    let parsed: unknown; try { parsed = JSON.parse(result.bodyText); } catch { return true; }
+    const selected = readSafeJsonPath(parsed, config.jsonPath);
+    if (!selected.found || JSON.stringify(selected.value) !== config.jsonExpected) return true;
+  }
   return false;
 }
 export async function processHttpEndpointMonitors(limit = 5) {
