@@ -77,6 +77,9 @@ export async function POST(request: Request) {
     const recurrenceError = validateMaintenanceRecurrence(schedule);
     if (recurrenceError) return NextResponse.json({ error: "Invalid recurring maintenance schedule: " + recurrenceError + "." }, { status: 400 });
     const db = getDb();
+    const existingSchedules = await db.execute(sql`SELECT COUNT(*)::int AS count FROM workspace_monitor_maintenance_schedules WHERE workspace_id=${workspace.id}`);
+    const scheduleCount = Number((existingSchedules as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? 0);
+    if (scheduleCount >= 100) return NextResponse.json({ error: "A workspace can have at most 100 recurring maintenance schedules." }, { status: 409 });
     const created = await db.transaction(async (tx) => {
       const result = await tx.execute(sql`INSERT INTO workspace_monitor_maintenance_schedules
         (workspace_id, automation_id, name, reason, timezone, recurrence, days_of_week, local_start_time,

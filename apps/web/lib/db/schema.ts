@@ -847,6 +847,7 @@ export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", 
   index("workspace_monitor_incidents_correlation_idx").on(table.workspaceId, table.correlationKey, table.firstSeenAt).where(sql`${table.status} IN ('open','acknowledged')`),
   index("workspace_monitor_incidents_workspace_status_idx").on(table.workspaceId, table.status, table.lastSeenAt),
   index("workspace_monitor_incidents_automation_recent_idx").on(table.workspaceId, table.automationId, table.firstSeenAt),
+  index("workspace_monitor_incidents_analytics_idx").on(table.workspaceId, table.firstSeenAt),
 ]);
 
 export const workspaceMonitorPolicies = pgTable("workspace_monitor_policies", {
