@@ -25,6 +25,12 @@ type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: numbe
 type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning" | "critical"; recipientType: "assignee" | "workspace_admins" | "workspace_owners" | "member"; recipientUserId: string | null };
 type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
 type Delivery = { id: number; destinationId: string; eventType: string; status: string; attemptCount: number; lastErrorCode: string | null; lastStatusCode: number | null; createdAt: string };
+const INCIDENT_EVENTS = [
+  { value: "monitor.incident.opened", label: "Opened" },
+  { value: "monitor.incident.acknowledgement_overdue", label: "Acknowledgement overdue" },
+  { value: "monitor.incident.escalated", label: "Escalated" },
+  { value: "monitor.incident.resolved", label: "Resolved" },
+] as const;
 type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy; escalationSteps: EscalationStep[] };
 
 function relativeTime(value: string) {
@@ -145,6 +151,19 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update delivery."); }
   }
 
+  async function toggleDestinationEvent(destination: Destination, eventType: string) {
+    const eventTypes = destination.eventTypes.includes(eventType)
+      ? destination.eventTypes.filter((value) => value !== eventType)
+      : [...destination.eventTypes, eventType];
+    if (!eventTypes.length) { setError("Keep at least one event enabled for each destination."); return; }
+    try {
+      const response = await fetch("/api/incidents/destinations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: destination.id, eventTypes }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to update event filters.");
+      await refreshDestinations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update event filters."); }
+  }
+
   async function rotateDestination(destination: Destination) {
     try {
       const response = await fetch(`/api/incidents/destinations/${destination.id}/rotate`, { method: "POST" });
@@ -224,7 +243,9 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <div className="flex justify-end"><Button size="sm" onClick={() => void createDestination()} disabled={destinationBusy || destinationName.trim().length < 2 || (["webhook","slack","discord","custom_http"].includes(destinationProvider) && !destinationUrl.trim()) || (destinationProvider === "email" && (!destinationApiKey || !destinationFrom || !destinationTo)) || (destinationProvider === "sms" && (!destinationAccountSid || !destinationAuthToken || !destinationFrom || !destinationTo))}>{destinationBusy ? "Adding…" : "Add destination"}</Button></div>
         {revealedSecret && <div className="rounded-md border border-border p-3 space-y-2"><p className="text-xs font-medium">Webhook signing secret — shown once</p><code className="block break-all text-xs">{revealedSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(revealedSecret)}>Copy signing secret</Button></div>}
         <div className="space-y-2">{destinations.length === 0 ? <p className="text-xs text-muted-foreground">No external destinations configured.</p> : destinations.map((destination) => <div key={destination.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-2">
-          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{destination.name}</span><Badge variant={destination.enabled ? "secondary" : "outline"}>{destination.enabled ? "Enabled" : "Disabled"}</Badge></div><p className="text-xs text-muted-foreground">{destination.provider} · {destination.endpointUrl} · {destination.lastDeliveryStatus ?? "No delivery yet"}</p></div>
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{destination.name}</span><Badge variant={destination.enabled ? "secondary" : "outline"}>{destination.enabled ? "Enabled" : "Disabled"}</Badge></div><p className="text-xs text-muted-foreground">{destination.provider} · {destination.endpointUrl} · {destination.lastDeliveryStatus ?? "No delivery yet"}</p>
+            <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">Event filters ({destination.eventTypes.length})</summary><div className="mt-2 flex flex-wrap gap-1">{INCIDENT_EVENTS.map((event) => <Button key={event.value} size="sm" variant={destination.eventTypes.includes(event.value) ? "secondary" : "outline"} onClick={() => void toggleDestinationEvent(destination, event.value)}>{event.label}</Button>)}</div></details>
+          </div>
           <div className="flex gap-1">{destination.enabled && <Button size="sm" variant="outline" onClick={() => void testDestination(destination)}>Test</Button>}{destination.enabled && destination.provider === "webhook" && <Button size="sm" variant="outline" onClick={() => void rotateDestination(destination)}>Rotate secret</Button>}<Button size="sm" variant="outline" onClick={() => void updateDestination(destination, !destination.enabled)}>{destination.enabled ? "Pause" : "Enable"}</Button>{destination.enabled && <Button size="sm" variant="ghost" onClick={() => void disableDestination(destination)}>Disable</Button>}</div>
         </div>)}</div>
         <div className="border-t border-border/60 pt-3"><h4 className="mb-2 text-xs font-semibold">Recent delivery attempts</h4>{deliveries.length === 0 ? <p className="text-xs text-muted-foreground">No outbound attempts yet.</p> : <div className="space-y-1">{deliveries.slice(0,8).map((delivery) => <div key={delivery.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="text-muted-foreground">{destinations.find((item) => item.id === delivery.destinationId)?.name ?? "Destination"} · {delivery.eventType}</span><span className="flex items-center gap-2">{delivery.status} · attempt {delivery.attemptCount}{delivery.lastStatusCode ? " · HTTP " + delivery.lastStatusCode : ""}{delivery.lastErrorCode ? " · " + delivery.lastErrorCode : ""}{delivery.status === "dead_lettered" && <Button size="sm" variant="outline" onClick={() => void operateDelivery(delivery, "replay")}>Replay</Button>}{["queued","retrying"].includes(delivery.status) && <Button size="sm" variant="ghost" onClick={() => void operateDelivery(delivery, "cancel")}>Cancel</Button>}</span></div>)}</div>}</div>
