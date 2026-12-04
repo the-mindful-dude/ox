@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planIncidentDeliveryRetry } from "./incident-notifications";
+import { planIncidentDeliveryRetry } from "./incident-notification-policy";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 
 describe("incident notification delivery retry policy", () => {
