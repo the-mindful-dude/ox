@@ -12,8 +12,8 @@ import { validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const EVENT_TYPES = ["monitor.incident.opened","monitor.incident.acknowledgement_overdue","monitor.incident.escalated","monitor.incident.resolved"] as const;
-type Provider = "webhook" | "slack" | "discord" | "custom_http";
-type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string };
+type Provider = "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms";
+type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string; apiKey?: string; to?: string; from?: string; accountSid?: string; authToken?: string };
 async function authorize() {
   const session = await getCurrentSession();
   if (!session) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) } as const;
@@ -74,15 +74,36 @@ export async function POST(request: Request) {
   const provider = body.provider as Provider;
   const urlInput = typeof body.url === "string" ? body.url.trim() : "";
   const eventTypes = Array.isArray(body.eventTypes) ? body.eventTypes : [...EVENT_TYPES];
-  if (name.length < 2 || !["webhook","slack","discord","custom_http"].includes(provider) || eventTypes.length < 1 || eventTypes.length > EVENT_TYPES.length || eventTypes.some((event) => !EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) {
+  if (name.length < 2 || !["webhook","slack","discord","custom_http","email","sms"].includes(provider) || eventTypes.length < 1 || eventTypes.length > EVENT_TYPES.length || eventTypes.some((event) => !EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) {
     return NextResponse.json({ error: "Provide a valid name, provider and at least one supported incident event." }, { status: 400 });
   }
-  const url = validateHttpMonitorUrl(urlInput);
-  if (!url || !providerHostAllowed(provider, url.hostname)) return NextResponse.json({ error: "Destination must be a public HTTPS URL. Slack and Discord destinations must use their official webhook hosts." }, { status: 400 });
-  const bearerToken = typeof body.bearerToken === "string" ? body.bearerToken : "";
-  if (bearerToken.length > 512) return NextResponse.json({ error: "Credential is too long." }, { status: 400 });
-  const signingSecret = provider === "webhook" ? randomBytes(32).toString("base64url") : undefined;
-  const config: DestinationConfig = { url: url.toString(), ...(signingSecret ? { signingSecret } : {}), ...(bearerToken ? { bearerToken } : {}) };
+  let url: URL;
+  let config: DestinationConfig;
+  let signingSecret: string | undefined;
+  if (provider === "email") {
+    const apiKey = typeof body.apiKey === "string" ? body.apiKey : "";
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim() : "";
+    if (apiKey.length < 10 || apiKey.length > 512 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return NextResponse.json({ error: "Email delivery requires a Resend API key and valid from/to email addresses." }, { status: 400 });
+    url = new URL("https://api.resend.com/emails");
+    config = { url: url.toString(), apiKey, from, to };
+  } else if (provider === "sms") {
+    const accountSid = typeof body.accountSid === "string" ? body.accountSid.trim() : "";
+    const authToken = typeof body.authToken === "string" ? body.authToken : "";
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim() : "";
+    if (!/^[A-Z0-9]{20,40}$/.test(accountSid) || authToken.length < 20 || authToken.length > 128 || !/^\+[1-9]\d{7,14}$/.test(from) || !/^\+[1-9]\d{7,14}$/.test(to)) return NextResponse.json({ error: "SMS delivery requires Twilio account credentials and E.164 from/to numbers." }, { status: 400 });
+    url = new URL(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`);
+    config = { url: url.toString(), accountSid, authToken, from, to };
+  } else {
+    const parsed = validateHttpMonitorUrl(urlInput);
+    if (!parsed || !providerHostAllowed(provider, parsed.hostname)) return NextResponse.json({ error: "Destination must be a public HTTPS URL. Slack and Discord destinations must use their official webhook hosts." }, { status: 400 });
+    url = parsed;
+    const bearerToken = typeof body.bearerToken === "string" ? body.bearerToken : "";
+    if (bearerToken.length > 512) return NextResponse.json({ error: "Credential is too long." }, { status: 400 });
+    signingSecret = provider === "webhook" ? randomBytes(32).toString("base64url") : undefined;
+    config = { url: url.toString(), ...(signingSecret ? { signingSecret } : {}), ...(bearerToken ? { bearerToken } : {}) };
+  }
   const id = randomUUID();
   const encrypted = encryptCredential(config, `incident-notification:${auth.workspace.id}:${id}`);
   const db = getDb();
@@ -92,7 +113,7 @@ export async function POST(request: Request) {
     eventTypes: eventTypes as string[], createdBy: auth.session.user.id,
   });
   await db.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.created", entityType: "notification_destination", entityId: id, summary: "Incident notification destination created", metadata: { provider, name, hostname: url.hostname } });
-  return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}), ...(provider === "email" ? { provider: "Resend", credentialNotice: "API key is encrypted and never returned." } : {}), ...(provider === "sms" ? { provider: "Twilio", credentialNotice: "Account credentials are encrypted and never returned." } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
