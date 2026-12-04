@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle2, CircleAlert, Clock3, RefreshCw, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -33,6 +34,8 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<"active" | "all">("active");
+  const [query, setQuery] = useState("");
+  const [severity, setSeverity] = useState<"all" | "critical" | "warning" | "info">("all");
   const canResolve = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -63,8 +66,12 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     finally { setBusyId(null); }
   }
 
-  const incidents = (payload?.incidents ?? []).filter((incident) => filter === "all" || incident.status !== "resolved");
-  return <Card className="automation-incident-panel">
+  const incidents = (payload?.incidents ?? []).filter((incident) => (filter === "all" || incident.status !== "resolved")
+    && (severity === "all" || incident.severity === severity)
+    && (!query.trim() || (incident.title + " " + incident.automationName + " " + incident.description).toLowerCase().includes(query.trim().toLowerCase())));
+  return <div className="page-stack">
+    <div className="page-intro"><div><div className="eyebrow">OPERATIONS / INCIDENTS</div><div className="page-title">Incident response</div><div className="page-description">A shared operational record of monitor failures, acknowledgement and recovery.</div></div></div>
+    <Card className="automation-incident-panel">
     <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
       <div><CardTitle className="flex items-center gap-2"><Activity size={16} /> Monitor incidents</CardTitle>
         <CardDescription>Deduplicated failures, operator acknowledgement and automatic recovery.</CardDescription></div>
@@ -81,6 +88,12 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
       <div className="flex items-center gap-2">
         <Button size="sm" variant={filter === "active" ? "secondary" : "ghost"} onClick={() => setFilter("active")}>Active</Button>
         <Button size="sm" variant={filter === "all" ? "secondary" : "ghost"} onClick={() => setFilter("all")}>All incidents</Button>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px]">
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search incidents or monitors…" aria-label="Search incidents" />
+        <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={severity} onChange={(event) => setSeverity(event.target.value as typeof severity)} aria-label="Filter by severity">
+          <option value="all">All severities</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="info">Info</option>
+        </select>
       </div>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       {loading ? <p className="text-sm text-muted-foreground">Loading incident register…</p>
@@ -117,5 +130,6 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           </div>}
         </article>)}</div>}
     </CardContent>
-  </Card>;
+    </Card>
+  </div>;
 }
