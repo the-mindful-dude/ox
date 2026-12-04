@@ -91,6 +91,7 @@ export async function PATCH(request: Request) {
     await getDb().insert(workspaceMonitorPolicies).values({ workspaceId: workspace.id, acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() }).onConflictDoUpdate({ target: workspaceMonitorPolicies.workspaceId, set: { acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() } });
     return NextResponse.json({ policy });
   }
+  if (!incidentId) return NextResponse.json({ error: "A valid incident ID is required." }, { status: 400 });
 
   const result = await getDb().transaction(async (tx) => {
     const [incident] = await tx.select({
