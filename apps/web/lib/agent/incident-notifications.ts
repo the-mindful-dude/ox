@@ -100,9 +100,9 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   });
 }
 
-export async function processIncidentNotificationDeliveries(limit = 20) {
+export async function processIncidentNotificationDeliveries(limit = 8) {
   const db = getDb();
-  const bounded = Math.max(1, Math.min(limit, 50));
+  const bounded = Math.max(1, Math.min(limit, 12));
   const claimed = await db.execute(sql`
     WITH candidates AS (
       SELECT q.id FROM workspace_notification_deliveries q
@@ -171,6 +171,7 @@ export async function processIncidentNotificationDeliveries(limit = 20) {
           last_error_code='delivery_configuration_invalid', claim_token=NULL, updated_at=now()
         WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
       `);
+      await db.execute(sql`UPDATE workspace_notification_destinations SET last_delivery_at=now(), last_delivery_status='failed', updated_at=now() WHERE workspace_id=${workspaceId} AND id=${destinationId}::uuid`);
       if (plan.status === "retrying") retrying++; else deadLettered++;
     }
   }
