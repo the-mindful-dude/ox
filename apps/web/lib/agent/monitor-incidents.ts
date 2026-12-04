@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
 
 type DatabaseTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
@@ -43,6 +44,13 @@ async function publishIncidentActivity(
       AND COALESCE(preferences.monitoring, true) = true
     ON CONFLICT (user_id, activity_event_id) DO NOTHING
   `);
+  await enqueueIncidentNotification(tx, {
+    workspaceId: input.workspaceId,
+    incidentId,
+    eventType: eventType === "opened" ? "monitor.incident.opened" : "monitor.incident.resolved",
+    idempotencyKey: incidentId + ":" + eventType,
+    payload: { title: input.title, description: input.description, severity: input.severity, source: input.source },
+  });
 }
 
 export async function applyMonitorIncidentState(tx: DatabaseTransaction, input: MonitorIncidentInput) {
