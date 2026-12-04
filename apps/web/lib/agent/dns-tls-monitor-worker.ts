@@ -8,8 +8,15 @@ type MonitorRow={id:string;workspaceId:number;currentVersion:number;triggerConfi
 export async function processDnsTlsMonitors(limit=5){
  const db=getDb();
  const rows=await db.select({id:workspaceAutomations.id,workspaceId:workspaceAutomations.workspaceId,currentVersion:workspaceAutomations.currentVersion,triggerConfig:workspaceAutomations.triggerConfig})
-  .from(workspaceAutomations).where(and(eq(workspaceAutomations.status,"active"),eq(workspaceAutomations.triggerType,"monitor_condition"),
-   sql`${workspaceAutomations.triggerConfig}->>'monitorType' IN ('dns_records','tls_certificate')`))
+  .from(workspaceAutomations).where(and(
+   eq(workspaceAutomations.status,"active"),eq(workspaceAutomations.triggerType,"monitor_condition"),
+   sql`${workspaceAutomations.triggerConfig}->>'monitorType' IN ('dns_records','tls_certificate')`,
+   sql`NOT EXISTS (
+    SELECT 1 FROM workspace_http_monitor_states state
+    WHERE state.workspace_id=${workspaceAutomations.workspaceId} AND state.automation_id=${workspaceAutomations.id}
+      AND state.last_checked_at > now() - make_interval(mins => CASE WHEN ${workspaceAutomations.triggerConfig}->>'intervalMinutes' ~ '^[0-9]{1,4}$' THEN (${workspaceAutomations.triggerConfig}->>'intervalMinutes')::int ELSE 60 END)
+   )`,
+  ))
   .orderBy(asc(workspaceAutomations.updatedAt)).limit(Math.max(1,Math.min(limit,5))) as MonitorRow[];
  let checked=0,enqueued=0,skipped=0;
  for(const row of rows){
