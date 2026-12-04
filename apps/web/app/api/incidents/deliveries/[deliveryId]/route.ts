@@ -23,7 +23,7 @@ export async function PATCH(request: Request, context: Context) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
   const action = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).action : null;
   if (action !== "replay" && action !== "cancel") return NextResponse.json({ error: "Action must be replay or cancel." }, { status: 400 });
-  const allowed = action === "replay" ? ["dead_lettered"] : ["queued", "retrying"];
+  const allowed: Array<"dead_lettered" | "queued" | "retrying"> = action === "replay" ? ["dead_lettered"] : ["queued", "retrying"];
   const result = await getDb().update(workspaceNotificationDeliveries).set(action === "replay" ? {
     status: "queued", attemptCount: 0, availableAt: new Date(), claimedAt: null, claimToken: null,
     lastStatusCode: null, lastErrorCode: null, responseExcerpt: null, updatedAt: new Date(),
