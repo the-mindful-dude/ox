@@ -43,7 +43,7 @@ Workspace owners/admins can configure up to 20 active destinations per workspace
 
 Destination URLs and credentials are encrypted together using the existing AES-256-GCM credential vault and destination-specific authenticated associated data. Only the destination hostname/origin is stored in the queryable endpoint field; full URL paths, query strings and credentials are not returned by the management API. Secrets are never included in delivery history.
 
-Each destination can be enabled, paused or disabled. Incident event filters are stored per destination. A test action queues a test delivery through the same durable worker as production events. The UI shows recent attempts and permits owners/admins to replay dead-lettered deliveries or cancel queued/retrying deliveries.
+Each destination can be enabled, paused or disabled. Incident event filters are stored per destination. A test action queues a test delivery through the same durable worker as production events (limited to three test sends per destination per minute). OX-generated webhook signing secrets can be rotated; the replacement secret is shown once. Provider-managed credentials are replaced by creating a new destination. The UI shows recent attempts and permits owners/admins to replay dead-lettered deliveries or cancel queued/retrying deliveries.
 
 ### Delivery security
 
@@ -58,7 +58,7 @@ Each destination can be enabled, paused or disabled. Incident event filters are 
 
 ### Durable delivery
 
-Deliveries are inserted in the same transaction as incident lifecycle/escalation events. A worker claims due rows with `SKIP LOCKED`, uses claim tokens to fence completion, retries transient failures with bounded exponential backoff (30 seconds to 6 hours), and dead-letters permanent failures or exhausted attempts. Owners/admins can replay a dead-lettered row; each replay starts a fresh bounded attempt budget. A test delivery uses the same queue and adapter path.
+Deliveries are inserted in the same transaction as incident lifecycle/escalation events. A worker claims due rows with `SKIP LOCKED`, uses claim tokens to fence completion, retries transient failures with bounded exponential backoff (30 seconds to 6 hours), and dead-letters permanent failures or exhausted attempts. Owners/admins can replay a dead-lettered row; each replay starts a fresh bounded attempt budget. A test delivery uses the same queue and adapter path. Delivery semantics are **at least once**: a worker crash after a provider accepts a request but before OX records success can result in a retry. Signed webhooks therefore include a stable `X-OX-Delivery` identifier across retries so receivers can deduplicate. Chat, email and SMS providers may also receive a duplicate in that failure window.
 
 ## Timeline and notifications
 
