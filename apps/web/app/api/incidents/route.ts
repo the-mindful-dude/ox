@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
   activityEvents, workspaceAutomations,
-  workspaceMonitorIncidentEvents, workspaceMonitorIncidents, workspaceMembers, user, workspaceMonitorPolicies,
+  workspaceMonitorIncidentEvents, workspaceMonitorIncidents, workspaceMembers, user, workspaceMonitorPolicies, workspaceMonitorEscalationSteps,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -56,16 +56,18 @@ export async function GET() {
     acknowledged: sql<number>`count(*) FILTER (WHERE status = 'acknowledged')::int`,
     resolved: sql<number>`count(*) FILTER (WHERE status = 'resolved')::int`,
   }).from(workspaceMonitorIncidents).where(eq(workspaceMonitorIncidents.workspaceId, workspace.id));
-  const [members, policyRows] = await Promise.all([
+  const [members, policyRows, escalationSteps] = await Promise.all([
     db.select({ id: user.id, name: user.name, role: workspaceMembers.role })
       .from(workspaceMembers).innerJoin(user, eq(user.id, workspaceMembers.userId))
       .where(eq(workspaceMembers.workspaceId, workspace.id)).orderBy(user.name),
     db.select().from(workspaceMonitorPolicies).where(eq(workspaceMonitorPolicies.workspaceId, workspace.id)).limit(1),
+    db.select().from(workspaceMonitorEscalationSteps).where(eq(workspaceMonitorEscalationSteps.workspaceId, workspace.id)).orderBy(workspaceMonitorEscalationSteps.stepOrder),
   ]);
   return NextResponse.json({
     incidents: incidents.map((incident) => ({ ...incident, events: timelines[incident.id] ?? [] })),
     counts: { open: Number(counts?.open ?? 0), acknowledged: Number(counts?.acknowledged ?? 0), resolved: Number(counts?.resolved ?? 0) },
     members, policy: policyRows[0] ?? { acknowledgementSlaMinutes: 60, escalationAfterMinutes: 240, minimumEscalationSeverity: "warning", escalationEnabled: true },
+    escalationSteps,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -87,9 +89,28 @@ export async function PATCH(request: Request) {
   if (action === "update_policy") {
     const policy = input.policy as { acknowledgementSlaMinutes?: unknown; escalationAfterMinutes?: unknown; minimumEscalationSeverity?: unknown; escalationEnabled?: unknown } | undefined;
     const ack = policy?.acknowledgementSlaMinutes, escalation = policy?.escalationAfterMinutes;
-    if (!policy || !Number.isInteger(ack) || Number(ack) < 5 || Number(ack) > 10080 || !Number.isInteger(escalation) || Number(escalation) < 5 || Number(escalation) > 10080 || !["info","warning","critical"].includes(String(policy.minimumEscalationSeverity)) || typeof policy.escalationEnabled !== "boolean") return NextResponse.json({ error: "Invalid incident escalation policy." }, { status: 400 });
-    await getDb().insert(workspaceMonitorPolicies).values({ workspaceId: workspace.id, acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() }).onConflictDoUpdate({ target: workspaceMonitorPolicies.workspaceId, set: { acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() } });
-    return NextResponse.json({ policy });
+    const steps = Array.isArray(input.escalationSteps) ? input.escalationSteps : [];
+    if (!policy || !Number.isInteger(ack) || Number(ack) < 5 || Number(ack) > 10080 || !Number.isInteger(escalation) || Number(escalation) < 5 || Number(escalation) > 10080 || !["info","warning","critical"].includes(String(policy.minimumEscalationSeverity)) || typeof policy.escalationEnabled !== "boolean" || steps.length > 10) return NextResponse.json({ error: "Invalid incident escalation policy." }, { status: 400 });
+    const normalizedSteps: Array<{ afterMinutes: number; minimumSeverity: "info"|"warning"|"critical"; recipientType: "assignee"|"workspace_admins"|"workspace_owners"|"member"; recipientUserId: string | null }> = [];
+    for (const raw of steps) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
+      const step = raw as Record<string, unknown>;
+      if (!Number.isInteger(step.afterMinutes) || Number(step.afterMinutes) < 5 || Number(step.afterMinutes) > 10080 || !["info","warning","critical"].includes(String(step.minimumSeverity)) || !["assignee","workspace_admins","workspace_owners","member"].includes(String(step.recipientType))) return NextResponse.json({ error: "Invalid escalation step." }, { status: 400 });
+      const recipientUserId = step.recipientType === "member" && typeof step.recipientUserId === "string" ? step.recipientUserId : null;
+      if (step.recipientType === "member" && !recipientUserId) return NextResponse.json({ error: "Member escalation steps require a workspace member." }, { status: 400 });
+      if (recipientUserId) {
+        const [membership] = await getDb().select({ userId: workspaceMembers.userId }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, recipientUserId))).limit(1);
+        if (!membership) return NextResponse.json({ error: "Escalation recipients must belong to this workspace." }, { status: 400 });
+      }
+      normalizedSteps.push({ afterMinutes: Number(step.afterMinutes), minimumSeverity: step.minimumSeverity as "info"|"warning"|"critical", recipientType: step.recipientType as "assignee"|"workspace_admins"|"workspace_owners"|"member", recipientUserId });
+    }
+    await getDb().transaction(async (tx) => {
+      await tx.insert(workspaceMonitorPolicies).values({ workspaceId: workspace.id, acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() }).onConflictDoUpdate({ target: workspaceMonitorPolicies.workspaceId, set: { acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() } });
+      await tx.delete(workspaceMonitorEscalationSteps).where(eq(workspaceMonitorEscalationSteps.workspaceId, workspace.id));
+      if (normalizedSteps.length) await tx.insert(workspaceMonitorEscalationSteps).values(normalizedSteps.map((step, index) => ({ workspaceId: workspace.id, stepOrder: index + 1, ...step })));
+      await tx.insert(activityEvents).values({ workspaceId: workspace.id, actorUserId: session.user.id, eventType: "monitor.incident.policy_updated", entityType: "monitor_policy", entityId: String(workspace.id), summary: "Incident escalation policy updated", metadata: { steps: normalizedSteps.length } });
+    });
+    return NextResponse.json({ policy, escalationSteps: normalizedSteps });
   }
   if (!incidentId) return NextResponse.json({ error: "A valid incident ID is required." }, { status: 400 });
 
