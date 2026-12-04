@@ -125,7 +125,7 @@ export async function PATCH(request: Request) {
       not_open: { message: "Only open incidents can be acknowledged.", status: 409 },
       already_resolved: { message: "This incident is already resolved.", status: 409 },
     };
-    const error = errors[result.error];
+    const error = errors[result.error] ?? { message: "Invalid incident transition.", status: 400 };
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   return NextResponse.json({ incident: result });
