@@ -765,6 +765,7 @@ export const workspaceMonitorAlertSuppressions = pgTable("workspace_monitor_aler
   enabled: boolean("enabled").notNull().default(true),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_monitor_alert_suppressions_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_alert_suppressions_automation_fk" }).onDelete("cascade"),

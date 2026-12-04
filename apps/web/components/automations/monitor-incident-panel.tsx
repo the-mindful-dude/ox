@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 type IncidentEvent = {
@@ -18,6 +19,7 @@ type Incident = {
   firstSeenAt: string; lastSeenAt: string; occurrenceCount: number;
   acknowledgedAt: string | null; resolvedAt: string | null; resolutionReason: string | null;
   assignedTo: string | null; assignedAt: string | null; acknowledgementDueAt: string | null; escalatedAt: string | null;
+  correlationGroupId: string | null; runbookSnapshot: { id?: string; title?: string; bodyMarkdown?: string; severity?: string };
   events: IncidentEvent[];
 };
 type Member = { id: string; name: string; role: string };
@@ -26,6 +28,9 @@ type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning
 type Rotation = { id: string; name: string; rotationIntervalMinutes: number; startsAt: string; enabled: boolean; members: Array<{ userId: string; name: string; position: number }> };
 type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
 type Delivery = { id: number; destinationId: string; eventType: string; status: string; attemptCount: number; lastErrorCode: string | null; lastStatusCode: number | null; createdAt: string };
+type Runbook = { id: string; title: string; bodyMarkdown: string; severity: "info" | "warning" | "critical"; enabled: boolean; automationId: string | null };
+type MaintenanceWindow = { id: string; name: string; reason: string; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean; enabled: boolean };
+type SuppressionRule = { id: string; reason: string; severity: "info" | "warning" | "critical" | null; startsAt: string; endsAt: string; enabled: boolean };
 const INCIDENT_EVENTS = [
   { value: "monitor.incident.opened", label: "Opened" },
   { value: "monitor.incident.acknowledgement_overdue", label: "Acknowledgement overdue" },
@@ -70,6 +75,17 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [destinationBusy, setDestinationBusy] = useState(false);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
   const [rotations, setRotations] = useState<Rotation[]>([]);
+  const [runbooks, setRunbooks] = useState<Runbook[]>([]);
+  const [runbookTitle, setRunbookTitle] = useState("");
+  const [runbookBody, setRunbookBody] = useState("");
+  const [runbookSeverity, setRunbookSeverity] = useState<Runbook["severity"]>("warning");
+  const [maintenanceWindows, setMaintenanceWindows] = useState<MaintenanceWindow[]>([]);
+  const [suppressionRules, setSuppressionRules] = useState<SuppressionRule[]>([]);
+  const [maintenanceName, setMaintenanceName] = useState("");
+  const [maintenanceReason, setMaintenanceReason] = useState("");
+  const [maintenanceStartsAt, setMaintenanceStartsAt] = useState("");
+  const [maintenanceEndsAt, setMaintenanceEndsAt] = useState("");
+  const [suppressionSeverity, setSuppressionSeverity] = useState<"all" | "info" | "warning" | "critical">("all");
   const [rotationName, setRotationName] = useState("");
   const [rotationInterval, setRotationInterval] = useState(1440);
   const [rotationStartsAt, setRotationStartsAt] = useState("");
@@ -86,6 +102,22 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     setPayload(data);
     if (data.policy) setPolicy(data.policy);
     if (Array.isArray(data.escalationSteps)) setEscalationSteps(data.escalationSteps);
+  }, []);
+
+  const refreshOperations = useCallback(async () => {
+    const [runbookResponse, maintenanceResponse] = await Promise.all([
+      fetch("/api/incidents/runbooks", { cache: "no-store" }),
+      fetch("/api/incidents/maintenance", { cache: "no-store" }),
+    ]);
+    const [runbookData, maintenanceData] = await Promise.all([
+      runbookResponse.json() as Promise<{ runbooks?: Runbook[]; error?: string }>,
+      maintenanceResponse.json() as Promise<{ windows?: MaintenanceWindow[]; suppressions?: SuppressionRule[]; error?: string }>,
+    ]);
+    if (!runbookResponse.ok) throw new Error(runbookData.error || "Unable to load incident runbooks.");
+    if (!maintenanceResponse.ok) throw new Error(maintenanceData.error || "Unable to load maintenance rules.");
+    setRunbooks(runbookData.runbooks ?? []);
+    setMaintenanceWindows(maintenanceData.windows ?? []);
+    setSuppressionRules(maintenanceData.suppressions ?? []);
   }, []);
 
   const refreshRotations = useCallback(async () => {
@@ -105,10 +137,10 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([refresh(), ...(canManage ? [refreshDestinations(), refreshRotations()] : [])]).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Unable to load incident operations."); })
+    void Promise.all([refresh(), ...(canManage ? [refreshDestinations(), refreshRotations(), refreshOperations()] : [])]).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Unable to load incident operations."); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [refresh, refreshDestinations, refreshRotations, canManage]);
+  }, [refresh, refreshDestinations, refreshRotations, refreshOperations, canManage]);
 
   async function operate(incident: Incident, action: "acknowledge" | "resolve" | "assign", assignedTo?: string | null) {
     setBusyId(incident.id); setError("");
@@ -133,6 +165,52 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
       await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save escalation policy."); }
     finally { setPolicyBusy(false); }
+  }
+
+  async function createRunbook() {
+    setError("");
+    try {
+      const response = await fetch("/api/incidents/runbooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: runbookTitle, bodyMarkdown: runbookBody, severity: runbookSeverity }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to create runbook.");
+      setRunbookTitle(""); setRunbookBody("");
+      const refreshed = await fetch("/api/incidents/runbooks", { cache: "no-store" });
+      const payload = await refreshed.json() as { runbooks?: Runbook[] };
+      setRunbooks(payload.runbooks ?? []);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create runbook."); }
+  }
+
+  async function toggleRunbook(runbook: Runbook) {
+    try {
+      const response = await fetch("/api/incidents/runbooks", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: runbook.id, enabled: !runbook.enabled }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to update runbook.");
+      await refreshOperations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update runbook."); }
+  }
+
+  async function createMaintenanceRule(kind: "window" | "suppression") {
+    setError("");
+    try {
+      const response = await fetch("/api/incidents/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        kind, name: maintenanceName, reason: maintenanceReason,
+        startsAt: new Date(maintenanceStartsAt).toISOString(), endsAt: new Date(maintenanceEndsAt).toISOString(),
+        ...(kind === "window" ? { suppressNotifications: true, suppressEscalations: true } : { severity: suppressionSeverity === "all" ? null : suppressionSeverity }),
+      }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to create maintenance rule.");
+      setMaintenanceName(""); setMaintenanceReason("");
+      await refreshOperations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create maintenance rule."); }
+  }
+
+  async function toggleMaintenanceRule(kind: "window" | "suppression", id: string, enabled: boolean) {
+    try {
+      const response = await fetch("/api/incidents/maintenance", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, enabled }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to update maintenance rule.");
+      await refreshOperations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update maintenance rule."); }
   }
 
   async function createRotation() {
@@ -248,6 +326,33 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <div className="rounded-lg border border-border/70 p-3"><div className="text-xs text-muted-foreground">Resolved</div><div className="text-xl font-semibold tabular-nums">{payload?.counts.resolved ?? "—"}</div></div>
       </div>
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
+        <div><h3 className="text-sm font-semibold">Incident runbooks</h3><p className="text-xs text-muted-foreground">Create severity-specific operator instructions. The matching runbook is snapshotted when an incident opens, so later edits do not rewrite its history.</p></div>
+        <div className="grid gap-2 sm:grid-cols-[1fr_140px]">
+          <Input value={runbookTitle} onChange={(event) => setRunbookTitle(event.target.value)} placeholder="Runbook title" aria-label="Runbook title" />
+          <Select value={runbookSeverity} onValueChange={(value) => setRunbookSeverity(value as Runbook["severity"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select>
+          <Textarea value={runbookBody} onChange={(event) => setRunbookBody(event.target.value)} placeholder={"## Triage\n1. Verify the affected service\n2. Check recent deployments\n3. Follow the recovery procedure"} className="sm:col-span-2 min-h-24" />
+          <Button size="sm" onClick={() => void createRunbook()} disabled={runbookTitle.trim().length < 2 || !runbookBody.trim()} className="sm:col-span-2">Create runbook</Button>
+        </div>
+        <div className="space-y-2">{runbooks.map((runbook) => <div key={runbook.id} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2">
+          <div className="min-w-0"><div className="text-sm font-medium">{runbook.title}</div><div className="text-xs text-muted-foreground">{runbook.severity} · {runbook.automationId ? "Automation-specific" : "Workspace default"}</div></div>
+          <Button size="sm" variant="outline" onClick={() => void toggleRunbook(runbook)}>{runbook.enabled ? "Disable" : "Enable"}</Button>
+        </div>)}</div>
+      </section>}
+      {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
+        <div><h3 className="text-sm font-semibold">Maintenance windows and alert suppression</h3><p className="text-xs text-muted-foreground">Monitoring and incident history continue. Matching windows/rules suppress notifications and escalation only. One-time UTC intervals, up to 30 days.</p></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input value={maintenanceName} onChange={(event) => setMaintenanceName(event.target.value)} placeholder="Window or rule name" aria-label="Maintenance window name" />
+          <Input value={maintenanceReason} onChange={(event) => setMaintenanceReason(event.target.value)} placeholder="Reason (required for suppression)" aria-label="Maintenance reason" />
+          <label className="space-y-1 text-xs text-muted-foreground">Starts at<Input type="datetime-local" value={maintenanceStartsAt} onChange={(event) => setMaintenanceStartsAt(event.target.value)} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Ends at<Input type="datetime-local" value={maintenanceEndsAt} onChange={(event) => setMaintenanceEndsAt(event.target.value)} /></label>
+          <Button size="sm" onClick={() => void createMaintenanceRule("window")} disabled={!maintenanceName.trim() || !maintenanceStartsAt || !maintenanceEndsAt}>Create maintenance window</Button>
+          <div className="flex gap-2"><Select value={suppressionSeverity} onValueChange={(value) => setSuppressionSeverity(value as typeof suppressionSeverity)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All severities</SelectItem><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select><Button size="sm" variant="outline" onClick={() => void createMaintenanceRule("suppression")} disabled={!maintenanceName.trim() || maintenanceReason.trim().length < 2 || !maintenanceStartsAt || !maintenanceEndsAt}>Add suppression</Button></div>
+        </div>
+        <div className="space-y-2">{maintenanceWindows.map((window) => <div key={window.id} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2"><div className="min-w-0"><div className="text-sm font-medium">{window.name}</div><div className="text-xs text-muted-foreground">{new Date(window.startsAt).toLocaleString()} – {new Date(window.endsAt).toLocaleString()} · {window.suppressNotifications ? "notifications" : ""}{window.suppressNotifications && window.suppressEscalations ? " + " : ""}{window.suppressEscalations ? "escalations" : ""}</div></div><Button size="sm" variant="outline" onClick={() => void toggleMaintenanceRule("window", window.id, !window.enabled)}>{window.enabled ? "Disable" : "Enable"}</Button></div>)}
+          {suppressionRules.map((rule) => <div key={rule.id} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2"><div className="min-w-0"><div className="text-sm font-medium">{rule.reason}</div><div className="text-xs text-muted-foreground">{rule.severity ?? "All severities"} · {new Date(rule.startsAt).toLocaleString()} – {new Date(rule.endsAt).toLocaleString()}</div></div><Button size="sm" variant="outline" onClick={() => void toggleMaintenanceRule("suppression", rule.id, !rule.enabled)}>{rule.enabled ? "Disable" : "Enable"}</Button></div>)}
+        </div>
+      </section>}
+      {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
         <div><h3 className="text-sm font-semibold">Escalation policy</h3><p className="text-xs text-muted-foreground">Unacknowledged incidents follow the ordered stages below; each stage has its own delay, severity threshold and recipient.</p></div>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <label className="space-y-1 text-xs text-muted-foreground">Acknowledgement SLA (minutes)<Input type="number" min={5} max={10080} value={policy.acknowledgementSlaMinutes} onChange={(event) => setPolicy((current) => ({ ...current, acknowledgementSlaMinutes: Number(event.target.value) }))} /></label>
@@ -323,8 +428,10 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           </div>
           <h3 className="mt-2 text-sm font-semibold">{incident.title}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{incident.description}</p>
+          {incident.runbookSnapshot?.bodyMarkdown && <details className="mt-2 rounded-md border border-border/70 p-3"><summary className="cursor-pointer text-xs font-semibold">Runbook: {incident.runbookSnapshot.title ?? "Incident instructions"}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-muted-foreground">{incident.runbookSnapshot.bodyMarkdown}</pre></details>}
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span>{incident.automationName}</span><span>{incident.occurrenceCount} observations</span>
+            {incident.correlationGroupId && <span>Correlated incident group</span>}
             {incident.assignedTo && <span>Assigned to {payload?.members.find((member) => member.id === incident.assignedTo)?.name ?? "workspace member"}</span>}
             {incident.acknowledgementDueAt && incident.status === "open" && <span>Acknowledge by {new Date(incident.acknowledgementDueAt).toLocaleString()}</span>}
             {incident.escalatedAt && <span className="text-destructive">Escalated {relativeTime(incident.escalatedAt)}</span>}

@@ -65,6 +65,7 @@ CREATE TABLE workspace_monitor_alert_suppressions (
   enabled boolean NOT NULL DEFAULT true,
   created_by text REFERENCES "user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (workspace_id, id),
   FOREIGN KEY (workspace_id, automation_id)
     REFERENCES workspace_automations(workspace_id, id) ON DELETE CASCADE,
