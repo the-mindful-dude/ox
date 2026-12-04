@@ -1,3 +1,14 @@
+INSERT INTO workspace_monitor_escalation_steps
+  (workspace_id, step_order, after_minutes, minimum_severity, recipient_type)
+SELECT workspace_id, 1, 240, 'warning', 'workspace_admins'
+FROM workspace_monitor_policies
+ON CONFLICT (workspace_id, step_order) DO NOTHING;
+INSERT INTO workspace_monitor_escalation_steps
+  (workspace_id, step_order, after_minutes, minimum_severity, recipient_type)
+SELECT workspace_id, 2, 720, 'critical', 'workspace_owners'
+FROM workspace_monitor_policies
+ON CONFLICT (workspace_id, step_order) DO NOTHING;
+
 CREATE TABLE workspace_monitor_incident_escalation_runs (
   id bigserial PRIMARY KEY,
   workspace_id bigint NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
