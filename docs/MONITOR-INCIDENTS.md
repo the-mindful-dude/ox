@@ -22,25 +22,57 @@ DNS record changes remain informational automation signals and do not create inc
 
 Workspace owners/admins can configure:
 - Acknowledgement SLA (5 minutes to 7 days).
-- Escalation delay (5 minutes to 7 days).
-- Minimum severity eligible for escalation.
-- Whether staged escalation is enabled.
+- An ordered escalation chain of up to 10 stages.
+- Each stage's delay, minimum severity, and recipient: current assignee, workspace admins, workspace owners, or a specific workspace member.
+- Whether escalation is enabled.
 
-New incidents receive an acknowledgement deadline from the workspace policy. When an open incident passes that deadline, OX writes an overdue timeline/activity event and notifies its assignee; unassigned incidents notify workspace owners/admins. If the incident remains open through the escalation delay and meets the severity threshold, OX records a second escalation event and notifies workspace owners/admins. Each stage is idempotent and recorded once per incident.
+New incidents receive an acknowledgement deadline from the workspace policy. When an open incident passes that deadline, OX writes an overdue timeline/activity event and notifies its assignee; unassigned incidents notify workspace owners/admins. Escalation stages execute once per incident and stage, in order, while the incident remains open and its severity meets the configured threshold. Stage execution is persisted under a unique incident/stage key to prevent duplicate escalation on worker retries. A specific member recipient is revalidated against workspace membership when the policy is saved and again when delivery recipients are resolved.
+
+## External notification destinations
+
+Workspace owners/admins can configure up to 20 active destinations per workspace:
+
+| Adapter | Configuration |
+|---|---|
+| Signed webhook | Public HTTPS URL; OX generates a signing secret and shows it once |
+| Slack | Slack incoming webhook URL on `hooks.slack.com` |
+| Discord | Discord webhook URL on the official Discord webhook host |
+| Email | Resend API key, verified sender address and recipient address |
+| SMS | Twilio Account SID, auth token and E.164 sender/recipient numbers |
+| Custom HTTPS | Public HTTPS URL and optional bearer token |
+
+Destination URLs and credentials are encrypted together using the existing AES-256-GCM credential vault and destination-specific authenticated associated data. Only the destination hostname/origin is stored in the queryable endpoint field; full URL paths, query strings and credentials are not returned by the management API. Secrets are never included in delivery history.
+
+Each destination can be enabled, paused or disabled. Incident event filters are stored per destination. A test action queues a test delivery through the same durable worker as production events. The UI shows recent attempts and permits owners/admins to replay dead-lettered deliveries or cancel queued/retrying deliveries.
+
+### Delivery security
+
+- HTTPS only, standard port 443, no URL credentials, IP literals, localhost or local hostnames.
+- DNS answers are resolved before delivery; if any answer is private, reserved, loopback, link-local or otherwise blocked, the destination is rejected for that attempt.
+- The request is pinned to the validated address to mitigate DNS rebinding.
+- TLS certificate verification remains enabled; redirects are not followed.
+- Requests have a five-second deadline and bounded response excerpt.
+- Signed webhooks use HMAC-SHA256 over `timestamp + "." + raw JSON body`, with `X-OX-Timestamp`, `X-OX-Signature`, `X-OX-Event` and `X-OX-Delivery` headers.
+- Slack/Discord payloads are formatted for their incoming webhook APIs. Resend email and Twilio SMS requests use fixed provider API hosts rather than arbitrary user-supplied URLs.
+- Custom HTTPS destinations are subject to the same DNS/IP/TLS protections as built-in webhook adapters.
+
+### Durable delivery
+
+Deliveries are inserted in the same transaction as incident lifecycle/escalation events. A worker claims due rows with `SKIP LOCKED`, uses claim tokens to fence completion, retries transient failures with bounded exponential backoff (30 seconds to 6 hours), and dead-letters permanent failures or exhausted attempts. Owners/admins can replay a dead-lettered row; each replay starts a fresh bounded attempt budget. A test delivery uses the same queue and adapter path.
 
 ## Timeline and notifications
 
-Every incident stores a workspace-scoped event timeline. Opening, acknowledgement-overdue, escalation and recovery create activity events and personal inbox notifications for recipients whose monitoring notifications are enabled. Assignment and manual resolution record the acting user. The **Monitor incidents** notification preference is independent of general workspace/system notifications; disabling it affects inbox delivery only, not incident records or audit activity.
+Every incident stores a workspace-scoped event timeline. Opening, acknowledgement-overdue, escalation and recovery create activity events and personal inbox notifications for recipients whose monitoring notifications are enabled. Assignment and manual resolution record the acting user. The **Monitor incidents** notification preference is independent of general workspace/system notifications; disabling it affects inbox delivery only, not incident records or audit activity. External destination delivery is governed by destination enablement and event filters, independently of inbox preferences.
 
 ## Permissions
 
 - Workspace members can acknowledge an open incident.
-- Owners/admins can assign or unassign incidents and change escalation policy.
+- Owners/admins can assign or unassign incidents, change escalation policy, manage destinations and replay/cancel deliveries.
 - Owners, admins and editors can manually resolve an incident.
-- Every mutation is same-origin protected, authenticated and workspace-scoped; incident lifecycle mutations are performed under a row lock.
-- Assignment targets are validated against current workspace membership.
-- Incident and timeline reads are restricted to the selected workspace. The database enforces workspace consistency on incident and event foreign keys.
+- Every mutation is same-origin protected, authenticated and workspace-scoped.
+- Assignment and escalation targets are validated against current workspace membership.
+- Incident and timeline reads are restricted to the selected workspace. The database enforces workspace consistency on incident, event and delivery foreign keys.
 
 ## Operational notes
 
-The worker evaluates acknowledgement deadlines and escalation when it runs. The current Vercel Hobby-compatible cron is daily; configured sub-daily intervals need an external scheduler. Deadlines are therefore operational targets, not real-time guarantees. Notifications are currently in-app only; email, SMS, Slack and provider-specific paging adapters are not configured. This incident register is not a real-time paging/SLA system.
+The worker evaluates acknowledgement deadlines, escalation and outbound deliveries when it runs. The current Vercel Hobby-compatible cron is daily; configured sub-daily intervals need an external scheduler. Deadlines are therefore operational targets, not real-time guarantees. Resend and Twilio require the workspace to supply its own provider credentials and bear provider charges. OX does not provision those accounts or credentials. Provider delivery can be delayed by worker cadence, provider rate limits or transient network errors. This incident register is not a real-time paging/SLA system.
