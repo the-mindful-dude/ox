@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { MonitorIncidentAnalyticsPanel } from "@/components/automations/monitor-incident-analytics-panel";
 
 type IncidentEvent = {
   id: number; eventType: string; summary: string; actorUserId: string | null;
@@ -31,6 +32,7 @@ type Delivery = { id: number; destinationId: string; eventType: string; status: 
 type Runbook = { id: string; title: string; bodyMarkdown: string; severity: "info" | "warning" | "critical"; enabled: boolean; automationId: string | null };
 type MaintenanceWindow = { id: string; name: string; reason: string; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean; enabled: boolean };
 type SuppressionRule = { id: string; reason: string; severity: "info" | "warning" | "critical" | null; startsAt: string; endsAt: string; enabled: boolean };
+type MaintenanceSchedule = { id: string; name: string; reason: string; timezone: string; recurrence: "daily" | "weekly"; daysOfWeek: number[]; localStartTime: string; durationMinutes: number; startsOn: string; endsOn: string | null; enabled: boolean };
 const INCIDENT_EVENTS = [
   { value: "monitor.incident.opened", label: "Opened" },
   { value: "monitor.incident.acknowledgement_overdue", label: "Acknowledgement overdue" },
@@ -81,6 +83,16 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   const [runbookSeverity, setRunbookSeverity] = useState<Runbook["severity"]>("warning");
   const [maintenanceWindows, setMaintenanceWindows] = useState<MaintenanceWindow[]>([]);
   const [suppressionRules, setSuppressionRules] = useState<SuppressionRule[]>([]);
+  const [maintenanceSchedules, setMaintenanceSchedules] = useState<MaintenanceSchedule[]>([]);
+  const [scheduleName, setScheduleName] = useState("");
+  const [scheduleReason, setScheduleReason] = useState("");
+  const [scheduleTimezone, setScheduleTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [scheduleRecurrence, setScheduleRecurrence] = useState<"daily" | "weekly">("weekly");
+  const [scheduleDays, setScheduleDays] = useState<number[]>([1,2,3,4,5]);
+  const [scheduleLocalTime, setScheduleLocalTime] = useState("02:00");
+  const [scheduleDuration, setScheduleDuration] = useState(120);
+  const [scheduleStartsOn, setScheduleStartsOn] = useState(() => { const date = new Date(); return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")).join("-"); });
+  const [scheduleEndsOn, setScheduleEndsOn] = useState("");
   const [maintenanceName, setMaintenanceName] = useState("");
   const [maintenanceReason, setMaintenanceReason] = useState("");
   const [maintenanceStartsAt, setMaintenanceStartsAt] = useState("");
@@ -118,6 +130,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     setRunbooks(runbookData.runbooks ?? []);
     setMaintenanceWindows(maintenanceData.windows ?? []);
     setSuppressionRules(maintenanceData.suppressions ?? []);
+    setMaintenanceSchedules(maintenanceData.schedules ?? []);
   }, []);
 
   const refreshRotations = useCallback(async () => {
@@ -204,13 +217,29 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create maintenance rule."); }
   }
 
-  async function toggleMaintenanceRule(kind: "window" | "suppression", id: string, enabled: boolean) {
+  async function toggleMaintenanceRule(kind: "window" | "suppression" | "schedule", id: string, enabled: boolean) {
     try {
       const response = await fetch("/api/incidents/maintenance", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, enabled }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Unable to update maintenance rule.");
       await refreshOperations();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update maintenance rule."); }
+  }
+
+  async function createRecurringMaintenance() {
+    setError("");
+    try {
+      const response = await fetch("/api/incidents/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        kind: "schedule", name: scheduleName, reason: scheduleReason, timezone: scheduleTimezone,
+        recurrence: scheduleRecurrence, daysOfWeek: scheduleRecurrence === "weekly" ? scheduleDays : [],
+        localStartTime: scheduleLocalTime, durationMinutes: scheduleDuration,
+        startsOn: scheduleStartsOn, endsOn: scheduleEndsOn || null,
+      }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Unable to create recurring maintenance schedule.");
+      setScheduleName(""); setScheduleReason("");
+      await refreshOperations();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to create recurring maintenance schedule."); }
   }
 
   async function createRotation() {
@@ -311,6 +340,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     && (!query.trim() || (incident.title + " " + incident.automationName + " " + incident.description).toLowerCase().includes(query.trim().toLowerCase())));
   return <div className="page-stack">
     <div className="page-intro"><div><div className="eyebrow">OPERATIONS / INCIDENTS</div><div className="page-title">Incident response</div><div className="page-description">A shared operational record of monitor failures, acknowledgement and recovery.</div></div></div>
+    <MonitorIncidentAnalyticsPanel />
     <Card className="automation-incident-panel">
     <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
       <div><CardTitle className="flex items-center gap-2"><Activity size={16} /> Monitor incidents</CardTitle>
@@ -351,6 +381,27 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
         <div className="space-y-2">{maintenanceWindows.map((window) => <div key={window.id} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2"><div className="min-w-0"><div className="text-sm font-medium">{window.name}</div><div className="text-xs text-muted-foreground">{new Date(window.startsAt).toLocaleString()} – {new Date(window.endsAt).toLocaleString()} · {window.suppressNotifications ? "notifications" : ""}{window.suppressNotifications && window.suppressEscalations ? " + " : ""}{window.suppressEscalations ? "escalations" : ""}</div></div><Button size="sm" variant="outline" onClick={() => void toggleMaintenanceRule("window", window.id, !window.enabled)}>{window.enabled ? "Disable" : "Enable"}</Button></div>)}
           {suppressionRules.map((rule) => <div key={rule.id} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2"><div className="min-w-0"><div className="text-sm font-medium">{rule.reason}</div><div className="text-xs text-muted-foreground">{rule.severity ?? "All severities"} · {new Date(rule.startsAt).toLocaleString()} – {new Date(rule.endsAt).toLocaleString()}</div></div><Button size="sm" variant="outline" onClick={() => void toggleMaintenanceRule("suppression", rule.id, !rule.enabled)}>{rule.enabled ? "Disable" : "Enable"}</Button></div>)}
         </div>
+      </section>}
+      {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
+        <div><h3 className="text-sm font-semibold">Recurring maintenance schedules</h3><p className="text-xs text-muted-foreground">Repeat maintenance in an IANA timezone. Local wall-clock times are preserved across daylight-saving changes; nonexistent spring-forward times are skipped and ambiguous fall-back times use the earlier instant.</p></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input value={scheduleName} onChange={(event) => setScheduleName(event.target.value)} placeholder="Schedule name" aria-label="Recurring schedule name" />
+          <Input value={scheduleReason} onChange={(event) => setScheduleReason(event.target.value)} placeholder="Reason (optional)" aria-label="Recurring schedule reason" />
+          <Select value={scheduleRecurrence} onValueChange={(value) => setScheduleRecurrence(value as "daily" | "weekly")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Every day</SelectItem><SelectItem value="weekly">Selected weekdays</SelectItem></SelectContent></Select>
+          <Input value={scheduleTimezone} onChange={(event) => setScheduleTimezone(event.target.value)} placeholder="Africa/Lagos" aria-label="IANA timezone" />
+          <label className="space-y-1 text-xs text-muted-foreground">Local start time<Input type="time" value={scheduleLocalTime} onChange={(event) => setScheduleLocalTime(event.target.value)} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Duration (minutes)<Input type="number" min={5} max={10080} value={scheduleDuration} onChange={(event) => setScheduleDuration(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Starts on<Input type="date" value={scheduleStartsOn} onChange={(event) => setScheduleStartsOn(event.target.value)} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Ends on (optional)<Input type="date" value={scheduleEndsOn} min={scheduleStartsOn} onChange={(event) => setScheduleEndsOn(event.target.value)} /></label>
+        </div>
+        {scheduleRecurrence === "weekly" && <div className="flex flex-wrap gap-1">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day, index) => <Button key={day} size="sm" type="button" variant={scheduleDays.includes(index) ? "secondary" : "outline"} onClick={() => setScheduleDays((days) => days.includes(index) ? days.filter((value) => value !== index) : [...days, index].sort())}>{day}</Button>)}</div>}
+        <div className="flex justify-end"><Button size="sm" onClick={() => void createRecurringMaintenance()} disabled={scheduleName.trim().length < 2 || !scheduleTimezone.trim() || !scheduleLocalTime || !scheduleStartsOn || scheduleDuration < 5 || scheduleDuration > 10080 || (scheduleRecurrence === "weekly" && scheduleDays.length === 0)}>Create recurring schedule</Button></div>
+        <div className="space-y-2">{maintenanceSchedules.length === 0 ? <p className="text-xs text-muted-foreground">No recurring schedules configured.</p> : maintenanceSchedules.map((schedule) => <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2">
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium">{schedule.name}</span><Badge variant={schedule.enabled ? "secondary" : "outline"}>{schedule.enabled ? "Enabled" : "Paused"}</Badge></div>
+            <p className="text-xs text-muted-foreground">{schedule.recurrence === "daily" ? "Daily" : ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].filter((_, index) => schedule.daysOfWeek.includes(index)).join(", ")} · {schedule.localStartTime} {schedule.timezone} · {schedule.durationMinutes} min</p></div>
+          <Button size="sm" variant="outline" onClick={() => void toggleMaintenanceRule("schedule", schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Enable"}</Button>
+        </div>)}</div>
+        <p className="text-[11px] text-muted-foreground">The worker materializes upcoming occurrences 45 days ahead. The current daily cron refreshes that horizon once per day; an external scheduler is required for higher-frequency evaluation.</p>
       </section>}
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
         <div><h3 className="text-sm font-semibold">Escalation policy</h3><p className="text-xs text-muted-foreground">Unacknowledged incidents follow the ordered stages below; each stage has its own delay, severity threshold and recipient.</p></div>
