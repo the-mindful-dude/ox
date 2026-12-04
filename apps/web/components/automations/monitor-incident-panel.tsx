@@ -184,12 +184,8 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
       </div>
       {canManage && <section className="rounded-lg border border-border/70 p-3 space-y-3">
         <div><h3 className="text-sm font-semibold">Escalation policy</h3><p className="text-xs text-muted-foreground">Unacknowledged incidents are escalated to workspace owners and admins after the configured delay.</p></div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <label className="space-y-1 text-xs text-muted-foreground">Acknowledgement SLA (minutes)<Input type="number" min={5} max={10080} value={policy.acknowledgementSlaMinutes} onChange={(event) => setPolicy((current) => ({ ...current, acknowledgementSlaMinutes: Number(event.target.value) }))} /></label>
-          <label className="space-y-1 text-xs text-muted-foreground">Escalate after (minutes)<Input type="number" min={5} max={10080} value={policy.escalationAfterMinutes} onChange={(event) => setPolicy((current) => ({ ...current, escalationAfterMinutes: Number(event.target.value) }))} /></label>
-          <label className="space-y-1 text-xs text-muted-foreground">Minimum severity
-            <Select value={policy.minimumEscalationSeverity} onValueChange={(value) => setPolicy((current) => ({ ...current, minimumEscalationSeverity: value as Policy["minimumEscalationSeverity"] }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="info">Info</SelectItem><SelectItem value="warning">Warning</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select>
-          </label>
           <Button type="button" size="sm" variant={policy.escalationEnabled ? "secondary" : "outline"} onClick={() => setPolicy((current) => ({ ...current, escalationEnabled: !current.escalationEnabled }))}>{policy.escalationEnabled ? "Escalation enabled" : "Escalation disabled"}</Button>
         </div>
         <div className="flex justify-end"><Button size="sm" onClick={() => void savePolicy()} disabled={policyBusy}>{policyBusy ? "Saving…" : "Save policy"}</Button></div>
