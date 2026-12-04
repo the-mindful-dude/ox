@@ -8,6 +8,7 @@ import {
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
+import { canTransitionIncident, incidentStatusAfterAction } from "@/lib/agent/monitor-incident-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,12 +84,12 @@ export async function PATCH(request: Request) {
     )).for("update").limit(1);
     if (!incident) return { error: "not_found" as const };
     if (action === "acknowledge") {
-      if (incident.status !== "open") return { error: "not_open" as const };
+      if (!canTransitionIncident(incident.status, "acknowledge")) return { error: "not_open" as const };
       await tx.update(workspaceMonitorIncidents).set({
         status: "acknowledged", acknowledgedBy: session.user.id, acknowledgedAt: new Date(), updatedAt: new Date(),
       }).where(and(eq(workspaceMonitorIncidents.id, incident.id), eq(workspaceMonitorIncidents.workspaceId, workspace.id)));
     } else {
-      if (incident.status === "resolved") return { error: "already_resolved" as const };
+      if (!canTransitionIncident(incident.status, "resolve")) return { error: "already_resolved" as const };
       await tx.update(workspaceMonitorIncidents).set({
         status: "resolved", resolvedBy: session.user.id, resolvedAt: new Date(),
         resolutionReason: reason || "Manually resolved by workspace operator", updatedAt: new Date(),
@@ -116,7 +117,7 @@ export async function PATCH(request: Request) {
         ON CONFLICT (user_id, activity_event_id) DO NOTHING
       `);
     }
-    return { incidentId: incident.id, status: action === "acknowledge" ? "acknowledged" : "resolved" };
+    return { incidentId: incident.id, status: incidentStatusAfterAction(action) };
   });
   if ("error" in result) {
     const errors: Record<string, { message: string; status: number }> = {
