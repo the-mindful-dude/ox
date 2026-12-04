@@ -25,19 +25,24 @@ export async function POST(request: Request, context: Context) {
       eq(workspaceNotificationDestinations.workspaceId, workspace.id),
     )).limit(1);
   if (!destination || !destination.enabled) return NextResponse.json({ error: "Enabled destination not found." }, { status: 404 });
-  const recentTests = await getDb().select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDeliveries)
-    .where(and(eq(workspaceNotificationDeliveries.workspaceId, workspace.id), eq(workspaceNotificationDeliveries.destinationId, destinationId), eq(workspaceNotificationDeliveries.eventType, "monitor.incident.test"), gt(workspaceNotificationDeliveries.createdAt, new Date(Date.now() - 60_000))));
-  if (Number(recentTests[0]?.count ?? 0) >= 3) return NextResponse.json({ error: "A destination can receive at most three test deliveries per minute." }, { status: 429 });
-  const [delivery] = await getDb().insert(workspaceNotificationDeliveries).values({
-    workspaceId: workspace.id, destinationId, eventType: "monitor.incident.test",
-    idempotencyKey: "test:" + randomUUID(),
-    payload: { title: "OX test notification", severity: "info", message: "This is a test delivery from your OX workspace." },
-  }).returning({ id: workspaceNotificationDeliveries.id });
-  await getDb().insert(activityEvents).values({
-    workspaceId: workspace.id, actorUserId: session.user.id,
-    eventType: "monitor.notification_destination.test_queued",
-    entityType: "notification_destination", entityId: destinationId,
-    summary: "Test notification queued", metadata: { deliveryId: delivery?.id },
+  const queued = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${workspace.id + ":" + destinationId + ":test"}, 0))`);
+    const recentTests = await tx.select({ count: sql<number>`count(*)::int` }).from(workspaceNotificationDeliveries)
+      .where(and(eq(workspaceNotificationDeliveries.workspaceId, workspace.id), eq(workspaceNotificationDeliveries.destinationId, destinationId), eq(workspaceNotificationDeliveries.eventType, "monitor.incident.test"), gt(workspaceNotificationDeliveries.createdAt, new Date(Date.now() - 60_000))));
+    if (Number(recentTests[0]?.count ?? 0) >= 3) return null;
+    const [delivery] = await tx.insert(workspaceNotificationDeliveries).values({
+      workspaceId: workspace.id, destinationId, eventType: "monitor.incident.test",
+      idempotencyKey: "test:" + randomUUID(),
+      payload: { title: "OX test notification", severity: "info", message: "This is a test delivery from your OX workspace." },
+    }).returning({ id: workspaceNotificationDeliveries.id });
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id,
+      eventType: "monitor.notification_destination.test_queued",
+      entityType: "notification_destination", entityId: destinationId,
+      summary: "Test notification queued", metadata: { deliveryId: delivery?.id },
+    });
+    return delivery;
   });
-  return NextResponse.json({ queued: true, deliveryId: delivery?.id }, { status: 202 });
+  if (!queued) return NextResponse.json({ error: "A destination can receive at most three test deliveries per minute." }, { status: 429 });
+  return NextResponse.json({ queued: true, deliveryId: queued.id }, { status: 202 });
 }
