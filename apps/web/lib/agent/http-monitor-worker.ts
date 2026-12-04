@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { workspaceAutomations } from "@/lib/db/schema";
+import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
 import { parseHttpMonitorConfig, probeHttpEndpoint } from "./http-monitor";
 type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
 function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
@@ -50,7 +50,10 @@ export async function processHttpEndpointMonitors(limit = 5) {
         UPDATE workspace_http_monitor_states SET last_condition_met = ${conditionMet}, last_status_code = ${result.statusCode},
           last_latency_ms = ${result.latencyMs}, last_content_hash = ${result.contentHash}, last_error_code = ${result.errorCode}, updated_at = now()
         WHERE workspace_id = ${automation.workspaceId} AND automation_id = ${automation.id}
-      `);
+      `);      await tx.insert(workspaceHttpMonitorHistory).values({
+        workspaceId: automation.workspaceId, automationId: automation.id, conditionMet,
+        statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode,
+      });
       if (!eventType) return;
       const fingerprint = result.contentHash ?? `${result.statusCode ?? "none"}:${result.errorCode ?? "ok"}:${result.latencyMs}`;
       const deduplicationKey = `http-monitor:${eventType}:${fingerprint}:${randomUUID()}`;
