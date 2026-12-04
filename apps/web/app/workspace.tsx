@@ -110,6 +110,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
 
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
   const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
+  useEffect(() => { document.querySelector(".workspace-tab[data-active=true]")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); }, [section]);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("ox-theme");
@@ -582,7 +583,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               </DropdownMenu>
             </div>
             <div className="workspace-header-context">
-              <div className="breadcrumbs"><span>{workspace.name}</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
+              <div className="breadcrumbs"><span>OX workspace</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
             </div>
             <div className="workspace-header-actions">
               <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace" onClick={() => setSection("content")}><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace content</TooltipContent></Tooltip>
@@ -616,7 +617,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const selected = section === item.id;
-                    return <Button key={item.id} variant="ghost" className={selected ? "workspace-tab workspace-tab-active" : "workspace-tab"} aria-current={selected ? "page" : undefined} onClick={() => setSection(item.id as Section)}>
+                    return <Button key={item.id} variant="ghost" className={selected ? "workspace-tab workspace-tab-active" : "workspace-tab"} aria-current={selected ? "page" : undefined} data-active={selected ? "true" : undefined} onClick={() => setSection(item.id as Section)}>
                       <Icon size={14} strokeWidth={1.8} /><span>{item.label}</span>
                       {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
                     </Button>;
