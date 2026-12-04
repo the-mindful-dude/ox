@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
   activityEvents, workspaceAutomations,
-  workspaceMonitorIncidentEvents, workspaceMonitorIncidents,
+  workspaceMonitorIncidentEvents, workspaceMonitorIncidents, workspaceMembers, user, workspaceMonitorPolicies,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -54,9 +54,16 @@ export async function GET() {
     acknowledged: sql<number>`count(*) FILTER (WHERE status = 'acknowledged')::int`,
     resolved: sql<number>`count(*) FILTER (WHERE status = 'resolved')::int`,
   }).from(workspaceMonitorIncidents).where(eq(workspaceMonitorIncidents.workspaceId, workspace.id));
+  const [members, policyRows] = await Promise.all([
+    db.select({ id: user.id, name: user.name, role: workspaceMembers.role })
+      .from(workspaceMembers).innerJoin(user, eq(user.id, workspaceMembers.userId))
+      .where(eq(workspaceMembers.workspaceId, workspace.id)).orderBy(user.name),
+    db.select().from(workspaceMonitorPolicies).where(eq(workspaceMonitorPolicies.workspaceId, workspace.id)).limit(1),
+  ]);
   return NextResponse.json({
     incidents: incidents.map((incident) => ({ ...incident, events: timelines[incident.id] ?? [] })),
     counts: { open: Number(counts?.open ?? 0), acknowledged: Number(counts?.acknowledged ?? 0), resolved: Number(counts?.resolved ?? 0) },
+    members, policy: policyRows[0] ?? { acknowledgementSlaMinutes: 60, escalationAfterMinutes: 240, minimumEscalationSeverity: "warning", escalationEnabled: true },
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -67,22 +74,44 @@ export async function PATCH(request: Request) {
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 }); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "An incident action is required." }, { status: 400 });
-  const input = body as { incidentId?: unknown; action?: unknown; reason?: unknown };
+  const input = body as { incidentId?: unknown; action?: unknown; reason?: unknown; assignedTo?: unknown; policy?: unknown };
   const incidentId = typeof input.incidentId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.incidentId) ? input.incidentId : null;
   const action = input.action;
   const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
-  if (!incidentId || (action !== "acknowledge" && action !== "resolve")) return NextResponse.json({ error: "A valid incident ID and action are required." }, { status: 400 });
+  if (!incidentId || (action !== "acknowledge" && action !== "resolve" && action !== "assign" && action !== "update_policy")) return NextResponse.json({ error: "A valid incident ID and action are required." }, { status: 400 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (action === "resolve" && !["owner", "admin", "editor"].includes(workspace.role)) return NextResponse.json({ error: "Your workspace role cannot resolve incidents." }, { status: 403 });
+  if ((action === "assign" || action === "update_policy") && !["owner", "admin"].includes(workspace.role)) return NextResponse.json({ error: "Only workspace owners and admins can change incident operations settings." }, { status: 403 });
+  if (action === "update_policy") {
+    const policy = input.policy as { acknowledgementSlaMinutes?: unknown; escalationAfterMinutes?: unknown; minimumEscalationSeverity?: unknown; escalationEnabled?: unknown } | undefined;
+    const ack = policy?.acknowledgementSlaMinutes, escalation = policy?.escalationAfterMinutes;
+    if (!policy || !Number.isInteger(ack) || Number(ack) < 5 || Number(ack) > 10080 || !Number.isInteger(escalation) || Number(escalation) < 5 || Number(escalation) > 10080 || !["info","warning","critical"].includes(String(policy.minimumEscalationSeverity)) || typeof policy.escalationEnabled !== "boolean") return NextResponse.json({ error: "Invalid incident escalation policy." }, { status: 400 });
+    await getDb().insert(workspaceMonitorPolicies).values({ workspaceId: workspace.id, acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() }).onConflictDoUpdate({ target: workspaceMonitorPolicies.workspaceId, set: { acknowledgementSlaMinutes: Number(ack), escalationAfterMinutes: Number(escalation), minimumEscalationSeverity: policy.minimumEscalationSeverity as "info"|"warning"|"critical", escalationEnabled: policy.escalationEnabled, updatedBy: session.user.id, updatedAt: new Date() } });
+    return NextResponse.json({ policy });
+  }
 
   const result = await getDb().transaction(async (tx) => {
     const [incident] = await tx.select({
       id: workspaceMonitorIncidents.id, status: workspaceMonitorIncidents.status,
-      title: workspaceMonitorIncidents.title, automationId: workspaceMonitorIncidents.automationId,
+      title: workspaceMonitorIncidents.title, automationId: workspaceMonitorIncidents.automationId, assignedTo: workspaceMonitorIncidents.assignedTo,
     }).from(workspaceMonitorIncidents).where(and(
       eq(workspaceMonitorIncidents.id, incidentId), eq(workspaceMonitorIncidents.workspaceId, workspace.id),
     )).for("update").limit(1);
     if (!incident) return { error: "not_found" as const };
+    if (action === "assign") {
+      const assignedTo = input.assignedTo === null ? null : typeof input.assignedTo === "string" ? input.assignedTo : undefined;
+      if (assignedTo === undefined) return { error: "invalid_assignee" as const };
+      if (assignedTo) {
+        const [membership] = await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+          .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, assignedTo))).limit(1);
+        if (!membership) return { error: "invalid_assignee" as const };
+      }
+      await tx.update(workspaceMonitorIncidents).set({ assignedTo, assignedAt: assignedTo ? new Date() : null, updatedAt: new Date() })
+        .where(and(eq(workspaceMonitorIncidents.id, incident.id), eq(workspaceMonitorIncidents.workspaceId, workspace.id)));
+      await tx.insert(workspaceMonitorIncidentEvents).values({ workspaceId: workspace.id, incidentId: incident.id, eventType: "assigned", actorUserId: session.user.id, summary: assignedTo ? "Incident assigned" : "Incident unassigned", metadata: { assignedTo } });
+      await tx.insert(activityEvents).values({ workspaceId: workspace.id, actorUserId: session.user.id, eventType: "monitor.incident.assigned", entityType: "monitor_incident", entityId: incident.id, summary: (assignedTo ? "Incident assigned: " : "Incident unassigned: ") + incident.title, metadata: { assignedTo } });
+      return { incidentId: incident.id, assignedTo };
+    }
     if (action === "acknowledge") {
       if (!canTransitionIncident(incident.status, "acknowledge")) return { error: "not_open" as const };
       await tx.update(workspaceMonitorIncidents).set({
@@ -122,6 +151,7 @@ export async function PATCH(request: Request) {
   if ("error" in result) {
     const errors: Record<string, { message: string; status: number }> = {
       not_found: { message: "Incident not found.", status: 404 },
+      invalid_assignee: { message: "The selected assignee is not a member of this workspace.", status: 400 },
       not_open: { message: "Only open incidents can be acknowledged.", status: 409 },
       already_resolved: { message: "This incident is already resolved.", status: 409 },
     };
