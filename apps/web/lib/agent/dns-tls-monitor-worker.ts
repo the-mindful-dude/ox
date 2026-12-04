@@ -6,7 +6,7 @@ import { applyMonitorIncidentState } from "./monitor-incidents";
 import { classifyMonitorSeverity } from "./monitor-incident-policy";
 import { inspectDnsRecords, inspectTlsCertificate, parseDnsMonitorConfig, parseTlsMonitorConfig } from "./dns-tls-monitor";
 
-type MonitorRow={id:string;workspaceId:number;currentVersion:number;triggerConfig:Record<string,unknown>};
+type MonitorRow={id:string;name:string;workspaceId:number;currentVersion:number;triggerConfig:Record<string,unknown>};
 export async function processDnsTlsMonitors(limit=5){
  const db=getDb();
  const rows=await db.select({name:workspaceAutomations.name,id:workspaceAutomations.id,workspaceId:workspaceAutomations.workspaceId,currentVersion:workspaceAutomations.currentVersion,triggerConfig:workspaceAutomations.triggerConfig})
