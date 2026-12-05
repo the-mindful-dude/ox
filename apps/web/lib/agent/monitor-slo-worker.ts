@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { workspaceAutomations, workspaceMonitorSloStates, workspaceMonitorSlos } from "@/lib/db/schema";
+import { activityEvents, workspaceAutomations, workspaceMonitorSloEvents, workspaceMonitorSloStates, workspaceMonitorSlos, workspaceMembers, workspaceNotificationPreferences } from "@/lib/db/schema";
 import { enqueueIncidentNotification, type IncidentNotificationEvent } from "@/lib/agent/incident-notifications";
 import { evaluateSlo, sloStateTransitionEvents, type SloBudgetState } from "@/lib/agent/monitor-slo-policy";
 
@@ -182,25 +182,32 @@ export async function processMonitorSloEvaluations(limit = 50) {
           fastBurnRateMilli: evaluation.fastBurnRateMilli, slowBurnRateMilli: evaluation.slowBurnRateMilli,
           previousState: previous?.state ?? null, currentState: evaluation.state,
         };
-        const [event] = await tx.insert((await import("@/lib/db/schema")).workspaceMonitorSloEvents).values({
+        const [event] = await tx.insert(workspaceMonitorSloEvents).values({
           workspaceId: slo.workspaceId, sloId: slo.id, eventType,
           previousState: previous?.state ?? null, currentState: evaluation.state,
           summary, metadata,
-        }).returning({ id: (await import("@/lib/db/schema")).workspaceMonitorSloEvents.id });
-        const [activity] = await tx.execute(sql`
-          INSERT INTO activity_events (workspace_id, event_type, entity_type, entity_id, summary, metadata)
-          VALUES (${slo.workspaceId}, ${eventType}, 'monitor_slo', ${slo.id}, ${summary}, ${JSON.stringify(metadata)}::jsonb)
-          RETURNING id
-        `) as unknown as [{ id: number }];
+        }).returning({ id: workspaceMonitorSloEvents.id });
+        const [activity] = await tx.insert(activityEvents).values({
+          workspaceId: slo.workspaceId, eventType, entityType: "monitor_slo", entityId: slo.id,
+          summary, metadata,
+        }).returning({ id: activityEvents.id });
         if (activity?.id) {
-          await tx.execute(sql`
+          const recipients = await tx.select({ userId: workspaceMembers.userId })
+            .from(workspaceMembers)
+            .leftJoin(workspaceNotificationPreferences, and(
+              eq(workspaceNotificationPreferences.workspaceId, workspaceMembers.workspaceId),
+              eq(workspaceNotificationPreferences.userId, workspaceMembers.userId),
+            ))
+            .where(and(
+              eq(workspaceMembers.workspaceId, slo.workspaceId),
+              sql`COALESCE(${workspaceNotificationPreferences.monitoring}, true) = true`,
+            ));
+          if (recipients.length) await tx.execute(sql`
             INSERT INTO workspace_notifications (workspace_id, user_id, activity_event_id)
-            SELECT members.workspace_id, members.user_id, ${activity.id}
-            FROM workspace_members members
-            LEFT JOIN workspace_notification_preferences preferences
-              ON preferences.workspace_id = members.workspace_id AND preferences.user_id = members.user_id
-            WHERE members.workspace_id = ${slo.workspaceId}
-              AND COALESCE(preferences.monitoring, true) = true
+            SELECT ${slo.workspaceId}, recipient.user_id, ${activity.id}
+            FROM workspace_members recipient
+            WHERE recipient.workspace_id = ${slo.workspaceId}
+              AND recipient.user_id = ANY(${recipients.map((item) => item.userId)}::text[])
             ON CONFLICT (user_id, activity_event_id) DO NOTHING
           `);
         }
