@@ -4,7 +4,9 @@ import { getDb } from "@/lib/db";
 import {
   activityEvents, workspaceAutomations,
   workspaceMonitorIncidentEvents, workspaceMonitorIncidents, workspaceMembers, user, workspaceMonitorPolicies, workspaceMonitorEscalationSteps, workspaceMonitorOnCallRotations,
+  workspaceMonitorServices, workspaceMonitorServiceMonitors, workspaceMonitorServiceDependencies,
 } from "@/lib/db/schema";
+import { getTransitiveServiceImpact } from "@/lib/agent/service-catalog-policy";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -43,6 +45,49 @@ export async function GET() {
     .orderBy(sql`CASE WHEN ${workspaceMonitorIncidents.status} = 'open' THEN 0 WHEN ${workspaceMonitorIncidents.status} = 'acknowledged' THEN 1 ELSE 2 END`, desc(workspaceMonitorIncidents.lastSeenAt))
     .limit(100);
   const ids = incidents.map((incident) => incident.id);
+  const automationIds = [...new Set(incidents.map((incident) => incident.automationId))];
+  const [serviceRows, serviceLinks, serviceDependencies] = automationIds.length ? await Promise.all([
+    db.select({
+      id: workspaceMonitorServices.id,
+      name: workspaceMonitorServices.name,
+      tier: workspaceMonitorServices.tier,
+      ownerUserId: workspaceMonitorServices.ownerUserId,
+      ownerName: user.name,
+    }).from(workspaceMonitorServices)
+      .leftJoin(user, eq(user.id, workspaceMonitorServices.ownerUserId))
+      .where(eq(workspaceMonitorServices.workspaceId, workspace.id)),
+    db.select({
+      automationId: workspaceMonitorServiceMonitors.automationId,
+      serviceId: workspaceMonitorServiceMonitors.serviceId,
+    }).from(workspaceMonitorServiceMonitors)
+      .where(and(eq(workspaceMonitorServiceMonitors.workspaceId, workspace.id), inArray(workspaceMonitorServiceMonitors.automationId, automationIds))),
+    db.select({
+      serviceId: workspaceMonitorServiceDependencies.serviceId,
+      dependsOnServiceId: workspaceMonitorServiceDependencies.dependsOnServiceId,
+    }).from(workspaceMonitorServiceDependencies)
+      .where(eq(workspaceMonitorServiceDependencies.workspaceId, workspace.id)),
+  ]) : [[], [], []];
+  const serviceById = new Map(serviceRows.map((service) => [service.id, service]));
+  const serviceIdsByAutomation = new Map<string, string[]>();
+  for (const link of serviceLinks) {
+    const linked = serviceIdsByAutomation.get(link.automationId) ?? [];
+    linked.push(link.serviceId);
+    serviceIdsByAutomation.set(link.automationId, linked);
+  }
+  const serviceEdges = serviceDependencies.map((edge) => ({ serviceId: edge.serviceId, dependsOnServiceId: edge.dependsOnServiceId }));
+  const affectedServicesByIncident = new Map<string, { direct: Array<{ id: string; name: string; tier: string; ownerUserId: string | null; ownerName: string | null }>; potentialDownstream: Array<{ id: string; name: string; tier: string; ownerUserId: string | null; ownerName: string | null }> }>();
+  for (const incident of incidents) {
+    const directIds = [...new Set(serviceIdsByAutomation.get(incident.automationId) ?? [])];
+    const downstreamIds = [...new Set(directIds.flatMap((serviceId) => getTransitiveServiceImpact(serviceEdges, serviceId)))].filter((id) => !directIds.includes(id));
+    const project = (id: string) => {
+      const service = serviceById.get(id);
+      return service ? { id: service.id, name: service.name, tier: service.tier, ownerUserId: service.ownerUserId, ownerName: service.ownerName } : null;
+    };
+    affectedServicesByIncident.set(incident.id, {
+      direct: directIds.map(project).filter((service): service is NonNullable<ReturnType<typeof project>> => service !== null),
+      potentialDownstream: downstreamIds.map(project).filter((service): service is NonNullable<ReturnType<typeof project>> => service !== null),
+    });
+  }
   const events = ids.length ? await db.select({
     id: workspaceMonitorIncidentEvents.id, incidentId: workspaceMonitorIncidentEvents.incidentId,
     eventType: workspaceMonitorIncidentEvents.eventType, actorUserId: workspaceMonitorIncidentEvents.actorUserId,
@@ -68,7 +113,7 @@ export async function GET() {
     db.select().from(workspaceMonitorEscalationSteps).where(eq(workspaceMonitorEscalationSteps.workspaceId, workspace.id)).orderBy(workspaceMonitorEscalationSteps.stepOrder),
   ]);
   return NextResponse.json({
-    incidents: incidents.map((incident) => ({ ...incident, events: timelines[incident.id] ?? [] })),
+    incidents: incidents.map((incident) => ({ ...incident, events: timelines[incident.id] ?? [], affectedServices: affectedServicesByIncident.get(incident.id) ?? { direct: [], potentialDownstream: [] } })),
     counts: { open: Number(counts?.open ?? 0), acknowledged: Number(counts?.acknowledged ?? 0), resolved: Number(counts?.resolved ?? 0) },
     members, policy: policyRows[0] ?? { acknowledgementSlaMinutes: 60, escalationAfterMinutes: 240, minimumEscalationSeverity: "warning", escalationEnabled: true },
     escalationSteps,
