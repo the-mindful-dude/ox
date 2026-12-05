@@ -209,7 +209,7 @@ export async function PATCH(request: Request) {
         AND name=${name} AND id<>${selectedSloId}::uuid LIMIT 1`);
     if ((duplicate as unknown as { rows?: unknown[] }).rows?.length) return { kind: "duplicate" as const };
     const [row] = await tx.update(workspaceMonitorSlos).set({
-      name, selectedAutomationId, selectedSliType, objectiveBasisPoints, rollingWindowDays,
+      name, automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays,
       latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, updatedAt: new Date(),
     }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, selectedSloId)))
       .returning({ id: workspaceMonitorSlos.id });
@@ -224,7 +224,7 @@ export async function PATCH(request: Request) {
       workspaceId: workspace.id, actorUserId: session.user.id,
       eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: selectedSloId,
       summary: "Service-level objective configuration updated; rolling budget recalculation reset",
-      metadata: { selectedAutomationId, selectedSliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, previousAutomationId: null },
+      metadata: { automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, previousAutomationId: null },
     });
     return { kind: "updated" as const, row };
   });
