@@ -18,7 +18,7 @@ for (const [subnet, prefix] of [
   ["::", 128], ["::1", 128], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["100::", 64],
   ["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ] as const) blockedIPv6.addSubnet(subnet, prefix, "ipv6");
-export type HttpMonitorConfig = { monitorType: "http_endpoint"; url: string; intervalMinutes: number; expectedStatus?: number; maxLatencyMs?: number; containsText?: string; alertOnContentChange?: boolean };
+export type HttpMonitorConfig = { monitorType: "http_endpoint"; url: string; intervalMinutes: number; expectedStatus?: number; maxLatencyMs?: number; containsText?: string; alertOnContentChange?: boolean; jsonPath?: string; jsonExpected?: string };
 export function parseHttpMonitorConfig(value: unknown): HttpMonitorConfig | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const config = value as Record<string, unknown>;
@@ -29,11 +29,16 @@ export function parseHttpMonitorConfig(value: unknown): HttpMonitorConfig | null
   if (config.maxLatencyMs !== undefined && (!Number.isInteger(config.maxLatencyMs) || (config.maxLatencyMs as number) < 100 || (config.maxLatencyMs as number) > 30_000)) return null;
   if (config.containsText !== undefined && (typeof config.containsText !== "string" || config.containsText.length < 1 || config.containsText.length > 500)) return null;
   if (config.alertOnContentChange !== undefined && typeof config.alertOnContentChange !== "boolean") return null;
+  if (config.jsonPath !== undefined && (typeof config.jsonPath !== "string" || !isSafeJsonPath(config.jsonPath))) return null;
+  if (config.jsonExpected !== undefined && (typeof config.jsonExpected !== "string" || config.jsonExpected.length > 500)) return null;
+  if ((config.jsonPath === undefined) !== (config.jsonExpected === undefined)) return null;
+  if (config.jsonExpected !== undefined) { try { JSON.parse(config.jsonExpected); } catch { return null; } }
   return { monitorType: "http_endpoint", url: config.url, intervalMinutes: interval as number,
     ...(config.expectedStatus !== undefined ? { expectedStatus: config.expectedStatus as number } : {}),
     ...(config.maxLatencyMs !== undefined ? { maxLatencyMs: config.maxLatencyMs as number } : {}),
     ...(config.containsText !== undefined ? { containsText: config.containsText as string } : {}),
-    ...(config.alertOnContentChange !== undefined ? { alertOnContentChange: config.alertOnContentChange } : {}) };
+    ...(config.alertOnContentChange !== undefined ? { alertOnContentChange: config.alertOnContentChange } : {}),
+    ...(config.jsonPath !== undefined ? { jsonPath: config.jsonPath as string, jsonExpected: JSON.stringify(JSON.parse(config.jsonExpected as string)) } : {}) };
 }
 export function validateHttpMonitorUrl(input: string): URL | null {
   try {
@@ -47,6 +52,22 @@ export function validateHttpMonitorUrl(input: string): URL | null {
 export function isMonitorAddressAllowed(address: string, family: number): boolean {
   if (family !== 4 && family !== 6) return false;
   return family === 4 ? !blockedIPv4.check(address, "ipv4") : !blockedIPv6.check(address, "ipv6");
+}
+/** Restricted JSONPath: root, dot properties and numeric array indexes only. */
+export function isSafeJsonPath(path: string): boolean {
+  return path.length >= 2 && path.length <= 200 && /^\$(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}|\[(?:0|[1-9][0-9]{0,5})\])*$/.test(path);
+}
+export function readSafeJsonPath(value: unknown, path: string): { found: boolean; value?: unknown } {
+  if (!isSafeJsonPath(path)) return { found: false };
+  const tokens = path.slice(1).match(/\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\]/g) ?? [];
+  let current: unknown = value;
+  for (const token of tokens) {
+    const key = token.startsWith(".") ? token.slice(1) : Number(token.slice(1, -1));
+    if (Array.isArray(current) && typeof key === "number" && key < current.length) current = current[key];
+    else if (current !== null && typeof current === "object" && typeof key === "string" && Object.hasOwn(current, key)) current = (current as Record<string, unknown>)[key];
+    else return { found: false };
+  }
+  return { found: true, value: current };
 }
 export type HttpProbeResult = { ok: boolean; statusCode: number | null; latencyMs: number; contentHash: string | null; bodyText: string; errorCode: string | null };
 /** Resolve and validate all DNS answers, then pin the HTTPS request to a validated address. */
