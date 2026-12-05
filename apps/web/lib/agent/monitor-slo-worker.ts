@@ -59,7 +59,11 @@ export async function processMonitorSloEvaluations(limit = 50) {
       eq(workspaceMonitorSlos.enabled, true),
       sql`${workspaceAutomations.triggerConfig}->>'monitorType' = 'http_endpoint'`,
     ))
-    .orderBy(asc(workspaceMonitorSlos.createdAt))
+    .leftJoin(workspaceMonitorSloStates, and(
+      eq(workspaceMonitorSloStates.workspaceId, workspaceMonitorSlos.workspaceId),
+      eq(workspaceMonitorSloStates.sloId, workspaceMonitorSlos.id),
+    ))
+    .orderBy(sql`${workspaceMonitorSloStates.lastEvaluatedAt} ASC NULLS FIRST`, asc(workspaceMonitorSlos.createdAt))
     .limit(bounded);
 
   let evaluated = 0;

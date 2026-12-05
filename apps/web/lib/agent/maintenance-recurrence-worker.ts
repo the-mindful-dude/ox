@@ -9,7 +9,7 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
   const schedules = await db.select().from(workspaceMonitorMaintenanceSchedules)
     .where(and(eq(workspaceMonitorMaintenanceSchedules.enabled, true),
       ...(input.scheduleId ? [eq(workspaceMonitorMaintenanceSchedules.id, input.scheduleId)] : [])))
-    .orderBy(asc(workspaceMonitorMaintenanceSchedules.createdAt)).limit(limit);
+    .orderBy(sql`${workspaceMonitorMaintenanceSchedules.lastMaterializedAt} ASC NULLS FIRST`, asc(workspaceMonitorMaintenanceSchedules.createdAt)).limit(limit);
   let inserted = 0;
   for (const schedule of schedules) {
     const config: MaintenanceScheduleInput = {
@@ -28,7 +28,12 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
       endsOn: schedule.endsOn,
     };
     const occurrences = buildMaintenanceOccurrences(config, new Date(), 45);
-    if (!occurrences.length) continue;
+    if (!occurrences.length) {
+      await db.update(workspaceMonitorMaintenanceSchedules)
+        .set({ lastMaterializedAt: new Date() })
+        .where(eq(workspaceMonitorMaintenanceSchedules.id, schedule.id));
+      continue;
+    }
     const rows = await db.insert(workspaceMonitorMaintenanceOccurrences).values(occurrences.map((occurrence) => ({
       workspaceId: schedule.workspaceId,
       scheduleId: schedule.id,
@@ -37,6 +42,9 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
       endsAt: occurrence.endsAt,
     }))).onConflictDoNothing().returning({ id: workspaceMonitorMaintenanceOccurrences.id });
     inserted += rows.length;
+    await db.update(workspaceMonitorMaintenanceSchedules)
+      .set({ lastMaterializedAt: new Date() })
+      .where(eq(workspaceMonitorMaintenanceSchedules.id, schedule.id));
   }
   const expired = await db.execute(sql`WITH expired AS (
     SELECT id FROM workspace_monitor_maintenance_occurrences

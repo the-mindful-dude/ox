@@ -833,6 +833,7 @@ export const workspaceMonitorMaintenanceSchedules = pgTable("workspace_monitor_m
   weekday: integer("weekday"),
   weekOrdinal: integer("week_ordinal"),
   monthInterval: integer("month_interval").notNull().default(1),
+  lastMaterializedAt: timestamp("last_materialized_at", { withTimezone: true }),
   daysOfWeek: integer("days_of_week").array().notNull().default(sql`ARRAY[]::integer[]`),
   localStartTime: text("local_start_time").notNull(),
   durationMinutes: integer("duration_minutes").notNull(),
@@ -848,6 +849,7 @@ export const workspaceMonitorMaintenanceSchedules = pgTable("workspace_monitor_m
   uniqueIndex("workspace_monitor_maintenance_schedules_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_maintenance_schedules_automation_fk" }).onDelete("cascade"),
   index("workspace_monitor_maintenance_schedules_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
+  index("workspace_monitor_maintenance_schedules_materialize_idx").on(table.enabled, table.lastMaterializedAt, table.createdAt),
 ]);
 
 export const workspaceMonitorMaintenanceOccurrences = pgTable("workspace_monitor_maintenance_occurrences", {
