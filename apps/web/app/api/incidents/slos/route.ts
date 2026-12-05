@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAutomations, workspaceMonitorSloStates, workspaceMonitorSlos } from "@/lib/db/schema";
+import { activityEvents, workspaceAutomations, workspaceMonitorSloEvents, workspaceMonitorSloStates, workspaceMonitorSlos } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -16,7 +16,7 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const db = getDb();
-  const [slos, monitors] = await Promise.all([
+  const [slos, monitors, events] = await Promise.all([
     db.select({
       id: workspaceMonitorSlos.id, automationId: workspaceMonitorSlos.automationId,
       automationName: workspaceAutomations.name, name: workspaceMonitorSlos.name,
@@ -59,8 +59,21 @@ export async function GET() {
         sql`${workspaceAutomations.triggerConfig}->>'monitorType' = 'http_endpoint'`,
       ))
       .orderBy(workspaceAutomations.name),
+    db.select({
+      id: workspaceMonitorSloEvents.id, sloId: workspaceMonitorSloEvents.sloId,
+      sloName: workspaceMonitorSlos.name, eventType: workspaceMonitorSloEvents.eventType,
+      previousState: workspaceMonitorSloEvents.previousState, currentState: workspaceMonitorSloEvents.currentState,
+      summary: workspaceMonitorSloEvents.summary, metadata: workspaceMonitorSloEvents.metadata,
+      createdAt: workspaceMonitorSloEvents.createdAt,
+    }).from(workspaceMonitorSloEvents)
+      .innerJoin(workspaceMonitorSlos, and(
+        eq(workspaceMonitorSlos.workspaceId, workspaceMonitorSloEvents.workspaceId),
+        eq(workspaceMonitorSlos.id, workspaceMonitorSloEvents.sloId),
+      ))
+      .where(eq(workspaceMonitorSloEvents.workspaceId, workspace.id))
+      .orderBy(desc(workspaceMonitorSloEvents.createdAt)).limit(30),
   ]);
-  return NextResponse.json({ slos, monitors }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ slos, monitors, events }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -136,16 +149,59 @@ export async function PATCH(request: Request) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "An SLO update is required." }, { status: 400 });
   const input = body as Record<string, unknown>;
-  if (typeof input.id !== "string" || !UUID.test(input.id) || typeof input.enabled !== "boolean") return NextResponse.json({ error: "A valid SLO ID and enabled state are required." }, { status: 400 });
-  const [updated] = await getDb().update(workspaceMonitorSlos).set({ enabled: input.enabled, updatedAt: new Date() })
-    .where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
+  if (typeof input.id !== "string" || !UUID.test(input.id)) return NextResponse.json({ error: "A valid SLO ID is required." }, { status: 400 });
+  const db = getDb();
+  if (typeof input.enabled === "boolean" && Object.keys(input).every((key) => ["id","enabled"].includes(key))) {
+    const [updated] = await db.update(workspaceMonitorSlos).set({ enabled: input.enabled, updatedAt: new Date() })
+      .where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
+      .returning({ id: workspaceMonitorSlos.id });
+    if (!updated) return NextResponse.json({ error: "SLO not found." }, { status: 404 });
+    await db.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id,
+      eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: input.id,
+      summary: "Service-level objective " + (input.enabled ? "enabled" : "disabled"),
+      metadata: { enabled: input.enabled },
+    });
+    return NextResponse.json({ slo: updated });
+  }
+
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  const automationId = typeof input.automationId === "string" && UUID.test(input.automationId) ? input.automationId : null;
+  const sliType = input.sliType;
+  const objectiveBasisPoints = Number(input.objectiveBasisPoints);
+  const rollingWindowDays = Number(input.rollingWindowDays);
+  const latencyThresholdMs = input.latencyThresholdMs === null || input.latencyThresholdMs === undefined || input.latencyThresholdMs === "" ? null : Number(input.latencyThresholdMs);
+  const warningBudgetPercent = Number(input.warningBudgetPercent);
+  const criticalBudgetPercent = Number(input.criticalBudgetPercent);
+  const excludeMaintenance = input.excludeMaintenance === true;
+  if (name.length < 2 || name.length > 80 || !automationId
+    || (sliType !== "availability" && sliType !== "latency")
+    || !Number.isInteger(objectiveBasisPoints) || objectiveBasisPoints < 9000 || objectiveBasisPoints > 9999
+    || ![7,30,90].includes(rollingWindowDays)
+    || (sliType === "availability" && latencyThresholdMs !== null)
+    || (sliType === "latency" && (!Number.isInteger(latencyThresholdMs) || Number(latencyThresholdMs) < 50 || Number(latencyThresholdMs) > 30000))
+    || !Number.isInteger(warningBudgetPercent) || warningBudgetPercent < 1 || warningBudgetPercent > 99
+    || !Number.isInteger(criticalBudgetPercent) || criticalBudgetPercent <= warningBudgetPercent || criticalBudgetPercent > 99) {
+    return NextResponse.json({ error: "Invalid SLO configuration." }, { status: 400 });
+  }
+  const [automation] = await db.select({ id: workspaceAutomations.id }).from(workspaceAutomations)
+    .where(and(
+      eq(workspaceAutomations.workspaceId, workspace.id), eq(workspaceAutomations.id, automationId),
+      eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition"),
+      sql`${workspaceAutomations.triggerConfig}->>'monitorType' = 'http_endpoint'`,
+    )).limit(1);
+  if (!automation) return NextResponse.json({ error: "SLOs can only target active HTTP endpoint monitors in this workspace." }, { status: 400 });
+  const [updated] = await db.update(workspaceMonitorSlos).set({
+    name, automationId, sliType, objectiveBasisPoints, rollingWindowDays,
+    latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, updatedAt: new Date(),
+  }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
     .returning({ id: workspaceMonitorSlos.id });
   if (!updated) return NextResponse.json({ error: "SLO not found." }, { status: 404 });
-  await getDb().insert(activityEvents).values({
+  await db.insert(activityEvents).values({
     workspaceId: workspace.id, actorUserId: session.user.id,
     eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: input.id,
-    summary: "Service-level objective " + (input.enabled ? "enabled" : "disabled"),
-    metadata: { enabled: input.enabled },
+    summary: "Service-level objective configuration updated",
+    metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance },
   });
   return NextResponse.json({ slo: updated });
 }
