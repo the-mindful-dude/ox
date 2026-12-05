@@ -104,7 +104,7 @@ function dateKey(date: { year: number; month: number; day: number }) {
 function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
-function matchesMonthlyDate(input: MaintenanceScheduleInput, date: { year: number; month: number; day: number }, anchor: { year: number; month: number }) {
+function matchesMonthlyDate(input: MaintenanceScheduleInput, date: { year: number; month: number; day: number }, anchor: { year: number; month: number; day: number }) {
   const interval = input.monthInterval ?? 1;
   const monthDistance = (date.year - anchor.year) * 12 + date.month - anchor.month;
   if (monthDistance < 0 || monthDistance % interval !== 0) return false;

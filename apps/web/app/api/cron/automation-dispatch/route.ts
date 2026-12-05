@@ -55,6 +55,7 @@ export async function POST(request: Request) {
     const maintenance = await materializeRecurringMaintenanceOccurrences();
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
+    const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
     const notifications = await processIncidentNotificationDeliveries();
     const dispatch = await processAutomationDispatchQueue();
