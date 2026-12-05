@@ -151,45 +151,53 @@ export async function processMonitorSloEvaluations(limit = 50) {
         fastBurnActive: previousRow.fast_burn_active,
         slowBurnActive: previousRow.slow_burn_active,
       } : null;
+      // A missing short-window sample cohort is not evidence that a previous
+      // burn alert recovered. Keep the last known burn flag until it can be
+      // evaluated again with sufficient samples.
+      const nextEvaluation = {
+        ...evaluation,
+        fastBurnActive: evaluation.fastBurnEvaluated ? nextEvaluation.fastBurnActive : (previous?.fastBurnActive ?? false),
+        slowBurnActive: evaluation.slowBurnEvaluated ? nextEvaluation.slowBurnActive : (previous?.slowBurnActive ?? false),
+      };
       await tx.insert(workspaceMonitorSloStates).values({
-        workspaceId: slo.workspaceId, sloId: slo.id, currentState: evaluation.state,
-        fastBurnActive: evaluation.fastBurnActive, slowBurnActive: evaluation.slowBurnActive,
-        windowStart, windowEnd, totalChecks: evaluation.totalChecks, goodChecks: evaluation.goodChecks,
-        badChecks: evaluation.badChecks, actualSliBasisPoints: evaluation.actualSliBasisPoints,
-        budgetConsumedBasisPoints: evaluation.budgetConsumedBasisPoints,
-        budgetRemainingBasisPoints: evaluation.budgetRemainingBasisPoints,
-        fastBurnRateMilli: evaluation.fastBurnRateMilli, slowBurnRateMilli: evaluation.slowBurnRateMilli,
+        workspaceId: slo.workspaceId, sloId: slo.id, currentState: nextEvaluation.state,
+        fastBurnActive: nextEvaluation.fastBurnActive, slowBurnActive: nextEvaluation.slowBurnActive,
+        windowStart, windowEnd, totalChecks: nextEvaluation.totalChecks, goodChecks: nextEvaluation.goodChecks,
+        badChecks: nextEvaluation.badChecks, actualSliBasisPoints: nextEvaluation.actualSliBasisPoints,
+        budgetConsumedBasisPoints: nextEvaluation.budgetConsumedBasisPoints,
+        budgetRemainingBasisPoints: nextEvaluation.budgetRemainingBasisPoints,
+        fastBurnRateMilli: nextEvaluation.fastBurnRateMilli, slowBurnRateMilli: nextEvaluation.slowBurnRateMilli,
         lastEvaluatedAt: windowEnd,
       }).onConflictDoUpdate({
         target: [workspaceMonitorSloStates.workspaceId, workspaceMonitorSloStates.sloId],
         set: {
-          currentState: evaluation.state, fastBurnActive: evaluation.fastBurnActive,
-          slowBurnActive: evaluation.slowBurnActive, windowStart, windowEnd,
-          totalChecks: evaluation.totalChecks, goodChecks: evaluation.goodChecks,
-          badChecks: evaluation.badChecks, actualSliBasisPoints: evaluation.actualSliBasisPoints,
-          budgetConsumedBasisPoints: evaluation.budgetConsumedBasisPoints,
-          budgetRemainingBasisPoints: evaluation.budgetRemainingBasisPoints,
-          fastBurnRateMilli: evaluation.fastBurnRateMilli, slowBurnRateMilli: evaluation.slowBurnRateMilli,
+          currentState: nextEvaluation.state, fastBurnActive: nextEvaluation.fastBurnActive,
+          slowBurnActive: nextEvaluation.slowBurnActive, windowStart, windowEnd,
+          totalChecks: nextEvaluation.totalChecks, goodChecks: nextEvaluation.goodChecks,
+          badChecks: nextEvaluation.badChecks, actualSliBasisPoints: nextEvaluation.actualSliBasisPoints,
+          budgetConsumedBasisPoints: nextEvaluation.budgetConsumedBasisPoints,
+          budgetRemainingBasisPoints: nextEvaluation.budgetRemainingBasisPoints,
+          fastBurnRateMilli: nextEvaluation.fastBurnRateMilli, slowBurnRateMilli: nextEvaluation.slowBurnRateMilli,
           lastEvaluatedAt: windowEnd,
         },
       });
 
-      const events = sloStateTransitionEvents(previous, evaluation);
+      const events = sloStateTransitionEvents(previous, nextEvaluation);
       for (const eventType of events) {
         const summary = EVENT_COPY[eventType] ?? "SLO state changed";
         const metadata = {
           title: "SLO: " + slo.name, sloId: slo.id, sloName: slo.name, automationId: slo.automationId,
           sliType: slo.sliType, objectiveBasisPoints: slo.objectiveBasisPoints,
-          actualSliBasisPoints: evaluation.actualSliBasisPoints,
-          budgetConsumedBasisPoints: evaluation.budgetConsumedBasisPoints,
-          budgetRemainingBasisPoints: evaluation.budgetRemainingBasisPoints,
-          totalChecks: evaluation.totalChecks, goodChecks: evaluation.goodChecks,
-          fastBurnRateMilli: evaluation.fastBurnRateMilli, slowBurnRateMilli: evaluation.slowBurnRateMilli,
-          previousState: previous?.state ?? null, currentState: evaluation.state,
+          actualSliBasisPoints: nextEvaluation.actualSliBasisPoints,
+          budgetConsumedBasisPoints: nextEvaluation.budgetConsumedBasisPoints,
+          budgetRemainingBasisPoints: nextEvaluation.budgetRemainingBasisPoints,
+          totalChecks: nextEvaluation.totalChecks, goodChecks: nextEvaluation.goodChecks,
+          fastBurnRateMilli: nextEvaluation.fastBurnRateMilli, slowBurnRateMilli: nextEvaluation.slowBurnRateMilli,
+          previousState: previous?.state ?? null, currentState: nextEvaluation.state,
         };
         const [event] = await tx.insert(workspaceMonitorSloEvents).values({
           workspaceId: slo.workspaceId, sloId: slo.id, eventType,
-          previousState: previous?.state ?? null, currentState: evaluation.state,
+          previousState: previous?.state ?? null, currentState: nextEvaluation.state,
           summary, metadata,
         }).returning({ id: workspaceMonitorSloEvents.id });
         const [activity] = await tx.insert(activityEvents).values({
@@ -226,8 +234,8 @@ export async function processMonitorSloEvaluations(limit = 50) {
         }
         alerts++;
       }
-      if (previous?.state !== evaluation.state || previous?.fastBurnActive !== evaluation.fastBurnActive
-        || previous?.slowBurnActive !== evaluation.slowBurnActive) transitioned++;
+      if (previous?.state !== nextEvaluation.state || previous?.fastBurnActive !== nextEvaluation.fastBurnActive
+        || previous?.slowBurnActive !== nextEvaluation.slowBurnActive) transitioned++;
     });
     evaluated++;
   }
