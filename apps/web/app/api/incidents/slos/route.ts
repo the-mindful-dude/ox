@@ -191,17 +191,31 @@ export async function PATCH(request: Request) {
       sql`${workspaceAutomations.triggerConfig}->>'monitorType' = 'http_endpoint'`,
     )).limit(1);
   if (!automation) return NextResponse.json({ error: "SLOs can only target active HTTP endpoint monitors in this workspace." }, { status: 400 });
-  const [updated] = await db.update(workspaceMonitorSlos).set({
-    name, automationId, sliType, objectiveBasisPoints, rollingWindowDays,
-    latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, updatedAt: new Date(),
-  }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
-    .returning({ id: workspaceMonitorSlos.id });
-  if (!updated) return NextResponse.json({ error: "SLO not found." }, { status: 404 });
-  await db.insert(activityEvents).values({
-    workspaceId: workspace.id, actorUserId: session.user.id,
-    eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: input.id,
-    summary: "Service-level objective configuration updated",
-    metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance },
+  const updated = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${workspace.id + ":" + input.id}, 0))`);
+    const [existing] = await tx.select({ id: workspaceMonitorSlos.id }).from(workspaceMonitorSlos)
+      .where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
+      .for("update").limit(1);
+    if (!existing) return null;
+    const [row] = await tx.update(workspaceMonitorSlos).set({
+      name, automationId, sliType, objectiveBasisPoints, rollingWindowDays,
+      latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, updatedAt: new Date(),
+    }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
+      .returning({ id: workspaceMonitorSlos.id });
+    // A changed objective or monitor changes the denominator and sample cohort.
+    // Reset only the current calculation; immutable event history remains intact.
+    await tx.delete(workspaceMonitorSloStates).where(and(
+      eq(workspaceMonitorSloStates.workspaceId, workspace.id),
+      eq(workspaceMonitorSloStates.sloId, input.id),
+    ));
+    await tx.insert(activityEvents).values({
+      workspaceId: workspace.id, actorUserId: session.user.id,
+      eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: input.id,
+      summary: "Service-level objective configuration updated; rolling budget recalculation reset",
+      metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, previousAutomationId: automation.id },
+    });
+    return row ?? null;
   });
-  return NextResponse.json({ slo: updated });
+  if (!updated) return NextResponse.json({ error: "SLO not found." }, { status: 404 });
+  return NextResponse.json({ slo: updated, stateReset: true });
 }

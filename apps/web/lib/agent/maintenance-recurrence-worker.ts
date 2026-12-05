@@ -31,7 +31,10 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
     if (!occurrences.length) {
       await db.update(workspaceMonitorMaintenanceSchedules)
         .set({ lastMaterializedAt: new Date() })
-        .where(eq(workspaceMonitorMaintenanceSchedules.id, schedule.id));
+        .where(and(
+          eq(workspaceMonitorMaintenanceSchedules.workspaceId, schedule.workspaceId),
+          eq(workspaceMonitorMaintenanceSchedules.id, schedule.id),
+        ));
       continue;
     }
     const rows = await db.insert(workspaceMonitorMaintenanceOccurrences).values(occurrences.map((occurrence) => ({
