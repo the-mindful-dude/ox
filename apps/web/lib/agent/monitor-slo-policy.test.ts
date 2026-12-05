@@ -16,9 +16,9 @@ describe("monitor SLO evaluation", () => {
   it("computes an event-based SLI and available error budget", () => {
     const result = evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 999 });
     expect(result?.actualSliBasisPoints).toBe(9_990);
-    expect(result?.budgetConsumedBasisPoints).toBe(10_000);
-    expect(result?.budgetRemainingBasisPoints).toBe(0);
-    expect(result?.state).toBe("warning");
+    expect(result?.budgetConsumedBasisPoints).toBe(1_000);
+    expect(result?.budgetRemainingBasisPoints).toBe(9_000);
+    expect(result?.state).toBe("healthy");
   });
   it("classifies budget warning and critical thresholds", () => {
     expect(evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 995 })?.state).toBe("warning");

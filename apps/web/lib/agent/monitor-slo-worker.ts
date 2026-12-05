@@ -100,15 +100,15 @@ export async function processMonitorSloEvaluations(limit = 50) {
       )
       SELECT
         COUNT(*)::int AS total_checks,
-        COUNT(*) FILTER (WHERE condition_met = false AND status_code >= 200 AND status_code < 400
+        COUNT(*) FILTER (WHERE condition_met = false AND status_code IS NOT NULL
           AND (${slo.sliType} = 'availability' OR latency_ms <= ${slo.latencyThresholdMs ?? 0}))::int AS good_checks,
         COUNT(*) FILTER (WHERE checked_at >= now() - interval '1 hour')::int AS fast_total,
         COUNT(*) FILTER (WHERE checked_at >= now() - interval '1 hour' AND condition_met = false
-          AND status_code >= 200 AND status_code < 400
+          AND status_code IS NOT NULL
           AND (${slo.sliType} = 'availability' OR latency_ms <= ${slo.latencyThresholdMs ?? 0}))::int AS fast_good,
         COUNT(*) FILTER (WHERE checked_at >= now() - interval '6 hours')::int AS slow_total,
         COUNT(*) FILTER (WHERE checked_at >= now() - interval '6 hours' AND condition_met = false
-          AND status_code >= 200 AND status_code < 400
+          AND status_code IS NOT NULL
           AND (${slo.sliType} = 'availability' OR latency_ms <= ${slo.latencyThresholdMs ?? 0}))::int AS slow_good
       FROM samples
     `);
@@ -173,7 +173,7 @@ export async function processMonitorSloEvaluations(limit = 50) {
       for (const eventType of events) {
         const summary = EVENT_COPY[eventType] ?? "SLO state changed";
         const metadata = {
-          sloId: slo.id, sloName: slo.name, automationId: slo.automationId,
+          title: "SLO: " + slo.name, sloId: slo.id, sloName: slo.name, automationId: slo.automationId,
           sliType: slo.sliType, objectiveBasisPoints: slo.objectiveBasisPoints,
           actualSliBasisPoints: evaluation.actualSliBasisPoints,
           budgetConsumedBasisPoints: evaluation.budgetConsumedBasisPoints,

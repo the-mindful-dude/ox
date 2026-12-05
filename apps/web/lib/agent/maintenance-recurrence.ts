@@ -128,7 +128,7 @@ export function buildMaintenanceOccurrences(input: MaintenanceScheduleInput, now
   const today = { year: todayParts.year, month: todayParts.month, day: todayParts.day };
   const startsOn = parseDate(input.startsOn)!;
   const from = dateKey(startsOn) > dateKey(today) ? startsOn : today;
-  const anchor = { year: startsOn.year, month: startsOn.month };
+  const anchor = { year: startsOn.year, month: startsOn.month, day: startsOn.day };
   const horizonEnd = dateKey(addCalendarDays(today, Math.min(90, Math.max(1, horizonDays))));
   const output: MaintenanceOccurrence[] = [];
   for (let date = from; dateKey(date) <= horizonEnd; date = addCalendarDays(date, 1)) {
