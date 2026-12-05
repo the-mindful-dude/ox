@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const schedules = await processDueScheduleTriggers();
-    const maintenance = await materializeRecurringMaintenanceOccurrences();
+    const maintenance = await materializeRecurringMaintenanceOccurrences({ limit: 100 });
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
     const slos = await processMonitorSloEvaluations();
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const schedules = await processDueScheduleTriggers();
-    const maintenance = await materializeRecurringMaintenanceOccurrences();
+    const maintenance = await materializeRecurringMaintenanceOccurrences({ limit: 100 });
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
     const slos = await processMonitorSloEvaluations();
