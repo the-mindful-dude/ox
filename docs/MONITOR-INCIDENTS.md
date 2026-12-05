@@ -117,3 +117,15 @@ Dependencies are directed: **A depends on B** means an outage in B may affect A.
 Service records include a criticality tier and optional workspace-member owner. The Incidents workspace combines the incident register, service catalog/dependency map and operational analytics. Active incident counts are derived from linked monitor automations; no health state is fabricated for services without monitor coverage. Services without linked monitors are explicitly shown as unmonitored.
 
 All service, monitor-link and dependency reads/writes are scoped to the selected workspace. Only owners and admins can mutate the catalog; member access is read-only. Deleting a service removes only its catalog relationships, never the underlying automation or incident history.
+
+### Service ownership and health rollups
+
+Service owners must be current members of the same workspace. The database validates this invariant on insert/update and clears ownership when membership is removed. The API exposes only workspace members as assignment choices.
+
+Service health is a derived operational summary, not a synthetic monitor result:
+- **Healthy**: all active linked monitors have a recent successful observation.
+- **Failing**: at least one active linked monitor has a recent failed condition or probe error.
+- **Stale**: no current failure is known, but one or more active monitors have no observation or have exceeded twice their configured interval.
+- **Unknown**: no active monitor coverage exists.
+
+A failure takes precedence over stale data. Paused and draft monitors are not treated as active coverage. The service response includes per-category monitor counts so operators can see why a rollup has its current state. The current monitor state table is shared by HTTP, DNS and TLS probes; this rollup does not invent status for unsupported monitor types.

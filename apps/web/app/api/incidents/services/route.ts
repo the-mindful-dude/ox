@@ -20,25 +20,70 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const db = getDb();
-  const [servicesResult, monitorsResult, linksResult, dependenciesResult] = await Promise.all([
+  const [servicesResult, monitorsResult, linksResult, dependenciesResult, membersResult] = await Promise.all([
     db.execute(sql`SELECT s.id, s.name, s.slug, s.description, s.tier, s.owner_user_id AS "ownerUserId",
+      owner.name AS "ownerName", owner.email AS "ownerEmail",
       s.created_at AS "createdAt", s.updated_at AS "updatedAt",
       COUNT(DISTINCT sm.automation_id)::int AS "monitorCount",
       COUNT(DISTINCT i.id) FILTER (WHERE i.status IN ('open','acknowledged'))::int AS "activeIncidents",
-      COUNT(DISTINCT i.id) FILTER (WHERE i.status='resolved')::int AS "resolvedIncidents"
+      COUNT(DISTINCT i.id) FILTER (WHERE i.status='resolved')::int AS "resolvedIncidents",
+      COALESCE(metrics.active_monitor_count,0)::int AS "activeMonitorCount",
+      COALESCE(metrics.healthy_count,0)::int AS "healthyMonitorCount",
+      COALESCE(metrics.failing_count,0)::int AS "failingMonitorCount",
+      COALESCE(metrics.stale_count,0)::int AS "staleMonitorCount",
+      COALESCE(metrics.uninitialized_count,0)::int AS "uninitializedMonitorCount",
+      CASE
+        WHEN COUNT(DISTINCT sm.automation_id)=0 OR COALESCE(metrics.active_monitor_count,0)=0 THEN 'unknown'
+        WHEN COALESCE(metrics.failing_count,0)>0 THEN 'failing'
+        WHEN COALESCE(metrics.stale_count,0)+COALESCE(metrics.uninitialized_count,0)>0 THEN 'stale'
+        ELSE 'healthy'
+      END AS "healthStatus"
       FROM workspace_monitor_services s
+      LEFT JOIN "user" owner ON owner.id=s.owner_user_id
       LEFT JOIN workspace_monitor_service_monitors sm ON sm.workspace_id=s.workspace_id AND sm.service_id=s.id
       LEFT JOIN workspace_monitor_incidents i ON i.workspace_id=sm.workspace_id AND i.automation_id=sm.automation_id
+      LEFT JOIN LATERAL (
+        SELECT
+          COUNT(*) FILTER (WHERE a.status='active')::int AS active_monitor_count,
+          COUNT(*) FILTER (WHERE a.status='active' AND state.automation_id IS NULL)::int AS uninitialized_count,
+          COUNT(*) FILTER (WHERE a.status='active' AND state.automation_id IS NOT NULL
+            AND state.last_checked_at < now() - make_interval(mins => (CASE
+              WHEN a.trigger_config->>'intervalMinutes' ~ '^[0-9]{1,5}$'
+              THEN LEAST(GREATEST((a.trigger_config->>'intervalMinutes')::int,1),1440)
+              ELSE 60 END) * 2))::int AS stale_count,
+          COUNT(*) FILTER (WHERE a.status='active' AND state.automation_id IS NOT NULL
+            AND state.last_checked_at >= now() - make_interval(mins => (CASE
+              WHEN a.trigger_config->>'intervalMinutes' ~ '^[0-9]{1,5}$'
+              THEN LEAST(GREATEST((a.trigger_config->>'intervalMinutes')::int,1),1440)
+              ELSE 60 END) * 2)
+            AND (state.last_error_code IS NOT NULL OR state.last_condition_met=false))::int AS failing_count,
+          COUNT(*) FILTER (WHERE a.status='active' AND state.automation_id IS NOT NULL
+            AND state.last_checked_at >= now() - make_interval(mins => (CASE
+              WHEN a.trigger_config->>'intervalMinutes' ~ '^[0-9]{1,5}$'
+              THEN LEAST(GREATEST((a.trigger_config->>'intervalMinutes')::int,1),1440)
+              ELSE 60 END) * 2)
+            AND state.last_error_code IS NULL AND state.last_condition_met=true)::int AS healthy_count
+        FROM workspace_monitor_service_monitors service_link
+        JOIN workspace_automations a ON a.workspace_id=service_link.workspace_id AND a.id=service_link.automation_id
+        LEFT JOIN workspace_http_monitor_states state ON state.workspace_id=a.workspace_id AND state.automation_id=a.id
+        WHERE service_link.workspace_id=s.workspace_id AND service_link.service_id=s.id
+      ) metrics ON true
       WHERE s.workspace_id=${workspace.id}
-      GROUP BY s.id ORDER BY CASE s.tier WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'standard' THEN 3 ELSE 4 END, s.name LIMIT 200`),
-    db.execute(sql`SELECT id, name, status, trigger_config AS "triggerConfig"
+      GROUP BY s.id,owner.name,owner.email,metrics.active_monitor_count,metrics.healthy_count,
+        metrics.failing_count,metrics.stale_count,metrics.uninitialized_count
+      ORDER BY CASE s.tier WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'standard' THEN 3 ELSE 4 END, s.name LIMIT 200`),
+    db.execute(sql`SELECT id, name, status
       FROM workspace_automations WHERE workspace_id=${workspace.id} AND trigger_type='monitor_condition'
       ORDER BY name LIMIT 200`),
     db.execute(sql`SELECT sm.id, sm.service_id AS "serviceId", sm.automation_id AS "automationId",
-      sm.relationship, a.name AS "automationName"
+      sm.relationship, a.name AS "automationName", a.status AS "automationStatus",
+      state.last_checked_at AS "lastCheckedAt", state.last_condition_met AS "lastConditionMet",
+      state.last_error_code AS "lastErrorCode", state.last_status_code AS "lastStatusCode",
+      state.last_latency_ms AS "lastLatencyMs"
       FROM workspace_monitor_service_monitors sm
       JOIN workspace_automations a ON a.workspace_id=sm.workspace_id AND a.id=sm.automation_id
-      WHERE sm.workspace_id=${workspace.id} ORDER BY a.name`),
+      LEFT JOIN workspace_http_monitor_states state ON state.workspace_id=a.workspace_id AND state.automation_id=a.id
+      WHERE sm.workspace_id=${workspace.id} ORDER BY a.name LIMIT 1000`),
     db.execute(sql`SELECT d.id, d.service_id AS "serviceId", d.depends_on_service_id AS "dependsOnServiceId",
       d.relationship, s.name AS "serviceName", target.name AS "dependsOnServiceName"
       FROM workspace_monitor_service_dependencies d
@@ -46,11 +91,14 @@ export async function GET() {
       JOIN workspace_monitor_services target ON target.workspace_id=d.workspace_id AND target.id=d.depends_on_service_id
       WHERE d.workspace_id=${workspace.id}
       ORDER BY s.name,target.name LIMIT 1000`),
+    db.execute(sql`SELECT member.user_id AS id, account.name, account.email, member.role
+      FROM workspace_members member JOIN "user" account ON account.id=member.user_id
+      WHERE member.workspace_id=${workspace.id} ORDER BY account.name LIMIT 250`),
   ]);
   return NextResponse.json({
     services: rows(servicesResult), monitors: rows(monitorsResult),
     monitorLinks: rows(linksResult), dependencies: rows(dependenciesResult),
-    canManage: canManage(workspace.role),
+    members: rows(membersResult), canManage: canManage(workspace.role),
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -72,13 +120,18 @@ export async function POST(request: Request) {
     const name = typeof input.name === "string" ? input.name.trim() : "";
     const description = typeof input.description === "string" ? input.description.trim().slice(0, 2000) : "";
     const tier = validTier(input.tier) ? input.tier : "standard";
+    const ownerUserId = input.ownerUserId === null || input.ownerUserId === "unassigned" ? null : typeof input.ownerUserId === "string" ? input.ownerUserId : null;
     if (name.length < 2 || name.length > 100) return NextResponse.json({ error: "Service name must be 2–100 characters." }, { status: 400 });
+    if (ownerUserId) {
+      const membership = rows(await db.execute(sql`SELECT 1 FROM workspace_members WHERE workspace_id=${workspace.id} AND user_id=${ownerUserId} LIMIT 1`))[0];
+      if (!membership) return NextResponse.json({ error: "Service owners must be members of this workspace." }, { status: 400 });
+    }
     const id = randomUUID();
     const slug = name.toLocaleLowerCase("en").normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 90) + "-" + id.slice(0, 8);
     const created = await db.transaction(async (tx) => {
       const result = await tx.execute(sql`INSERT INTO workspace_monitor_services
-        (id,workspace_id,name,slug,description,tier,created_by)
-        VALUES (${id}::uuid,${workspace.id},${name},${slug},${description},${tier},${session.user.id})
+        (id,workspace_id,name,slug,description,tier,owner_user_id,created_by)
+        VALUES (${id}::uuid,${workspace.id},${name},${slug},${description},${tier},${ownerUserId},${session.user.id})
         RETURNING id,name,slug,description,tier,created_at AS "createdAt"`);
       const row = rows(result)[0];
       await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
@@ -93,10 +146,15 @@ export async function POST(request: Request) {
     const name = typeof input.name === "string" ? input.name.trim() : "";
     const description = typeof input.description === "string" ? input.description.trim().slice(0, 2000) : "";
     const tier = validTier(input.tier) ? input.tier : null;
+    const ownerUserId = input.ownerUserId === null || input.ownerUserId === "unassigned" ? null : typeof input.ownerUserId === "string" ? input.ownerUserId : null;
     if (!id || name.length < 2 || name.length > 100 || !tier) return NextResponse.json({ error: "A valid service ID, name and tier are required." }, { status: 400 });
+    if (ownerUserId) {
+      const membership = rows(await db.execute(sql`SELECT 1 FROM workspace_members WHERE workspace_id=${workspace.id} AND user_id=${ownerUserId} LIMIT 1`))[0];
+      if (!membership) return NextResponse.json({ error: "Service owners must be members of this workspace." }, { status: 400 });
+    }
     const result = await db.transaction(async (tx) => {
-      const updated = await tx.execute(sql`UPDATE workspace_monitor_services SET name=${name},description=${description},tier=${tier},updated_at=now()
-        WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING id,name,slug,description,tier`);
+      const updated = await tx.execute(sql`UPDATE workspace_monitor_services SET name=${name},description=${description},tier=${tier},owner_user_id=${ownerUserId},updated_at=now()
+        WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING id,name,slug,description,tier,owner_user_id AS "ownerUserId"`);
       const row = rows(updated)[0];
       if (row) await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
         VALUES (${workspace.id},${session.user.id},'monitor.service.updated','monitor_service',${id},${"Service updated: " + name},${JSON.stringify({ tier })}::jsonb)`);
