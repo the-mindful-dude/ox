@@ -636,6 +636,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "activity" && <ActivityPage />}
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} overview={overview} onApprove={approve} onNavigate={setSection} />}
               {section === "automations" && <AutomationsPage role={workspace.role} />}
+               {section === "incidents" && <div className="page-stack"><MonitorIncidentPanel role={workspace.role} /><ServiceCatalogPanel canManage={workspace.role === "owner" || workspace.role === "admin"} /><MonitorIncidentAnalyticsPanel canManage={workspace.role === "owner" || workspace.role === "admin"} /></div>}
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
