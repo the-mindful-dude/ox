@@ -53,7 +53,7 @@ function providerBody(provider: string, payload: DeliveryPayload, config: Destin
   const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor incident")} — incident ${payload.incidentId || "test"}`;
   if (provider === "slack") return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }, { type: "context", elements: [{ type: "mrkdwn", text: `Workspace ${payload.workspaceId} · ${payload.occurredAt}` }] }] };
   if (provider === "discord") return { content: text, allowed_mentions: { parse: [] } };
-  if (provider === "email") return { from: config.from, to: [config.to], subject: `OX incident: ${String(payload.data.title ?? payload.event)}`, text: text + `\nWorkspace: ${payload.workspaceId}\nSeverity: ${String(payload.data.severity ?? "info")}\nOccurred: ${payload.occurredAt}` };
+  if (provider === "email") return { from: config.from, to: [config.to], subject: `${payload.event.startsWith("monitor.slo.") ? "OX SLO alert" : "OX incident"}: ${String(payload.data.title ?? payload.data.sloName ?? payload.event)}`, text: text + `\nWorkspace: ${payload.workspaceId}\nSeverity: ${String(payload.data.severity ?? "info")}\nOccurred: ${payload.occurredAt}` };
   return payload;
 }
 

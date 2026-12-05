@@ -28,13 +28,13 @@ export async function GET(request: Request) {
   try {
     const schedules = await processDueScheduleTriggers();
     const maintenance = await materializeRecurringMaintenanceOccurrences();
-    const notifications = await processIncidentNotificationDeliveries();
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
     const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, notifications, dispatch }, {
+    const notifications = await processIncidentNotificationDeliveries();
+    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, notifications }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
@@ -57,9 +57,9 @@ export async function POST(request: Request) {
     const dnsTls = await processDnsTlsMonitors();
     const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
-    const notifications = await processIncidentNotificationDeliveries();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, notifications, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
+    const notifications = await processIncidentNotificationDeliveries();
+    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, notifications, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }
