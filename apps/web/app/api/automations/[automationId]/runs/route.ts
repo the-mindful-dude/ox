@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
@@ -66,7 +66,22 @@ export async function GET(_request: Request, context: RouteContext) {
       eq(workspaceAutomationRuns.automationId, automation.id),
     )).orderBy(sql`${workspaceAutomationRuns.createdAt} desc`).limit(50);
 
-  return NextResponse.json({ runs }, { headers: { "Cache-Control": "private, no-store" } });
+  const events = runs.length ? await getDb().select({
+    runId: workspaceAgentRunEvents.runId, sequence: workspaceAgentRunEvents.sequence,
+    eventType: workspaceAgentRunEvents.eventType, payload: workspaceAgentRunEvents.payload,
+    createdAt: workspaceAgentRunEvents.createdAt,
+  }).from(workspaceAgentRunEvents).where(and(
+    eq(workspaceAgentRunEvents.workspaceId, workspace.id),
+    inArray(workspaceAgentRunEvents.runId, runs.map((run) => run.agentRunId)),
+  )).orderBy(sql`${workspaceAgentRunEvents.runId} asc, ${workspaceAgentRunEvents.sequence} asc`) : [];
+  const eventsByRun = new Map<number, typeof events>();
+  for (const event of events) {
+    const current = eventsByRun.get(event.runId) ?? [];
+    current.push(event);
+    eventsByRun.set(event.runId, current);
+  }
+  const runsWithTimeline = runs.map((run) => ({ ...run, events: eventsByRun.get(run.agentRunId) ?? [] }));
+  return NextResponse.json({ runs: runsWithTimeline }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request, context: RouteContext) {

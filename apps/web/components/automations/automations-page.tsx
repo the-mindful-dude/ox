@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MonitorHealthSummary } from "./monitor-health-summary";
+import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
@@ -20,7 +21,8 @@ type Automation = {
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
-type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
+type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
+type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[] };
 type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
@@ -59,6 +61,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [webhookBusy, setWebhookBusy] = useState(false);
   const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
+  const [selectedTemplateId, setSelectedTemplateId] = useState("blank");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
@@ -147,6 +150,19 @@ export function AutomationsPage({ role }: { role: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to revoke webhook endpoint.'); }
     finally { setWebhookBusy(false); }
   }
+  function applyTemplate(templateId: string) {
+    setSelectedTemplateId(templateId);
+    const template = getAutomationTemplate(templateId);
+    if (!template) return;
+    setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
+    setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
+    setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
+    setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
+    setScheduleExpression(template.scheduleExpression ?? "0 9 * * *"); setTriggerTimezone(template.scheduleTimezone ?? "UTC");
+    setEventTypes(template.eventTypes ?? ""); setSchedulePreset(template.scheduleExpression === "0 9 * * 1-5" ? "weekdays" : "custom");
+    setNotice("Template applied. Review its settings and required workspace-specific values before saving.");
+  }
+
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
@@ -168,7 +184,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
@@ -357,7 +373,7 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
                     <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
                     {run.resultSummary && <p>{run.resultSummary}</p>}
-                    {run.errorCode && <small>{run.errorCode}</small>}
+                    {run.errorCode && <small>{run.errorCode}</small>}{(run.events ?? []).length > 0 && <div className="automation-run-timeline"><strong>Execution timeline</strong>{run.events!.map((event) => <div key={event.sequence}><span>{event.eventType.replaceAll(".", " ").replaceAll("_", " ")}</span><small>{new Date(event.createdAt).toLocaleString()}</small></div>)}</div>}
                   </div>)}
               </div>}
             </div>;
@@ -385,6 +401,8 @@ export function AutomationsPage({ role }: { role: string }) {
       <DialogContent className="automation-dialog">
         <DialogHeader><DialogTitle>Create an automation definition</DialogTitle><DialogDescription>Start with a narrow purpose and an explicit trigger. New definitions are saved as drafts; no background action is started.</DialogDescription></DialogHeader>
         <div className="automation-form">
+          <div><Label>Start from a template</Label><Select value={selectedTemplateId} onValueChange={applyTemplate}><SelectTrigger><SelectValue placeholder="Choose a starter or start blank" /></SelectTrigger><SelectContent><SelectItem value="blank">Start from blank</SelectItem>{AUTOMATION_TEMPLATES.map((template) => <SelectItem key={template.id} value={template.id}>{template.title}</SelectItem>)}</SelectContent></Select></div>
+          {selectedTemplateId !== "blank" && <p className="automation-form-note">{getAutomationTemplate(selectedTemplateId)?.setupNote}</p>}
           <div><Label htmlFor="automation-name">Name</Label><Input id="automation-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="e.g. Monitor service availability" /></div>
           <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
           <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
