@@ -76,7 +76,7 @@ export async function GET(_request: Request, context: RouteContext) {
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
     inArray(workspaceAgentRunEvents.runId, runs.map((run) => run.agentRunId)),
   )).orderBy(sql`${workspaceAgentRunEvents.runId} asc, ${workspaceAgentRunEvents.sequence} asc`) : [];
-  const signalIds = [...new Set(runs.map((run) => run.signalId))];
+  const signalIds = [...new Set(runs.map((run) => run.signalId).filter((id): id is string => typeof id === "string"))];
   const signals = signalIds.length ? await getDb().select({
     id: workspaceAutomationSignals.id, eventType: workspaceAutomationSignals.eventType,
     triggerType: workspaceAutomationSignals.triggerType, status: workspaceAutomationSignals.status,
@@ -111,13 +111,13 @@ export async function GET(_request: Request, context: RouteContext) {
     dispatchesBySignal.set(dispatch.signalId, current);
   }
   const runsWithTimeline = runs.map((run) => {
-    const signal = signalById.get(run.signalId);
+    const signal = run.signalId ? signalById.get(run.signalId) : undefined;
     const timeline = [
       ...(signal ? [{
         key: "signal", kind: "signal", label: `Signal received · ${signal.eventType}`,
         at: signal.receivedAt, detail: `${signal.triggerType} · ${signal.status}`,
       }] : []),
-      ...(dispatchesBySignal.get(run.signalId) ?? []).map((dispatch) => ({
+      ...(run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : []).map((dispatch) => ({
         key: `dispatch-${dispatch.id}`, kind: "dispatch", label: `Dispatch ${dispatch.status.replaceAll("_", " ")}`,
         at: dispatch.dispatchedAt ?? dispatch.deadLetteredAt ?? dispatch.createdAt,
         detail: `Attempt ${dispatch.attemptCount}/${dispatch.maxAttempts}${dispatch.lastErrorCode ? ` · ${dispatch.lastErrorCode}` : ""}`,
