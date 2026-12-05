@@ -22,7 +22,8 @@ type Automation = {
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
-type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[] };
+type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
+type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[] };
 type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
@@ -382,7 +383,7 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
                     <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
                     {run.resultSummary && <p>{run.resultSummary}</p>}
-                    {run.errorCode && <small>{run.errorCode}</small>}{(run.events ?? []).length > 0 && <div className="automation-run-timeline"><strong>Execution timeline</strong>{run.events!.map((event) => <div key={event.sequence}><span>{event.eventType.replaceAll(".", " ").replaceAll("_", " ")}</span><small>{new Date(event.createdAt).toLocaleString()}</small></div>)}</div>}
+                    {run.errorCode && <small>{run.errorCode}</small>}{(run.timeline ?? []).length > 0 && <div className="automation-run-timeline"><strong>Execution timeline</strong>{run.timeline!.map((event) => <div key={event.key}><span><Badge variant="outline">{event.kind}</Badge> {event.label}</span><small>{new Date(event.at).toLocaleString()}{event.detail ? " · " + event.detail : ""}</small></div>)}</div>}
                   </div>)}
               </div>}
             </div>;

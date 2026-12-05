@@ -14,6 +14,7 @@ import {
   workspaceAgentRuns,
   workspaceAutomationRuns,
   workspaceAutomationSignals,
+  workspaceAutomationDispatches,
   workspaceAutomationVersions,
   workspaceAutomations,
 } from "@/lib/db/schema";
@@ -50,6 +51,7 @@ export async function GET(_request: Request, context: RouteContext) {
   const runs = await getDb().select({
     id: workspaceAutomationRuns.id,
     agentRunId: workspaceAutomationRuns.agentRunId,
+    signalId: workspaceAutomationRuns.signalId,
     version: workspaceAutomationRuns.version,
     snapshot: workspaceAutomationRuns.snapshot,
     createdAt: workspaceAutomationRuns.createdAt,
@@ -74,13 +76,60 @@ export async function GET(_request: Request, context: RouteContext) {
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
     inArray(workspaceAgentRunEvents.runId, runs.map((run) => run.agentRunId)),
   )).orderBy(sql`${workspaceAgentRunEvents.runId} asc, ${workspaceAgentRunEvents.sequence} asc`) : [];
+  const signalIds = [...new Set(runs.map((run) => run.signalId))];
+  const signals = signalIds.length ? await getDb().select({
+    id: workspaceAutomationSignals.id, eventType: workspaceAutomationSignals.eventType,
+    triggerType: workspaceAutomationSignals.triggerType, status: workspaceAutomationSignals.status,
+    receivedAt: workspaceAutomationSignals.receivedAt, correlationId: workspaceAutomationSignals.correlationId,
+    causationId: workspaceAutomationSignals.causationId,
+  }).from(workspaceAutomationSignals).where(and(
+    eq(workspaceAutomationSignals.workspaceId, workspace.id),
+    inArray(workspaceAutomationSignals.id, signalIds),
+  )) : [];
+  const dispatches = signalIds.length ? await getDb().select({
+    id: workspaceAutomationDispatches.id, signalId: workspaceAutomationDispatches.signalId,
+    status: workspaceAutomationDispatches.status, attemptCount: workspaceAutomationDispatches.attemptCount,
+    maxAttempts: workspaceAutomationDispatches.maxAttempts, lastErrorCode: workspaceAutomationDispatches.lastErrorCode,
+    createdAt: workspaceAutomationDispatches.createdAt, dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
+    deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
+  }).from(workspaceAutomationDispatches).where(and(
+    eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+    inArray(workspaceAutomationDispatches.signalId, signalIds),
+  )) : [];
+
   const eventsByRun = new Map<number, typeof events>();
   for (const event of events) {
     const current = eventsByRun.get(event.runId) ?? [];
     current.push(event);
     eventsByRun.set(event.runId, current);
   }
-  const runsWithTimeline = runs.map((run) => ({ ...run, events: eventsByRun.get(run.agentRunId) ?? [] }));
+  const signalById = new Map(signals.map((signal) => [signal.id, signal]));
+  const dispatchesBySignal = new Map<string, typeof dispatches>();
+  for (const dispatch of dispatches) {
+    const current = dispatchesBySignal.get(dispatch.signalId) ?? [];
+    current.push(dispatch);
+    dispatchesBySignal.set(dispatch.signalId, current);
+  }
+  const runsWithTimeline = runs.map((run) => {
+    const signal = signalById.get(run.signalId);
+    const timeline = [
+      ...(signal ? [{
+        key: "signal", kind: "signal", label: `Signal received · ${signal.eventType}`,
+        at: signal.receivedAt, detail: `${signal.triggerType} · ${signal.status}`,
+      }] : []),
+      ...(dispatchesBySignal.get(run.signalId) ?? []).map((dispatch) => ({
+        key: `dispatch-${dispatch.id}`, kind: "dispatch", label: `Dispatch ${dispatch.status.replaceAll("_", " ")}`,
+        at: dispatch.dispatchedAt ?? dispatch.deadLetteredAt ?? dispatch.createdAt,
+        detail: `Attempt ${dispatch.attemptCount}/${dispatch.maxAttempts}${dispatch.lastErrorCode ? ` · ${dispatch.lastErrorCode}` : ""}`,
+      })),
+      ...(eventsByRun.get(run.agentRunId) ?? []).map((event) => ({
+        key: `agent-${event.sequence}`, kind: "agent", label: event.eventType.replaceAll(".", " ").replaceAll("_", " "),
+        at: event.createdAt,
+        detail: typeof event.payload.errorCode === "string" ? event.payload.errorCode : null,
+      })),
+    ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+    return { ...run, events: eventsByRun.get(run.agentRunId) ?? [], timeline };
+  });
   return NextResponse.json({ runs: runsWithTimeline }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
