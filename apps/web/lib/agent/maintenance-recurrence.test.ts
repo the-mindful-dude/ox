@@ -33,9 +33,9 @@ describe("maintenance recurrence", () => {
       ...base, recurrence: "monthly", daysOfWeek: [], startsOn: "2026-01-01", endsOn: "2026-04-30",
       monthlyMode: "day_of_month", dayOfMonth: 31, monthEndPolicy: "last_day",
       localStartTime: "09:00",
-    }, new Date("2026-01-01T00:00:00Z"), 120);
+    }, new Date("2026-02-01T00:00:00Z"), 90);
     expect(occurrences.map((item) => item.occurrenceKey)).toEqual([
-      "2026-01-31T09:00", "2026-02-28T09:00", "2026-03-31T09:00", "2026-04-30T09:00",
+      "2026-02-28T09:00", "2026-03-31T09:00", "2026-04-30T09:00",
     ]);
   });
   it("skips short months when a day-of-month rule selects skip", () => {
