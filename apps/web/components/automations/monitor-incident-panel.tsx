@@ -364,7 +364,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     && (!query.trim() || (incident.title + " " + incident.automationName + " " + incident.description).toLowerCase().includes(query.trim().toLowerCase())));
   return <div className="page-stack">
     <div className="page-intro"><div><div className="eyebrow">OPERATIONS / INCIDENTS</div><div className="page-title">Incident response</div><div className="page-description">A shared operational record of monitor failures, acknowledgement and recovery.</div></div></div>
-    <MonitorIncidentAnalyticsPanel />
+    <MonitorIncidentAnalyticsPanel canManage={canManage} />
     <Card className="automation-incident-panel">
     <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
       <div><CardTitle className="flex items-center gap-2"><Activity size={16} /> Monitor incidents</CardTitle>

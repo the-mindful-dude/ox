@@ -6,6 +6,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
+type MonitorOption = { id: string; name: string };
+type Slo = {
+  id: string; automationId: string; automationName: string; name: string;
+  sliType: "availability" | "latency"; objectiveBasisPoints: number; rollingWindowDays: number;
+  latencyThresholdMs: number | null; warningBudgetPercent: number; criticalBudgetPercent: number;
+  excludeMaintenance: boolean; enabled: boolean; currentState: "no_data" | "healthy" | "warning" | "critical" | "exhausted" | null;
+  fastBurnActive: boolean | null; slowBurnActive: boolean | null; totalChecks: number | null;
+  actualSliBasisPoints: number | null; budgetConsumedBasisPoints: number | null;
+  budgetRemainingBasisPoints: number | null; fastBurnRateMilli: number | null; slowBurnRateMilli: number | null;
+  lastEvaluatedAt: string | null;
+};
 type Analytics = {
   days: number; generatedAt: string;
   metrics: {
@@ -29,11 +40,25 @@ function Metric({ label, value, detail }: { label: string; value: string | numbe
   return <div className="rounded-lg border border-border/70 p-3"><div className="text-xs text-muted-foreground">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>{detail && <div className="mt-1 text-[11px] text-muted-foreground">{detail}</div>}</div>;
 }
 
-export function MonitorIncidentAnalyticsPanel() {
+export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolean }) {
   const [days, setDays] = useState("30");
   const [data, setData] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [slos, setSlos] = useState<Slo[]>([]);
+  const [monitors, setMonitors] = useState<MonitorOption[]>([]);
+  const [sloLoading, setSloLoading] = useState(true);
+  const [sloBusy, setSloBusy] = useState(false);
+  const [sloError, setSloError] = useState("");
+  const [sloName, setSloName] = useState("");
+  const [sloAutomationId, setSloAutomationId] = useState("");
+  const [sloType, setSloType] = useState<"availability" | "latency">("availability");
+  const [sloObjective, setSloObjective] = useState("99.9");
+  const [sloWindow, setSloWindow] = useState("30");
+  const [sloLatency, setSloLatency] = useState(500);
+  const [sloWarning, setSloWarning] = useState(50);
+  const [sloCritical, setSloCritical] = useState(80);
+  const [sloExcludeMaintenance, setSloExcludeMaintenance] = useState(false);
   async function refresh(range = days) {
     setLoading(true); setError("");
     try {
@@ -45,9 +70,66 @@ export function MonitorIncidentAnalyticsPanel() {
     finally { setLoading(false); }
   }
   useEffect(() => { void refresh(days); }, [days]);
+  async function refreshSlos() {
+    setSloLoading(true); setSloError("");
+    try {
+      const response = await fetch("/api/incidents/slos", { cache: "no-store" });
+      const payload = await response.json() as { slos?: Slo[]; monitors?: MonitorOption[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load SLO definitions.");
+      setSlos(payload.slos ?? []); setMonitors(payload.monitors ?? []);
+      if (!sloAutomationId && payload.monitors?.[0]) setSloAutomationId(payload.monitors[0].id);
+    } catch (cause) { setSloError(cause instanceof Error ? cause.message : "Unable to load SLO definitions."); }
+    finally { setSloLoading(false); }
+  }
+  useEffect(() => { void refreshSlos(); }, []);
+
+  async function createSlo() {
+    const target = Number(sloObjective);
+    const objectiveBasisPoints = Math.round(target * 100);
+    if (!Number.isFinite(target) || target < 90 || target > 99.99) {
+      setSloError("Choose an objective between 90% and 99.99%."); return;
+    }
+    setSloBusy(true); setSloError("");
+    try {
+      const response = await fetch("/api/incidents/slos", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: sloName, automationId: sloAutomationId, sliType: sloType,
+          objectiveBasisPoints, rollingWindowDays: Number(sloWindow),
+          latencyThresholdMs: sloType === "latency" ? sloLatency : null,
+          warningBudgetPercent: sloWarning, criticalBudgetPercent: sloCritical,
+          excludeMaintenance: sloExcludeMaintenance,
+        }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to create SLO.");
+      setSloName(""); await refreshSlos();
+    } catch (cause) { setSloError(cause instanceof Error ? cause.message : "Unable to create SLO."); }
+    finally { setSloBusy(false); }
+  }
+
+  async function toggleSlo(slo: Slo) {
+    setSloError("");
+    try {
+      const response = await fetch("/api/incidents/slos", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: slo.id, enabled: !slo.enabled }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to update SLO.");
+      await refreshSlos();
+    } catch (cause) { setSloError(cause instanceof Error ? cause.message : "Unable to update SLO."); }
+  }
+
+  function budgetStateLabel(state: Slo["currentState"]) {
+    return state ? state.replace("_", " ") : "awaiting evaluation";
+  }
+  function burnRateLabel(value: number | null) {
+    return value === null ? "—" : (value / 1000).toFixed(1) + "x";
+  }
   const maxTrend = Math.max(1, ...(data?.trend.map((point) => point.count) ?? [1]));
   const maxSeverity = Math.max(1, ...(data?.severity.map((item) => item.count) ?? [1]));
-  return <Card>
+  return <><Card>
     <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
       <div><CardTitle className="flex items-center gap-2"><BarChart3 size={16} /> Operational analytics</CardTitle>
         <CardDescription>Incident volume, response performance and monitor-level service signals.</CardDescription></div>
@@ -85,5 +167,50 @@ export function MonitorIncidentAnalyticsPanel() {
         <p className="text-[10px] text-muted-foreground">Window: {data.days} days · Uptime is healthy probes divided by recorded probes; response-time percentiles use recorded monitor checks. SLA counts acknowledged incidents and unacknowledged incidents whose deadline has passed. Updated {new Date(data.generatedAt).toLocaleString()}.</p>
       </>}
     </CardContent>
-  </Card>;
+  </Card>
+  <Card>
+    <CardHeader>
+      <CardTitle>Service-level objectives</CardTitle>
+      <CardDescription>Rolling event-based SLI, remaining error budget and fast/slow burn alerts for HTTP endpoint monitors.</CardDescription>
+    </CardHeader>
+    <CardContent className="space-y-4">
+      {sloError && <p className="text-sm text-destructive" role="alert">{sloError}</p>}
+      {canManage && <div className="space-y-3 rounded-lg border border-border/70 p-3">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input value={sloName} onChange={(event) => setSloName(event.target.value)} placeholder="SLO name (e.g. Checkout availability)" aria-label="SLO name" />
+          <Select value={sloAutomationId} onValueChange={setSloAutomationId}><SelectTrigger><SelectValue placeholder="Choose HTTP monitor" /></SelectTrigger><SelectContent>{monitors.map((monitor) => <SelectItem key={monitor.id} value={monitor.id}>{monitor.name}</SelectItem>)}</SelectContent></Select>
+          <Select value={sloType} onValueChange={(value) => setSloType(value as "availability" | "latency")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="availability">Availability SLI</SelectItem><SelectItem value="latency">Latency SLI</SelectItem></SelectContent></Select>
+          <label className="space-y-1 text-xs text-muted-foreground">Target objective (%)<Input type="number" min={90} max={99.99} step="0.01" value={sloObjective} onChange={(event) => setSloObjective(event.target.value)} /></label>
+          <Select value={sloWindow} onValueChange={setSloWindow}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="7">7-day window</SelectItem><SelectItem value="30">30-day window</SelectItem><SelectItem value="90">90-day window</SelectItem></SelectContent></Select>
+          {sloType === "latency" && <label className="space-y-1 text-xs text-muted-foreground">Maximum good-check latency (ms)<Input type="number" min={50} max={30000} value={sloLatency} onChange={(event) => setSloLatency(Number(event.target.value))} /></label>}
+          <label className="space-y-1 text-xs text-muted-foreground">Warn when budget consumed (%)<Input type="number" min={1} max={99} value={sloWarning} onChange={(event) => setSloWarning(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Critical when consumed (%)<Input type="number" min={2} max={99} value={sloCritical} onChange={(event) => setSloCritical(Number(event.target.value))} /></label>
+        </div>
+        <Button type="button" size="sm" variant={sloExcludeMaintenance ? "secondary" : "outline"} onClick={() => setSloExcludeMaintenance((value) => !value)}>{sloExcludeMaintenance ? "Exclude scheduled maintenance from SLI" : "Include scheduled maintenance in SLI"}</Button>
+        <div className="flex justify-end"><Button size="sm" onClick={() => void createSlo()} disabled={sloBusy || sloName.trim().length < 2 || !sloAutomationId || (sloType === "latency" && (sloLatency < 50 || sloLatency > 30000)) || sloWarning < 1 || sloWarning >= sloCritical || sloCritical > 99}>{sloBusy ? "Creating…" : "Create SLO"}</Button></div>
+        <p className="text-[11px] text-muted-foreground">SLOs use recorded HTTP monitor checks, not incident durations. Availability counts successful expected-condition probes; latency also requires the configured latency threshold. Fast burn is evaluated over 1 hour (14x default); slow burn over 6 hours (6x default), with minimum-sample guards.</p>
+      </div>}
+      {sloLoading ? <p className="text-sm text-muted-foreground">Loading SLOs…</p> : slos.length === 0 ? <p className="text-xs text-muted-foreground">No SLOs configured yet.</p> : <div className="space-y-3">{slos.map((slo) => {
+        const consumed = slo.budgetConsumedBasisPoints === null ? null : slo.budgetConsumedBasisPoints / 100;
+        const remaining = slo.budgetRemainingBasisPoints === null ? null : slo.budgetRemainingBasisPoints / 100;
+        const actual = slo.actualSliBasisPoints === null ? null : slo.actualSliBasisPoints / 100;
+        return <div key={slo.id} className="rounded-lg border border-border/70 p-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold">{slo.name}</span><span className="rounded-full border px-2 py-0.5 text-[10px] capitalize">{budgetStateLabel(slo.currentState)}</span>{slo.fastBurnActive && <span className="text-[10px] text-destructive">Fast burn</span>}{slo.slowBurnActive && <span className="text-[10px] text-destructive">Slow burn</span>}</div>
+              <p className="mt-1 text-xs text-muted-foreground">{slo.automationName} · {slo.sliType} · target {(slo.objectiveBasisPoints/100).toFixed(2)}% · rolling {slo.rollingWindowDays} days{slo.sliType === "latency" ? " · " + slo.latencyThresholdMs + " ms threshold" : ""}</p>
+            </div>
+            {canManage && <Button size="sm" variant="outline" onClick={() => void toggleSlo(slo)}>{slo.enabled ? "Pause" : "Enable"}</Button>}
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Metric label="Observed SLI" value={actual === null ? "No data" : actual.toFixed(3) + "%"} detail={(slo.totalChecks ?? 0) + " samples"} />
+            <Metric label="Budget consumed" value={consumed === null ? "—" : consumed.toFixed(1) + "%"} />
+            <Metric label="Budget remaining" value={remaining === null ? "—" : remaining.toFixed(1) + "%"} />
+            <Metric label="Burn rate (fast / slow)" value={burnRateLabel(slo.fastBurnRateMilli) + " / " + burnRateLabel(slo.slowBurnRateMilli)} />
+          </div>
+          {consumed !== null && <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className={"h-full rounded-full " + (consumed >= 100 ? "bg-destructive" : consumed >= slo.criticalBudgetPercent ? "bg-destructive/80" : "bg-primary")} style={{ width: Math.min(100, consumed) + "%" }} /></div>}
+          <p className="mt-2 text-[10px] text-muted-foreground">{slo.excludeMaintenance ? "Scheduled maintenance excluded" : "Scheduled maintenance included"} · {slo.lastEvaluatedAt ? "Evaluated " + new Date(slo.lastEvaluatedAt).toLocaleString() : "Waiting for first worker evaluation"}</p>
+        </div>;
+      })}</div>}
+    </CardContent>
+  </Card></>;
 }

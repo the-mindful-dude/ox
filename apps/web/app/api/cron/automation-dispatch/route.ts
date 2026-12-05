@@ -7,6 +7,7 @@ import { processDnsTlsMonitors } from "@/lib/agent/dns-tls-monitor-worker";
 import { processMonitorIncidentEscalations } from "@/lib/agent/monitor-incident-escalation";
 import { processIncidentNotificationDeliveries } from "@/lib/agent/incident-notifications";
 import { materializeRecurringMaintenanceOccurrences } from "@/lib/agent/maintenance-recurrence-worker";
+import { processMonitorSloEvaluations } from "@/lib/agent/monitor-slo-worker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,9 +31,10 @@ export async function GET(request: Request) {
     const notifications = await processIncidentNotificationDeliveries();
     const monitors = await processHttpEndpointMonitors();
     const dnsTls = await processDnsTlsMonitors();
+    const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, escalations, notifications, dispatch }, {
+    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, notifications, dispatch }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
@@ -56,7 +58,7 @@ export async function POST(request: Request) {
     const escalations = await processMonitorIncidentEscalations();
     const notifications = await processIncidentNotificationDeliveries();
     const dispatch = await processAutomationDispatchQueue();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, escalations, notifications, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, notifications, dispatch, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }
