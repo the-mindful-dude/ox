@@ -123,9 +123,9 @@ All service, monitor-link and dependency reads/writes are scoped to the selected
 Service owners must be current members of the same workspace. The database validates this invariant on insert/update and clears ownership when membership is removed. The API exposes only workspace members as assignment choices.
 
 Service health is a derived operational summary, not a synthetic monitor result:
-- **Healthy**: all active linked monitors have a recent successful observation.
-- **Failing**: at least one active linked monitor has a recent failed condition or probe error.
-- **Stale**: no current failure is known, but one or more active monitors have no observation or have exceeded twice their configured interval.
-- **Unknown**: no active monitor coverage exists.
+- **Healthy**: all active supported HTTP, DNS and TLS linked monitors have a recent successful observation.
+- **Failing**: at least one active supported HTTP, DNS or TLS linked monitor has a recent failed condition or probe error.
+- **Stale**: no current failure is known, but one or more active supported monitors have no observation or have exceeded twice their configured interval.
+- **Unknown**: no active supported HTTP, DNS or TLS monitor coverage exists. Other monitor types remain visible in coverage but do not currently contribute to this health rollup.
 
 A failure takes precedence over stale data. Paused and draft monitors are not treated as active coverage. The service response includes per-category monitor counts so operators can see why a rollup has its current state. The current monitor state table is shared by HTTP, DNS and TLS probes; this rollup does not invent status for unsupported monitor types.

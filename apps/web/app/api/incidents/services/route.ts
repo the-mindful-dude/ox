@@ -67,6 +67,7 @@ export async function GET() {
         JOIN workspace_automations a ON a.workspace_id=service_link.workspace_id AND a.id=service_link.automation_id
         LEFT JOIN workspace_http_monitor_states state ON state.workspace_id=a.workspace_id AND state.automation_id=a.id
         WHERE service_link.workspace_id=s.workspace_id AND service_link.service_id=s.id
+          AND a.trigger_config->>'monitorType' IN ('http_endpoint','dns_records','tls_certificate')
       ) metrics ON true
       WHERE s.workspace_id=${workspace.id}
       GROUP BY s.id,owner.name,owner.email,metrics.active_monitor_count,metrics.healthy_count,
