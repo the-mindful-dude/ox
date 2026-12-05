@@ -168,8 +168,8 @@ export async function PATCH(request: Request) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
-  if (!isRecord(body) || typeof body.id !== "string" || !statuses.has(String(body.status))) {
-    return NextResponse.json({ error: "A valid automation ID and lifecycle status are required." }, { status: 400 });
+  if (!isRecord(body) || typeof body.id !== "string" || (body.operation !== "update_definition" && !statuses.has(String(body.status)))) {
+    return NextResponse.json({ error: "A valid automation ID and lifecycle operation are required." }, { status: 400 });
   }
   if (body.operation === "update_definition") {
     const automationId = typeof body.id === "string" ? body.id : "";

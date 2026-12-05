@@ -223,18 +223,20 @@ export function AutomationsPage({ role }: { role: string }) {
         : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, triggerType, triggerConfig, autonomy }),
+        method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingAutomation
+          ? { operation: "update_definition", id: editingAutomation.id, expectedVersion: editingAutomation.currentVersion, name, description, triggerType, triggerConfig, autonomy }
+          : { name, description, triggerType, triggerConfig, autonomy }),
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
-      if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
+      if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
       if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
       setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
       setDialogOpen(false); setEditingAutomation(null); setNotice(editingAutomation ? "A new immutable automation version was saved." : "Automation definition saved as a draft.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to create automation.");
+      setError(cause instanceof Error ? cause.message : "Unable to save automation.");
     } finally { setSaving(false); }
   }
 
