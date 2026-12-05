@@ -1061,7 +1061,7 @@ export const workspaceMonitorEscalationSteps = pgTable("workspace_monitor_escala
   stepOrder: integer("step_order").notNull(),
   afterMinutes: integer("after_minutes").notNull(),
   minimumSeverity: text("minimum_severity", { enum: ["info", "warning", "critical"] }).notNull(),
-  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation"] }).notNull(),
+  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation", "service_owners"] }).notNull(),
   recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "cascade" }),
   recipientRotationId: uuid("recipient_rotation_id"),
   enabled: boolean("enabled").notNull().default(true),
@@ -1081,6 +1081,7 @@ export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor
   recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation"] }).notNull(),
   recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "set null" }),
   recipientRotationId: uuid("recipient_rotation_id"),
+  recipientUserIds: text("recipient_user_ids").array().notNull().default(sql`ARRAY[]::text[]`),
   executedAt: timestamp("executed_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_escalation_run_incident_fk" }).onDelete("cascade"),
