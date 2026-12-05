@@ -14,8 +14,14 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
   for (const schedule of schedules) {
     const config: MaintenanceScheduleInput = {
       timezone: schedule.timezone,
-      recurrence: schedule.recurrence as "daily" | "weekly",
+      recurrence: schedule.recurrence as "daily" | "weekly" | "monthly",
       daysOfWeek: schedule.daysOfWeek,
+      monthlyMode: schedule.monthlyMode as "day_of_month" | "last_day" | "nth_weekday",
+      dayOfMonth: schedule.dayOfMonth,
+      monthEndPolicy: schedule.monthEndPolicy as "skip" | "last_day",
+      weekday: schedule.weekday,
+      weekOrdinal: schedule.weekOrdinal,
+      monthInterval: schedule.monthInterval,
       localStartTime: schedule.localStartTime,
       durationMinutes: schedule.durationMinutes,
       startsOn: schedule.startsOn,
