@@ -50,6 +50,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingAutomation, setEditingAutomation] = useState<Automation | null>(null);
   const [saving, setSaving] = useState(false);
   const [changingId, setChangingId] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -173,6 +174,40 @@ export function AutomationsPage({ role }: { role: string }) {
     setNotice("Template applied. Review its settings and required workspace-specific values before saving.");
   }
 
+  function openEditor(item?: Automation) {
+    setEditingAutomation(item ?? null);
+    setSelectedTemplateId("blank");
+    if (!item) { applyTemplate("blank"); }
+    else {
+      setName(item.name); setDescription(item.description); setTriggerType(item.triggerType); setAutonomy(item.autonomy);
+      const config = item.triggerConfig ?? {};
+      if (item.triggerType === "schedule") {
+        setScheduleExpression(String(config.expression ?? "0 9 * * *")); setTriggerTimezone(String(config.timezone ?? "UTC"));
+        setSchedulePreset("custom");
+      } else if (item.triggerType === "integration_event") {
+        setConnectorId(String(config.connectorId ?? "")); setEventTypes(Array.isArray(config.eventTypes) ? config.eventTypes.join(", ") : "");
+      } else if (item.triggerType === "internal_event") {
+        setEventTypes(Array.isArray(config.eventTypes) ? config.eventTypes.join(", ") : "");
+      } else if (item.triggerType === "monitor_condition") {
+        const mode = config.monitorType === "http_endpoint" ? "http" : config.monitorType === "dns_records" ? "dns" : config.monitorType === "tls_certificate" ? "tls" : "research";
+        setMonitorMode(mode);
+        setHttpMonitorUrl(String(config.url ?? config.hostname ?? ""));
+        setHttpMonitorInterval(String(config.intervalMinutes ?? 60));
+        setHttpExpectedStatus(String(config.expectedStatus ?? 200));
+        setTlsWarningDays(String(config.warningDays ?? 30));
+        setDnsRecordTypes(Array.isArray(config.recordTypes) ? config.recordTypes.join(",") : "A,AAAA,CNAME");
+        setMonitorId(String(config.sourceId ?? ""));
+        setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
+        setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
+        setHttpMaxLatency(String(config.maxLatencyMs ?? ""));
+        setHttpContainsText(String(config.containsText ?? ""));
+        setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
+        setHttpAlertOnChange(config.alertOnContentChange === true);
+      }
+    }
+    setError(""); setDialogOpen(true);
+  }
+
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
@@ -193,11 +228,11 @@ export function AutomationsPage({ role }: { role: string }) {
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
-      if (payload.automation) setItems((current) => [payload.automation!, ...current]);
+      if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
       setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
-      setDialogOpen(false); setNotice("Automation definition saved as a draft.");
+      setDialogOpen(false); setEditingAutomation(null); setNotice(editingAutomation ? "A new immutable automation version was saved." : "Automation definition saved as a draft.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
     } finally { setSaving(false); }
@@ -284,7 +319,7 @@ export function AutomationsPage({ role }: { role: string }) {
         <div className="page-title">Work that moves <span className="title-accent">without being asked.</span></div>
         <div className="page-description">Define what OX should watch for, how work should be prepared and which operating boundaries apply.</div>
       </div>
-      {canManage && <Button onClick={() => setDialogOpen(true)}><Plus size={15} /> New automation</Button>}
+      {canManage && <Button onClick={() => openEditor()}><Plus size={15} /> New automation</Button>}
     </div>
 
     <div className="automation-metrics">
@@ -349,7 +384,7 @@ export function AutomationsPage({ role }: { role: string }) {
                 <p>{item.description || "No description supplied."}</p>
                 <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
               </div>
-              <div className="automation-row-actions">
+              <div className="automation-row-actions"><Button size="sm" variant="outline" disabled={!canManage || item.status === "archived"} onClick={() => openEditor(item)}>Edit definition</Button>
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
                 <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
                 {item.triggerType === "monitor_condition" && ["http_endpoint", "dns_records", "tls_certificate"].includes(String(item.triggerConfig.monitorType)) && item.status !== "archived" && <Button size="sm" variant="ghost" disabled={monitorHistoryBusyId === item.id} onClick={() => void loadMonitorHistory(item)}><Activity size={13} /> {monitorHistoryOpenId === item.id ? "Hide checks" : "Checks"}</Button>}
@@ -409,7 +444,7 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
       <DialogContent className="automation-dialog">
-        <DialogHeader><DialogTitle>Create an automation definition</DialogTitle><DialogDescription>Start with a narrow purpose and an explicit trigger. New definitions are saved as drafts; no background action is started.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{editingAutomation ? "Edit automation definition" : "Create an automation definition"}</DialogTitle><DialogDescription>{editingAutomation ? `Saving creates version ${(editingAutomation.currentVersion ?? 0) + 1}; existing run snapshots remain unchanged.` : "Start with a narrow purpose and an explicit trigger. New definitions are saved as drafts; no background action is started."}</DialogDescription></DialogHeader>
         <div className="automation-form">
           <div><Label>Start from a template</Label><Select value={selectedTemplateId} onValueChange={applyTemplate}><SelectTrigger><SelectValue placeholder="Choose a starter or start blank" /></SelectTrigger><SelectContent><SelectItem value="blank">Start from blank</SelectItem>{AUTOMATION_TEMPLATES.map((template) => <SelectItem key={template.id} value={template.id}>{template.title}</SelectItem>)}</SelectContent></Select></div>
           {selectedTemplateId !== "blank" && <p className="automation-form-note">{getAutomationTemplate(selectedTemplateId)?.setupNote}</p>}
@@ -450,7 +485,7 @@ export function AutomationsPage({ role }: { role: string }) {
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>
-        <div className="automation-dialog-footer"><Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : "Save draft"} <ArrowRight size={14} /></Button></div>
+        <div className="automation-dialog-footer"><Button variant="outline" onClick={() => { setDialogOpen(false); setEditingAutomation(null); }} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : editingAutomation ? "Save new version" : "Save draft"} <ArrowRight size={14} /></Button></div>
       </DialogContent>
     </Dialog>
   </div>;

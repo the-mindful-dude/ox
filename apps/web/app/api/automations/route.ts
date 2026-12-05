@@ -171,6 +171,54 @@ export async function PATCH(request: Request) {
   if (!isRecord(body) || typeof body.id !== "string" || !statuses.has(String(body.status))) {
     return NextResponse.json({ error: "A valid automation ID and lifecycle status are required." }, { status: 400 });
   }
+  if (body.operation === "update_definition") {
+    const automationId = typeof body.id === "string" ? body.id : "";
+    const expectedVersion = Number(body.expectedVersion);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    const triggerType = typeof body.triggerType === "string" ? body.triggerType : "";
+    const autonomy = typeof body.autonomy === "string" ? body.autonomy : "observe";
+    const triggerConfig = validateTriggerConfig(triggerType, body.triggerConfig ?? {});
+    if (!automationId || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1
+      || name.length < 2 || name.length > 100 || description.length > 2000
+      || !triggerTypes.has(triggerType) || !triggerConfig || !["observe", "prepare"].includes(autonomy)) {
+      return NextResponse.json({ error: "The definition or expected version is invalid. Only observe and prepare are currently supported." }, { status: 400 });
+    }
+    const result = await getDb().transaction(async (tx) => {
+      const [current] = await tx.select().from(workspaceAutomations)
+        .where(and(eq(workspaceAutomations.id, automationId), eq(workspaceAutomations.workspaceId, workspace.id)))
+        .for("update").limit(1);
+      if (!current) return { missing: true as const };
+      if (current.currentVersion !== expectedVersion) return { conflict: true as const, currentVersion: current.currentVersion };
+      if (current.status === "archived") return { conflict: true as const, currentVersion: current.currentVersion };
+      const nextVersion = current.currentVersion + 1;
+      const snapshot = {
+        id: current.id, workspaceId: workspace.id, version: nextVersion, name, description,
+        trigger: { type: triggerType, config: triggerConfig }, autonomy,
+        allowedActionIds: [], workflow: { version: 1, steps: [] },
+        policy: { externalWrites: "denied", approvalRequired: true },
+        createdAt: new Date().toISOString(),
+      };
+      const [updated] = await tx.update(workspaceAutomations).set({
+        name, description, triggerType: triggerType as "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event",
+        triggerConfig, autonomy: autonomy as "observe" | "prepare", currentVersion: nextVersion, updatedAt: new Date(),
+      }).where(and(eq(workspaceAutomations.id, current.id), eq(workspaceAutomations.workspaceId, workspace.id), eq(workspaceAutomations.currentVersion, expectedVersion))).returning();
+      if (!updated) return { conflict: true as const, currentVersion: current.currentVersion };
+      await tx.insert(workspaceAutomationVersions).values({
+        workspaceId: workspace.id, automationId: current.id, version: nextVersion, snapshot, createdBy: session.user.id,
+      });
+      await tx.insert(activityEvents).values({
+        workspaceId: workspace.id, actorUserId: session.user.id, eventType: "automation.definition_updated",
+        entityType: "automation", entityId: current.id, summary: "Automation definition version created",
+        metadata: { fromVersion: expectedVersion, toVersion: nextVersion, triggerType, autonomy },
+      });
+      return { automation: updated };
+    });
+    if ("missing" in result) return NextResponse.json({ error: "Automation not found." }, { status: 404 });
+    if ("conflict" in result) return NextResponse.json({ error: "This definition changed since it was loaded. Refresh before saving.", currentVersion: result.currentVersion }, { status: 409 });
+    return NextResponse.json(result);
+  }
+
   const nextStatus = body.status as "draft" | "active" | "paused" | "archived";
   const result = await getDb().transaction(async (tx) => {
     const [current] = await tx.select().from(workspaceAutomations)

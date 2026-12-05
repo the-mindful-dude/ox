@@ -245,8 +245,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a provider-neutral starter-template catalogue for HTTP health, TLS expiry, research keyword monitoring, weekday operations briefs and content approval review; templates remain draft-only and never carry live targets or elevated autonomy.
 - [x] Add template selection to the automation creation flow, prefill supported trigger settings and require workspace-specific values to be reviewed before saving.
 - [x] Extend workspace-scoped automation run history with ordered signal intake, dispatch lifecycle and agent run events, correlated by signal/run IDs and rendered as a per-run execution timeline.
-- [ ] Add editable automation versions with optimistic concurrency and immutable version snapshots; current editor creates new definitions only.
-- [ ] Add a typed action-step builder with schema-backed inputs, capability declarations, side-effect classes, timeout and approval policy; do not infer action permissions from model output.
+- [x] Add editable automation versions with row-locked optimistic concurrency, workspace-scoped authorization and immutable version snapshots; stale edits return HTTP 409 and existing run snapshots remain pinned.
+- [ ] Add an executable typed action-step builder with schema-backed inputs, capability declarations, side-effect classes, timeout and approval policy; no external action is executable until server-side capability and approval enforcement ships.
 - [ ] Add PostgreSQL integration coverage for concurrent edits, tenant isolation, duplicate trigger delivery, out-of-order signals, replay, lease recovery and approval bypass.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, tool checkpoints and terminal outcome using shared correlation/causation IDs.
 - [ ] Verify templates, run timelines and worker recovery against a migrated Neon environment before production enablement.
