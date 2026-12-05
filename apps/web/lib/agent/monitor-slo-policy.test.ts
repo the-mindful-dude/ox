@@ -13,6 +13,12 @@ describe("monitor SLO evaluation", () => {
     expect(evaluateSlo({ ...defaults, totalChecks: 0, goodChecks: 0 })?.state).toBe("no_data");
     expect(evaluateSlo({ ...defaults, totalChecks: 0, goodChecks: 0 })?.actualSliBasisPoints).toBeNull();
   });
+  it("withholds budget classification until the minimum sample count is reached", () => {
+    const result = evaluateSlo({ ...defaults, totalChecks: 4, goodChecks: 2 });
+    expect(result?.state).toBe("no_data");
+    expect(result?.actualSliBasisPoints).toBeNull();
+    expect(result?.totalChecks).toBe(4);
+  });
   it("computes an event-based SLI and available error budget", () => {
     const result = evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 999 });
     expect(result?.actualSliBasisPoints).toBe(9_990);

@@ -1,4 +1,6 @@
 export type SloBudgetState = "no_data" | "healthy" | "warning" | "critical" | "exhausted";
+export const MINIMUM_SLO_SAMPLE_COUNT = 5;
+
 export type SloEvaluationInput = {
   totalChecks: number;
   goodChecks: number;
@@ -53,8 +55,9 @@ export function evaluateSlo(input: SloEvaluationInput): SloEvaluation | null {
     || !Number.isInteger(input.slowBurnMinimumSamples) || input.slowBurnMinimumSamples < input.fastBurnMinimumSamples || input.slowBurnMinimumSamples > 100_000) return null;
 
   const allowedErrorRate = 10_000 - input.objectiveBasisPoints;
-  if (!input.totalChecks) return {
-    state: "no_data", totalChecks: 0, goodChecks: 0, badChecks: 0,
+  if (input.totalChecks < MINIMUM_SLO_SAMPLE_COUNT) return {
+    state: "no_data", totalChecks: input.totalChecks, goodChecks: input.goodChecks,
+    badChecks: input.totalChecks - input.goodChecks,
     actualSliBasisPoints: null, budgetConsumedBasisPoints: null, budgetRemainingBasisPoints: null,
     fastBurnRateMilli: null, slowBurnRateMilli: null, fastBurnActive: false, slowBurnActive: false,
   };
