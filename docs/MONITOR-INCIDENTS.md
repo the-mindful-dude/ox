@@ -129,3 +129,11 @@ Service health is a derived operational summary, not a synthetic monitor result:
 - **Unknown**: no active supported HTTP, DNS or TLS monitor coverage exists. Other monitor types remain visible in coverage but do not currently contribute to this health rollup.
 
 A failure takes precedence over stale data. Paused and draft monitors are not treated as active coverage. The service response includes per-category monitor counts so operators can see why a rollup has its current state. The current monitor state table is shared by HTTP, DNS and TLS probes; this rollup does not invent status for unsupported monitor types.
+
+## Service ownership and incident impact context
+
+Each incident is associated with services through the monitor-to-service catalog links. The incident register shows directly affected services with their criticality and assigned service owner. It also traverses the workspace dependency graph to show downstream services that may be affected.
+
+Downstream entries are explicitly labeled as **potential impact**, not confirmed outages. Dependency relationships describe topology; they do not prove that a dependency failure caused a downstream incident. Each monitor incident remains an independent record, and service ownership does not automatically reassign incident ownership.
+
+Service impact is derived at read time from the current service catalog. Historical incident records and timelines are not rewritten when service links, owners or dependencies change. The affected-service view is therefore current operational context, not a historical snapshot of topology at incident creation.
