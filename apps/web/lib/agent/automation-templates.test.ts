@@ -18,6 +18,10 @@ describe("automation template catalogue", () => {
       expect(template.target ?? "").toBe("");
     }
   });
+  it("uses only producer event names for the content review starter", () => {
+    const contentReview = getAutomationTemplate("content-approval-watch");
+    expect(contentReview?.eventTypes?.split(",")).toEqual(["content.created", "content.revision_requested"]);
+  });
   it("returns known templates and ignores unknown identifiers", () => {
     expect(getAutomationTemplate("http-service-health")?.triggerType).toBe("monitor_condition");
     expect(getAutomationTemplate("unknown-template")).toBeUndefined();
