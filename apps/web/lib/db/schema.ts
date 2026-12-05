@@ -1078,7 +1078,7 @@ export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   incidentId: uuid("incident_id").notNull(),
   stepId: uuid("step_id").notNull(),
-  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation"] }).notNull(),
+  recipientType: text("recipient_type", { enum: ["assignee", "workspace_admins", "workspace_owners", "member", "on_call_rotation", "service_owners"] }).notNull(),
   recipientUserId: text("recipient_user_id").references(() => user.id, { onDelete: "set null" }),
   recipientRotationId: uuid("recipient_rotation_id"),
   recipientUserIds: text("recipient_user_ids").array().notNull().default(sql`ARRAY[]::text[]`),
