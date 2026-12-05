@@ -239,3 +239,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expand monitor conditions beyond research-source keyword matching with public HTTPS endpoint monitoring.
 - [x] Add a GitHub-native repository webhook delivery adapter using X-Hub-Signature-256, X-GitHub-Event normalization, UUID delivery deduplication and the existing durable dispatch queue. Repository webhook setup remains manual in GitHub.
 - [ ] Add provider-native app installation/subscription handshakes where supported; the GitHub adapter currently validates incoming repository webhooks but does not create/manage subscriptions through a GitHub App.
+
+## Automation Builder and execution observability (December 2026)
+
+- [x] Add a provider-neutral starter-template catalogue for HTTP health, TLS expiry, research keyword monitoring, weekday operations briefs and content approval review; templates remain draft-only and never carry live targets or elevated autonomy.
+- [x] Add template selection to the automation creation flow, prefill supported trigger settings and require workspace-specific values to be reviewed before saving.
+- [x] Extend workspace-scoped automation run history with ordered signal intake, dispatch lifecycle and agent run events, correlated by signal/run IDs and rendered as a per-run execution timeline.
+- [x] Add editable automation versions with row-locked optimistic concurrency, workspace-scoped authorization and immutable version snapshots; stale edits return HTTP 409 and existing run snapshots remain pinned.
+- [ ] Add an executable typed action-step builder with schema-backed inputs, capability declarations, side-effect classes, timeout and approval policy; no external action is executable until server-side capability and approval enforcement ships.
+- [ ] Add PostgreSQL integration coverage for concurrent edits, tenant isolation, duplicate trigger delivery, out-of-order signals, replay, lease recovery and approval bypass.
+- [ ] Add timeline correlation across signal intake, automation dispatch, agent run, tool checkpoints and terminal outcome using shared correlation/causation IDs.
+- [ ] Verify templates, run timelines and worker recovery against a migrated Neon environment before production enablement.
