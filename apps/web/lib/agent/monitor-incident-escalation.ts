@@ -11,6 +11,7 @@ import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications"
 import { isEscalationStageDue, type MonitorSeverity } from "@/lib/agent/monitor-escalation-policy";
 import { getCurrentOnCallMember } from "@/lib/agent/on-call-rotation";
 import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
+import { resolveServiceOwnerRecipients } from "@/lib/agent/service-owner-escalation";
 
 type Severity = MonitorSeverity;
 
@@ -199,9 +200,12 @@ export async function processMonitorIncidentEscalations(limit = 50) {
               eq(workspaceMonitorServiceMonitors.workspaceId, locked.workspaceId),
               eq(workspaceMonitorServiceMonitors.automationId, locked.automationId),
             ));
-          recipientIds = [...new Set(owners.map((owner) => owner.userId).filter((id): id is string => Boolean(id)))];
-          if (!recipientIds.length) recipientIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
+          const adminIds = (await tx.select({ userId: workspaceMembers.userId }).from(workspaceMembers)
             .where(and(eq(workspaceMembers.workspaceId, locked.workspaceId), inArray(workspaceMembers.role, ["owner", "admin"])))).map((row) => row.userId);
+          recipientIds = resolveServiceOwnerRecipients(
+            owners.map((owner) => owner.userId ?? "").filter(Boolean),
+            adminIds,
+          );
         } else if (currentStep.recipientType === "on_call_rotation" && currentStep.recipientRotationId) {
           const [rotation] = await tx.select().from(workspaceMonitorOnCallRotations).where(and(
             eq(workspaceMonitorOnCallRotations.workspaceId, locked.workspaceId),
