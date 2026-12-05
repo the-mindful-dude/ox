@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, Clock3, ShieldCheck, TrendingUp } from "lucide-react";
+import { Activity, BarChart3, Clock3, ShieldCheck, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,13 +25,14 @@ type Analytics = {
   days: number; generatedAt: string;
   metrics: {
     total: number; open: number; acknowledged: number; resolved: number; critical: number;
-    observations: number; correlated: number; overdueAcknowledgements: number;
+    observations: number; correlated: number; correlationGroups: number; overdueAcknowledgements: number;
     meanTimeToAcknowledgeMinutes: number | null; meanTimeToResolveMinutes: number | null;
     acknowledgementSlaPercent: number | null;
   };
   trend: Array<{ day: string; count: number }>;
   severity: Array<{ severity: string; count: number }>;
-  services: Array<{ automationId: string; name: string; total: number; active: number; resolved: number; meanTimeToResolveMinutes: number | null; acknowledgementSlaPercent: number | null; checks: number; healthyChecks: number; uptimePercent: number | null; meanLatencyMs: number | null; p95LatencyMs: number | null }>;
+  correlationGroups: Array<{ id: string; incidents: number; active: number; services: number; severity: string; firstSeenAt: string; lastSeenAt: string; title: string; basis: string }>;
+  services: Array<{ automationId: string; name: string; total: number; active: number; resolved: number; meanTimeToResolveMinutes: number | null; acknowledgementSlaPercent: number | null; checks: number; healthyChecks: number; uptimePercent: number | null; conditionHealthPercent: number | null; serverErrorPercent: number | null; meanLatencyMs: number | null; p50LatencyMs: number | null; p95LatencyMs: number | null }>;
 };
 
 function duration(value: number | null) {
@@ -190,10 +191,17 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
           </section>
         </div>
         <section className="rounded-lg border border-border/70 p-3">
-          <div className="mb-3 flex items-center gap-2 text-sm font-medium"><Clock3 size={14} /> Monitor service performance</div>
-          {data.services.length === 0 ? <p className="text-xs text-muted-foreground">No monitor incidents in this period.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead className="text-muted-foreground"><tr><th className="pb-2 font-medium">Monitor</th><th className="pb-2 font-medium">Incidents</th><th className="pb-2 font-medium">Active</th><th className="pb-2 font-medium">Uptime</th><th className="pb-2 font-medium">P95 latency</th><th className="pb-2 font-medium">MTTR</th><th className="pb-2 font-medium">Ack SLA</th></tr></thead><tbody>{data.services.map((service) => <tr key={service.automationId} className="border-t border-border/60"><td className="py-2 pr-3 font-medium">{service.name}</td><td className="py-2 tabular-nums">{service.total}</td><td className="py-2 tabular-nums">{service.active}</td><td className="py-2 tabular-nums">{service.uptimePercent === null ? "—" : service.uptimePercent + "%"}</td><td className="py-2 tabular-nums">{service.p95LatencyMs === null ? "—" : Math.round(service.p95LatencyMs) + "ms"}</td><td className="py-2 tabular-nums">{duration(service.meanTimeToResolveMinutes)}</td><td className="py-2 tabular-nums">{service.acknowledgementSlaPercent === null ? "—" : service.acknowledgementSlaPercent + "%"}</td></tr>)}</tbody></table></div>}
+          <div className="mb-3 flex items-center gap-2 text-sm font-medium"><Activity size={14} /> Related incident groups</div>
+          {data.correlationGroups.length === 0 ? <p className="text-xs text-muted-foreground">No correlated incidents in this period.</p> : <div className="space-y-2">{data.correlationGroups.map((group) => <div key={group.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2">
+            <div className="min-w-0"><div className="truncate text-sm font-medium">{group.title}</div><div className="text-xs text-muted-foreground">{group.basis} · {group.services} monitors · {group.incidents} incidents · {new Date(group.firstSeenAt).toLocaleDateString()} – {new Date(group.lastSeenAt).toLocaleDateString()}</div></div>
+            <div className="flex items-center gap-2"><Badge variant={group.severity === "critical" ? "destructive" : "secondary"}>{group.severity}</Badge><span className="text-xs tabular-nums">{group.active} active</span></div>
+          </div>)}</div>}
         </section>
-        <p className="text-[10px] text-muted-foreground">Window: {data.days} days · Uptime is healthy probes divided by recorded probes; response-time percentiles use recorded monitor checks. SLA counts acknowledged incidents and unacknowledged incidents whose deadline has passed. Updated {new Date(data.generatedAt).toLocaleString()}.</p>
+        <section className="rounded-lg border border-border/70 p-3">
+          <div className="mb-3 flex items-center gap-2 text-sm font-medium"><Clock3 size={14} /> Monitor service performance</div>
+          {data.services.length === 0 ? <p className="text-xs text-muted-foreground">No monitor incidents in this period.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead className="text-muted-foreground"><tr><th className="pb-2 font-medium">Monitor</th><th className="pb-2 font-medium">Incidents</th><th className="pb-2 font-medium">Active</th><th className="pb-2 font-medium">Availability</th><th className="pb-2 font-medium">Condition health</th><th className="pb-2 font-medium">5xx rate</th><th className="pb-2 font-medium">P50 / P95</th><th className="pb-2 font-medium">MTTR</th><th className="pb-2 font-medium">Ack SLA</th></tr></thead><tbody>{data.services.map((service) => <tr key={service.automationId} className="border-t border-border/60"><td className="py-2 pr-3 font-medium">{service.name}</td><td className="py-2 tabular-nums">{service.total}</td><td className="py-2 tabular-nums">{service.active}</td><td className="py-2 tabular-nums">{service.uptimePercent === null ? "—" : service.uptimePercent + "%"}</td><td className="py-2 tabular-nums">{service.conditionHealthPercent === null ? "—" : service.conditionHealthPercent + "%"}</td><td className="py-2 tabular-nums">{service.serverErrorPercent === null ? "—" : service.serverErrorPercent + "%"}</td><td className="py-2 tabular-nums">{service.p50LatencyMs === null || service.p95LatencyMs === null ? "—" : Math.round(service.p50LatencyMs) + " / " + Math.round(service.p95LatencyMs) + "ms"}</td><td className="py-2 tabular-nums">{duration(service.meanTimeToResolveMinutes)}</td><td className="py-2 tabular-nums">{service.acknowledgementSlaPercent === null ? "—" : service.acknowledgementSlaPercent + "%"}</td></tr>)}</tbody></table></div>}
+        </section>
+        <p className="text-[10px] text-muted-foreground">Window: {data.days} days · Availability is HTTP 2xx–3xx responses / recorded checks; condition health reflects configured monitor conditions; latency percentiles use recorded checks. SLA counts acknowledged incidents and unacknowledged incidents whose deadline has passed. Updated {new Date(data.generatedAt).toLocaleString()}.</p>
       </>}
     </CardContent>
   </Card>

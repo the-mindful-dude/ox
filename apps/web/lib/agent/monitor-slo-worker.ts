@@ -105,8 +105,10 @@ export async function processMonitorSloEvaluations(limit = 50) {
       )
       SELECT
         COUNT(*)::int AS total_checks,
-        COUNT(*) FILTER (WHERE condition_met = false AND status_code IS NOT NULL
-          AND (${slo.sliType} = 'availability' OR latency_ms <= ${slo.latencyThresholdMs ?? 0}))::int AS good_checks,
+        COUNT(*) FILTER (WHERE status_code IS NOT NULL AND CASE
+          WHEN ${slo.sliType} = 'availability' THEN condition_met = false
+          ELSE status_code BETWEEN 200 AND 399 AND latency_ms <= ${slo.latencyThresholdMs ?? 0}
+        END)::int AS good_checks,
         COUNT(*) FILTER (WHERE checked_at >= now() - interval '1 hour')::int AS fast_total,
         COUNT(*) FILTER (WHERE checked_at >= now() - interval '1 hour' AND condition_met = false
           AND status_code IS NOT NULL

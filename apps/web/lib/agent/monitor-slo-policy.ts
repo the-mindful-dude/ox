@@ -30,6 +30,20 @@ export type SloEvaluation = {
   slowBurnEvaluated: boolean;
 };
 
+export function isSloGoodObservation(input: {
+  sliType: "availability" | "latency";
+  conditionMet: boolean;
+  statusCode: number | null;
+  latencyMs: number | null;
+  latencyThresholdMs?: number | null;
+}) {
+  if (input.statusCode === null) return false;
+  if (input.sliType === "availability") return input.conditionMet === false;
+  return input.statusCode >= 200 && input.statusCode < 400
+    && input.latencyMs !== null && input.latencyThresholdMs !== null
+    && input.latencyMs <= input.latencyThresholdMs;
+}
+
 function validCounts(total: number, good: number) {
   return Number.isSafeInteger(total) && total >= 0
     && Number.isSafeInteger(good) && good >= 0 && good <= total;

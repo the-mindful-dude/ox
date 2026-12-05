@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateSlo, sloStateTransitionEvents } from "./monitor-slo-policy";
+import { evaluateSlo, isSloGoodObservation, sloStateTransitionEvents } from "./monitor-slo-policy";
 
 const defaults = {
   objectiveBasisPoints: 9_900, warningBudgetPercent: 50, criticalBudgetPercent: 80,
@@ -9,6 +9,14 @@ const defaults = {
 };
 
 describe("monitor SLO evaluation", () => {
+  it("measures latency SLI independently from unrelated content or custom monitor conditions", () => {
+    expect(isSloGoodObservation({ sliType: "latency", conditionMet: true, statusCode: 200, latencyMs: 180, latencyThresholdMs: 250 })).toBe(true);
+    expect(isSloGoodObservation({ sliType: "latency", conditionMet: false, statusCode: 503, latencyMs: 80, latencyThresholdMs: 250 })).toBe(false);
+    expect(isSloGoodObservation({ sliType: "latency", conditionMet: false, statusCode: 200, latencyMs: 400, latencyThresholdMs: 250 })).toBe(false);
+    expect(isSloGoodObservation({ sliType: "availability", conditionMet: true, statusCode: 200, latencyMs: 80, latencyThresholdMs: 250 })).toBe(false);
+    expect(isSloGoodObservation({ sliType: "availability", conditionMet: false, statusCode: 503, latencyMs: 80, latencyThresholdMs: 250 })).toBe(true);
+    expect(isSloGoodObservation({ sliType: "availability", conditionMet: false, statusCode: null, latencyMs: null })).toBe(false);
+  });
   it("returns no_data without manufacturing an uptime percentage", () => {
     expect(evaluateSlo({ ...defaults, totalChecks: 0, goodChecks: 0 })?.state).toBe("no_data");
     expect(evaluateSlo({ ...defaults, totalChecks: 0, goodChecks: 0 })?.actualSliBasisPoints).toBeNull();
