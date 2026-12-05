@@ -70,6 +70,7 @@ export async function processMonitorSloEvaluations(limit = 50) {
   let transitioned = 0;
   let alerts = 0;
   let skipped = 0;
+  let eventsPruned = 0;
 
   for (const slo of slos) {
     const countsResult = await db.execute(sql`
@@ -230,5 +231,14 @@ export async function processMonitorSloEvaluations(limit = 50) {
     });
     evaluated++;
   }
-  return { evaluated, transitioned, alerts, skipped };
+  const pruned = await db.execute(sql`WITH expired AS (
+    SELECT id FROM workspace_monitor_slo_events
+    WHERE created_at < now() - interval '365 days'
+    ORDER BY created_at ASC, id ASC LIMIT 1000
+  )
+  DELETE FROM workspace_monitor_slo_events event
+  USING expired WHERE event.id = expired.id
+  RETURNING event.id`);
+  eventsPruned = (pruned as unknown as { rows?: unknown[] }).rows?.length ?? 0;
+  return { evaluated, transitioned, alerts, skipped, eventsPruned };
 }

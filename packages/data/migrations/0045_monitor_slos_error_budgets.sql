@@ -27,7 +27,7 @@ CREATE TABLE workspace_monitor_slos (
   CHECK (slow_burn_minimum_samples >= fast_burn_minimum_samples),
   CHECK (
     (sli_type = 'availability' AND latency_threshold_ms IS NULL)
-    OR (sli_type = 'latency' AND latency_threshold_ms BETWEEN 50 AND 30000)
+    OR (sli_type = 'latency' AND latency_threshold_ms IS NOT NULL AND latency_threshold_ms BETWEEN 50 AND 30000)
   )
 );
 CREATE INDEX workspace_monitor_slos_active_idx

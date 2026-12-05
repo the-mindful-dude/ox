@@ -118,9 +118,11 @@ export async function POST(request: Request) {
 
   const created = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"monitor-slos:" + workspace.id}, 0))`);
+    const duplicate = await tx.execute(sql`SELECT id FROM workspace_monitor_slos WHERE workspace_id=${workspace.id} AND automation_id=${automationId}::uuid AND name=${name} LIMIT 1`);
+    if ((duplicate as unknown as { rows?: unknown[] }).rows?.length) return { kind: "duplicate" as const };
     const countResult = await tx.execute(sql`SELECT COUNT(*)::int AS count FROM workspace_monitor_slos WHERE workspace_id=${workspace.id}`);
     const count = Number((countResult as unknown as { rows?: Array<{ count: number }> }).rows?.[0]?.count ?? 0);
-    if (count >= 30) return null;
+    if (count >= 30) return { kind: "limit" as const };
     const [slo] = await tx.insert(workspaceMonitorSlos).values({
       workspaceId: workspace.id, automationId, name, sliType,
       objectiveBasisPoints, rollingWindowDays, latencyThresholdMs,
@@ -133,10 +135,12 @@ export async function POST(request: Request) {
       summary: "Service-level objective created: " + name,
       metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, excludeMaintenance },
     });
-    return slo;
+    return slo ? { kind: "created" as const, slo } : { kind: "not_created" as const };
   });
-  if (!created) return NextResponse.json({ error: "A workspace can have at most 30 SLO definitions." }, { status: 409 });
-  return NextResponse.json({ slo: created }, { status: 201 });
+  if (created.kind === "duplicate") return NextResponse.json({ error: "An SLO with this name already exists for the selected monitor." }, { status: 409 });
+  if (created.kind === "limit") return NextResponse.json({ error: "A workspace can have at most 30 SLO definitions." }, { status: 409 });
+  if (created.kind !== "created") return NextResponse.json({ error: "Unable to create SLO." }, { status: 500 });
+  return NextResponse.json({ slo: created.slo }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -192,16 +196,21 @@ export async function PATCH(request: Request) {
     )).limit(1);
   if (!automation) return NextResponse.json({ error: "SLOs can only target active HTTP endpoint monitors in this workspace." }, { status: 400 });
   const updated = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${workspace.id + ":" + input.id}, 0))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"monitor-slos:" + workspace.id}, 0))`);
     const [existing] = await tx.select({ id: workspaceMonitorSlos.id }).from(workspaceMonitorSlos)
       .where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
       .for("update").limit(1);
-    if (!existing) return null;
+    if (!existing) return { kind: "not_found" as const };
+    const duplicate = await tx.execute(sql`SELECT id FROM workspace_monitor_slos
+      WHERE workspace_id=${workspace.id} AND automation_id=${automationId}::uuid
+        AND name=${name} AND id<>${input.id}::uuid LIMIT 1`);
+    if ((duplicate as unknown as { rows?: unknown[] }).rows?.length) return { kind: "duplicate" as const };
     const [row] = await tx.update(workspaceMonitorSlos).set({
       name, automationId, sliType, objectiveBasisPoints, rollingWindowDays,
       latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, updatedAt: new Date(),
     }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
       .returning({ id: workspaceMonitorSlos.id });
+    if (!row) return { kind: "not_found" as const };
     // A changed objective or monitor changes the denominator and sample cohort.
     // Reset only the current calculation; immutable event history remains intact.
     await tx.delete(workspaceMonitorSloStates).where(and(
@@ -212,10 +221,11 @@ export async function PATCH(request: Request) {
       workspaceId: workspace.id, actorUserId: session.user.id,
       eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: input.id,
       summary: "Service-level objective configuration updated; rolling budget recalculation reset",
-      metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, previousAutomationId: automation.id },
+      metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, previousAutomationId: null },
     });
-    return row ?? null;
+    return { kind: "updated" as const, row };
   });
-  if (!updated) return NextResponse.json({ error: "SLO not found." }, { status: 404 });
-  return NextResponse.json({ slo: updated, stateReset: true });
+  if (updated.kind === "not_found") return NextResponse.json({ error: "SLO not found." }, { status: 404 });
+  if (updated.kind === "duplicate") return NextResponse.json({ error: "An SLO with this name already exists for the selected monitor." }, { status: 409 });
+  return NextResponse.json({ slo: updated.row, stateReset: true });
 }
