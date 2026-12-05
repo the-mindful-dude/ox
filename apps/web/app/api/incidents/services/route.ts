@@ -66,10 +66,7 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const action = input.action;
   const db = getDb();
-  const audit = async (tx: typeof db, eventType: string, entityType: string, entityId: string, summary: string, metadata: Record<string, unknown> = {}) => {
-    await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
-      VALUES (${workspace.id},${session.user.id},${eventType},${entityType},${entityId},${summary},${JSON.stringify(metadata)}::jsonb)`);
-  };
+
 
   if (action === "create_service") {
     const name = typeof input.name === "string" ? input.name.trim() : "";
@@ -84,7 +81,8 @@ export async function POST(request: Request) {
         VALUES (${id}::uuid,${workspace.id},${name},${slug},${description},${tier},${session.user.id})
         RETURNING id,name,slug,description,tier,created_at AS "createdAt"`);
       const row = rows(result)[0];
-      await audit(tx, "monitor.service.created", "monitor_service", id, "Service created: " + name, { tier });
+      await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.created','monitor_service',${id},${"Service created: " + name},${JSON.stringify({ tier })}::jsonb)`);
       return row;
     });
     return NextResponse.json({ service: created }, { status: 201 });
@@ -100,7 +98,8 @@ export async function POST(request: Request) {
       const updated = await tx.execute(sql`UPDATE workspace_monitor_services SET name=${name},description=${description},tier=${tier},updated_at=now()
         WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING id,name,slug,description,tier`);
       const row = rows(updated)[0];
-      if (row) await audit(tx, "monitor.service.updated", "monitor_service", id, "Service updated: " + name, { tier });
+      if (row) await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.updated','monitor_service',${id},${"Service updated: " + name},${JSON.stringify({ tier })}::jsonb)`);
       return row;
     });
     if (!result) return NextResponse.json({ error: "Service not found." }, { status: 404 });
@@ -113,7 +112,8 @@ export async function POST(request: Request) {
     const deleted = await db.transaction(async (tx) => {
       const result = await tx.execute(sql`DELETE FROM workspace_monitor_services WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING name`);
       const row = rows(result)[0];
-      if (row) await audit(tx, "monitor.service.deleted", "monitor_service", id, "Service deleted: " + String(row.name));
+      if (row) await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.deleted','monitor_service',${id},${"Service deleted: " + String(row.name)})`);
       return row;
     });
     if (!deleted) return NextResponse.json({ error: "Service not found." }, { status: 404 });
@@ -125,26 +125,33 @@ export async function POST(request: Request) {
     const automationId = typeof input.automationId === "string" && UUID.test(input.automationId) ? input.automationId : null;
     const relationship = input.relationship === "supporting" ? "supporting" : "primary";
     if (!serviceId || !automationId) return NextResponse.json({ error: "A service and monitor are required." }, { status: 400 });
-    const result = await db.execute(sql`INSERT INTO workspace_monitor_service_monitors (workspace_id,service_id,automation_id,relationship)
-      SELECT ${workspace.id},s.id,a.id,${relationship} FROM workspace_monitor_services s
-      JOIN workspace_automations a ON a.workspace_id=s.workspace_id AND a.id=${automationId}::uuid AND a.trigger_type='monitor_condition'
-      WHERE s.workspace_id=${workspace.id} AND s.id=${serviceId}::uuid
-      ON CONFLICT (workspace_id,service_id,automation_id) DO UPDATE SET relationship=EXCLUDED.relationship
-      RETURNING id`);
-    if (!rows(result)[0]) return NextResponse.json({ error: "Service or monitor not found in this workspace." }, { status: 404 });
-    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
-      VALUES (${workspace.id},${session.user.id},'monitor.service.monitor_attached','monitor_service',${serviceId},'Monitor linked to service',jsonb_build_object('automationId',${automationId}))`);
+    const linked = await db.transaction(async (tx) => {
+      const result = await tx.execute(sql`INSERT INTO workspace_monitor_service_monitors (workspace_id,service_id,automation_id,relationship)
+        SELECT ${workspace.id},s.id,a.id,${relationship} FROM workspace_monitor_services s
+        JOIN workspace_automations a ON a.workspace_id=s.workspace_id AND a.id=${automationId}::uuid AND a.trigger_type='monitor_condition'
+        WHERE s.workspace_id=${workspace.id} AND s.id=${serviceId}::uuid
+        ON CONFLICT (workspace_id,service_id,automation_id) DO UPDATE SET relationship=EXCLUDED.relationship
+        RETURNING id`);
+      if (!rows(result)[0]) return false;
+      await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.monitor_attached','monitor_service',${serviceId},'Monitor linked to service',jsonb_build_object('automationId',${automationId}))`);
+      return true;
+    });
+    if (!linked) return NextResponse.json({ error: "Service or monitor not found in this workspace." }, { status: 404 });
     return NextResponse.json({ linked: true });
   }
 
   if (action === "detach_monitor") {
     const id = typeof input.linkId === "string" && UUID.test(input.linkId) ? input.linkId : null;
     if (!id) return NextResponse.json({ error: "A valid monitor link is required." }, { status: 400 });
-    const result = await db.execute(sql`DELETE FROM workspace_monitor_service_monitors WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING service_id`);
-    const row = rows(result)[0];
+    const row = await db.transaction(async (tx) => {
+      const result = await tx.execute(sql`DELETE FROM workspace_monitor_service_monitors WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING service_id`);
+      const deleted = rows(result)[0];
+      if (deleted) await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.monitor_detached','monitor_service',${String(deleted.service_id)},'Monitor unlinked from service')`);
+      return deleted;
+    });
     if (!row) return NextResponse.json({ error: "Monitor link not found." }, { status: 404 });
-    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
-      VALUES (${workspace.id},${session.user.id},'monitor.service.monitor_detached','monitor_service',${String(row.service_id)},'Monitor unlinked from service')`);
     return NextResponse.json({ detached: true });
   }
 
@@ -153,28 +160,39 @@ export async function POST(request: Request) {
     const dependsOnServiceId = typeof input.dependsOnServiceId === "string" && UUID.test(input.dependsOnServiceId) ? input.dependsOnServiceId : null;
     const relationship = ["depends_on","calls","hosted_on","data_from"].includes(String(input.relationship)) ? String(input.relationship) : "depends_on";
     if (!serviceId || !dependsOnServiceId) return NextResponse.json({ error: "Two valid services are required." }, { status: 400 });
-    const existing = rows(await db.execute(sql`SELECT service_id AS "serviceId",depends_on_service_id AS "dependsOnServiceId"
-      FROM workspace_monitor_service_dependencies WHERE workspace_id=${workspace.id}`)) as ServiceDependencyEdge[];
-    if (wouldCreateServiceDependencyCycle(existing, serviceId, dependsOnServiceId)) return NextResponse.json({ error: "This dependency would create a cycle. Dependency graphs must remain acyclic." }, { status: 409 });
-    const inserted = await db.execute(sql`INSERT INTO workspace_monitor_service_dependencies (workspace_id,service_id,depends_on_service_id,relationship)
-      SELECT ${workspace.id},source.id,target.id,${relationship} FROM workspace_monitor_services source
-      JOIN workspace_monitor_services target ON target.workspace_id=source.workspace_id AND target.id=${dependsOnServiceId}::uuid
-      WHERE source.workspace_id=${workspace.id} AND source.id=${serviceId}::uuid
-      ON CONFLICT (workspace_id,service_id,depends_on_service_id) DO NOTHING RETURNING id`);
-    if (!rows(inserted)[0]) return NextResponse.json({ error: "Services were not found or this dependency already exists." }, { status: 409 });
-    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
-      VALUES (${workspace.id},${session.user.id},'monitor.service.dependency_added','monitor_service',${serviceId},'Service dependency added',jsonb_build_object('dependsOnServiceId',${dependsOnServiceId},'relationship',${relationship}))`);
+    const result = await db.transaction(async (tx) => {
+      // Serialize graph mutations per workspace so concurrent requests cannot
+      // both pass cycle validation against the same stale edge set.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"ox-service-graph:" + workspace.id},0))`);
+      const existing = rows(await tx.execute(sql`SELECT service_id AS "serviceId",depends_on_service_id AS "dependsOnServiceId"
+        FROM workspace_monitor_service_dependencies WHERE workspace_id=${workspace.id}`)) as ServiceDependencyEdge[];
+      if (wouldCreateServiceDependencyCycle(existing, serviceId, dependsOnServiceId)) return "cycle" as const;
+      const inserted = await tx.execute(sql`INSERT INTO workspace_monitor_service_dependencies (workspace_id,service_id,depends_on_service_id,relationship)
+        SELECT ${workspace.id},source.id,target.id,${relationship} FROM workspace_monitor_services source
+        JOIN workspace_monitor_services target ON target.workspace_id=source.workspace_id AND target.id=${dependsOnServiceId}::uuid
+        WHERE source.workspace_id=${workspace.id} AND source.id=${serviceId}::uuid
+        ON CONFLICT (workspace_id,service_id,depends_on_service_id) DO NOTHING RETURNING id`);
+      if (!rows(inserted)[0]) return "missing" as const;
+      await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.dependency_added','monitor_service',${serviceId},'Service dependency added',jsonb_build_object('dependsOnServiceId',${dependsOnServiceId},'relationship',${relationship}))`);
+      return "created" as const;
+    });
+    if (result === "cycle") return NextResponse.json({ error: "This dependency would create a cycle. Dependency graphs must remain acyclic." }, { status: 409 });
+    if (result === "missing") return NextResponse.json({ error: "Services were not found or this dependency already exists." }, { status: 409 });
     return NextResponse.json({ linked: true }, { status: 201 });
   }
 
   if (action === "remove_dependency") {
     const id = typeof input.dependencyId === "string" && UUID.test(input.dependencyId) ? input.dependencyId : null;
     if (!id) return NextResponse.json({ error: "A valid dependency ID is required." }, { status: 400 });
-    const result = await db.execute(sql`DELETE FROM workspace_monitor_service_dependencies WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING service_id`);
-    const row = rows(result)[0];
+    const row = await db.transaction(async (tx) => {
+      const result = await tx.execute(sql`DELETE FROM workspace_monitor_service_dependencies WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING service_id`);
+      const deleted = rows(result)[0];
+      if (deleted) await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
+        VALUES (${workspace.id},${session.user.id},'monitor.service.dependency_removed','monitor_service',${String(deleted.service_id)},'Service dependency removed')`);
+      return deleted;
+    });
     if (!row) return NextResponse.json({ error: "Dependency not found." }, { status: 404 });
-    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
-      VALUES (${workspace.id},${session.user.id},'monitor.service.dependency_removed','monitor_service',${String(row.service_id)},'Service dependency removed')`);
     return NextResponse.json({ removed: true });
   }
 
