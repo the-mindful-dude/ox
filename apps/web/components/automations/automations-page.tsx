@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { MonitorHealthSummary } from "./monitor-health-summary";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
@@ -20,6 +21,7 @@ type Automation = {
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
 type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
+type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -49,6 +51,9 @@ export function AutomationsPage({ role }: { role: string }) {
   const [changingId, setChangingId] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [monitorHistoryOpenId, setMonitorHistoryOpenId] = useState<string | null>(null);
+  const [monitorHistoryByAutomation, setMonitorHistoryByAutomation] = useState<Record<string, MonitorCheck[]>>({});
+  const [monitorHistoryBusyId, setMonitorHistoryBusyId] = useState<string | null>(null);
   const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
   const [webhookEndpoint, setWebhookEndpoint] = useState<{ url: string; revokedAt: string | null; lastReceivedAt: string | null } | null>(null);
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
@@ -66,12 +71,16 @@ export function AutomationsPage({ role }: { role: string }) {
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
   const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
-  const [monitorMode, setMonitorMode] = useState<"research" | "http">("research");
+  const [monitorMode, setMonitorMode] = useState<"research" | "http" | "dns" | "tls">("research");
+  const [dnsRecordTypes, setDnsRecordTypes] = useState("A,AAAA,CNAME");
+  const [tlsWarningDays, setTlsWarningDays] = useState("30");
   const [httpMonitorUrl, setHttpMonitorUrl] = useState("");
   const [httpMonitorInterval, setHttpMonitorInterval] = useState("60");
   const [httpExpectedStatus, setHttpExpectedStatus] = useState("200");
   const [httpMaxLatency, setHttpMaxLatency] = useState("");
   const [httpContainsText, setHttpContainsText] = useState("");
+  const [httpJsonPath, setHttpJsonPath] = useState("");
+  const [httpJsonExpected, setHttpJsonExpected] = useState("");
   const [httpAlertOnChange, setHttpAlertOnChange] = useState(false);
   const canManage = ["owner", "admin", "editor"].includes(role);
 
@@ -147,8 +156,10 @@ export function AutomationsPage({ role }: { role: string }) {
         : triggerType === "monitor_condition" ? monitorMode === "http" ? {
           monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
           expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
-          ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), alertOnContentChange: httpAlertOnChange,
-        } : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
+          ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
+        } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval) }
+        : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval) }
+        : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -159,7 +170,7 @@ export function AutomationsPage({ role }: { role: string }) {
       if (payload.automation) setItems((current) => [payload.automation!, ...current]);
       setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
-      setEventTypes(""); setMonitorId(""); setConditionId("");
+      setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
       setDialogOpen(false); setNotice("Automation definition saved as a draft.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create automation.");
@@ -179,6 +190,17 @@ export function AutomationsPage({ role }: { role: string }) {
     }
   }
 
+  async function loadMonitorHistory(item: Automation) {
+    if (monitorHistoryOpenId === item.id) { setMonitorHistoryOpenId(null); return; }
+    setMonitorHistoryOpenId(item.id); setMonitorHistoryBusyId(item.id); setError("");
+    try {
+      const response = await fetch("/api/automations/" + item.id + "/monitor-history?days=30&limit=100", { cache: "no-store" });
+      const payload = await response.json() as { checks?: MonitorCheck[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load monitor history.");
+      setMonitorHistoryByAutomation((current) => ({ ...current, [item.id]: payload.checks ?? [] }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load monitor history."); }
+    finally { setMonitorHistoryBusyId(null); }
+  }
   async function operateDispatch(dispatch: Dispatch, action: "replay" | "cancel") {
     setDispatchActionId(dispatch.id); setError(""); setNotice("");
     try {
@@ -304,6 +326,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-row-actions">
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
                 <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
+                {item.triggerType === "monitor_condition" && ["http_endpoint", "dns_records", "tls_certificate"].includes(String(item.triggerConfig.monitorType)) && item.status !== "archived" && <Button size="sm" variant="ghost" disabled={monitorHistoryBusyId === item.id} onClick={() => void loadMonitorHistory(item)}><Activity size={13} /> {monitorHistoryOpenId === item.id ? "Hide checks" : "Checks"}</Button>}
                 {canOperateQueue && ["webhook", "integration_event"].includes(item.triggerType) && <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void loadWebhook(item)}><Webhook size={13} /> Endpoint</Button>}
                 {canManage && item.status !== "archived" && <>
 
@@ -318,6 +341,14 @@ export function AutomationsPage({ role }: { role: string }) {
                 {webhookEndpoint ? <><code>{webhookEndpoint.url}</code><Badge variant={webhookEndpoint.revokedAt ? "destructive" : "success"}>{webhookEndpoint.revokedAt ? "Revoked" : "Active"}</Badge>{webhookEndpoint.lastReceivedAt && <small>Last received {new Date(webhookEndpoint.lastReceivedAt).toLocaleString()}</small>}</> : <span>No endpoint provisioned.</span>}
                 {webhookSecret && <div><strong>Signing secret — shown once</strong><code>{webhookSecret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(webhookSecret)}>Copy secret</Button><small>Store this secret in the sending system. Rotating it invalidates the previous secret.</small></div>}
                 <div className="automation-row-actions">{!webhookEndpoint || webhookEndpoint.revokedAt ? <Button size="sm" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Generate signing secret</Button> : <Button size="sm" variant="outline" disabled={webhookBusy} onClick={() => void rotateWebhook(item)}>Rotate secret</Button>}{webhookEndpoint && !webhookEndpoint.revokedAt && <Button size="sm" variant="ghost" disabled={webhookBusy} onClick={() => void revokeWebhook(item)}>Revoke</Button>}<Button size="sm" variant="ghost" onClick={() => { setWebhookOpenId(null); setWebhookSecret(null); }}>Close</Button></div>
+              </div>}
+              {monitorHistoryOpenId === item.id && <div className="automation-history">
+                <div><strong>Monitor check history</strong><small>Last 30 days · up to 100 checks · workspace-scoped</small></div>
+                <MonitorHealthSummary automationId={item.id} />
+                {(monitorHistoryByAutomation[item.id] ?? []).length === 0 ? <span>No monitor checks recorded in this period.</span> : (monitorHistoryByAutomation[item.id] ?? []).map((check) => <div key={check.id}>
+                  <span><strong>{check.conditionMet ? "Condition met / unhealthy" : "Condition clear"}</strong><small>{new Date(check.checkedAt).toLocaleString()} · {check.latencyMs} ms{check.statusCode ? " · HTTP " + check.statusCode : ""}</small></span>
+                  <Badge variant={check.errorCode ? "destructive" : check.conditionMet ? "secondary" : "success"}>{check.errorCode ?? (check.conditionMet ? "Alert" : "Healthy")}</Badge>
+                </div>)}
               </div>}
               {historyOpenId === item.id && <div className="automation-history">
                 {(historyByAutomation[item.id] ?? []).length === 0
@@ -369,15 +400,20 @@ export function AutomationsPage({ role }: { role: string }) {
             <p className="automation-form-note">For native GitHub webhooks, set Connector ID to <code>github</code> and subscribe to events such as <code>github.push</code>, <code>github.pull_request</code>, <code>github.issues</code> or <code>github.release</code>. Create the automation, provision its webhook endpoint, then add that URL and the one-time signing secret in the GitHub repository Settings → Webhooks. OX verifies GitHub HMAC signature and delivery ID.</p>
           </>}
           {triggerType === "monitor_condition" && <>
-            <div><Label>Monitor type</Label><Select value={monitorMode} onValueChange={(value) => setMonitorMode(value as "research" | "http")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="research">Research source keywords</SelectItem><SelectItem value="http">HTTPS endpoint</SelectItem></SelectContent></Select></div>
+            <div><Label>Monitor type</Label><Select value={monitorMode} onValueChange={(value) => setMonitorMode(value as "research" | "http")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="research">Research source keywords</SelectItem><SelectItem value="http">HTTPS endpoint</SelectItem><SelectItem value="dns">DNS records</SelectItem><SelectItem value="tls">TLS certificate</SelectItem></SelectContent></Select></div>
             {monitorMode === "research" ? <>
               <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
               <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
+            </> : monitorMode === "dns" || monitorMode === "tls" ? <>
+              <div><Label htmlFor="http-monitor-url">Public hostname</Label><Input id="http-monitor-url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="status.example.com" /></div>
+              <div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div>
+              {monitorMode === "dns" ? <div><Label htmlFor="dns-record-types">Record types</Label><Input id="dns-record-types" value={dnsRecordTypes} onChange={(event) => setDnsRecordTypes(event.target.value)} placeholder="A,AAAA,CNAME,MX,TXT" /></div> : <div><Label htmlFor="tls-warning-days">Certificate warning threshold (days)</Label><Input id="tls-warning-days" type="number" min="1" max="365" value={tlsWarningDays} onChange={(event) => setTlsWarningDays(event.target.value)} /></div>}
+              <p className="automation-form-note">Public hostnames only, standard HTTPS port. DNS checks compare normalized record snapshots; TLS checks validate the certificate chain and alert when expiry enters the configured warning window. The current worker runs daily unless an external scheduler is configured.</p>
             </> : <>
               <div><Label htmlFor="http-monitor-url">HTTPS endpoint URL</Label><Input id="http-monitor-url" type="url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="https://status.example.com/health" /></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div><div><Label htmlFor="http-monitor-status">Expected HTTP status</Label><Input id="http-monitor-status" type="number" min="100" max="599" value={httpExpectedStatus} onChange={(event) => setHttpExpectedStatus(event.target.value)} /></div></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-latency">Maximum latency (ms, optional)</Label><Input id="http-monitor-latency" type="number" min="100" max="30000" value={httpMaxLatency} onChange={(event) => setHttpMaxLatency(event.target.value)} placeholder="e.g. 2000" /></div><div><Label htmlFor="http-monitor-text">Required response text (optional)</Label><Input id="http-monitor-text" value={httpContainsText} onChange={(event) => setHttpContainsText(event.target.value)} placeholder="healthy" /></div></div>
-              <div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-json-path">JSONPath (optional)</Label><Input id="http-json-path" value={httpJsonPath} onChange={(event) => setHttpJsonPath(event.target.value)} placeholder="$.status" /></div><div><Label htmlFor="http-json-expected">Expected JSON value</Label><Input id="http-json-expected" value={httpJsonExpected} onChange={(event) => setHttpJsonExpected(event.target.value)} placeholder='"healthy"' /></div></div><div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
               <p className="automation-form-note">HTTPS only. OX blocks private, loopback and link-local destinations, resolves and pins public DNS addresses, refuses redirects, limits response bodies to 64 KiB and applies a 5-second timeout. Minimum interval is 5 minutes when a higher-frequency worker is configured; the current Vercel cron runs daily.</p>
             </>}
           </>}

@@ -6,6 +6,9 @@ import { authClient } from "@/lib/auth-client";
 import { getPlatformPolicy, validateDraftContent } from "@/lib/content/platform-constraints";
 import { AgentModelSettings } from "@/components/agent/model-settings";
 import { AutomationsPage } from "@/components/automations/automations-page";
+import { MonitorIncidentPanel } from "@/components/automations/monitor-incident-panel";
+import { MonitorIncidentAnalyticsPanel } from "@/components/automations/monitor-incident-analytics-panel";
+import { ServiceCatalogPanel } from "@/components/automations/service-catalog-panel";
 import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationCategory, type NotificationPreferences } from "@/lib/notifications/notification-preferences";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark, CheckCheck,
@@ -29,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import "./workspace.css";
 
-type Section = "overview" | "activity" | "agent" | "automations" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
+type Section = "overview" | "activity" | "agent" | "automations" | "incidents" | "research" | "sources" | "content" | "approvals" | "schedule" | "connections" | "delivery" | "analytics" | "settings";
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 type WorkspaceOverviewMetrics = {
@@ -55,6 +58,7 @@ const navigation: { group: string; items: { id: Section; label: string; icon: Re
   ] },
   { group: "WORKFLOWS", items: [
     { id: "automations", label: "Automations", icon: Workflow },
+    { id: "incidents", label: "Incidents", icon: Activity },
     { id: "content", label: "Content", icon: Layers3 },
     { id: "approvals", label: "Approvals", icon: Inbox },
     { id: "schedule", label: "Calendar", icon: CalendarDays },
@@ -110,6 +114,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
 
   const pending = drafts.filter((draft) => draft.status === "Needs review").length;
   const active = navigation.flatMap((group) => group.items).find((item) => item.id === section);
+  useEffect(() => { document.querySelector(".workspace-tab[data-active=true]")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); }, [section]);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("ox-theme");
@@ -582,7 +587,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               </DropdownMenu>
             </div>
             <div className="workspace-header-context">
-              <div className="breadcrumbs"><span>{workspace.name}</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
+              <div className="breadcrumbs"><span>OX workspace</span><span className="breadcrumb-divider">/</span><strong>{active?.label ?? "Overview"}</strong></div>
             </div>
             <div className="workspace-header-actions">
               <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Search workspace" onClick={() => setSection("content")}><Search size={17} /></Button></TooltipTrigger><TooltipContent>Search workspace content</TooltipContent></Tooltip>
@@ -616,7 +621,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const selected = section === item.id;
-                    return <Button key={item.id} variant="ghost" className={selected ? "workspace-tab workspace-tab-active" : "workspace-tab"} aria-current={selected ? "page" : undefined} onClick={() => setSection(item.id as Section)}>
+                    return <Button key={item.id} variant="ghost" className={selected ? "workspace-tab workspace-tab-active" : "workspace-tab"} aria-current={selected ? "page" : undefined} data-active={selected ? "true" : undefined} onClick={() => setSection(item.id as Section)}>
                       <Icon size={14} strokeWidth={1.8} /><span>{item.label}</span>
                       {item.id === "approvals" && pending > 0 && <Badge className="nav-count">{pending}</Badge>}
                     </Button>;
@@ -631,6 +636,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "activity" && <ActivityPage />}
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} overview={overview} onApprove={approve} onNavigate={setSection} />}
               {section === "automations" && <AutomationsPage role={workspace.role} />}
+               {section === "incidents" && <div className="page-stack"><MonitorIncidentPanel role={workspace.role} /><ServiceCatalogPanel canManage={workspace.role === "owner" || workspace.role === "admin"} /><MonitorIncidentAnalyticsPanel canManage={workspace.role === "owner" || workspace.role === "admin"} /></div>}
               {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
@@ -752,7 +758,7 @@ function NotificationMenu({ onNavigate }: { onNavigate: (section: Section) => vo
               <DropdownMenuItem key={item.id} className={item.readAt ? "notification-item" : "notification-item notification-item-unread"} onSelect={() => {
                 if (!item.readAt) void markRead(item.id);
                 setOpen(false);
-                onNavigate("activity");
+                onNavigate(item.eventType.startsWith("monitor.incident.") ? "incidents" : "activity");
               }}>
                 <span className="notification-item-indicator">{item.readAt ? <Check size={13} /> : <span />}</span>
                 <span className="notification-item-copy"><strong>{item.summary}</strong><small>{formatActivityType(item.eventType)} · {formatRelativeTime(item.createdAt)}</small></span>
@@ -2150,6 +2156,7 @@ function NotificationPreferencesPanel() {
     { id: "agent", label: "OX agent runs", description: "Agent completion, failure and cancellation updates." },
     { id: "research", label: "Research activity", description: "Source ingestion and saved research brief updates." },
     { id: "system", label: "Workspace updates", description: "Other operational and administrative events." },
+    { id: "monitoring", label: "Monitor incidents", description: "New monitor incidents and automatic recovery notices." },
   ];
 
   useEffect(() => {
