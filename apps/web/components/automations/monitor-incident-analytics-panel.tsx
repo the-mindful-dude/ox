@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type MonitorOption = { id: string; name: string };
+type SloEvent = { id: number; sloId: string; sloName: string; eventType: string; summary: string; createdAt: string; metadata: Record<string, unknown> };
 type Slo = {
   id: string; automationId: string; automationName: string; name: string;
   sliType: "availability" | "latency"; objectiveBasisPoints: number; rollingWindowDays: number;
@@ -46,7 +47,9 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [slos, setSlos] = useState<Slo[]>([]);
+  const [sloEvents, setSloEvents] = useState<SloEvent[]>([]);
   const [monitors, setMonitors] = useState<MonitorOption[]>([]);
+  const [editingSloId, setEditingSloId] = useState<string | null>(null);
   const [sloLoading, setSloLoading] = useState(true);
   const [sloBusy, setSloBusy] = useState(false);
   const [sloError, setSloError] = useState("");
@@ -74,9 +77,9 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
     setSloLoading(true); setSloError("");
     try {
       const response = await fetch("/api/incidents/slos", { cache: "no-store" });
-      const payload = await response.json() as { slos?: Slo[]; monitors?: MonitorOption[]; error?: string };
+      const payload = await response.json() as { slos?: Slo[]; monitors?: MonitorOption[]; events?: SloEvent[]; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to load SLO definitions.");
-      setSlos(payload.slos ?? []); setMonitors(payload.monitors ?? []);
+      setSlos(payload.slos ?? []); setMonitors(payload.monitors ?? []); setSloEvents(payload.events ?? []);
       if (!sloAutomationId && payload.monitors?.[0]) setSloAutomationId(payload.monitors[0].id);
     } catch (cause) { setSloError(cause instanceof Error ? cause.message : "Unable to load SLO definitions."); }
     finally { setSloLoading(false); }
@@ -92,8 +95,9 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
     setSloBusy(true); setSloError("");
     try {
       const response = await fetch("/api/incidents/slos", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: editingSloId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(editingSloId ? { id: editingSloId } : {}),
           name: sloName, automationId: sloAutomationId, sliType: sloType,
           objectiveBasisPoints, rollingWindowDays: Number(sloWindow),
           latencyThresholdMs: sloType === "latency" ? sloLatency : null,
@@ -103,9 +107,22 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to create SLO.");
-      setSloName(""); await refreshSlos();
+      setSloName(""); setEditingSloId(null); await refreshSlos();
     } catch (cause) { setSloError(cause instanceof Error ? cause.message : "Unable to create SLO."); }
     finally { setSloBusy(false); }
+  }
+
+  function editSlo(slo: Slo) {
+    setEditingSloId(slo.id); setSloName(slo.name); setSloAutomationId(slo.automationId);
+    setSloType(slo.sliType); setSloObjective((slo.objectiveBasisPoints / 100).toString());
+    setSloWindow(String(slo.rollingWindowDays)); setSloLatency(slo.latencyThresholdMs ?? 500);
+    setSloWarning(slo.warningBudgetPercent); setSloCritical(slo.criticalBudgetPercent);
+    setSloExcludeMaintenance(slo.excludeMaintenance);
+    setSloError("");
+  }
+
+  function cancelSloEdit() {
+    setEditingSloId(null); setSloName(""); setSloError("");
   }
 
   async function toggleSlo(slo: Slo) {
@@ -169,13 +186,15 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
     </CardContent>
   </Card>
   <Card>
-    <CardHeader>
-      <CardTitle>Service-level objectives</CardTitle>
-      <CardDescription>Rolling event-based SLI, remaining error budget and fast/slow burn alerts for HTTP endpoint monitors.</CardDescription>
+    <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+      <div><CardTitle>Service-level objectives</CardTitle>
+        <CardDescription>Rolling event-based SLI, remaining error budget and fast/slow burn alerts for HTTP endpoint monitors.</CardDescription></div>
+      <Button size="sm" variant="outline" onClick={() => void refreshSlos()} disabled={sloLoading}>Refresh</Button>
     </CardHeader>
     <CardContent className="space-y-4">
       {sloError && <p className="text-sm text-destructive" role="alert">{sloError}</p>}
       {canManage && <div className="space-y-3 rounded-lg border border-border/70 p-3">
+        <div className="text-xs font-semibold">{editingSloId ? "Edit service-level objective" : "Create service-level objective"}</div>
         <div className="grid gap-2 sm:grid-cols-2">
           <Input value={sloName} onChange={(event) => setSloName(event.target.value)} placeholder="SLO name (e.g. Checkout availability)" aria-label="SLO name" />
           <Select value={sloAutomationId} onValueChange={setSloAutomationId}><SelectTrigger><SelectValue placeholder="Choose HTTP monitor" /></SelectTrigger><SelectContent>{monitors.map((monitor) => <SelectItem key={monitor.id} value={monitor.id}>{monitor.name}</SelectItem>)}</SelectContent></Select>
@@ -187,7 +206,7 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
           <label className="space-y-1 text-xs text-muted-foreground">Critical when consumed (%)<Input type="number" min={2} max={99} value={sloCritical} onChange={(event) => setSloCritical(Number(event.target.value))} /></label>
         </div>
         <Button type="button" size="sm" variant={sloExcludeMaintenance ? "secondary" : "outline"} onClick={() => setSloExcludeMaintenance((value) => !value)}>{sloExcludeMaintenance ? "Exclude scheduled maintenance from SLI" : "Include scheduled maintenance in SLI"}</Button>
-        <div className="flex justify-end"><Button size="sm" onClick={() => void createSlo()} disabled={sloBusy || sloName.trim().length < 2 || !sloAutomationId || (sloType === "latency" && (sloLatency < 50 || sloLatency > 30000)) || sloWarning < 1 || sloWarning >= sloCritical || sloCritical > 99}>{sloBusy ? "Creating…" : "Create SLO"}</Button></div>
+        <div className="flex justify-end gap-2">{editingSloId && <Button size="sm" variant="outline" onClick={cancelSloEdit}>Cancel</Button>}<Button size="sm" onClick={() => void createSlo()} disabled={sloBusy || sloName.trim().length < 2 || !sloAutomationId || (sloType === "latency" && (sloLatency < 50 || sloLatency > 30000)) || sloWarning < 1 || sloWarning >= sloCritical || sloCritical > 99}>{sloBusy ? "Saving…" : editingSloId ? "Save SLO" : "Create SLO"}</Button></div>
         <p className="text-[11px] text-muted-foreground">SLOs use recorded HTTP monitor checks, not incident durations. Availability counts successful expected-condition probes; latency also requires the configured latency threshold. Fast burn is evaluated over 1 hour (14x default); slow burn over 6 hours (6x default), with minimum-sample guards.</p>
       </div>}
       {sloLoading ? <p className="text-sm text-muted-foreground">Loading SLOs…</p> : slos.length === 0 ? <p className="text-xs text-muted-foreground">No SLOs configured yet.</p> : <div className="space-y-3">{slos.map((slo) => {
@@ -199,7 +218,7 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
             <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold">{slo.name}</span><span className="rounded-full border px-2 py-0.5 text-[10px] capitalize">{budgetStateLabel(slo.currentState)}</span>{slo.fastBurnActive && <span className="text-[10px] text-destructive">Fast burn</span>}{slo.slowBurnActive && <span className="text-[10px] text-destructive">Slow burn</span>}</div>
               <p className="mt-1 text-xs text-muted-foreground">{slo.automationName} · {slo.sliType} · target {(slo.objectiveBasisPoints/100).toFixed(2)}% · rolling {slo.rollingWindowDays} days{slo.sliType === "latency" ? " · " + slo.latencyThresholdMs + " ms threshold" : ""}</p>
             </div>
-            {canManage && <Button size="sm" variant="outline" onClick={() => void toggleSlo(slo)}>{slo.enabled ? "Pause" : "Enable"}</Button>}
+            {canManage && <div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => editSlo(slo)}>Edit</Button><Button size="sm" variant="outline" onClick={() => void toggleSlo(slo)}>{slo.enabled ? "Pause" : "Enable"}</Button></div>}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Metric label="Observed SLI" value={actual === null ? "No data" : actual.toFixed(3) + "%"} detail={(slo.totalChecks ?? 0) + " samples"} />
@@ -211,6 +230,10 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
           <p className="mt-2 text-[10px] text-muted-foreground">{slo.excludeMaintenance ? "Scheduled maintenance excluded" : "Scheduled maintenance included"} · {slo.lastEvaluatedAt ? "Evaluated " + new Date(slo.lastEvaluatedAt).toLocaleString() : "Waiting for first worker evaluation"}</p>
         </div>;
       })}</div>}
+      <div className="border-t border-border/60 pt-3">
+        <div className="mb-2 text-sm font-medium">Recent SLO events</div>
+        {sloEvents.length === 0 ? <p className="text-xs text-muted-foreground">No budget or burn-rate transitions recorded.</p> : <div className="space-y-2">{sloEvents.slice(0,10).map((event) => <div key={event.id} className="flex flex-wrap items-start justify-between gap-2 text-xs"><div><div className="font-medium">{event.sloName} · {event.summary}</div><div className="mt-0.5 text-muted-foreground">{event.eventType.replace("monitor.slo.", "").replaceAll("_", " ")}</div></div><time className="text-muted-foreground">{new Date(event.createdAt).toLocaleString()}</time></div>)}</div>}
+      </div>
     </CardContent>
   </Card></>;
 }
