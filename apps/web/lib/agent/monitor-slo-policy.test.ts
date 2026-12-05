@@ -41,6 +41,13 @@ describe("monitor SLO evaluation", () => {
     expect(result?.slowBurnActive).toBe(true);
     const insufficient = evaluateSlo({ ...defaults, totalChecks: 100, goodChecks: 100, fastWindow: { totalChecks: 4, goodChecks: 0 } });
     expect(insufficient?.fastBurnActive).toBe(false);
+    expect(insufficient?.fastBurnEvaluated).toBe(false);
+    const stillUncertain = evaluateSlo({
+      ...defaults, totalChecks: 100, goodChecks: 100,
+      fastWindow: { totalChecks: 4, goodChecks: 0 },
+    })!;
+    expect(sloStateTransitionEvents({ state: "healthy", fastBurnActive: true, slowBurnActive: false }, stillUncertain))
+      .not.toContain("monitor.slo.fast_burn_recovered");
   });
   it("rejects inconsistent counts and invalid targets", () => {
     expect(evaluateSlo({ ...defaults, totalChecks: 10, goodChecks: 11 })).toBeNull();

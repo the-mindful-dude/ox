@@ -26,6 +26,8 @@ export type SloEvaluation = {
   slowBurnRateMilli: number | null;
   fastBurnActive: boolean;
   slowBurnActive: boolean;
+  fastBurnEvaluated: boolean;
+  slowBurnEvaluated: boolean;
 };
 
 function validCounts(total: number, good: number) {
@@ -60,6 +62,7 @@ export function evaluateSlo(input: SloEvaluationInput): SloEvaluation | null {
     badChecks: input.totalChecks - input.goodChecks,
     actualSliBasisPoints: null, budgetConsumedBasisPoints: null, budgetRemainingBasisPoints: null,
     fastBurnRateMilli: null, slowBurnRateMilli: null, fastBurnActive: false, slowBurnActive: false,
+    fastBurnEvaluated: false, slowBurnEvaluated: false,
   };
   const badChecks = input.totalChecks - input.goodChecks;
   const actualSliBasisPoints = Math.round(input.goodChecks / input.totalChecks * 10_000);
@@ -67,8 +70,12 @@ export function evaluateSlo(input: SloEvaluationInput): SloEvaluation | null {
   const budgetConsumedBasisPoints = allowedBadChecks > 0
     ? Math.round(badChecks / allowedBadChecks * 10_000)
     : 0;
-  const fastBurnRateMilli = burnRateMilli(input.fastWindow.totalChecks, input.fastWindow.goodChecks, allowedErrorRate);
-  const slowBurnRateMilli = burnRateMilli(input.slowWindow.totalChecks, input.slowWindow.goodChecks, allowedErrorRate);
+  const fastBurnEvaluated = input.fastWindow.totalChecks >= input.fastBurnMinimumSamples;
+  const slowBurnEvaluated = input.slowWindow.totalChecks >= input.slowBurnMinimumSamples;
+  const fastBurnRateMilli = fastBurnEvaluated
+    ? burnRateMilli(input.fastWindow.totalChecks, input.fastWindow.goodChecks, allowedErrorRate) : null;
+  const slowBurnRateMilli = slowBurnEvaluated
+    ? burnRateMilli(input.slowWindow.totalChecks, input.slowWindow.goodChecks, allowedErrorRate) : null;
   const state: SloBudgetState = budgetConsumedBasisPoints >= 10_000 ? "exhausted"
     : budgetConsumedBasisPoints >= input.criticalBudgetPercent * 100 ? "critical"
     : budgetConsumedBasisPoints >= input.warningBudgetPercent * 100 ? "warning" : "healthy";
@@ -77,10 +84,9 @@ export function evaluateSlo(input: SloEvaluationInput): SloEvaluation | null {
     actualSliBasisPoints, budgetConsumedBasisPoints,
     budgetRemainingBasisPoints: Math.max(0, 10_000 - budgetConsumedBasisPoints),
     fastBurnRateMilli, slowBurnRateMilli,
-    fastBurnActive: input.fastWindow.totalChecks >= input.fastBurnMinimumSamples
-      && fastBurnRateMilli !== null && fastBurnRateMilli >= input.fastBurnRateThresholdMilli,
-    slowBurnActive: input.slowWindow.totalChecks >= input.slowBurnMinimumSamples
-      && slowBurnRateMilli !== null && slowBurnRateMilli >= input.slowBurnRateThresholdMilli,
+    fastBurnActive: fastBurnEvaluated && fastBurnRateMilli !== null && fastBurnRateMilli >= input.fastBurnRateThresholdMilli,
+    slowBurnActive: slowBurnEvaluated && slowBurnRateMilli !== null && slowBurnRateMilli >= input.slowBurnRateThresholdMilli,
+    fastBurnEvaluated, slowBurnEvaluated,
   };
 }
 
@@ -94,11 +100,11 @@ export function sloStateTransitionEvents(previous: {
     else if (next.state === "exhausted") events.push("monitor.slo.budget_exhausted");
     else if (previous && previous.state !== "no_data") events.push("monitor.slo.budget_recovered");
   }
-  if (previous?.fastBurnActive !== next.fastBurnActive) {
+  if (next.fastBurnEvaluated && previous?.fastBurnActive !== next.fastBurnActive) {
     if (next.fastBurnActive) events.push("monitor.slo.fast_burn_started");
     else if (previous) events.push("monitor.slo.fast_burn_recovered");
   }
-  if (previous?.slowBurnActive !== next.slowBurnActive) {
+  if (next.slowBurnEvaluated && previous?.slowBurnActive !== next.slowBurnActive) {
     if (next.slowBurnActive) events.push("monitor.slo.slow_burn_started");
     else if (previous) events.push("monitor.slo.slow_burn_recovered");
   }
