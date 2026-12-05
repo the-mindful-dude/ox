@@ -13,7 +13,7 @@ describe("monitor SLO evaluation", () => {
     expect(isSloGoodObservation({ sliType: "latency", statusCode: 200, latencyMs: 180, latencyThresholdMs: 250 })).toBe(true);
     expect(isSloGoodObservation({ sliType: "latency", statusCode: 503, latencyMs: 80, latencyThresholdMs: 250 })).toBe(false);
     expect(isSloGoodObservation({ sliType: "latency", statusCode: 200, latencyMs: 400, latencyThresholdMs: 250 })).toBe(false);
-    expect(isSloGoodObservation({ sliType: "availability", statusCode: 200, latencyMs: 80, latencyThresholdMs: 250 })).toBe(false);
+    expect(isSloGoodObservation({ sliType: "availability", statusCode: 200, latencyMs: 80, latencyThresholdMs: 250 })).toBe(true);
     expect(isSloGoodObservation({ sliType: "availability", statusCode: 503, latencyMs: 80, latencyThresholdMs: 250 })).toBe(false);
     expect(isSloGoodObservation({ sliType: "availability", statusCode: 404, latencyMs: 80 })).toBe(true);
     expect(isSloGoodObservation({ sliType: "availability", statusCode: null, latencyMs: null })).toBe(false);
