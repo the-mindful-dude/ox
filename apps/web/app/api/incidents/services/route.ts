@@ -1,0 +1,182 @@
+import { randomUUID } from "node:crypto";
+import { NextResponse } from "next/server";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { getCurrentSession } from "@/lib/session";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { isSameOriginRequest } from "@/lib/http-security";
+import { wouldCreateServiceDependencyCycle, type ServiceDependencyEdge } from "@/lib/agent/service-catalog-policy";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const canManage = (role: string) => role === "owner" || role === "admin";
+const rows = (result: unknown) => (result as { rows?: Record<string, unknown>[] }).rows ?? [];
+const validTier = (value: unknown): value is "critical" | "high" | "standard" | "low" =>
+  value === "critical" || value === "high" || value === "standard" || value === "low";
+
+export async function GET() {
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  const db = getDb();
+  const [servicesResult, monitorsResult, linksResult, dependenciesResult] = await Promise.all([
+    db.execute(sql`SELECT s.id, s.name, s.slug, s.description, s.tier, s.owner_user_id AS "ownerUserId",
+      s.created_at AS "createdAt", s.updated_at AS "updatedAt",
+      COUNT(DISTINCT sm.automation_id)::int AS "monitorCount",
+      COUNT(DISTINCT i.id) FILTER (WHERE i.status IN ('open','acknowledged'))::int AS "activeIncidents",
+      COUNT(DISTINCT i.id) FILTER (WHERE i.status='resolved')::int AS "resolvedIncidents"
+      FROM workspace_monitor_services s
+      LEFT JOIN workspace_monitor_service_monitors sm ON sm.workspace_id=s.workspace_id AND sm.service_id=s.id
+      LEFT JOIN workspace_monitor_incidents i ON i.workspace_id=sm.workspace_id AND i.automation_id=sm.automation_id
+      WHERE s.workspace_id=${workspace.id}
+      GROUP BY s.id ORDER BY CASE s.tier WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'standard' THEN 3 ELSE 4 END, s.name LIMIT 200`),
+    db.execute(sql`SELECT id, name, status, trigger_config AS "triggerConfig"
+      FROM workspace_automations WHERE workspace_id=${workspace.id} AND trigger_type='monitor_condition'
+      ORDER BY name LIMIT 200`),
+    db.execute(sql`SELECT sm.id, sm.service_id AS "serviceId", sm.automation_id AS "automationId",
+      sm.relationship, a.name AS "automationName"
+      FROM workspace_monitor_service_monitors sm
+      JOIN workspace_automations a ON a.workspace_id=sm.workspace_id AND a.id=sm.automation_id
+      WHERE sm.workspace_id=${workspace.id} ORDER BY a.name`),
+    db.execute(sql`SELECT d.id, d.service_id AS "serviceId", d.depends_on_service_id AS "dependsOnServiceId",
+      d.relationship, s.name AS "serviceName", target.name AS "dependsOnServiceName"
+      FROM workspace_monitor_service_dependencies d
+      JOIN workspace_monitor_services s ON s.workspace_id=d.workspace_id AND s.id=d.service_id
+      JOIN workspace_monitor_services target ON target.workspace_id=d.workspace_id AND target.id=d.depends_on_service_id
+      WHERE d.workspace_id=${workspace.id}
+      ORDER BY s.name,target.name LIMIT 1000`),
+  ]);
+  return NextResponse.json({
+    services: rows(servicesResult), monitors: rows(monitorsResult),
+    monitorLinks: rows(linksResult), dependencies: rows(dependenciesResult),
+    canManage: canManage(workspace.role),
+  }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!canManage(workspace.role)) return NextResponse.json({ error: "Only workspace owners and admins can manage the service catalog." }, { status: 403 });
+  let body: unknown;
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "A service catalog action is required." }, { status: 400 });
+  const input = body as Record<string, unknown>;
+  const action = input.action;
+  const db = getDb();
+  const audit = async (tx: typeof db, eventType: string, entityType: string, entityId: string, summary: string, metadata: Record<string, unknown> = {}) => {
+    await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+      VALUES (${workspace.id},${session.user.id},${eventType},${entityType},${entityId},${summary},${JSON.stringify(metadata)}::jsonb)`);
+  };
+
+  if (action === "create_service") {
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const description = typeof input.description === "string" ? input.description.trim().slice(0, 2000) : "";
+    const tier = validTier(input.tier) ? input.tier : "standard";
+    if (name.length < 2 || name.length > 100) return NextResponse.json({ error: "Service name must be 2–100 characters." }, { status: 400 });
+    const id = randomUUID();
+    const slug = name.toLocaleLowerCase("en").normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 90) + "-" + id.slice(0, 8);
+    const created = await db.transaction(async (tx) => {
+      const result = await tx.execute(sql`INSERT INTO workspace_monitor_services
+        (id,workspace_id,name,slug,description,tier,created_by)
+        VALUES (${id}::uuid,${workspace.id},${name},${slug},${description},${tier},${session.user.id})
+        RETURNING id,name,slug,description,tier,created_at AS "createdAt"`);
+      const row = rows(result)[0];
+      await audit(tx, "monitor.service.created", "monitor_service", id, "Service created: " + name, { tier });
+      return row;
+    });
+    return NextResponse.json({ service: created }, { status: 201 });
+  }
+
+  if (action === "update_service") {
+    const id = typeof input.serviceId === "string" && UUID.test(input.serviceId) ? input.serviceId : null;
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const description = typeof input.description === "string" ? input.description.trim().slice(0, 2000) : "";
+    const tier = validTier(input.tier) ? input.tier : null;
+    if (!id || name.length < 2 || name.length > 100 || !tier) return NextResponse.json({ error: "A valid service ID, name and tier are required." }, { status: 400 });
+    const result = await db.transaction(async (tx) => {
+      const updated = await tx.execute(sql`UPDATE workspace_monitor_services SET name=${name},description=${description},tier=${tier},updated_at=now()
+        WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING id,name,slug,description,tier`);
+      const row = rows(updated)[0];
+      if (row) await audit(tx, "monitor.service.updated", "monitor_service", id, "Service updated: " + name, { tier });
+      return row;
+    });
+    if (!result) return NextResponse.json({ error: "Service not found." }, { status: 404 });
+    return NextResponse.json({ service: result });
+  }
+
+  if (action === "delete_service") {
+    const id = typeof input.serviceId === "string" && UUID.test(input.serviceId) ? input.serviceId : null;
+    if (!id) return NextResponse.json({ error: "A valid service ID is required." }, { status: 400 });
+    const deleted = await db.transaction(async (tx) => {
+      const result = await tx.execute(sql`DELETE FROM workspace_monitor_services WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING name`);
+      const row = rows(result)[0];
+      if (row) await audit(tx, "monitor.service.deleted", "monitor_service", id, "Service deleted: " + String(row.name));
+      return row;
+    });
+    if (!deleted) return NextResponse.json({ error: "Service not found." }, { status: 404 });
+    return NextResponse.json({ deleted: true });
+  }
+
+  if (action === "attach_monitor") {
+    const serviceId = typeof input.serviceId === "string" && UUID.test(input.serviceId) ? input.serviceId : null;
+    const automationId = typeof input.automationId === "string" && UUID.test(input.automationId) ? input.automationId : null;
+    const relationship = input.relationship === "supporting" ? "supporting" : "primary";
+    if (!serviceId || !automationId) return NextResponse.json({ error: "A service and monitor are required." }, { status: 400 });
+    const result = await db.execute(sql`INSERT INTO workspace_monitor_service_monitors (workspace_id,service_id,automation_id,relationship)
+      SELECT ${workspace.id},s.id,a.id,${relationship} FROM workspace_monitor_services s
+      JOIN workspace_automations a ON a.workspace_id=s.workspace_id AND a.id=${automationId}::uuid AND a.trigger_type='monitor_condition'
+      WHERE s.workspace_id=${workspace.id} AND s.id=${serviceId}::uuid
+      ON CONFLICT (workspace_id,service_id,automation_id) DO UPDATE SET relationship=EXCLUDED.relationship
+      RETURNING id`);
+    if (!rows(result)[0]) return NextResponse.json({ error: "Service or monitor not found in this workspace." }, { status: 404 });
+    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+      VALUES (${workspace.id},${session.user.id},'monitor.service.monitor_attached','monitor_service',${serviceId},'Monitor linked to service',jsonb_build_object('automationId',${automationId}))`);
+    return NextResponse.json({ linked: true });
+  }
+
+  if (action === "detach_monitor") {
+    const id = typeof input.linkId === "string" && UUID.test(input.linkId) ? input.linkId : null;
+    if (!id) return NextResponse.json({ error: "A valid monitor link is required." }, { status: 400 });
+    const result = await db.execute(sql`DELETE FROM workspace_monitor_service_monitors WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING service_id`);
+    const row = rows(result)[0];
+    if (!row) return NextResponse.json({ error: "Monitor link not found." }, { status: 404 });
+    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
+      VALUES (${workspace.id},${session.user.id},'monitor.service.monitor_detached','monitor_service',${String(row.service_id)},'Monitor unlinked from service')`);
+    return NextResponse.json({ detached: true });
+  }
+
+  if (action === "add_dependency") {
+    const serviceId = typeof input.serviceId === "string" && UUID.test(input.serviceId) ? input.serviceId : null;
+    const dependsOnServiceId = typeof input.dependsOnServiceId === "string" && UUID.test(input.dependsOnServiceId) ? input.dependsOnServiceId : null;
+    const relationship = ["depends_on","calls","hosted_on","data_from"].includes(String(input.relationship)) ? String(input.relationship) : "depends_on";
+    if (!serviceId || !dependsOnServiceId) return NextResponse.json({ error: "Two valid services are required." }, { status: 400 });
+    const existing = rows(await db.execute(sql`SELECT service_id AS "serviceId",depends_on_service_id AS "dependsOnServiceId"
+      FROM workspace_monitor_service_dependencies WHERE workspace_id=${workspace.id}`)) as ServiceDependencyEdge[];
+    if (wouldCreateServiceDependencyCycle(existing, serviceId, dependsOnServiceId)) return NextResponse.json({ error: "This dependency would create a cycle. Dependency graphs must remain acyclic." }, { status: 409 });
+    const inserted = await db.execute(sql`INSERT INTO workspace_monitor_service_dependencies (workspace_id,service_id,depends_on_service_id,relationship)
+      SELECT ${workspace.id},source.id,target.id,${relationship} FROM workspace_monitor_services source
+      JOIN workspace_monitor_services target ON target.workspace_id=source.workspace_id AND target.id=${dependsOnServiceId}::uuid
+      WHERE source.workspace_id=${workspace.id} AND source.id=${serviceId}::uuid
+      ON CONFLICT (workspace_id,service_id,depends_on_service_id) DO NOTHING RETURNING id`);
+    if (!rows(inserted)[0]) return NextResponse.json({ error: "Services were not found or this dependency already exists." }, { status: 409 });
+    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+      VALUES (${workspace.id},${session.user.id},'monitor.service.dependency_added','monitor_service',${serviceId},'Service dependency added',jsonb_build_object('dependsOnServiceId',${dependsOnServiceId},'relationship',${relationship}))`);
+    return NextResponse.json({ linked: true }, { status: 201 });
+  }
+
+  if (action === "remove_dependency") {
+    const id = typeof input.dependencyId === "string" && UUID.test(input.dependencyId) ? input.dependencyId : null;
+    if (!id) return NextResponse.json({ error: "A valid dependency ID is required." }, { status: 400 });
+    const result = await db.execute(sql`DELETE FROM workspace_monitor_service_dependencies WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING service_id`);
+    const row = rows(result)[0];
+    if (!row) return NextResponse.json({ error: "Dependency not found." }, { status: 404 });
+    await db.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary)
+      VALUES (${workspace.id},${session.user.id},'monitor.service.dependency_removed','monitor_service',${String(row.service_id)},'Service dependency removed')`);
+    return NextResponse.json({ removed: true });
+  }
+
+  return NextResponse.json({ error: "Unsupported service catalog action." }, { status: 400 });
+}
