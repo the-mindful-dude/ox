@@ -39,7 +39,7 @@ export function isSloGoodObservation(input: {
   if (input.statusCode === null || input.statusCode < 100) return false;
   if (input.sliType === "availability") return input.statusCode < 500;
   return input.statusCode >= 200 && input.statusCode < 400
-    && input.latencyMs !== null && input.latencyThresholdMs !== null
+    && input.latencyMs !== null && input.latencyThresholdMs !== null && input.latencyThresholdMs !== undefined
     && input.latencyMs <= input.latencyThresholdMs;
 }
 
