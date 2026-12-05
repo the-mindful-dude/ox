@@ -244,7 +244,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Add a provider-neutral starter-template catalogue for HTTP health, TLS expiry, research keyword monitoring, weekday operations briefs and content approval review; templates remain draft-only and never carry live targets or elevated autonomy.
 - [x] Add template selection to the automation creation flow, prefill supported trigger settings and require workspace-specific values to be reviewed before saving.
-- [x] Extend workspace-scoped automation run history with ordered agent run events and render a per-run execution timeline.
+- [x] Extend workspace-scoped automation run history with ordered signal intake, dispatch lifecycle and agent run events, correlated by signal/run IDs and rendered as a per-run execution timeline.
 - [ ] Add editable automation versions with optimistic concurrency and immutable version snapshots; current editor creates new definitions only.
 - [ ] Add a typed action-step builder with schema-backed inputs, capability declarations, side-effect classes, timeout and approval policy; do not infer action permissions from model output.
 - [ ] Add PostgreSQL integration coverage for concurrent edits, tenant isolation, duplicate trigger delivery, out-of-order signals, replay, lease recovery and approval bypass.
