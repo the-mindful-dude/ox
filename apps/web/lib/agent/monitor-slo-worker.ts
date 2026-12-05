@@ -145,7 +145,7 @@ export async function processMonitorSloEvaluations(limit = 50) {
         WHERE workspace_id = ${slo.workspaceId} AND slo_id = ${slo.id}::uuid
         FOR UPDATE
       `);
-      const previousRow = (previousResult as unknown as { rows?: Array<{ current_state: SloBudgetState; fast_burn_active: boolean; slow_burn_active: boolean }> }).rows?.[0];
+      const previousRow = (previousResult as unknown as { rows?: Array<{ current_state: SloBudgetState; fast_burn_active: boolean; slow_burn_active: boolean; fast_burn_rate_milli: number | null; slow_burn_rate_milli: number | null }> }).rows?.[0];
       const previous = previousRow ? {
         state: previousRow.current_state,
         fastBurnActive: previousRow.fast_burn_active,
@@ -156,8 +156,10 @@ export async function processMonitorSloEvaluations(limit = 50) {
       // evaluated again with sufficient samples.
       const nextEvaluation = {
         ...evaluation,
-        fastBurnActive: evaluation.fastBurnEvaluated ? nextEvaluation.fastBurnActive : (previous?.fastBurnActive ?? false),
-        slowBurnActive: evaluation.slowBurnEvaluated ? nextEvaluation.slowBurnActive : (previous?.slowBurnActive ?? false),
+        fastBurnActive: evaluation.fastBurnEvaluated ? evaluation.fastBurnActive : (previous?.fastBurnActive ?? false),
+        slowBurnActive: evaluation.slowBurnEvaluated ? evaluation.slowBurnActive : (previous?.slowBurnActive ?? false),
+        fastBurnRateMilli: evaluation.fastBurnEvaluated ? evaluation.fastBurnRateMilli : (previousRow?.fast_burn_rate_milli ?? null),
+        slowBurnRateMilli: evaluation.slowBurnEvaluated ? evaluation.slowBurnRateMilli : (previousRow?.slow_burn_rate_milli ?? null),
       };
       await tx.insert(workspaceMonitorSloStates).values({
         workspaceId: slo.workspaceId, sloId: slo.id, currentState: nextEvaluation.state,
