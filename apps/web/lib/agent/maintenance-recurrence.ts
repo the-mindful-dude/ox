@@ -20,7 +20,7 @@ export type MaintenanceOccurrence = { occurrenceKey: string; startsAt: Date; end
 
 type ZonedParts = { year: number; month: number; day: number; hour: number; minute: number };
 const DATE = /^\\d{4}-\\d{2}-\\d{2}$/;
-const TIME = /^(?:[01]\\d|2[0-3]):[0-5]\\d$/;
+const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function parseDate(value: string): { year: number; month: number; day: number } | null {
   if (!DATE.test(value)) return null;
