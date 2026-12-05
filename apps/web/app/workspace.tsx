@@ -7,6 +7,8 @@ import { getPlatformPolicy, validateDraftContent } from "@/lib/content/platform-
 import { AgentModelSettings } from "@/components/agent/model-settings";
 import { AutomationsPage } from "@/components/automations/automations-page";
 import { MonitorIncidentPanel } from "@/components/automations/monitor-incident-panel";
+import { MonitorIncidentAnalyticsPanel } from "@/components/automations/monitor-incident-analytics-panel";
+import { ServiceCatalogPanel } from "@/components/automations/service-catalog-panel";
 import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationCategory, type NotificationPreferences } from "@/lib/notifications/notification-preferences";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark, CheckCheck,

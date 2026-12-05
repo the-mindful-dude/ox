@@ -781,6 +781,51 @@ export const workspaceMonitorSloEvents = pgTable("workspace_monitor_slo_events",
   index("workspace_monitor_slo_events_timeline_idx").on(table.workspaceId, table.sloId, table.createdAt),
 ]);
 
+export const workspaceMonitorServices = pgTable("workspace_monitor_services", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  description: text("description").notNull().default(""),
+  tier: text("tier", { enum: ["critical", "high", "standard", "low"] }).notNull().default("standard"),
+  ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "set null" }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_services_workspace_id_unique").on(table.workspaceId, table.id),
+  uniqueIndex("workspace_monitor_services_slug_unique").on(table.workspaceId, table.slug),
+  index("workspace_monitor_services_workspace_tier_idx").on(table.workspaceId, table.tier, table.name),
+]);
+
+export const workspaceMonitorServiceMonitors = pgTable("workspace_monitor_service_monitors", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").notNull(),
+  automationId: uuid("automation_id").notNull(),
+  relationship: text("relationship", { enum: ["primary", "supporting"] }).notNull().default("primary"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_service_monitors_pair_unique").on(table.workspaceId, table.serviceId, table.automationId),
+  foreignKey({ columns: [table.workspaceId, table.serviceId], foreignColumns: [workspaceMonitorServices.workspaceId, workspaceMonitorServices.id], name: "workspace_monitor_service_monitors_service_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_service_monitors_automation_fk" }).onDelete("cascade"),
+  index("workspace_monitor_service_monitors_automation_idx").on(table.workspaceId, table.automationId),
+]);
+
+export const workspaceMonitorServiceDependencies = pgTable("workspace_monitor_service_dependencies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").notNull(),
+  dependsOnServiceId: uuid("depends_on_service_id").notNull(),
+  relationship: text("relationship", { enum: ["depends_on", "calls", "hosted_on", "data_from"] }).notNull().default("depends_on"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_service_dependencies_pair_unique").on(table.workspaceId, table.serviceId, table.dependsOnServiceId),
+  foreignKey({ columns: [table.workspaceId, table.serviceId], foreignColumns: [workspaceMonitorServices.workspaceId, workspaceMonitorServices.id], name: "workspace_monitor_service_dependencies_service_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.dependsOnServiceId], foreignColumns: [workspaceMonitorServices.workspaceId, workspaceMonitorServices.id], name: "workspace_monitor_service_dependencies_target_fk" }).onDelete("cascade"),
+  index("workspace_monitor_service_dependencies_target_idx").on(table.workspaceId, table.dependsOnServiceId),
+]);
+
 export const workspaceMonitorRunbooks = pgTable("workspace_monitor_runbooks", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
