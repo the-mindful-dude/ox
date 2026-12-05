@@ -32,13 +32,12 @@ export type SloEvaluation = {
 
 export function isSloGoodObservation(input: {
   sliType: "availability" | "latency";
-  conditionMet: boolean;
   statusCode: number | null;
   latencyMs: number | null;
   latencyThresholdMs?: number | null;
 }) {
-  if (input.statusCode === null) return false;
-  if (input.sliType === "availability") return input.conditionMet === false;
+  if (input.statusCode === null || input.statusCode < 100) return false;
+  if (input.sliType === "availability") return input.statusCode < 500;
   return input.statusCode >= 200 && input.statusCode < 400
     && input.latencyMs !== null && input.latencyThresholdMs !== null
     && input.latencyMs <= input.latencyThresholdMs;

@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     ), probe_metrics AS (
       SELECT automation_id, COUNT(*)::int AS checks,
         COUNT(*) FILTER (WHERE condition_met = false)::int AS healthy_checks,
-        COUNT(*) FILTER (WHERE status_code BETWEEN 200 AND 399)::int AS available_checks,
+        COUNT(*) FILTER (WHERE status_code >= 100 AND status_code < 500)::int AS available_checks,
         COUNT(*) FILTER (WHERE status_code >= 500)::int AS server_error_checks,
         AVG(latency_ms)::float8 AS mean_latency_ms,
         percentile_cont(0.50) WITHIN GROUP (ORDER BY latency_ms)::float8 AS p50_latency_ms,
