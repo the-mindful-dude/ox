@@ -19,7 +19,7 @@ export type MaintenanceScheduleInput = {
 export type MaintenanceOccurrence = { occurrenceKey: string; startsAt: Date; endsAt: Date };
 
 type ZonedParts = { year: number; month: number; day: number; hour: number; minute: number };
-const DATE = /^\\d{4}-\\d{2}-\\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function parseDate(value: string): { year: number; month: number; day: number } | null {
