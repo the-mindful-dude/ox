@@ -22,6 +22,10 @@ type Incident = {
   assignedTo: string | null; assignedAt: string | null; acknowledgementDueAt: string | null; escalatedAt: string | null;
   correlationGroupId: string | null; runbookSnapshot: { id?: string; title?: string; bodyMarkdown?: string; severity?: string };
   events: IncidentEvent[];
+  affectedServices: {
+    direct: Array<{ id: string; name: string; tier: string; ownerUserId: string | null; ownerName: string | null }>;
+    potentialDownstream: Array<{ id: string; name: string; tier: string; ownerUserId: string | null; ownerName: string | null }>;
+  };
 };
 type Member = { id: string; name: string; role: string };
 type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: number; minimumEscalationSeverity: "info" | "warning" | "critical"; escalationEnabled: boolean };
@@ -363,7 +367,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
 
   const incidents = (payload?.incidents ?? []).filter((incident) => (filter === "all" || incident.status !== "resolved")
     && (severity === "all" || incident.severity === severity)
-    && (!query.trim() || (incident.title + " " + incident.automationName + " " + incident.description).toLowerCase().includes(query.trim().toLowerCase())));
+    && (!query.trim() || (incident.title + " " + incident.automationName + " " + incident.description + " " + incident.affectedServices.direct.map((service) => service.name).join(" ") + " " + incident.affectedServices.potentialDownstream.map((service) => service.name).join(" ")).toLowerCase().includes(query.trim().toLowerCase())));
   return <div className="page-stack">
     <div className="page-intro"><div><div className="eyebrow">OPERATIONS / INCIDENTS</div><div className="page-title">Incident response</div><div className="page-description">A shared operational record of monitor failures, acknowledgement and recovery.</div></div></div>
     <MonitorIncidentAnalyticsPanel canManage={canManage} />
@@ -512,6 +516,10 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           </div>
           <h3 className="mt-2 text-sm font-semibold">{incident.title}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{incident.description}</p>
+          {(incident.affectedServices.direct.length > 0 || incident.affectedServices.potentialDownstream.length > 0) && <div className="mt-2 rounded-md border border-border/60 p-2">
+            {incident.affectedServices.direct.length > 0 && <div><p className="text-[11px] font-semibold text-muted-foreground">Affected services</p><div className="mt-1 flex flex-wrap gap-1.5">{incident.affectedServices.direct.map((service) => <Badge key={service.id} variant={service.tier === "critical" ? "destructive" : "outline"}>{service.name}{service.ownerName ? " · " + service.ownerName : ""}</Badge>)}</div></div>}
+            {incident.affectedServices.potentialDownstream.length > 0 && <div className={incident.affectedServices.direct.length > 0 ? "mt-2" : ""}><p className="text-[11px] font-semibold text-muted-foreground">Potential downstream impact · not confirmed outages</p><div className="mt-1 flex flex-wrap gap-1.5">{incident.affectedServices.potentialDownstream.map((service) => <Badge key={service.id} variant="secondary">{service.name}{service.ownerName ? " · " + service.ownerName : ""}</Badge>)}</div></div>}
+          </div>}
           {incident.correlationGroupId && <details className="mt-2 rounded-md border border-border/70 p-3"><summary className="cursor-pointer text-xs font-semibold">Related incidents ({(payload?.incidents ?? []).filter((item) => item.correlationGroupId === incident.correlationGroupId).length})</summary><div className="mt-2 space-y-2">{(payload?.incidents ?? []).filter((item) => item.correlationGroupId === incident.correlationGroupId && item.id !== incident.id).map((related) => <div key={related.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-medium">{related.title}</span><span className="text-muted-foreground">{related.severity} · {related.status} · {related.automationName}</span></div>)}</div></details>}
           {incident.runbookSnapshot?.bodyMarkdown && <details className="mt-2 rounded-md border border-border/70 p-3"><summary className="cursor-pointer text-xs font-semibold">Runbook: {incident.runbookSnapshot.title ?? "Incident instructions"}</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-muted-foreground">{incident.runbookSnapshot.bodyMarkdown}</pre></details>}
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
