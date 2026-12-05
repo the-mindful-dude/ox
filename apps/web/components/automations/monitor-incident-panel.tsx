@@ -38,6 +38,12 @@ const INCIDENT_EVENTS = [
   { value: "monitor.incident.acknowledgement_overdue", label: "Acknowledgement overdue" },
   { value: "monitor.incident.escalated", label: "Escalated" },
   { value: "monitor.incident.resolved", label: "Resolved" },
+  { value: "monitor.slo.budget_warning", label: "SLO budget warning" },
+  { value: "monitor.slo.budget_critical", label: "SLO budget critical" },
+  { value: "monitor.slo.budget_exhausted", label: "SLO budget exhausted" },
+  { value: "monitor.slo.budget_recovered", label: "SLO budget recovered" },
+  { value: "monitor.slo.fast_burn_started", label: "SLO fast burn" },
+  { value: "monitor.slo.slow_burn_started", label: "SLO slow burn" },
 ] as const;
 type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy; escalationSteps: EscalationStep[] };
 

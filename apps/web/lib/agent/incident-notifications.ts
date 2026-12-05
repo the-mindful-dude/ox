@@ -13,18 +13,28 @@ export type IncidentNotificationEvent =
   | "monitor.incident.opened"
   | "monitor.incident.acknowledgement_overdue"
   | "monitor.incident.escalated"
-  | "monitor.incident.resolved";
+  | "monitor.incident.resolved"
+  | "monitor.slo.budget_warning"
+  | "monitor.slo.budget_critical"
+  | "monitor.slo.budget_exhausted"
+  | "monitor.slo.budget_recovered"
+  | "monitor.slo.fast_burn_started"
+  | "monitor.slo.fast_burn_recovered"
+  | "monitor.slo.slow_burn_started"
+  | "monitor.slo.slow_burn_recovered";
 
 export async function enqueueIncidentNotification(
   tx: Tx,
-  input: { workspaceId: number; incidentId: string; eventType: IncidentNotificationEvent; idempotencyKey: string; payload: Record<string, unknown> },
+  input: { workspaceId: number; incidentId?: string | null; eventType: IncidentNotificationEvent; idempotencyKey: string; payload: Record<string, unknown> },
 ) {
-  const suppression = await getIncidentSuppressionState(tx, { workspaceId: input.workspaceId, incidentId: input.incidentId });
+  const suppression = input.incidentId
+    ? await getIncidentSuppressionState(tx, { workspaceId: input.workspaceId, incidentId: input.incidentId })
+    : { notifications: false, escalations: false };
   if (suppression.notifications) return;
   await tx.execute(sql`
     INSERT INTO workspace_notification_deliveries
       (workspace_id, destination_id, event_type, incident_id, idempotency_key, payload)
-    SELECT d.workspace_id, d.id, ${input.eventType}, ${input.incidentId}::uuid,
+    SELECT d.workspace_id, d.id, ${input.eventType}, ${input.incidentId ?? null}::uuid,
       ${input.idempotencyKey}, ${JSON.stringify(input.payload)}::jsonb
     FROM workspace_notification_destinations d
     WHERE d.workspace_id = ${input.workspaceId}

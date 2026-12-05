@@ -716,6 +716,71 @@ export const workspaceHttpMonitorHistory = pgTable("workspace_http_monitor_histo
 ]);
 
 
+export const workspaceMonitorSlos = pgTable("workspace_monitor_slos", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull(),
+  name: text("name").notNull(),
+  sliType: text("sli_type", { enum: ["availability", "latency"] }).notNull(),
+  objectiveBasisPoints: integer("objective_basis_points").notNull(),
+  rollingWindowDays: integer("rolling_window_days").notNull().default(30),
+  latencyThresholdMs: integer("latency_threshold_ms"),
+  warningBudgetPercent: integer("warning_budget_percent").notNull().default(50),
+  criticalBudgetPercent: integer("critical_budget_percent").notNull().default(80),
+  fastBurnRateThresholdMilli: integer("fast_burn_rate_threshold_milli").notNull().default(14000),
+  slowBurnRateThresholdMilli: integer("slow_burn_rate_threshold_milli").notNull().default(6000),
+  fastBurnMinimumSamples: integer("fast_burn_minimum_samples").notNull().default(5),
+  slowBurnMinimumSamples: integer("slow_burn_minimum_samples").notNull().default(20),
+  excludeMaintenance: boolean("exclude_maintenance").notNull().default(false),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_monitor_slos_workspace_id_unique").on(table.workspaceId, table.id),
+  uniqueIndex("workspace_monitor_slos_name_unique").on(table.workspaceId, table.automationId, table.name),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_slos_automation_fk" }).onDelete("cascade"),
+  index("workspace_monitor_slos_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
+]);
+
+export const workspaceMonitorSloStates = pgTable("workspace_monitor_slo_states", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  sloId: uuid("slo_id").notNull(),
+  currentState: text("current_state", { enum: ["no_data", "healthy", "warning", "critical", "exhausted"] }).notNull().default("no_data"),
+  fastBurnActive: boolean("fast_burn_active").notNull().default(false),
+  slowBurnActive: boolean("slow_burn_active").notNull().default(false),
+  windowStart: timestamp("window_start", { withTimezone: true }),
+  windowEnd: timestamp("window_end", { withTimezone: true }),
+  totalChecks: integer("total_checks").notNull().default(0),
+  goodChecks: integer("good_checks").notNull().default(0),
+  badChecks: integer("bad_checks").notNull().default(0),
+  actualSliBasisPoints: integer("actual_sli_basis_points"),
+  budgetConsumedBasisPoints: integer("budget_consumed_basis_points"),
+  budgetRemainingBasisPoints: integer("budget_remaining_basis_points"),
+  fastBurnRateMilli: integer("fast_burn_rate_milli"),
+  slowBurnRateMilli: integer("slow_burn_rate_milli"),
+  lastEvaluatedAt: timestamp("last_evaluated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.sloId] }),
+  foreignKey({ columns: [table.workspaceId, table.sloId], foreignColumns: [workspaceMonitorSlos.workspaceId, workspaceMonitorSlos.id], name: "workspace_monitor_slo_states_slo_fk" }).onDelete("cascade"),
+  index("workspace_monitor_slo_states_recent_idx").on(table.workspaceId, table.lastEvaluatedAt),
+]);
+
+export const workspaceMonitorSloEvents = pgTable("workspace_monitor_slo_events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  sloId: uuid("slo_id").notNull(),
+  eventType: text("event_type").notNull(),
+  previousState: text("previous_state"),
+  currentState: text("current_state"),
+  summary: text("summary").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.sloId], foreignColumns: [workspaceMonitorSlos.workspaceId, workspaceMonitorSlos.id], name: "workspace_monitor_slo_events_slo_fk" }).onDelete("cascade"),
+  index("workspace_monitor_slo_events_timeline_idx").on(table.workspaceId, table.sloId, table.createdAt),
+]);
+
 export const workspaceMonitorRunbooks = pgTable("workspace_monitor_runbooks", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),

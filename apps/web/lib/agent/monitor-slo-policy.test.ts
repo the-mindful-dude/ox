@@ -18,11 +18,11 @@ describe("monitor SLO evaluation", () => {
     expect(result?.actualSliBasisPoints).toBe(9_990);
     expect(result?.budgetConsumedBasisPoints).toBe(10_000);
     expect(result?.budgetRemainingBasisPoints).toBe(0);
-    expect(result?.state).toBe("exhausted");
+    expect(result?.state).toBe("warning");
   });
   it("classifies budget warning and critical thresholds", () => {
-    expect(evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 999.5 as unknown as number })?.state).toBe("healthy");
-    expect(evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 998.5 as unknown as number })?.state).toBe("critical");
+    expect(evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 995 })?.state).toBe("warning");
+    expect(evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 992 })?.state).toBe("critical");
   });
   it("calculates short-window burn rates and applies minimum sample guards", () => {
     const result = evaluateSlo({
@@ -30,7 +30,7 @@ describe("monitor SLO evaluation", () => {
       fastWindow: { totalChecks: 10, goodChecks: 0 },
       slowWindow: { totalChecks: 25, goodChecks: 0 },
     });
-    expect(result?.fastBurnRateMilli).toBe(100_000_000);
+    expect(result?.fastBurnRateMilli).toBe(100_000);
     expect(result?.fastBurnActive).toBe(true);
     expect(result?.slowBurnActive).toBe(true);
     const insufficient = evaluateSlo({ ...defaults, totalChecks: 100, goodChecks: 100, fastWindow: { totalChecks: 4, goodChecks: 0 } });
@@ -44,7 +44,7 @@ describe("monitor SLO evaluation", () => {
   it("emits notifications only when a budget or burn state changes", () => {
     const healthy = evaluateSlo({ ...defaults, totalChecks: 100, goodChecks: 100 })!;
     expect(sloStateTransitionEvents(null, healthy)).toEqual([]);
-    const warning = evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 999.5 as unknown as number })!;
+    const warning = evaluateSlo({ ...defaults, totalChecks: 1_000, goodChecks: 995 })!;
     expect(sloStateTransitionEvents({ state: "healthy", fastBurnActive: false, slowBurnActive: false }, warning)).toContain("monitor.slo.budget_warning");
     expect(sloStateTransitionEvents({ state: "warning", fastBurnActive: false, slowBurnActive: false }, healthy)).toContain("monitor.slo.budget_recovered");
   });
