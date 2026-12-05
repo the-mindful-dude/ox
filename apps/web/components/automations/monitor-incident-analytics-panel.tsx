@@ -13,6 +13,8 @@ type Slo = {
   id: string; automationId: string; automationName: string; name: string;
   sliType: "availability" | "latency"; objectiveBasisPoints: number; rollingWindowDays: number;
   latencyThresholdMs: number | null; warningBudgetPercent: number; criticalBudgetPercent: number;
+  fastBurnRateThresholdMilli: number; slowBurnRateThresholdMilli: number;
+  fastBurnMinimumSamples: number; slowBurnMinimumSamples: number;
   excludeMaintenance: boolean; enabled: boolean; currentState: "no_data" | "healthy" | "warning" | "critical" | "exhausted" | null;
   fastBurnActive: boolean | null; slowBurnActive: boolean | null; totalChecks: number | null;
   actualSliBasisPoints: number | null; budgetConsumedBasisPoints: number | null;
@@ -62,6 +64,10 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
   const [sloLatency, setSloLatency] = useState(500);
   const [sloWarning, setSloWarning] = useState(50);
   const [sloCritical, setSloCritical] = useState(80);
+  const [sloFastBurn, setSloFastBurn] = useState(14);
+  const [sloSlowBurn, setSloSlowBurn] = useState(6);
+  const [sloFastSamples, setSloFastSamples] = useState(5);
+  const [sloSlowSamples, setSloSlowSamples] = useState(20);
   const [sloExcludeMaintenance, setSloExcludeMaintenance] = useState(false);
   async function refresh(range = days) {
     setLoading(true); setError("");
@@ -103,6 +109,9 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
           objectiveBasisPoints, rollingWindowDays: Number(sloWindow),
           latencyThresholdMs: sloType === "latency" ? sloLatency : null,
           warningBudgetPercent: sloWarning, criticalBudgetPercent: sloCritical,
+          fastBurnRateThresholdMilli: Math.round(sloFastBurn * 1000),
+          slowBurnRateThresholdMilli: Math.round(sloSlowBurn * 1000),
+          fastBurnMinimumSamples: sloFastSamples, slowBurnMinimumSamples: sloSlowSamples,
           excludeMaintenance: sloExcludeMaintenance,
         }),
       });
@@ -118,6 +127,8 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
     setSloType(slo.sliType); setSloObjective((slo.objectiveBasisPoints / 100).toString());
     setSloWindow(String(slo.rollingWindowDays)); setSloLatency(slo.latencyThresholdMs ?? 500);
     setSloWarning(slo.warningBudgetPercent); setSloCritical(slo.criticalBudgetPercent);
+    setSloFastBurn(slo.fastBurnRateThresholdMilli / 1000); setSloSlowBurn(slo.slowBurnRateThresholdMilli / 1000);
+    setSloFastSamples(slo.fastBurnMinimumSamples); setSloSlowSamples(slo.slowBurnMinimumSamples);
     setSloExcludeMaintenance(slo.excludeMaintenance);
     setSloError("");
   }
@@ -205,10 +216,14 @@ export function MonitorIncidentAnalyticsPanel({ canManage }: { canManage: boolea
           {sloType === "latency" && <label className="space-y-1 text-xs text-muted-foreground">Maximum good-check latency (ms)<Input type="number" min={50} max={30000} value={sloLatency} onChange={(event) => setSloLatency(Number(event.target.value))} /></label>}
           <label className="space-y-1 text-xs text-muted-foreground">Warn when budget consumed (%)<Input type="number" min={1} max={99} value={sloWarning} onChange={(event) => setSloWarning(Number(event.target.value))} /></label>
           <label className="space-y-1 text-xs text-muted-foreground">Critical when consumed (%)<Input type="number" min={2} max={99} value={sloCritical} onChange={(event) => setSloCritical(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Fast burn threshold (x)<Input type="number" min={1} max={100} step="0.5" value={sloFastBurn} onChange={(event) => setSloFastBurn(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Slow burn threshold (x)<Input type="number" min={1} max={100} step="0.5" value={sloSlowBurn} onChange={(event) => setSloSlowBurn(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Fast burn minimum samples<Input type="number" min={1} max={10000} value={sloFastSamples} onChange={(event) => setSloFastSamples(Number(event.target.value))} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Slow burn minimum samples<Input type="number" min={1} max={100000} value={sloSlowSamples} onChange={(event) => setSloSlowSamples(Number(event.target.value))} /></label>
         </div>
         <Button type="button" size="sm" variant={sloExcludeMaintenance ? "secondary" : "outline"} onClick={() => setSloExcludeMaintenance((value) => !value)}>{sloExcludeMaintenance ? "Exclude scheduled maintenance from SLI" : "Include scheduled maintenance in SLI"}</Button>
-        <div className="flex justify-end gap-2">{editingSloId && <Button size="sm" variant="outline" onClick={cancelSloEdit}>Cancel</Button>}<Button size="sm" onClick={() => void createSlo()} disabled={sloBusy || sloName.trim().length < 2 || !sloAutomationId || (sloType === "latency" && (sloLatency < 50 || sloLatency > 30000)) || sloWarning < 1 || sloWarning >= sloCritical || sloCritical > 99}>{sloBusy ? "Saving…" : editingSloId ? "Save SLO" : "Create SLO"}</Button></div>
-        <p className="text-[11px] text-muted-foreground">SLOs use recorded HTTP monitor checks, not incident durations. Availability counts successful expected-condition probes; latency also requires the configured latency threshold. At least five eligible samples are required before a budget state is classified. Fast burn is evaluated over 1 hour (14x default); slow burn over 6 hours (6x default), with minimum-sample guards.</p>
+        <div className="flex justify-end gap-2">{editingSloId && <Button size="sm" variant="outline" onClick={cancelSloEdit}>Cancel</Button>}<Button size="sm" onClick={() => void createSlo()} disabled={sloBusy || sloName.trim().length < 2 || !sloAutomationId || (sloType === "latency" && (sloLatency < 50 || sloLatency > 30000)) || sloWarning < 1 || sloWarning >= sloCritical || sloCritical > 99 || sloFastBurn < 1 || sloFastBurn > 100 || sloSlowBurn < 1 || sloSlowBurn > 100 || sloFastSamples < 1 || sloSlowSamples < sloFastSamples}>{sloBusy ? "Saving…" : editingSloId ? "Save SLO" : "Create SLO"}</Button></div>
+        <p className="text-[11px] text-muted-foreground">SLOs use recorded HTTP monitor checks, not incident durations. Availability counts successful expected-condition probes; latency also requires the configured latency threshold. At least five eligible samples are required before a budget state is classified. Fast burn is evaluated over 1 hour and slow burn over 6 hours, using the configured burn-rate thresholds and minimum-sample guards.</p>
       </div>}
       {sloLoading ? <p className="text-sm text-muted-foreground">Loading SLOs…</p> : slos.length === 0 ? <p className="text-xs text-muted-foreground">No SLOs configured yet.</p> : <div className="space-y-3">{slos.map((slo) => {
         const consumed = slo.budgetConsumedBasisPoints === null ? null : slo.budgetConsumedBasisPoints / 100;

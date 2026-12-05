@@ -47,7 +47,10 @@ export async function materializeRecurringMaintenanceOccurrences(input: { schedu
     inserted += rows.length;
     await db.update(workspaceMonitorMaintenanceSchedules)
       .set({ lastMaterializedAt: new Date() })
-      .where(eq(workspaceMonitorMaintenanceSchedules.id, schedule.id));
+      .where(and(
+        eq(workspaceMonitorMaintenanceSchedules.workspaceId, schedule.workspaceId),
+        eq(workspaceMonitorMaintenanceSchedules.id, schedule.id),
+      ));
   }
   const expired = await db.execute(sql`WITH expired AS (
     SELECT id FROM workspace_monitor_maintenance_occurrences

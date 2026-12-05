@@ -25,6 +25,10 @@ export async function GET() {
       latencyThresholdMs: workspaceMonitorSlos.latencyThresholdMs,
       warningBudgetPercent: workspaceMonitorSlos.warningBudgetPercent,
       criticalBudgetPercent: workspaceMonitorSlos.criticalBudgetPercent,
+      fastBurnRateThresholdMilli: workspaceMonitorSlos.fastBurnRateThresholdMilli,
+      slowBurnRateThresholdMilli: workspaceMonitorSlos.slowBurnRateThresholdMilli,
+      fastBurnMinimumSamples: workspaceMonitorSlos.fastBurnMinimumSamples,
+      slowBurnMinimumSamples: workspaceMonitorSlos.slowBurnMinimumSamples,
       excludeMaintenance: workspaceMonitorSlos.excludeMaintenance,
       enabled: workspaceMonitorSlos.enabled, createdAt: workspaceMonitorSlos.createdAt,
       currentState: workspaceMonitorSloStates.currentState,
@@ -94,6 +98,10 @@ export async function POST(request: Request) {
   const latencyThresholdMs = input.latencyThresholdMs === null || input.latencyThresholdMs === undefined || input.latencyThresholdMs === "" ? null : Number(input.latencyThresholdMs);
   const warningBudgetPercent = input.warningBudgetPercent === undefined ? 50 : Number(input.warningBudgetPercent);
   const criticalBudgetPercent = input.criticalBudgetPercent === undefined ? 80 : Number(input.criticalBudgetPercent);
+  const fastBurnRateThresholdMilli = input.fastBurnRateThresholdMilli === undefined ? 14000 : Number(input.fastBurnRateThresholdMilli);
+  const slowBurnRateThresholdMilli = input.slowBurnRateThresholdMilli === undefined ? 6000 : Number(input.slowBurnRateThresholdMilli);
+  const fastBurnMinimumSamples = input.fastBurnMinimumSamples === undefined ? 5 : Number(input.fastBurnMinimumSamples);
+  const slowBurnMinimumSamples = input.slowBurnMinimumSamples === undefined ? 20 : Number(input.slowBurnMinimumSamples);
   const excludeMaintenance = input.excludeMaintenance === true;
   if (name.length < 2 || name.length > 80 || !automationId
     || (sliType !== "availability" && sliType !== "latency")
@@ -102,7 +110,11 @@ export async function POST(request: Request) {
     || (sliType === "availability" && latencyThresholdMs !== null)
     || (sliType === "latency" && (!Number.isInteger(latencyThresholdMs) || Number(latencyThresholdMs) < 50 || Number(latencyThresholdMs) > 30000))
     || !Number.isInteger(warningBudgetPercent) || warningBudgetPercent < 1 || warningBudgetPercent > 99
-    || !Number.isInteger(criticalBudgetPercent) || criticalBudgetPercent <= warningBudgetPercent || criticalBudgetPercent > 99) {
+    || !Number.isInteger(criticalBudgetPercent) || criticalBudgetPercent <= warningBudgetPercent || criticalBudgetPercent > 99
+    || !Number.isInteger(fastBurnRateThresholdMilli) || fastBurnRateThresholdMilli < 1000 || fastBurnRateThresholdMilli > 100000
+    || !Number.isInteger(slowBurnRateThresholdMilli) || slowBurnRateThresholdMilli < 1000 || slowBurnRateThresholdMilli > 100000
+    || !Number.isInteger(fastBurnMinimumSamples) || fastBurnMinimumSamples < 1 || fastBurnMinimumSamples > 10000
+    || !Number.isInteger(slowBurnMinimumSamples) || slowBurnMinimumSamples < fastBurnMinimumSamples || slowBurnMinimumSamples > 100000) {
     return NextResponse.json({ error: "Invalid SLO. Targets must be 90–99.99%, windows 7/30/90 days and latency objectives need a 50–30,000 ms threshold." }, { status: 400 });
   }
   const db = getDb();
@@ -127,13 +139,14 @@ export async function POST(request: Request) {
       workspaceId: workspace.id, automationId, name, sliType,
       objectiveBasisPoints, rollingWindowDays, latencyThresholdMs,
       warningBudgetPercent, criticalBudgetPercent, excludeMaintenance,
+      fastBurnRateThresholdMilli, slowBurnRateThresholdMilli, fastBurnMinimumSamples, slowBurnMinimumSamples,
       createdBy: session.user.id,
     }).returning({ id: workspaceMonitorSlos.id });
     if (slo) await tx.insert(activityEvents).values({
       workspaceId: workspace.id, actorUserId: session.user.id,
       eventType: "monitor.slo.created", entityType: "monitor_slo", entityId: slo.id,
       summary: "Service-level objective created: " + name,
-      metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, excludeMaintenance },
+      metadata: { automationId, sliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, fastBurnRateThresholdMilli, slowBurnRateThresholdMilli, fastBurnMinimumSamples, slowBurnMinimumSamples, excludeMaintenance },
     });
     return slo ? { kind: "created" as const, slo } : { kind: "not_created" as const };
   });
@@ -177,6 +190,10 @@ export async function PATCH(request: Request) {
   const latencyThresholdMs = input.latencyThresholdMs === null || input.latencyThresholdMs === undefined || input.latencyThresholdMs === "" ? null : Number(input.latencyThresholdMs);
   const warningBudgetPercent = Number(input.warningBudgetPercent);
   const criticalBudgetPercent = Number(input.criticalBudgetPercent);
+  const fastBurnRateThresholdMilli = Number(input.fastBurnRateThresholdMilli);
+  const slowBurnRateThresholdMilli = Number(input.slowBurnRateThresholdMilli);
+  const fastBurnMinimumSamples = Number(input.fastBurnMinimumSamples);
+  const slowBurnMinimumSamples = Number(input.slowBurnMinimumSamples);
   const excludeMaintenance = input.excludeMaintenance === true;
   if (name.length < 2 || name.length > 80 || !automationId
     || (sliType !== "availability" && sliType !== "latency")
@@ -185,7 +202,11 @@ export async function PATCH(request: Request) {
     || (sliType === "availability" && latencyThresholdMs !== null)
     || (sliType === "latency" && (!Number.isInteger(latencyThresholdMs) || Number(latencyThresholdMs) < 50 || Number(latencyThresholdMs) > 30000))
     || !Number.isInteger(warningBudgetPercent) || warningBudgetPercent < 1 || warningBudgetPercent > 99
-    || !Number.isInteger(criticalBudgetPercent) || criticalBudgetPercent <= warningBudgetPercent || criticalBudgetPercent > 99) {
+    || !Number.isInteger(criticalBudgetPercent) || criticalBudgetPercent <= warningBudgetPercent || criticalBudgetPercent > 99
+    || !Number.isInteger(fastBurnRateThresholdMilli) || fastBurnRateThresholdMilli < 1000 || fastBurnRateThresholdMilli > 100000
+    || !Number.isInteger(slowBurnRateThresholdMilli) || slowBurnRateThresholdMilli < 1000 || slowBurnRateThresholdMilli > 100000
+    || !Number.isInteger(fastBurnMinimumSamples) || fastBurnMinimumSamples < 1 || fastBurnMinimumSamples > 10000
+    || !Number.isInteger(slowBurnMinimumSamples) || slowBurnMinimumSamples < fastBurnMinimumSamples || slowBurnMinimumSamples > 100000) {
     return NextResponse.json({ error: "Invalid SLO configuration." }, { status: 400 });
   }
   const [automation] = await db.select({ id: workspaceAutomations.id }).from(workspaceAutomations)
@@ -210,7 +231,8 @@ export async function PATCH(request: Request) {
     if ((duplicate as unknown as { rows?: unknown[] }).rows?.length) return { kind: "duplicate" as const };
     const [row] = await tx.update(workspaceMonitorSlos).set({
       name, automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays,
-      latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, updatedAt: new Date(),
+      latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance,
+      fastBurnRateThresholdMilli, slowBurnRateThresholdMilli, fastBurnMinimumSamples, slowBurnMinimumSamples, updatedAt: new Date(),
     }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, selectedSloId)))
       .returning({ id: workspaceMonitorSlos.id });
     if (!row) return { kind: "not_found" as const };
@@ -224,7 +246,7 @@ export async function PATCH(request: Request) {
       workspaceId: workspace.id, actorUserId: session.user.id,
       eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: selectedSloId,
       summary: "Service-level objective configuration updated; rolling budget recalculation reset",
-      metadata: { automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance, previousAutomationId: null },
+      metadata: { automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, fastBurnRateThresholdMilli, slowBurnRateThresholdMilli, fastBurnMinimumSamples, slowBurnMinimumSamples, excludeMaintenance, previousAutomationId: null },
     });
     return { kind: "updated" as const, row };
   });
