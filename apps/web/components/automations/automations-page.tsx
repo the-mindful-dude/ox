@@ -152,6 +152,15 @@ export function AutomationsPage({ role }: { role: string }) {
   }
   function applyTemplate(templateId: string) {
     setSelectedTemplateId(templateId);
+    if (templateId === "blank") {
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe");
+      setMonitorMode("research"); setHttpMonitorUrl(""); setHttpMonitorInterval("60");
+      setHttpExpectedStatus("200"); setTlsWarningDays("30"); setMonitorId(""); setConditionId("");
+      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setSchedulePreset("daily");
+      setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
+      setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
+      return;
+    }
     const template = getAutomationTemplate(templateId);
     if (!template) return;
     setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
