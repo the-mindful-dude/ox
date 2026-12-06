@@ -460,7 +460,7 @@ export async function processGatewayRun(input: {
       ? AGENT_TOOL_DEFINITIONS.filter((tool) => allowedAutomationToolNames.includes(tool.function.name))
       : [...AGENT_TOOL_DEFINITIONS];
     const automationToolsAllowed = isAutomationToolExecutionAllowed(claimed.inputSnapshot);
-    const automationObserveOnly = Boolean(automationExecution) && automationExecution.autonomy === "observe";
+    const automationObserveOnly = automationExecution?.autonomy === "observe";
     const automationToolsUnavailable = Boolean(automationExecution) && !automationToolsAllowed;
     const selection = readSelection(claimed.inputSnapshot);
     if (!selection) {
