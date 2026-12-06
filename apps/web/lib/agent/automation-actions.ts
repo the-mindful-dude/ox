@@ -141,7 +141,7 @@ export function validateAutomationWorkflow(input: unknown, autonomy: AutomationA
     ids.add(stepId);
     const actionId = typeof raw.actionId === "string" ? raw.actionId : "";
     const action = getAutomationAction(actionId);
-    if (!action || action.status !== "available" || !action.runtimeReady) return { valid: false, reason: "action_not_executable", stepId };
+    if (!action || action.status !== "available") return { valid: false, reason: "action_not_executable", stepId };
     if (!action.allowedAutonomy.includes(autonomy)) return { valid: false, reason: "autonomy_not_allowed", stepId };
     if (raw.actionVersion !== action.version) return { valid: false, reason: "action_version_mismatch", stepId };
     if (raw.actionClass !== action.actionClass || raw.approvalRequired !== action.approvalRequired) return { valid: false, reason: "policy_mismatch", stepId };
@@ -155,4 +155,12 @@ export function validateAutomationWorkflow(input: unknown, autonomy: AutomationA
     });
   }
   return { valid: true, value: { version: 1, steps }, allowedActionIds: [...new Set(steps.map((step) => step.actionId))] };
+}
+
+/** Runtime dispatch must call this independently of definition validation. */
+export function areAutomationWorkflowActionsExecutable(workflow: AutomationWorkflow): boolean {
+  return workflow.steps.every((step) => {
+    const action = getAutomationAction(step.actionId);
+    return Boolean(action && action.status === "available" && action.runtimeReady);
+  });
 }

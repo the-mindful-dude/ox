@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
@@ -9,6 +9,7 @@ import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-
 import { isValidCronExpression } from "@/lib/agent/automation-schedule";
 import { parseHttpMonitorConfig, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 import { parseDnsMonitorConfig, parseTlsMonitorConfig } from "@/lib/agent/dns-tls-monitor";
+import { validateAutomationWorkflow } from "@/lib/agent/automation-actions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,8 +77,26 @@ export async function GET() {
     getDb().select({ status: workspaceAutomationSignals.status, count: sql<number>`count(*)::int` }).from(workspaceAutomationSignals)
       .where(eq(workspaceAutomationSignals.workspaceId, workspace.id)).groupBy(workspaceAutomationSignals.status),
   ]);
+  const versions = automations.length ? await getDb().select({
+    automationId: workspaceAutomationVersions.automationId,
+    version: workspaceAutomationVersions.version,
+    snapshot: workspaceAutomationVersions.snapshot,
+  }).from(workspaceAutomationVersions).where(and(
+    eq(workspaceAutomationVersions.workspaceId, workspace.id),
+    inArray(workspaceAutomationVersions.automationId, automations.map((item) => item.id)),
+  )) : [];
+  const currentVersionByAutomation = new Map(versions.map((item) => [`${item.automationId}:${item.version}`, item.snapshot]));
+  const automationsWithWorkflow = automations.map((item) => {
+    const snapshot = currentVersionByAutomation.get(`${item.id}:${item.currentVersion}`);
+    const workflow = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
+      && "workflow" in snapshot && snapshot.workflow && typeof snapshot.workflow === "object"
+      ? snapshot.workflow : { version: 1, steps: [] };
+    const allowedActionIds = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
+      && "allowedActionIds" in snapshot && Array.isArray(snapshot.allowedActionIds) ? snapshot.allowedActionIds : [];
+    return { ...item, workflow, allowedActionIds };
+  });
   return NextResponse.json({
-    automations,
+    automations: automationsWithWorkflow,
     signalCounts: Object.fromEntries(signals.map((signal) => [signal.status, Number(signal.count)])),
     execution: {
       enabled: true,
@@ -137,7 +156,7 @@ export async function POST(request: Request) {
     const snapshot = {
       id: automation.id, workspaceId: workspace.id, version: 1, name, description,
       trigger: { type: triggerType, config: triggerConfig }, autonomy,
-      allowedActionIds: [], workflow: { version: 1, steps: [] },
+      allowedActionIds: workflowResult.allowedActionIds, workflow: workflowResult.value,
       policy: { externalWrites: "denied", approvalRequired: true },
       createdAt: automation.createdAt.toISOString(),
     };
@@ -179,10 +198,12 @@ export async function PATCH(request: Request) {
     const triggerType = typeof body.triggerType === "string" ? body.triggerType : "";
     const autonomy = typeof body.autonomy === "string" ? body.autonomy : "observe";
     const triggerConfig = validateTriggerConfig(triggerType, body.triggerConfig ?? {});
+    const workflowResult = validateAutomationWorkflow(body.workflow ?? { version: 1, steps: [] }, autonomy as "observe" | "prepare");
     if (!automationId || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1
       || name.length < 2 || name.length > 100 || description.length > 2000
-      || !triggerTypes.has(triggerType) || !triggerConfig || !["observe", "prepare"].includes(autonomy)) {
-      return NextResponse.json({ error: "The definition or expected version is invalid. Only observe and prepare are currently supported." }, { status: 400 });
+      || !triggerTypes.has(triggerType) || !triggerConfig || !["observe", "prepare"].includes(autonomy)
+      || !workflowResult.valid) {
+      return NextResponse.json({ error: "The definition, workflow steps or expected version are invalid. Check action inputs and autonomy permissions.", workflowError: workflowResult.valid ? undefined : workflowResult.reason }, { status: 400 });
     }
     const result = await getDb().transaction(async (tx) => {
       const [current] = await tx.select().from(workspaceAutomations)
@@ -201,7 +222,7 @@ export async function PATCH(request: Request) {
       };
       const [updated] = await tx.update(workspaceAutomations).set({
         name, description, triggerType: triggerType as "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event",
-        triggerConfig, autonomy: autonomy as "observe" | "prepare", currentVersion: nextVersion, updatedAt: new Date(),
+        triggerConfig, autonomy: autonomy as "observe" | "prepare", allowedActionIds: workflowResult.allowedActionIds, currentVersion: nextVersion, updatedAt: new Date(),
       }).where(and(eq(workspaceAutomations.id, current.id), eq(workspaceAutomations.workspaceId, workspace.id), eq(workspaceAutomations.currentVersion, expectedVersion))).returning();
       if (!updated) return { conflict: true as const, currentVersion: current.currentVersion };
       await tx.insert(workspaceAutomationVersions).values({

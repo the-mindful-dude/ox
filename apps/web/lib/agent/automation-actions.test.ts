@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getAutomationAction, listAutomationActions, validateAutomationWorkflow } from "./automation-actions";
+import { areAutomationWorkflowActionsExecutable, getAutomationAction, listAutomationActions, validateAutomationWorkflow } from "./automation-actions";
 
 function step(id: string, actionId: string, input: Record<string, unknown>, autonomy: "observe" | "prepare" = "prepare") {
   const action = getAutomationAction(actionId)!;
@@ -19,18 +19,18 @@ describe("automation action catalogue", () => {
     });
   });
 
-  it("fails closed while no action has a runtime adapter", () => {
+  it("allows safe definitions to be composed without enabling runtime execution", () => {
     const result = validateAutomationWorkflow({
       version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release notes" })],
     }, "observe");
-    expect(result).toMatchObject({ valid: false, reason: "action_not_executable", stepId: "search" });
+    expect(result).toMatchObject({ valid: true, allowedActionIds: ["research.search_saved_evidence"] });
   });
 
   it("rejects unknown actions, elevated side effects and autonomy mismatches", () => {
     expect(validateAutomationWorkflow({ version: 1, steps: [step("publish", "publishing.publish_content", { contentId: "draft_1" })] }, "prepare"))
       .toMatchObject({ valid: false, reason: "action_not_executable" });
     expect(validateAutomationWorkflow({ version: 1, steps: [step("draft", "content.create_draft", { platform: "x", body: "Hello" })] }, "observe"))
-      .toMatchObject({ valid: false, reason: "action_not_executable" });
+      .toMatchObject({ valid: false, reason: "autonomy_not_allowed" });
     expect(validateAutomationWorkflow({ version: 1, steps: [] }, "observe"))
       .toMatchObject({ valid: true, value: { version: 1, steps: [] }, allowedActionIds: [] });
   });
@@ -40,6 +40,12 @@ describe("automation action catalogue", () => {
       .toMatchObject({ valid: false, reason: "action_not_executable" });
     expect(validateAutomationWorkflow({ version: 2, steps: [] }, "observe"))
       .toMatchObject({ valid: false, reason: "invalid_workflow_shape" });
+  });
+
+  it("does not mistake a valid definition for executable runtime capability", () => {
+    const workflow = validateAutomationWorkflow({ version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release" })] }, "observe");
+    expect(workflow.valid).toBe(true);
+    if (workflow.valid) expect(areAutomationWorkflowActionsExecutable(workflow.value)).toBe(false);
   });
 
   it("keeps the catalogue versioned and deterministic", () => {
