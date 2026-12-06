@@ -151,7 +151,7 @@ export async function POST(request: Request) {
       workspaceId: workspace.id, createdBy: session.user.id, name, description,
       triggerType: triggerType as "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event",
       triggerConfig, autonomy: autonomy as "observe" | "prepare" | "execute_approved" | "bounded_autonomous" | "restricted",
-      status: "draft", currentVersion: 1,
+      allowedActionIds: workflowResult.allowedActionIds, status: "draft", currentVersion: 1,
     }).returning();
     if (!automation) throw new Error("automation_create_failed");
     const snapshot = {
