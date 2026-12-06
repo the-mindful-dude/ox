@@ -248,6 +248,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add editable automation versions with row-locked optimistic concurrency, workspace-scoped authorization and immutable version snapshots; stale edits return HTTP 409 and existing run snapshots remain pinned.
 - [x] Add a typed action catalog with versioned action IDs, strict input contracts, side-effect classes, autonomy allowlists, bounded timeouts and reserved external publishing.
 - [x] Add a workflow-definition editor and server-side validator; persist workflow snapshots and action allowlists with immutable automation versions. Runtime action adapters remain disabled until capability and approval enforcement is implemented.
+- [x] Revalidate every queued dispatch against the exact workspace-scoped immutable automation-version row before creating an agent run; reject snapshot drift, identity/version mismatch, malformed workflows and allowlist mismatch.
+- [x] Build the agent prompt, autonomy policy and run metadata from the pinned immutable version rather than mutable current automation fields; persist a canonical SHA-256 definition digest for trace correlation.
+- [x] Add unit coverage for canonical snapshot comparison, tampering, workspace/version binding, malformed workflows and action-allowlist drift.
+- [ ] Implement deterministic server-side workflow step adapters with exact saved inputs, workspace-bound capabilities, action-level approvals and replay-safe checkpoints. Keep all action adapters disabled until this boundary is complete.
 - [ ] Add PostgreSQL integration coverage for concurrent edits, tenant isolation, duplicate trigger delivery, out-of-order signals, replay, lease recovery and approval bypass.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, tool checkpoints and terminal outcome using shared correlation/causation IDs.
 - [ ] Verify templates, run timelines and worker recovery against a migrated Neon environment before production enablement.
