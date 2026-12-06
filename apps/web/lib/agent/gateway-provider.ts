@@ -58,7 +58,7 @@ async function generateCheckpointed(input: {
   messages: ChatMessage[];
   round: number;
   includeTools: boolean;
-  toolDefinitions: typeof AGENT_TOOL_DEFINITIONS[number][];
+  toolDefinitions: (typeof AGENT_TOOL_DEFINITIONS)[number][];
   traceId: string;
   parentSpanId: string | null;
 }): Promise<GeneratedCompletion> {
