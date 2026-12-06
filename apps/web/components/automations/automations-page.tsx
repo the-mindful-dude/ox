@@ -12,12 +12,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { MonitorHealthSummary } from "./monitor-health-summary";
 import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
+import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
   id: string; name: string; description: string; status: "draft" | "active" | "paused" | "archived";
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
-  currentVersion: number; createdAt: string; updatedAt: string;
+  currentVersion: number; createdAt: string; updatedAt: string; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
@@ -64,6 +65,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [webhookBusy, setWebhookBusy] = useState(false);
   const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
   const [selectedTemplateId, setSelectedTemplateId] = useState("blank");
+  const [workflowSteps, setWorkflowSteps] = useState<AutomationWorkflowStep[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
@@ -177,6 +179,7 @@ export function AutomationsPage({ role }: { role: string }) {
   function openEditor(item?: Automation) {
     setEditingAutomation(item ?? null);
     setSelectedTemplateId("blank");
+    setWorkflowSteps(item?.workflow?.steps ?? []);
     if (!item) { applyTemplate("blank"); }
     else {
       setName(item.name); setDescription(item.description); setTriggerType(item.triggerType); setAutonomy(item.autonomy);
@@ -208,6 +211,22 @@ export function AutomationsPage({ role }: { role: string }) {
     setError(""); setDialogOpen(true);
   }
 
+  function addWorkflowStep(actionId: string) {
+    const action = getAutomationAction(actionId);
+    if (!action || action.status !== "available") return;
+    const input = actionId === "research.search_saved_evidence" ? { query: "" }
+      : actionId === "research.create_brief" ? { title: "", researchQuestion: "" }
+      : actionId === "content.create_draft" ? { platform: "x", body: "" } : {};
+    setWorkflowSteps((current) => [...current, {
+      id: crypto.randomUUID().replaceAll("-", "").slice(0, 24),
+      actionId, actionVersion: action.version, actionClass: action.actionClass,
+      input, approvalRequired: action.approvalRequired, timeoutMs: action.timeoutMs,
+    }]);
+  }
+  function updateWorkflowStep(stepId: string, input: Record<string, unknown>) {
+    setWorkflowSteps((current) => current.map((step) => step.id === stepId ? { ...step, input: { ...step.input, ...input } } : step));
+  }
+
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
@@ -225,13 +244,13 @@ export function AutomationsPage({ role }: { role: string }) {
       const response = await fetch("/api/automations", {
         method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editingAutomation
-          ? { operation: "update_definition", id: editingAutomation.id, expectedVersion: editingAutomation.currentVersion, name, description, triggerType, triggerConfig, autonomy }
+          ? { operation: "update_definition", id: editingAutomation.id, expectedVersion: editingAutomation.currentVersion, name, description, triggerType, triggerConfig, autonomy, workflow: { version: 1, steps: workflowSteps } }
           : { name, description, triggerType, triggerConfig, autonomy }),
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
       if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
       setDialogOpen(false); setEditingAutomation(null); setNotice(editingAutomation ? "A new immutable automation version was saved." : "Automation definition saved as a draft.");
@@ -484,6 +503,21 @@ export function AutomationsPage({ role }: { role: string }) {
           </>}
           {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, content.approved, research.ingested, publishing.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
           {triggerType === "webhook" && <p className="automation-form-note">After saving and activating the definition, use its Endpoint action to generate a one-time signing secret. Signed requests are dispatched immediately when accepted.</p>}
+          <section className="space-y-3 rounded-lg border p-3">
+            <div><Label>Workflow steps</Label><p className="automation-form-note">Compose a versioned workflow from the typed action catalog. These definitions are saved for review; execution adapters are not enabled yet.</p></div>
+            {workflowSteps.length === 0 && <p className="text-sm text-muted-foreground">No steps configured. Add an action to define the workflow.</p>}
+            {workflowSteps.map((step, index) => {
+              const action = getAutomationAction(step.actionId);
+              return <div key={step.id} className="space-y-2 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-2"><div><strong className="text-sm">{index + 1}. {action?.title ?? step.actionId}</strong><p className="text-xs text-muted-foreground">{action?.actionClass.replaceAll("_", " ")} · {action?.timeoutMs ?? step.timeoutMs} ms · {action?.runtimeReady ? "Runtime available" : "Definition only"}</p></div><Button type="button" size="sm" variant="ghost" onClick={() => setWorkflowSteps((current) => current.filter((item) => item.id !== step.id))}>Remove</Button></div>
+                {step.actionId === "research.search_saved_evidence" && <div><Label>Search query</Label><Input value={String(step.input.query ?? "")} onChange={(event) => updateWorkflowStep(step.id, { query: event.target.value })} placeholder="e.g. security release" /></div>}
+                {step.actionId === "research.create_brief" && <><div><Label>Brief title</Label><Input value={String(step.input.title ?? "")} onChange={(event) => updateWorkflowStep(step.id, { title: event.target.value })} /></div><div><Label>Research question</Label><Textarea value={String(step.input.researchQuestion ?? "")} onChange={(event) => updateWorkflowStep(step.id, { researchQuestion: event.target.value })} rows={2} /></div></>}
+                {step.actionId === "content.create_draft" && <><div><Label>Platform</Label><Select value={String(step.input.platform ?? "x")} onValueChange={(value) => updateWorkflowStep(step.id, { platform: value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="x">X</SelectItem><SelectItem value="linkedin">LinkedIn</SelectItem><SelectItem value="facebook_page">Facebook Page</SelectItem><SelectItem value="daily_dev">daily.dev</SelectItem></SelectContent></Select></div><div><Label>Draft body</Label><Textarea value={String(step.input.body ?? "")} onChange={(event) => updateWorkflowStep(step.id, { body: event.target.value })} rows={3} /></div></>}
+              </div>;
+            })}
+            <div className="flex flex-wrap gap-2">{listAutomationActions().filter((action) => action.status === "available").map((action) => <Button key={action.id} type="button" size="sm" variant="outline" disabled={!action.allowedAutonomy.includes(autonomy as "observe" | "prepare")} onClick={() => addWorkflowStep(action.id)}>Add {action.title}</Button>)}</div>
+            <p className="automation-form-note">External publishing is reserved and excluded. Current action definitions are not dispatched; the existing agent runner remains separately restricted to observe/prepare tools.</p>
+          </section>
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>

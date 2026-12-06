@@ -37,7 +37,7 @@ describe("automation action catalogue", () => {
 
   it("rejects extra arguments and malformed evidence references", () => {
     expect(validateAutomationWorkflow({ version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release", tenantId: 42 })] }, "observe"))
-      .toMatchObject({ valid: false, reason: "action_not_executable" });
+      .toMatchObject({ valid: false, reason: "unsupported_input" });
     expect(validateAutomationWorkflow({ version: 2, steps: [] }, "observe"))
       .toMatchObject({ valid: false, reason: "invalid_workflow_shape" });
   });
