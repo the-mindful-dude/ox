@@ -13,6 +13,7 @@ import {
   workspaceAgentRunEvents,
   workspaceAgentRuns,
   workspaceAutomationRuns,
+  workspaceAutomationSteps,
   workspaceAutomationSignals,
   workspaceAutomationDispatches,
   workspaceAutomationVersions,
@@ -23,6 +24,9 @@ import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
+import { validateAutomationDispatchSnapshot } from "@/lib/agent/automation-dispatch-snapshot";
+import { buildAutomationStepRecords } from "@/lib/agent/automation-execution";
+import type { AutomationWorkflow } from "@/lib/agent/automation-actions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -181,9 +185,6 @@ export async function POST(request: Request, context: RouteContext) {
     )).for("update").limit(1);
     if (!automation) return { error: "not_found" as const };
     if (automation.status !== "active") return { error: "not_active" as const };
-    if (automation.triggerType !== "manual") return { error: "manual_only" as const };
-    if (automation.autonomy !== "observe" && automation.autonomy !== "prepare") return { error: "autonomy_unavailable" as const };
-
     const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot })
       .from(workspaceAutomationVersions).where(and(
         eq(workspaceAutomationVersions.workspaceId, workspace.id),
@@ -191,6 +192,22 @@ export async function POST(request: Request, context: RouteContext) {
         eq(workspaceAutomationVersions.version, automation.currentVersion),
       )).limit(1);
     if (!version) return { error: "version_missing" as const };
+    const validatedDefinition = validateAutomationDispatchSnapshot({
+      persistedSnapshot: version.snapshot,
+      queuedSnapshot: version.snapshot,
+      identity: {
+        automationId: automation.id,
+        workspaceId: workspace.id,
+        version: automation.currentVersion,
+      },
+    });
+    if (!validatedDefinition.valid) return { error: "version_invalid" as const };
+    const definition = validatedDefinition.snapshot;
+    const trigger = definition.trigger as Record<string, unknown>;
+    if (trigger.type !== "manual") return { error: "manual_only" as const };
+    const automationName = definition.name as string;
+    const automationDescription = definition.description as string;
+    const autonomy = definition.autonomy as "observe" | "prepare";
 
     await tx.insert(workspaceAgentBudgets).values({ workspaceId: workspace.id }).onConflictDoNothing();
     const [budget] = await tx.select({
@@ -229,19 +246,20 @@ export async function POST(request: Request, context: RouteContext) {
     const [conversation] = await tx.insert(workspaceAgentConversations).values({
       workspaceId: workspace.id,
       createdBy: session.user.id,
-      title: `Automation: ${automation.name}`.slice(0, 120),
+      title: `Automation: ${automationName}`.slice(0, 120),
     }).returning({ id: workspaceAgentConversations.id });
     if (!conversation) throw new Error("automation_conversation_create_failed");
 
-    const snapshot = version.snapshot;
+    const snapshot = definition;
     const prompt = [
-      `Run the OX automation "${automation.name}" in ${automation.autonomy} mode.`,
-      automation.description ? `Purpose: ${automation.description}` : "No additional purpose description was provided.",
+      `Run the OX automation "${automationName}" in ${autonomy} mode.`,
+      automationDescription ? `Purpose: ${automationDescription}` : "No additional purpose description was provided.",
       `Definition version: ${automation.currentVersion}.`,
       "This is an operator-initiated run. Follow the automation definition and report what you actually completed.",
-      automation.autonomy === "observe"
+      autonomy === "observe"
         ? "Observe-only policy: do not create, modify, approve, publish, send, or otherwise write anything. Analyze and report only."
         : "Prepare policy: you may use the supplied OX tools to create internal research briefs or content drafts. Never approve, publish, send, or perform external writes.",
+      "Configured workflow steps are immutable definitions, not executable instructions for this model run. No deterministic workflow action adapters are enabled. Do not claim any configured step was executed or that a draft, brief, or other side effect was created; report each step as blocked or awaiting approval according to its persisted state.",
       "Do not claim that a schedule, monitor, webhook, or integration trigger ran; this execution was started manually.",
       `Versioned definition snapshot: ${JSON.stringify(snapshot).slice(0, 12000)}`,
     ].join("\n\n");
@@ -278,7 +296,8 @@ export async function POST(request: Request, context: RouteContext) {
         automationExecution: {
           automationId: automation.id,
           version: automation.currentVersion,
-          autonomy: automation.autonomy,
+          autonomy,
+          definitionDigest: validatedDefinition.digest,
           signalId: signal.id,
         },
       },
@@ -309,6 +328,37 @@ export async function POST(request: Request, context: RouteContext) {
       requestedBy: session.user.id,
     }).returning({ id: workspaceAutomationRuns.id, createdAt: workspaceAutomationRuns.createdAt });
     if (!automationRun) throw new Error("automation_run_record_create_failed");
+
+    const stepRecords = buildAutomationStepRecords({
+      identity: {
+        workspaceId: workspace.id,
+        automationRunId: automationRun.id,
+        automationId: automation.id,
+        automationVersion: automation.currentVersion,
+        definitionDigest: validatedDefinition.digest,
+      },
+      workflow: definition.workflow as AutomationWorkflow,
+    });
+    if (stepRecords.length) {
+      await tx.insert(workspaceAutomationSteps).values(stepRecords);
+      for (const [index, step] of stepRecords.entries()) {
+        await tx.insert(workspaceAgentRunEvents).values({
+          workspaceId: workspace.id,
+          runId: agentRun.id,
+          sequence: index + 2,
+          eventType: step.status === "awaiting_approval" ? "automation.step.awaiting_approval" : "automation.step.blocked",
+          payload: {
+            automationRunId: automationRun.id,
+            stepId: step.stepId,
+            actionId: step.actionId,
+            actionVersion: step.actionVersion,
+            inputHash: step.inputHash,
+            errorCode: step.errorCode,
+            status: step.status,
+          },
+        });
+      }
+    }
     await tx.update(workspaceAgentConversations).set({ lastMessageAt: now, updatedAt: now })
       .where(eq(workspaceAgentConversations.id, conversation.id));
     await tx.insert(activityEvents).values({
@@ -334,6 +384,7 @@ export async function POST(request: Request, context: RouteContext) {
       manual_only: { message: "Only manual triggers can be run directly. Other trigger adapters are not enabled yet.", status: 409 },
       autonomy_unavailable: { message: "This automation uses an execution mode that is not enabled.", status: 409 },
       version_missing: { message: "The current automation version snapshot is missing.", status: 409 },
+      version_invalid: { message: "The current automation version snapshot failed integrity or workflow validation.", status: 409 },
       daily_budget: { message: "This workspace has reached its daily agent run limit.", status: 429 },
       concurrency_limit: { message: "This workspace has reached its concurrent agent run limit.", status: 429 },
       signal_conflict: { message: "This run request was already received. Retry with a new idempotency key.", status: 409 },

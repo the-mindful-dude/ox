@@ -247,11 +247,20 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend workspace-scoped automation run history with ordered signal intake, dispatch lifecycle and agent run events, correlated by signal/run IDs and rendered as a per-run execution timeline.
 - [x] Add editable automation versions with row-locked optimistic concurrency, workspace-scoped authorization and immutable version snapshots; stale edits return HTTP 409 and existing run snapshots remain pinned.
 - [x] Add a typed action catalog with versioned action IDs, strict input contracts, side-effect classes, autonomy allowlists, bounded timeouts and reserved external publishing.
-- [x] Add a workflow-definition editor and server-side validator; persist workflow snapshots and action allowlists with immutable automation versions. Runtime action adapters remain disabled until capability and approval enforcement is implemented.
-- [x] Revalidate every queued dispatch against the exact workspace-scoped immutable automation-version row before creating an agent run; reject snapshot drift, identity/version mismatch, malformed workflows and allowlist mismatch.
-- [x] Build the agent prompt, autonomy policy and run metadata from the pinned immutable version rather than mutable current automation fields; persist a canonical SHA-256 definition digest for trace correlation.
-- [x] Add unit coverage for canonical snapshot comparison, tampering, workspace/version binding, malformed workflows and action-allowlist drift.
-- [ ] Implement deterministic server-side workflow step adapters with exact saved inputs, workspace-bound capabilities, action-level approvals and replay-safe checkpoints. Keep all action adapters disabled until this boundary is complete.
-- [ ] Add PostgreSQL integration coverage for concurrent edits, tenant isolation, duplicate trigger delivery, out-of-order signals, replay, lease recovery and approval bypass.
-- [ ] Add timeline correlation across signal intake, automation dispatch, agent run, tool checkpoints and terminal outcome using shared correlation/causation IDs.
-- [ ] Verify templates, run timelines and worker recovery against a migrated Neon environment before production enablement.
+- [x] Add a workflow-definition editor and server-side validator; persist workflow snapshots and action allowlists with immutable automation versions.
+- [x] Revalidate queued and manually initiated runs against the exact workspace-scoped immutable version row before creating an agent run; reject snapshot drift, identity/version mismatch, malformed workflows and allowlist mismatch.
+- [x] Build prompts, autonomy policy and run metadata from pinned immutable versions rather than mutable current automation fields; persist canonical SHA-256 definition digests for trace correlation.
+- [x] Materialize each configured workflow step into a workspace-scoped execution ledger row with immutable action identity, exact saved input snapshot, canonical input hash, version digest, lifecycle state, attempt counter and lease fields.
+- [x] Persist workflow-step lifecycle states in the run timeline and expose step status, action class, input hash and failure code in workspace-scoped run history.
+- [x] Add a server-side adapter registry with no enabled adapters. Steps fail closed as blocked or awaiting approval; model-generated arguments cannot replace configured inputs or authorize actions.
+- [x] Add deterministic step-claim validation against the immutable run snapshot, action version/class, autonomy, exact input hash and workspace/run identity.
+- [x] Add fenced step leases, bounded attempts, expired-lease reclamation, lease renewal and stale-worker rejection.
+- [x] Add immutable per-step checkpoints with one checkpoint per workspace/run/step, exact input-hash binding and atomic checkpoint/result-state persistence.
+- [x] Add append-only approval decisions bound to workspace, automation run, automation version, definition digest, step, action version and exact input hash.
+- [x] Add an authenticated approval endpoint. Only workspace owners/admins may decide; the requester cannot approve their own run; expired, mismatched, duplicate or ineligible approvals fail closed.
+- [x] Add PostgreSQL integration coverage for step tenant isolation, cross-workspace foreign-key rejection, checkpoint replay/conflict, checkpoint immutability, concurrent expired-lease recovery, approval binding rejection and role/separation-of-duties enforcement.
+- [ ] Implement and security-test concrete deterministic adapters for the approved read and workspace-write actions. Keep all adapters disabled until exact-input execution, provider/workspace authorization, cancellation, bounded I/O and idempotency behavior are verified.
+- [ ] Add a durable step worker/outbox with fair scheduling, cancellation propagation, retry classification and recovery drills; connect it only after reviewed adapters exist.
+- [ ] Add PostgreSQL integration coverage for concurrent approval races, complete/replay races, stale step-worker completion, lease renewal, duplicate signal delivery and out-of-order signal handling.
+- [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
+- [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.

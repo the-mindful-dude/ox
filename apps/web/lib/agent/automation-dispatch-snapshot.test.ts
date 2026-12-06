@@ -89,6 +89,15 @@ describe("automation dispatch snapshot validation", () => {
     })).toMatchObject({ valid: false, reason: "dispatch_snapshot_workflow_invalid" });
   });
 
+  it("accepts manually initiated version snapshots for operator-run automations", () => {
+    const manual = { ...snapshot, trigger: { type: "manual", config: {} } };
+    expect(validateAutomationDispatchSnapshot({
+      persistedSnapshot: manual,
+      queuedSnapshot: manual,
+      identity,
+    }).valid).toBe(true);
+  });
+
   it("rejects non-JSON values and mismatched queued copies", () => {
     expect(validateAutomationDispatchSnapshot({
       persistedSnapshot: { ...snapshot, extra: undefined },

@@ -1,0 +1,596 @@
+import { and, eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { getDb } from "../db";
+import { canApproveAutomationStep, hashAutomationStepInput, isAutomationApprovalBoundToStep } from "./automation-execution";
+import { getAutomationAction } from "./automation-actions";
+import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
+import { getAutomationStepAdapter } from "./automation-step-adapters";
+import {
+  workspaceAgentRunEvents,
+  workspaceAutomationRuns,
+  workspaceAutomationStepApprovals,
+  workspaceAutomationStepCheckpoints,
+  workspaceAutomationSteps,
+  workspaceMembers,
+} from "../db/schema";
+
+export async function recordAutomationStepApproval(input: {
+  workspaceId: number;
+  automationRunId: number;
+  automationId: string;
+  stepId: string;
+  actorUserId: string;
+  decision: "approved" | "rejected";
+  comment?: string;
+  expiresAt?: Date | null;
+}) {
+  if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0
+    || !Number.isSafeInteger(input.automationRunId) || input.automationRunId <= 0
+    || !input.automationId || !input.stepId || !input.actorUserId) {
+    throw new Error("automation_approval_identity_invalid");
+  }
+  const comment = input.comment?.trim() ?? "";
+  if (comment.length > 2000) throw new Error("automation_approval_comment_too_long");
+  const expiresAt = input.expiresAt ?? new Date(Date.now() + 24 * 60 * 60 * 1000);
+  if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()
+    || expiresAt.getTime() > Date.now() + 30 * 24 * 60 * 60 * 1000)) {
+    throw new Error("automation_approval_expiry_invalid");
+  }
+
+  return getDb().transaction(async (tx) => {
+    const [membership] = await tx.select({
+      role: workspaceMembers.role,
+    }).from(workspaceMembers).where(and(
+      eq(workspaceMembers.workspaceId, input.workspaceId),
+      eq(workspaceMembers.userId, input.actorUserId),
+    )).for("update").limit(1);
+    if (!membership || !["owner", "admin"].includes(membership.role)) {
+      throw new Error("automation_approval_forbidden");
+    }
+
+    const [step] = await tx.select({
+      workspaceId: workspaceAutomationSteps.workspaceId,
+      automationRunId: workspaceAutomationSteps.automationRunId,
+      automationId: workspaceAutomationSteps.automationId,
+      automationVersion: workspaceAutomationSteps.automationVersion,
+      definitionDigest: workspaceAutomationSteps.definitionDigest,
+      stepId: workspaceAutomationSteps.stepId,
+      actionId: workspaceAutomationSteps.actionId,
+      actionVersion: workspaceAutomationSteps.actionVersion,
+      inputHash: workspaceAutomationSteps.inputHash,
+      inputSnapshot: workspaceAutomationSteps.inputSnapshot,
+      actionClass: workspaceAutomationSteps.actionClass,
+      approvalRequired: workspaceAutomationSteps.approvalRequired,
+      status: workspaceAutomationSteps.status,
+    }).from(workspaceAutomationSteps).where(and(
+      eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+      eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+      eq(workspaceAutomationSteps.stepId, input.stepId),
+    )).for("update").limit(1);
+    if (!step || step.automationId !== input.automationId) throw new Error("automation_step_not_found");
+    if (!step.approvalRequired) throw new Error("automation_step_not_awaiting_approval");
+
+    const [run] = await tx.select({
+      automationId: workspaceAutomationRuns.automationId,
+      version: workspaceAutomationRuns.version,
+      snapshot: workspaceAutomationRuns.snapshot,
+      requestedBy: workspaceAutomationRuns.requestedBy,
+    }).from(workspaceAutomationRuns).where(and(
+      eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
+      eq(workspaceAutomationRuns.id, input.automationRunId),
+    )).for("update").limit(1);
+    if (!run || run.automationId !== step.automationId || run.version !== step.automationVersion) {
+      throw new Error("automation_approval_run_binding_mismatch");
+    }
+    const validatedRun = validateAutomationDispatchSnapshot({
+      persistedSnapshot: run.snapshot,
+      queuedSnapshot: run.snapshot,
+      identity: {
+        automationId: run.automationId,
+        workspaceId: input.workspaceId,
+        version: run.version,
+      },
+    });
+    if (!canApproveAutomationStep({
+      role: membership.role,
+      actorUserId: input.actorUserId,
+      requesterUserId: run.requestedBy,
+    })) {
+      throw new Error("automation_approval_separation_of_duties_required");
+    }
+    const action = getAutomationAction(step.actionId);
+    const expectedInputHash = hashAutomationStepInput({
+      workspaceId: step.workspaceId,
+      automationRunId: step.automationRunId,
+      automationId: step.automationId,
+      automationVersion: step.automationVersion,
+      definitionDigest: step.definitionDigest,
+      stepId: step.stepId,
+      actionId: step.actionId,
+      actionVersion: step.actionVersion,
+      actionClass: step.actionClass,
+      input: step.inputSnapshot,
+    });
+    if (!validatedRun.valid || validatedRun.digest !== step.definitionDigest
+      || expectedInputHash !== step.inputHash
+      || !action || action.status !== "available" || !action.approvalRequired
+      || action.version !== step.actionVersion || action.actionClass !== step.actionClass) {
+      throw new Error("automation_approval_binding_invalid");
+    }
+    const [existing] = await tx.select({
+      decision: workspaceAutomationStepApprovals.decision,
+      actorUserId: workspaceAutomationStepApprovals.actorUserId,
+      comment: workspaceAutomationStepApprovals.comment,
+      expiresAt: workspaceAutomationStepApprovals.expiresAt,
+      inputHash: workspaceAutomationStepApprovals.inputHash,
+    }).from(workspaceAutomationStepApprovals).where(and(
+      eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
+      eq(workspaceAutomationStepApprovals.automationRunId, input.automationRunId),
+      eq(workspaceAutomationStepApprovals.stepId, input.stepId),
+      eq(workspaceAutomationStepApprovals.inputHash, step.inputHash),
+    )).limit(1);
+    if (existing) {
+      if (existing.decision !== input.decision || existing.actorUserId !== input.actorUserId
+        || existing.comment !== comment
+        || (input.expiresAt !== undefined && input.expiresAt !== null && existing.expiresAt?.getTime() !== expiresAt.getTime())) {
+        throw new Error("automation_approval_conflict");
+      }
+      return {
+        stepId: step.stepId,
+        decision: existing.decision,
+        status: step.status,
+        inputHash: step.inputHash,
+      };
+    }
+    if (step.status !== "awaiting_approval") throw new Error("automation_step_not_awaiting_approval");
+
+    const values = {
+      workspaceId: step.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      automationId: step.automationId,
+      automationVersion: step.automationVersion,
+      definitionDigest: step.definitionDigest,
+      actionId: step.actionId,
+      actionVersion: step.actionVersion,
+      inputHash: step.inputHash,
+      decision: input.decision,
+      actorUserId: input.actorUserId,
+      comment,
+      expiresAt,
+    } as const;
+
+    await tx.insert(workspaceAutomationStepApprovals).values(values).onConflictDoNothing();
+    const [updated] = await tx.update(workspaceAutomationSteps).set({
+      status: input.decision === "approved" ? "pending" : "blocked",
+      errorCode: input.decision === "approved" ? null : "approval_rejected",
+      updatedAt: new Date(),
+    }).where(and(
+      eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+      eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+      eq(workspaceAutomationSteps.stepId, input.stepId),
+      eq(workspaceAutomationSteps.status, "awaiting_approval"),
+      eq(workspaceAutomationSteps.inputHash, step.inputHash),
+    )).returning({ id: workspaceAutomationSteps.id });
+    if (!updated) throw new Error("automation_approval_step_transition_conflict");
+
+    return {
+      stepId: step.stepId,
+      decision: input.decision,
+      status: input.decision === "approved" ? "pending" as const : "blocked" as const,
+      inputHash: step.inputHash,
+    };
+  });
+}
+
+
+const AUTOMATION_STEP_LEASE_MS = 60_000;
+const AUTOMATION_STEP_MAX_ATTEMPTS = 5;
+
+function safeStepOutput(output: unknown): Record<string, unknown> {
+  if (!output || typeof output !== "object" || Array.isArray(output)) {
+    throw new Error("automation_step_output_invalid");
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(output);
+  } catch {
+    throw new Error("automation_step_output_invalid");
+  }
+  if (typeof serialized !== "string" || Buffer.byteLength(serialized, "utf8") > 48 * 1024) {
+    throw new Error("automation_step_output_too_large");
+  }
+  let normalized: unknown;
+  try {
+    normalized = JSON.parse(serialized);
+    hashAutomationStepInput(normalized);
+  } catch {
+    throw new Error("automation_step_output_invalid");
+  }
+  if (!normalized || typeof normalized !== "object" || Array.isArray(normalized)) {
+    throw new Error("automation_step_output_invalid");
+  }
+  return normalized as Record<string, unknown>;
+}
+
+export async function claimAutomationStep(input: {
+  workspaceId: number;
+  automationRunId: number;
+  stepId: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  return getDb().transaction(async (tx) => {
+    const [step] = await tx.select().from(workspaceAutomationSteps).where(and(
+      eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+      eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+      eq(workspaceAutomationSteps.stepId, input.stepId),
+    )).for("update", { skipLocked: true }).limit(1);
+    if (!step) return { status: "not_found" as const };
+
+    const [run] = await tx.select({
+      automationId: workspaceAutomationRuns.automationId,
+      version: workspaceAutomationRuns.version,
+      snapshot: workspaceAutomationRuns.snapshot,
+      agentRunId: workspaceAutomationRuns.agentRunId,
+      requestedBy: workspaceAutomationRuns.requestedBy,
+    }).from(workspaceAutomationRuns).where(and(
+      eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
+      eq(workspaceAutomationRuns.id, input.automationRunId),
+    )).limit(1);
+    if (!run || run.automationId !== step.automationId || run.version !== step.automationVersion) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "automation_step_run_binding_invalid", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "run_binding_invalid" as const };
+    }
+
+    const validatedRun = validateAutomationDispatchSnapshot({
+      persistedSnapshot: run.snapshot,
+      queuedSnapshot: run.snapshot,
+      identity: {
+        automationId: run.automationId,
+        workspaceId: input.workspaceId,
+        version: run.version,
+      },
+    });
+    if (!validatedRun.valid || validatedRun.digest !== step.definitionDigest) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "automation_step_definition_binding_invalid", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "definition_binding_invalid" as const };
+    }
+
+    const expectedInputHash = hashAutomationStepInput({
+      workspaceId: step.workspaceId,
+      automationRunId: step.automationRunId,
+      automationId: step.automationId,
+      automationVersion: step.automationVersion,
+      definitionDigest: step.definitionDigest,
+      stepId: step.stepId,
+      actionId: step.actionId,
+      actionVersion: step.actionVersion,
+      actionClass: step.actionClass,
+      input: step.inputSnapshot,
+    });
+    if (expectedInputHash !== step.inputHash) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "automation_step_input_hash_mismatch", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "input_hash_mismatch" as const };
+    }
+
+    const [checkpoint] = await tx.select({
+      inputHash: workspaceAutomationStepCheckpoints.inputHash,
+      outcome: workspaceAutomationStepCheckpoints.outcome,
+      output: workspaceAutomationStepCheckpoints.output,
+      errorCode: workspaceAutomationStepCheckpoints.errorCode,
+    }).from(workspaceAutomationStepCheckpoints).where(and(
+      eq(workspaceAutomationStepCheckpoints.workspaceId, input.workspaceId),
+      eq(workspaceAutomationStepCheckpoints.automationRunId, input.automationRunId),
+      eq(workspaceAutomationStepCheckpoints.stepId, input.stepId),
+    )).limit(1);
+    if (checkpoint) {
+      if (checkpoint.inputHash !== step.inputHash) {
+        await tx.update(workspaceAutomationSteps).set({ status: "blocked", errorCode: "automation_step_checkpoint_hash_mismatch", updatedAt: now }).where(eq(workspaceAutomationSteps.id, step.id));
+        return { status: "blocked" as const, reason: "checkpoint_hash_mismatch" as const };
+      }
+      await tx.update(workspaceAutomationSteps).set({
+        status: checkpoint.outcome,
+        output: checkpoint.output,
+        errorCode: checkpoint.errorCode,
+        claimToken: null,
+        claimedAt: null,
+        leaseExpiresAt: null,
+        completedAt: now,
+        updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: checkpoint.outcome as "succeeded" | "failed", replayed: true as const, output: checkpoint.output };
+    }
+
+    if (["succeeded", "failed", "blocked", "cancelled"].includes(step.status)) {
+      return { status: step.status as "succeeded" | "failed" | "blocked" | "cancelled", replayed: false as const };
+    }
+    if (step.status === "running" && step.leaseExpiresAt && step.leaseExpiresAt > now) {
+      return { status: "busy" as const };
+    }
+    if (step.attemptCount >= AUTOMATION_STEP_MAX_ATTEMPTS) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "failed", errorCode: "automation_step_attempt_limit", completedAt: now, updatedAt: now,
+        claimToken: null, claimedAt: null, leaseExpiresAt: null,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "failed" as const, reason: "attempt_limit" as const };
+    }
+
+    const action = getAutomationAction(step.actionId);
+    if (!action || action.status !== "available" || action.version !== step.actionVersion
+      || action.actionClass !== step.actionClass || !action.allowedAutonomy.includes(validatedRun.snapshot.autonomy as "observe" | "prepare")) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "automation_step_action_unavailable", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "action_unavailable" as const };
+    }
+
+    const [principal] = run.requestedBy ? await tx.select({
+      role: workspaceMembers.role,
+    }).from(workspaceMembers).where(and(
+      eq(workspaceMembers.workspaceId, input.workspaceId),
+      eq(workspaceMembers.userId, run.requestedBy),
+    )).limit(1) : [];
+    const canWrite = principal && ["owner", "admin", "editor"].includes(principal.role);
+    if (!principal || (step.actionClass === "workspace_write" && !canWrite)
+      || step.actionClass === "restricted" || step.actionClass === "external_write") {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "automation_step_principal_not_authorized", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "principal_not_authorized" as const };
+    }
+
+    if (step.approvalRequired) {
+      const [approvalRow] = await tx.select().from(workspaceAutomationStepApprovals).where(and(
+        eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
+        eq(workspaceAutomationStepApprovals.automationRunId, input.automationRunId),
+        eq(workspaceAutomationStepApprovals.stepId, input.stepId),
+        eq(workspaceAutomationStepApprovals.inputHash, step.inputHash),
+      )).limit(1);
+      const approval = approvalRow ? {
+        workspaceId: approvalRow.workspaceId,
+        automationRunId: approvalRow.automationRunId,
+        automationId: approvalRow.automationId,
+        automationVersion: approvalRow.automationVersion,
+        definitionDigest: approvalRow.definitionDigest,
+        stepId: approvalRow.stepId,
+        actionId: approvalRow.actionId,
+        actionVersion: approvalRow.actionVersion,
+        inputHash: approvalRow.inputHash,
+        decision: approvalRow.decision,
+        actorUserId: approvalRow.actorUserId,
+        expiresAt: approvalRow.expiresAt,
+      } : null;
+      if (!isAutomationApprovalBoundToStep(approval, step, now)) {
+        const status = approval ? "blocked" as const : "awaiting_approval" as const;
+        const reason = approval?.decision === "rejected"
+          ? "approval_rejected"
+          : approval ? "approval_invalid_or_expired" : "approval_required";
+        await tx.update(workspaceAutomationSteps).set({
+          status,
+          errorCode: status === "blocked" ? reason : null,
+          updatedAt: now,
+        }).where(eq(workspaceAutomationSteps.id, step.id));
+        return { status, reason };
+      }
+    }
+
+    const adapter = getAutomationStepAdapter(action);
+    if (!action.runtimeReady || !adapter || step.actionClass === "external_write") {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "runtime_adapter_unavailable", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
+    }
+
+    const claimToken = randomUUID();
+    const leaseExpiresAt = new Date(now.getTime() + AUTOMATION_STEP_LEASE_MS);
+    const [claimed] = await tx.update(workspaceAutomationSteps).set({
+      status: "running",
+      attemptCount: step.attemptCount + 1,
+      claimToken,
+      claimedAt: now,
+      leaseExpiresAt,
+      startedAt: step.startedAt ?? now,
+      errorCode: null,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAutomationSteps.id, step.id),
+      eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+      eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+      eq(workspaceAutomationSteps.inputHash, expectedInputHash),
+    )).returning({ id: workspaceAutomationSteps.id });
+    if (!claimed) return { status: "busy" as const };
+    return {
+      status: "claimed" as const,
+      claimToken,
+      leaseExpiresAt,
+      input: structuredClone(step.inputSnapshot),
+      inputHash: step.inputHash,
+      actionId: step.actionId,
+      actionVersion: step.actionVersion,
+      timeoutMs: action.timeoutMs,
+      idempotencyKey: `ox-automation-step:${input.workspaceId}:${input.automationRunId}:${step.stepId}:${step.inputHash}`,
+      adapter,
+      identity: {
+        workspaceId: input.workspaceId,
+        actorUserId: run.requestedBy!,
+        actorRole: principal.role,
+        automationRunId: input.automationRunId,
+        automationId: step.automationId,
+        automationVersion: step.automationVersion,
+        definitionDigest: step.definitionDigest,
+        stepId: step.stepId,
+      },
+    };
+  });
+}
+
+export async function renewAutomationStepLease(input: {
+  workspaceId: number;
+  automationRunId: number;
+  stepId: string;
+  claimToken: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const [updated] = await getDb().update(workspaceAutomationSteps).set({
+    leaseExpiresAt: new Date(now.getTime() + AUTOMATION_STEP_LEASE_MS),
+    updatedAt: now,
+  }).where(and(
+    eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+    eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+    eq(workspaceAutomationSteps.stepId, input.stepId),
+    eq(workspaceAutomationSteps.status, "running"),
+    eq(workspaceAutomationSteps.claimToken, input.claimToken),
+    sql`${workspaceAutomationSteps.leaseExpiresAt} > ${now}`,
+  )).returning({ id: workspaceAutomationSteps.id });
+  return Boolean(updated);
+}
+
+export async function completeAutomationStep(input: {
+  workspaceId: number;
+  automationRunId: number;
+  stepId: string;
+  claimToken: string;
+  outcome: "succeeded" | "failed";
+  output: Record<string, unknown>;
+  errorCode?: string | null;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const output = safeStepOutput(input.output);
+  const errorCode = input.errorCode ?? null;
+  if (errorCode && !/^[a-z0-9_]{1,80}$/.test(errorCode)) throw new Error("automation_step_error_code_invalid");
+
+  return getDb().transaction(async (tx) => {
+    const [step] = await tx.select().from(workspaceAutomationSteps).where(and(
+      eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+      eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+      eq(workspaceAutomationSteps.stepId, input.stepId),
+    )).for("update").limit(1);
+    if (!step) throw new Error("automation_step_not_found");
+
+    const [existing] = await tx.select().from(workspaceAutomationStepCheckpoints).where(and(
+      eq(workspaceAutomationStepCheckpoints.workspaceId, input.workspaceId),
+      eq(workspaceAutomationStepCheckpoints.automationRunId, input.automationRunId),
+      eq(workspaceAutomationStepCheckpoints.stepId, input.stepId),
+    )).limit(1);
+    if (existing) {
+      if (existing.inputHash !== step.inputHash || existing.outcome !== input.outcome || hashAutomationStepInput(existing.output) !== hashAutomationStepInput(output)
+        || existing.errorCode !== errorCode) throw new Error("automation_step_checkpoint_conflict");
+      return { status: existing.outcome, replayed: true as const, output: existing.output };
+    }
+
+    if (step.status !== "running" || step.claimToken !== input.claimToken
+      || !step.leaseExpiresAt || step.leaseExpiresAt <= now) {
+      throw new Error("automation_step_lease_lost");
+    }
+
+    await tx.insert(workspaceAutomationStepCheckpoints).values({
+      workspaceId: input.workspaceId,
+      automationRunId: input.automationRunId,
+      stepId: input.stepId,
+      inputHash: step.inputHash,
+      outcome: input.outcome,
+      output,
+      errorCode,
+    }).onConflictDoNothing();
+    const [checkpoint] = await tx.select().from(workspaceAutomationStepCheckpoints).where(and(
+      eq(workspaceAutomationStepCheckpoints.workspaceId, input.workspaceId),
+      eq(workspaceAutomationStepCheckpoints.automationRunId, input.automationRunId),
+      eq(workspaceAutomationStepCheckpoints.stepId, input.stepId),
+    )).limit(1);
+    if (!checkpoint || checkpoint.inputHash !== step.inputHash || checkpoint.outcome !== input.outcome
+      || hashAutomationStepInput(checkpoint.output) !== hashAutomationStepInput(output)
+      || checkpoint.errorCode !== errorCode) {
+      throw new Error("automation_step_checkpoint_conflict");
+    }
+
+    const [updated] = await tx.update(workspaceAutomationSteps).set({
+      status: input.outcome,
+      output,
+      errorCode,
+      claimToken: null,
+      claimedAt: null,
+      leaseExpiresAt: null,
+      completedAt: now,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAutomationSteps.id, step.id),
+      eq(workspaceAutomationSteps.status, "running"),
+      eq(workspaceAutomationSteps.claimToken, input.claimToken),
+    )).returning({ id: workspaceAutomationSteps.id });
+    if (!updated) throw new Error("automation_step_lease_lost");
+
+    const [run] = await tx.select({ agentRunId: workspaceAutomationRuns.agentRunId })
+      .from(workspaceAutomationRuns).where(and(
+        eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
+        eq(workspaceAutomationRuns.id, input.automationRunId),
+      )).limit(1);
+    if (!run) throw new Error("automation_step_run_missing");
+    const [lastEvent] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
+      .from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
+        eq(workspaceAgentRunEvents.runId, run.agentRunId),
+      )).orderBy(sql`${workspaceAgentRunEvents.sequence} desc`).limit(1);
+    await tx.insert(workspaceAgentRunEvents).values({
+      workspaceId: input.workspaceId,
+      runId: run.agentRunId,
+      sequence: (lastEvent?.sequence ?? 0) + 1,
+      eventType: input.outcome === "succeeded" ? "automation.step.succeeded" : "automation.step.failed",
+      payload: {
+        automationRunId: input.automationRunId,
+        stepId: input.stepId,
+        actionId: step.actionId,
+        inputHash: step.inputHash,
+        errorCode,
+      },
+    });
+    return { status: input.outcome, replayed: false as const, output };
+  });
+}
+
+
+/**
+ * Execute only through a server-registered adapter. A crashed/uncertain adapter
+ * retains its lease until expiry and is retried with the same idempotency key;
+ * successful output and terminal state are committed in one transaction.
+ */
+export async function executeAutomationStep(input: {
+  workspaceId: number;
+  automationRunId: number;
+  stepId: string;
+}) {
+  const claim = await claimAutomationStep(input);
+  if (claim.status !== "claimed") return claim;
+
+  try {
+    const output = await claim.adapter.execute({
+      ...claim.identity,
+      actionId: claim.actionId,
+      actionVersion: claim.actionVersion,
+      inputHash: claim.inputHash,
+      idempotencyKey: claim.idempotencyKey,
+      input: claim.input,
+      signal: AbortSignal.timeout(claim.timeoutMs),
+    });
+    return await completeAutomationStep({
+      ...input,
+      claimToken: claim.claimToken,
+      outcome: "succeeded",
+      output,
+    });
+  } catch {
+    // The adapter may have performed an idempotent write before the worker
+    // lost its response. Do not record a false failure or release its lease.
+    // Lease expiry will permit a fenced retry using the same idempotency key.
+    return { status: "lease_recovery_pending" as const, errorCode: "automation_step_adapter_failed" };
+  }
+}

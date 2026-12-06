@@ -3,6 +3,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
+import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
+import { hashAutomationStepInput } from "./automation-execution";
+import { recordAutomationStepApproval } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -69,6 +72,104 @@ function context(fixture: Fixture, leaseToken = fixture.leaseToken) {
     role: "owner" as const,
     leaseToken,
   };
+}
+
+
+async function createAutomationStepFixture(
+  fixture: Fixture,
+  options: { status?: "pending" | "awaiting_approval" | "running"; approvalRequired?: boolean } = {},
+) {
+  const automation = await pool.query(
+    `INSERT INTO workspace_automations
+      (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
+     VALUES ($1, $2, 'Step ledger integration', 'Exercise immutable step execution records', 'active', 'manual', 'prepare', 1)
+     RETURNING id`,
+    [fixture.workspaceId, fixture.userId],
+  );
+  const automationId = automation.rows[0].id as string;
+  const workflow = {
+    version: 1,
+    steps: [{
+      id: "brief",
+      actionId: "research.create_brief",
+      actionVersion: 1,
+      actionClass: "workspace_write",
+      input: { title: "Integration brief", researchQuestion: "What changed in the service?" },
+      approvalRequired: false,
+      timeoutMs: 15_000,
+    }],
+  };
+  const snapshot = {
+    id: automationId,
+    workspaceId: fixture.workspaceId,
+    version: 1,
+    name: "Step ledger integration",
+    description: "Exercise immutable step execution records",
+    trigger: { type: "manual", config: {} },
+    autonomy: "prepare",
+    allowedActionIds: ["research.create_brief"],
+    workflow,
+    policy: { externalWrites: "denied", approvalRequired: true },
+    createdAt: new Date().toISOString(),
+  };
+  const validated = validateAutomationDispatchSnapshot({
+    persistedSnapshot: snapshot,
+    queuedSnapshot: snapshot,
+    identity: { automationId, workspaceId: fixture.workspaceId, version: 1 },
+  });
+  if (!validated.valid) throw new Error("Automation integration snapshot invalid");
+
+  await pool.query(
+    `INSERT INTO workspace_automation_versions
+      (workspace_id, automation_id, version, snapshot, created_by)
+     VALUES ($1, $2, 1, $3::jsonb, $4)`,
+    [fixture.workspaceId, automationId, JSON.stringify(snapshot), fixture.userId],
+  );
+  const signal = await pool.query(
+    `INSERT INTO workspace_automation_signals
+      (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+       occurred_at, deduplication_key, provenance, payload, status)
+     VALUES ($1, $2, $2, 'manual', 'automation.manual_requested', $3,
+       now(), $4, 'internal', '{}'::jsonb, 'matched')
+     RETURNING id`,
+    [fixture.workspaceId, automationId, `user:${fixture.userId}`, randomUUID()],
+  );
+  const automationRun = await pool.query(
+    `INSERT INTO workspace_automation_runs
+      (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+     VALUES ($1, $2, $3, $4, 1, $5, $6::jsonb, $7)
+     RETURNING id`,
+    [fixture.workspaceId, automationId, signal.rows[0].id, fixture.runId, randomUUID(), JSON.stringify(snapshot), fixture.userId],
+  );
+  const automationRunId = Number(automationRun.rows[0].id);
+  const inputSnapshot = workflow.steps[0].input;
+  const stepId = "brief";
+  const inputHash = hashAutomationStepInput({
+    workspaceId: fixture.workspaceId,
+    automationRunId,
+    automationId,
+    automationVersion: 1,
+    definitionDigest: validated.digest,
+    stepId,
+    actionId: "research.create_brief",
+    actionVersion: 1,
+    actionClass: "workspace_write",
+    input: inputSnapshot,
+  });
+  const status = options.status ?? "pending";
+  const claimToken = status === "running" ? randomUUID() : null;
+  await pool.query(
+    `INSERT INTO workspace_automation_steps
+      (workspace_id, automation_run_id, automation_id, automation_version, definition_digest,
+       step_id, step_order, action_id, action_version, action_class, input_hash, input_snapshot,
+       approval_required, status, claim_token, claimed_at, lease_expires_at)
+     VALUES ($1, $2, $3, 1, $4, $5, 0, 'research.create_brief', 1, 'workspace_write', $6, $7::jsonb,
+       $8, $9, $10, CASE WHEN $9 = 'running' THEN now() ELSE NULL END,
+       CASE WHEN $9 = 'running' THEN now() + interval '10 minutes' ELSE NULL END)`,
+    [fixture.workspaceId, automationRunId, automationId, validated.digest, stepId, inputHash,
+      JSON.stringify(inputSnapshot), options.approvalRequired ?? false, status, claimToken],
+  );
+  return { automationId, automationRunId, stepId, definitionDigest: validated.digest, inputHash, claimToken };
 }
 
 integration("agent runtime PostgreSQL integration and fault-injection", () => {
@@ -358,6 +459,146 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     );
     expect(stored.rows[0].version).toBe(1);
     expect(stored.rows[0].snapshot).toEqual(snapshot);
+  });
+
+
+  it("keeps automation step rows workspace-scoped and rejects cross-tenant references", async () => {
+    const first = await createFixture();
+    const second = await createFixture();
+    fixtures.push(first, second);
+    const step = await createAutomationStepFixture(first);
+    const hidden = await pool.query(
+      "SELECT id FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2",
+      [second.workspaceId, step.automationRunId],
+    );
+    expect(hidden.rowCount).toBe(0);
+    await expect(pool.query(
+      `INSERT INTO workspace_automation_steps
+        (workspace_id, automation_run_id, automation_id, automation_version, definition_digest,
+         step_id, step_order, action_id, action_version, action_class, input_hash, input_snapshot)
+       VALUES ($1, $2, $3, 1, $4, 'cross-tenant', 0, 'research.create_brief', 1, 'workspace_write', $5, '{}'::jsonb)`,
+      [second.workspaceId, step.automationRunId, step.automationId, step.definitionDigest, "a".repeat(64)],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("uses a single immutable checkpoint per step and rejects changed input hashes", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    const insert = (inputHash: string) => pool.query(
+      `INSERT INTO workspace_automation_step_checkpoints
+        (workspace_id, automation_run_id, step_id, input_hash, outcome, output)
+       VALUES ($1, $2, $3, $4, 'succeeded', '{"briefId":42}'::jsonb)
+       ON CONFLICT (workspace_id, automation_run_id, step_id) DO NOTHING`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, inputHash],
+    );
+    await insert(step.inputHash);
+    await insert(step.inputHash);
+    const stored = await pool.query(
+      "SELECT input_hash, output FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(stored.rowCount).toBe(1);
+    expect(stored.rows[0].input_hash).toBe(step.inputHash);
+    await expect(insert("b".repeat(64))).rejects.toMatchObject({ code: "P0001" });
+    await expect(pool.query(
+      "UPDATE workspace_automation_step_checkpoints SET output = '{}'::jsonb WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    )).rejects.toMatchObject({ code: "P0001" });
+  });
+
+  it("reclaims an expired automation-step lease exactly once under concurrent workers", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    await pool.query(
+      "UPDATE workspace_automation_steps SET lease_expires_at = now() - interval '1 second' WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    const reclaim = (token: string) => pool.query(
+      `UPDATE workspace_automation_steps
+       SET claim_token = $4, claimed_at = now(), lease_expires_at = now() + interval '1 minute',
+           attempt_count = attempt_count + 1
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3
+         AND status = 'running' AND lease_expires_at <= now()
+       RETURNING id`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, token],
+    );
+    const firstToken = randomUUID();
+    const secondToken = randomUUID();
+    const [first, second] = await Promise.all([reclaim(firstToken), reclaim(secondToken)]);
+    expect(first.rowCount! + second.rowCount!).toBe(1);
+    const currentToken = first.rowCount ? firstToken : secondToken;
+    expect(currentToken).not.toBe(step.claimToken);
+    const staleCompletion = await pool.query(
+      `UPDATE workspace_automation_steps
+       SET status = 'succeeded', completed_at = now()
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3
+         AND status = 'running' AND claim_token = $4`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, step.claimToken],
+    );
+    expect(staleCompletion.rowCount).toBe(0);
+  });
+
+  it("rejects approval rows that do not match the immutable awaiting step", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "awaiting_approval", approvalRequired: true });
+    await expect(pool.query(
+      `INSERT INTO workspace_automation_step_approvals
+        (workspace_id, automation_run_id, step_id, automation_id, automation_version,
+         definition_digest, action_id, action_version, input_hash, decision, actor_user_id)
+       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, 'approved', $7)`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, step.automationId,
+        step.definitionDigest, "b".repeat(64), fixture.userId],
+    )).rejects.toMatchObject({ code: "P0001" });
+    const validApproval = await pool.query(
+      `INSERT INTO workspace_automation_step_approvals
+        (workspace_id, automation_run_id, step_id, automation_id, automation_version,
+         definition_digest, action_id, action_version, input_hash, decision, actor_user_id)
+       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, 'approved', $7)
+       RETURNING id`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, step.automationId,
+        step.definitionDigest, step.inputHash, fixture.userId],
+    );
+    expect(validApproval.rowCount).toBe(1);
+    await expect(pool.query(
+      "UPDATE workspace_automation_step_approvals SET decision = 'rejected' WHERE id = $1",
+      [validApproval.rows[0].id],
+    )).rejects.toMatchObject({ code: "P0001" });
+
+    await expect(recordAutomationStepApproval({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      automationId: step.automationId,
+      stepId: step.stepId,
+      actorUserId: fixture.userId,
+      decision: "approved",
+    })).rejects.toThrow("automation_approval_separation_of_duties_required");
+  });
+
+  it("does not allow a workspace editor to issue an automation approval", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "awaiting_approval", approvalRequired: true });
+    const editorId = `automation_editor_${randomUUID().replaceAll("-", "")}`;
+    await pool.query(
+      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+      [editorId, "Automation Editor", `${editorId}@example.test`],
+    );
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'editor')",
+      [fixture.workspaceId, editorId],
+    );
+    await expect(recordAutomationStepApproval({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      automationId: step.automationId,
+      stepId: step.stepId,
+      actorUserId: editorId,
+      decision: "approved",
+    })).rejects.toThrow("automation_approval_forbidden");
+    await pool.query('DELETE FROM "user" WHERE id = $1', [editorId]);
   });
 
 });

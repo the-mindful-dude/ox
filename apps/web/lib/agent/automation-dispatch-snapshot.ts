@@ -72,7 +72,7 @@ export function validateAutomationDispatchSnapshot(input: {
     return { valid: false, reason: "dispatch_snapshot_identity_mismatch" };
   }
   const trigger = snapshot.trigger as Record<string, unknown>;
-  if (!["internal_event", "webhook", "schedule", "integration_event", "monitor_condition"].includes(String(trigger.type))) {
+  if (!["manual", "internal_event", "webhook", "schedule", "integration_event", "monitor_condition"].includes(String(trigger.type))) {
     return { valid: false, reason: "dispatch_snapshot_trigger_invalid" };
   }
   if (snapshot.autonomy !== "observe" && snapshot.autonomy !== "prepare") {
