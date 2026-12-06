@@ -382,7 +382,7 @@ export async function claimAutomationStep(input: {
     }
 
     const adapter = getAutomationStepAdapter(action);
-    if (!action.runtimeReady || !adapter || step.actionClass === "external_write") {
+    if (!action.runtimeReady || !adapter) {
       await tx.update(workspaceAutomationSteps).set({
         status: "blocked", errorCode: "runtime_adapter_unavailable", updatedAt: now,
       }).where(eq(workspaceAutomationSteps.id, step.id));
