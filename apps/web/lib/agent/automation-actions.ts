@@ -136,6 +136,7 @@ export function validateAutomationWorkflow(input: unknown, autonomy: AutomationA
   const steps: AutomationWorkflowStep[] = [];
   for (const raw of input.steps) {
     if (!isRecord(raw)) return { valid: false, reason: "invalid_step_shape" };
+    if (Object.keys(raw).some((key) => !["id", "actionId", "actionVersion", "actionClass", "input", "approvalRequired", "timeoutMs"].includes(key))) return { valid: false, reason: "unsupported_step_property" };
     const stepId = typeof raw.id === "string" ? raw.id : "";
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(stepId) || ids.has(stepId)) return { valid: false, reason: "invalid_step_id", stepId };
     ids.add(stepId);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { areAutomationWorkflowActionsExecutable, getAutomationAction, listAutomationActions, validateAutomationWorkflow } from "./automation-actions";
 
-function step(id: string, actionId: string, input: Record<string, unknown>, autonomy: "observe" | "prepare" = "prepare") {
+function step(id: string, actionId: string, input: Record<string, unknown>) {
   const action = getAutomationAction(actionId)!;
   return {
     id, actionId, actionVersion: action.version, actionClass: action.actionClass,

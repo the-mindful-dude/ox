@@ -135,10 +135,11 @@ export async function POST(request: Request) {
   const triggerType = typeof body.triggerType === "string" ? body.triggerType : "";
   const autonomy = typeof body.autonomy === "string" ? body.autonomy : "observe";
   const triggerConfig = validateTriggerConfig(triggerType, body.triggerConfig ?? {});
+  const workflowResult = validateAutomationWorkflow(body.workflow ?? { version: 1, steps: [] }, autonomy as "observe" | "prepare");
   if (name.length < 2 || name.length > 100 || description.length > 2000) {
     return NextResponse.json({ error: "Name must be 2–100 characters and description at most 2,000 characters." }, { status: 400 });
   }
-  if (!triggerTypes.has(triggerType) || !autonomyModes.has(autonomy) || !triggerConfig) {
+  if (!triggerTypes.has(triggerType) || !autonomyModes.has(autonomy) || !triggerConfig || !["observe", "prepare"].includes(autonomy) || !workflowResult.valid) {
     return NextResponse.json({ error: "The trigger configuration or autonomy policy is invalid." }, { status: 400 });
   }
   if (autonomy === "bounded_autonomous" || autonomy === "execute_approved") {
@@ -216,7 +217,7 @@ export async function PATCH(request: Request) {
       const snapshot = {
         id: current.id, workspaceId: workspace.id, version: nextVersion, name, description,
         trigger: { type: triggerType, config: triggerConfig }, autonomy,
-        allowedActionIds: [], workflow: { version: 1, steps: [] },
+        allowedActionIds: workflowResult.allowedActionIds, workflow: workflowResult.value,
         policy: { externalWrites: "denied", approvalRequired: true },
         createdAt: new Date().toISOString(),
       };

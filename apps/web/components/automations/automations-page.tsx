@@ -245,7 +245,7 @@ export function AutomationsPage({ role }: { role: string }) {
         method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editingAutomation
           ? { operation: "update_definition", id: editingAutomation.id, expectedVersion: editingAutomation.currentVersion, name, description, triggerType, triggerConfig, autonomy, workflow: { version: 1, steps: workflowSteps } }
-          : { name, description, triggerType, triggerConfig, autonomy }),
+          : { name, description, triggerType, triggerConfig, autonomy, workflow: { version: 1, steps: workflowSteps } }),
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
