@@ -80,6 +80,31 @@ export async function GET(_request: Request, context: RouteContext) {
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
     inArray(workspaceAgentRunEvents.runId, runs.map((run) => run.agentRunId)),
   )).orderBy(sql`${workspaceAgentRunEvents.runId} asc, ${workspaceAgentRunEvents.sequence} asc`) : [];
+  const steps = runs.length ? await getDb().select({
+    automationRunId: workspaceAutomationSteps.automationRunId,
+    stepId: workspaceAutomationSteps.stepId,
+    stepOrder: workspaceAutomationSteps.stepOrder,
+    actionId: workspaceAutomationSteps.actionId,
+    actionVersion: workspaceAutomationSteps.actionVersion,
+    actionClass: workspaceAutomationSteps.actionClass,
+    inputHash: workspaceAutomationSteps.inputHash,
+    approvalRequired: workspaceAutomationSteps.approvalRequired,
+    status: workspaceAutomationSteps.status,
+    attemptCount: workspaceAutomationSteps.attemptCount,
+    errorCode: workspaceAutomationSteps.errorCode,
+    startedAt: workspaceAutomationSteps.startedAt,
+    completedAt: workspaceAutomationSteps.completedAt,
+    updatedAt: workspaceAutomationSteps.updatedAt,
+  }).from(workspaceAutomationSteps).where(and(
+    eq(workspaceAutomationSteps.workspaceId, workspace.id),
+    inArray(workspaceAutomationSteps.automationRunId, runs.map((run) => run.id)),
+  )).orderBy(sql`${workspaceAutomationSteps.automationRunId} asc, ${workspaceAutomationSteps.stepOrder} asc`) : [];
+  const stepsByRun = new Map<number, typeof steps>();
+  for (const step of steps) {
+    const current = stepsByRun.get(step.automationRunId) ?? [];
+    current.push(step);
+    stepsByRun.set(step.automationRunId, current);
+  }
   const signalIds = [...new Set(runs.map((run) => run.signalId).filter((id): id is string => typeof id === "string"))];
   const signals = signalIds.length ? await getDb().select({
     id: workspaceAutomationSignals.id, eventType: workspaceAutomationSignals.eventType,
@@ -132,7 +157,7 @@ export async function GET(_request: Request, context: RouteContext) {
         detail: typeof event.payload.errorCode === "string" ? event.payload.errorCode : null,
       })),
     ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
-    return { ...run, events: eventsByRun.get(run.agentRunId) ?? [], timeline };
+    return { ...run, steps: stepsByRun.get(run.id) ?? [], events: eventsByRun.get(run.agentRunId) ?? [], timeline };
   });
   return NextResponse.json({ runs: runsWithTimeline }, { headers: { "Cache-Control": "private, no-store" } });
 }
