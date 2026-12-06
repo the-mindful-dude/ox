@@ -173,7 +173,7 @@ export async function POST(request: Request) {
     });
     return automation;
   });
-  return NextResponse.json({ automation: result }, { status: 201 });
+  return NextResponse.json({ automation: { ...result, workflow: workflowResult.value, allowedActionIds: workflowResult.allowedActionIds } }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -238,7 +238,7 @@ export async function PATCH(request: Request) {
     });
     if ("missing" in result) return NextResponse.json({ error: "Automation not found." }, { status: 404 });
     if ("conflict" in result) return NextResponse.json({ error: "This definition changed since it was loaded. Refresh before saving.", currentVersion: result.currentVersion }, { status: 409 });
-    return NextResponse.json(result);
+    return NextResponse.json({ automation: { ...result.automation, workflow: workflowResult.value, allowedActionIds: workflowResult.allowedActionIds } });
   }
 
   const nextStatus = body.status as "draft" | "active" | "paused" | "archived";
