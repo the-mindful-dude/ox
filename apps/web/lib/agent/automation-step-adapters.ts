@@ -55,20 +55,19 @@ const searchSavedEvidenceAdapter: AutomationStepAdapter = {
   async execute(context) {
     abortIfRequested(context.signal);
     const { query, limit } = parseAutomationSearchInput(context.input);
-    const [membership] = await getDb().select({
-      role: workspaceMembers.role,
-    }).from(workspaceMembers).where(and(
-      eq(workspaceMembers.workspaceId, context.workspaceId),
-      eq(workspaceMembers.userId, context.actorUserId),
-    )).limit(1);
-    if (!membership || membership.role !== context.actorRole) {
-      throw new Error("automation_step_principal_membership_changed");
-    }
-    abortIfRequested(context.signal);
-
     const pattern = `%${escapeAutomationSearchLikePattern(query)}%`;
     const rows = await getDb().transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL statement_timeout = '8000ms'`);
+      const [membership] = await tx.select({
+        role: workspaceMembers.role,
+      }).from(workspaceMembers).where(and(
+        eq(workspaceMembers.workspaceId, context.workspaceId),
+        eq(workspaceMembers.userId, context.actorUserId),
+      )).for("share").limit(1);
+      if (!membership || membership.role !== context.actorRole) {
+        throw new Error("automation_step_principal_membership_changed");
+      }
+      abortIfRequested(context.signal);
       return tx.select({
         id: researchItems.id,
         title: researchItems.title,
