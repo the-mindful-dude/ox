@@ -268,7 +268,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Propagate parent agent-run cancellation to pending automation steps before claim and poll cancellation during active adapter execution, aborting the adapter signal and preventing a cancelled run from being checkpointed as successful.
 - [x] Add a partial queue index for pending and running steps so durable polling can use status/lease/age order without scanning terminal history.
 - [x] Serialize step-completion timeline sequence allocation by locking the parent agent-run row, preventing concurrent step completions from allocating the same event sequence.
-- [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus explicit run-cancellation propagation, retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
+- [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
 - [ ] Add PostgreSQL integration coverage for concurrent approval races, complete/replay races, stale step-worker completion, lease renewal, duplicate signal delivery, out-of-order signal handling and worker fairness.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
