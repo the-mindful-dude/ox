@@ -5,7 +5,7 @@ import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { hashAutomationStepInput } from "./automation-execution";
-import { claimAutomationStep, recordAutomationStepApproval } from "./automation-execution-store";
+import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -461,6 +461,38 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     expect(stored.rows[0].snapshot).toEqual(snapshot);
   });
 
+
+  it("does not checkpoint a successful step when cancellation wins the parent-run lock", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    await pool.query(
+      "UPDATE workspace_agent_runs SET cancel_requested_at = now() WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { briefId: 123, status: "created" },
+    })).rejects.toThrow("automation_step_run_cancelled");
+
+    const stored = await pool.query(
+      `SELECT step.status, checkpoint.step_id
+       FROM workspace_automation_steps AS step
+       LEFT JOIN workspace_automation_step_checkpoints AS checkpoint
+         ON checkpoint.workspace_id = step.workspace_id
+        AND checkpoint.automation_run_id = step.automation_run_id
+        AND checkpoint.step_id = step.step_id
+       WHERE step.workspace_id = $1 AND step.automation_run_id = $2 AND step.step_id = $3`,
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(stored.rows[0].status).toBe("running");
+    expect(stored.rows[0].step_id).toBeNull();
+  });
 
   it("does not claim pending steps after their parent agent run requests cancellation", async () => {
     const fixture = await createFixture();
