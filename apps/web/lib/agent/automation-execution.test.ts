@@ -136,7 +136,7 @@ describe("deterministic automation step execution contracts", () => {
       approval: { ...approval, expiresAt: new Date(Date.now() - 1000) },
     })).toEqual({ status: "blocked", reason: "approval_binding_mismatch" });
     expect(evaluateAutomationStepReadiness({
-      step: protectedStep, autonomy: "observe", adapterRegistered: true,
+      step: protectedStep, autonomy: "observe", adapterRegistered: false,
       approval,
     })).toEqual({ status: "blocked", reason: "adapter_unavailable" });
   });
