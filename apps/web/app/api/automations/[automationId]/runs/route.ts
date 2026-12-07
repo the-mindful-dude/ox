@@ -371,7 +371,7 @@ export async function POST(request: Request, context: RouteContext) {
           workspaceId: workspace.id,
           runId: agentRun.id,
           sequence: index + 2,
-          eventType: step.status === "awaiting_approval" ? "automation.step.awaiting_approval" : "automation.step.blocked",
+          eventType: step.status === "awaiting_approval" ? "automation.step.awaiting_approval" : step.status === "pending" ? "automation.step.pending" : "automation.step.blocked",
           payload: {
             automationRunId: automationRun.id,
             stepId: step.stepId,
