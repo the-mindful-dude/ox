@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import type { AutomationActionDefinition } from "./automation-actions";
 import { getDb } from "../db";
 import { researchItems, researchSources, workspaceMembers } from "../db/schema";
@@ -67,31 +67,36 @@ const searchSavedEvidenceAdapter: AutomationStepAdapter = {
     abortIfRequested(context.signal);
 
     const pattern = `%${escapeAutomationSearchLikePattern(query)}%`;
-    const rows = await getDb().select({
-      id: researchItems.id,
-      title: researchItems.title,
-      url: researchItems.url,
-      summary: researchItems.summary,
-      description: researchItems.description,
-      author: researchItems.author,
-      publishedAt: researchItems.publishedAt,
-      fetchedAt: researchItems.fetchedAt,
-      sourceLabel: researchSources.label,
-    }).from(researchItems).innerJoin(
-      researchSources,
-      and(
-        eq(researchSources.id, researchItems.sourceId),
-        eq(researchSources.workspaceId, context.workspaceId),
-      ),
-    ).where(and(
-      eq(researchItems.workspaceId, context.workspaceId),
-      or(
-        ilike(researchItems.title, pattern),
-        ilike(researchItems.summary, pattern),
-        ilike(researchItems.description, pattern),
-      ),
-    )).orderBy(desc(researchItems.publishedAt), desc(researchItems.fetchedAt))
-      .limit(limit);
+    const rows = await getDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL statement_timeout = '8000ms'`);
+      return tx.select({
+        id: researchItems.id,
+        title: researchItems.title,
+        url: researchItems.url,
+        summary: researchItems.summary,
+        description: researchItems.description,
+        author: researchItems.author,
+        publishedAt: researchItems.publishedAt,
+        fetchedAt: researchItems.fetchedAt,
+        sourceLabel: researchSources.label,
+      }).from(researchItems).innerJoin(
+        researchSources,
+        and(
+          eq(researchSources.id, researchItems.sourceId),
+          eq(researchSources.workspaceId, context.workspaceId),
+        ),
+      ).where(and(
+        eq(researchItems.workspaceId, context.workspaceId),
+        or(
+          ilike(researchItems.title, pattern),
+          ilike(researchItems.summary, pattern),
+          ilike(researchItems.description, pattern),
+        ),
+      )).orderBy(
+        sql`${researchItems.publishedAt} DESC NULLS LAST`,
+        desc(researchItems.fetchedAt),
+      ).limit(limit);
+    });
 
     abortIfRequested(context.signal);
     return {
