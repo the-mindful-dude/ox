@@ -31,7 +31,11 @@ function abortIfRequested(signal: AbortSignal) {
 }
 
 function escapeLike(value: string) {
-  return value.replace(/[\\%_]/g, "\\$&");
+  return value.split("").map((character) =>
+    character === "\\\\" || character === "%" || character === "_"
+      ? String.fromCharCode(92) + character
+      : character,
+  ).join("");
 }
 
 function parseSearchInput(input: Record<string, unknown>) {
