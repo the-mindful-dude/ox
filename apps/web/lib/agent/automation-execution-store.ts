@@ -512,6 +512,27 @@ export async function completeAutomationStep(input: {
   if (errorCode && !/^[a-z0-9_]{1,80}$/.test(errorCode)) throw new Error("automation_step_error_code_invalid");
 
   return getDb().transaction(async (tx) => {
+    // Serialize completion against the parent run's cancellation transition.
+    // The cancellation endpoint updates this row; taking the same row lock
+    // gives completion and cancellation a single, deterministic ordering.
+    const [run] = await tx.select({
+      agentRunId: workspaceAutomationRuns.agentRunId,
+    }).from(workspaceAutomationRuns).where(and(
+      eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
+      eq(workspaceAutomationRuns.id, input.automationRunId),
+    )).limit(1);
+    if (!run) throw new Error("automation_step_run_missing");
+
+    const [lockedRun] = await tx.select({
+      id: workspaceAgentRuns.id,
+      status: workspaceAgentRuns.status,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, run.agentRunId),
+    )).for("update").limit(1);
+    if (!lockedRun) throw new Error("automation_step_agent_run_missing");
+
     const [step] = await tx.select().from(workspaceAutomationSteps).where(and(
       eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
       eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
@@ -533,6 +554,9 @@ export async function completeAutomationStep(input: {
     if (step.status !== "running" || step.claimToken !== input.claimToken
       || !step.leaseExpiresAt || step.leaseExpiresAt <= now) {
       throw new Error("automation_step_lease_lost");
+    }
+    if (lockedRun.status !== "running" || lockedRun.cancelRequestedAt) {
+      throw new Error("automation_step_run_cancelled");
     }
 
     await tx.insert(workspaceAutomationStepCheckpoints).values({
@@ -571,18 +595,6 @@ export async function completeAutomationStep(input: {
     )).returning({ id: workspaceAutomationSteps.id });
     if (!updated) throw new Error("automation_step_lease_lost");
 
-    const [run] = await tx.select({ agentRunId: workspaceAutomationRuns.agentRunId })
-      .from(workspaceAutomationRuns).where(and(
-        eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
-        eq(workspaceAutomationRuns.id, input.automationRunId),
-      )).limit(1);
-    if (!run) throw new Error("automation_step_run_missing");
-    const [lockedRun] = await tx.select({ id: workspaceAgentRuns.id })
-      .from(workspaceAgentRuns).where(and(
-        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-        eq(workspaceAgentRuns.id, run.agentRunId),
-      )).for("update").limit(1);
-    if (!lockedRun) throw new Error("automation_step_agent_run_missing");
     const [lastEvent] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
