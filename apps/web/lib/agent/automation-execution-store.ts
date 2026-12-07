@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
 import { canApproveAutomationStep, hashAutomationStepInput, isAutomationApprovalBoundToStep } from "./automation-execution";
@@ -7,6 +7,7 @@ import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapsh
 import { getAutomationStepAdapter } from "./automation-step-adapters";
 import {
   workspaceAgentRunEvents,
+  workspaceAgentRuns,
   workspaceAutomationRuns,
   workspaceAutomationStepApprovals,
   workspaceAutomationStepCheckpoints,
@@ -314,6 +315,26 @@ export async function claimAutomationStep(input: {
     if (step.status === "running" && step.leaseExpiresAt && step.leaseExpiresAt > now) {
       return { status: "busy" as const };
     }
+
+    const [previousStep] = await tx.select({
+      status: workspaceAutomationSteps.status,
+    }).from(workspaceAutomationSteps).where(and(
+      eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+      eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+      lt(workspaceAutomationSteps.stepOrder, step.stepOrder),
+    )).orderBy(sql`${workspaceAutomationSteps.stepOrder} desc`).limit(1).for("share");
+    if (previousStep && previousStep.status !== "succeeded") {
+      if (["failed", "blocked", "cancelled"].includes(previousStep.status)) {
+        await tx.update(workspaceAutomationSteps).set({
+          status: "blocked",
+          errorCode: "automation_step_dependency_failed",
+          updatedAt: now,
+        }).where(eq(workspaceAutomationSteps.id, step.id));
+        return { status: "blocked" as const, reason: "dependency_failed" as const };
+      }
+      return { status: "pending" as const, reason: "dependency_pending" as const };
+    }
+
     if (step.attemptCount >= AUTOMATION_STEP_MAX_ATTEMPTS) {
       await tx.update(workspaceAutomationSteps).set({
         status: "failed", errorCode: "automation_step_attempt_limit", completedAt: now, updatedAt: now,
@@ -535,6 +556,12 @@ export async function completeAutomationStep(input: {
         eq(workspaceAutomationRuns.id, input.automationRunId),
       )).limit(1);
     if (!run) throw new Error("automation_step_run_missing");
+    const [lockedRun] = await tx.select({ id: workspaceAgentRuns.id })
+      .from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+        eq(workspaceAgentRuns.id, run.agentRunId),
+      )).for("update").limit(1);
+    if (!lockedRun) throw new Error("automation_step_agent_run_missing");
     const [lastEvent] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
