@@ -76,6 +76,7 @@ export async function recordAutomationStepApproval(input: {
       version: workspaceAutomationRuns.version,
       snapshot: workspaceAutomationRuns.snapshot,
       requestedBy: workspaceAutomationRuns.requestedBy,
+      agentRunId: workspaceAutomationRuns.agentRunId,
     }).from(workspaceAutomationRuns).where(and(
       eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
       eq(workspaceAutomationRuns.id, input.automationRunId),
@@ -244,6 +245,26 @@ export async function claimAutomationStep(input: {
         status: "blocked", errorCode: "automation_step_run_binding_invalid", updatedAt: now,
       }).where(eq(workspaceAutomationSteps.id, step.id));
       return { status: "blocked" as const, reason: "run_binding_invalid" as const };
+    }
+
+    const [agentRun] = await tx.select({
+      status: workspaceAgentRuns.status,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, run.agentRunId),
+    )).limit(1);
+    if (!agentRun || agentRun.status === "cancelled" || agentRun.cancelRequestedAt) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "cancelled",
+        errorCode: "automation_run_cancelled",
+        claimToken: null,
+        claimedAt: null,
+        leaseExpiresAt: null,
+        completedAt: now,
+        updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "cancelled" as const, reason: "run_cancelled" as const };
     }
 
     const validatedRun = validateAutomationDispatchSnapshot({
