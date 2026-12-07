@@ -5,7 +5,7 @@ import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { hashAutomationStepInput } from "./automation-execution";
-import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval } from "./automation-execution-store";
+import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval, renewAutomationStepLease } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -492,6 +492,108 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     );
     expect(stored.rows[0].status).toBe("running");
     expect(stored.rows[0].step_id).toBeNull();
+  });
+
+  it("rejects stale step-worker completion after a lease takeover", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    await pool.query(
+      `UPDATE workspace_automation_steps
+       SET claim_token = $4, claimed_at = now(), lease_expires_at = now() + interval '1 minute'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, randomUUID()],
+    );
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { briefId: 123 },
+    })).rejects.toThrow("automation_step_lease_lost");
+
+    const checkpoint = await pool.query(
+      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      [fixture.workspaceId, step.automationRunId],
+    );
+    expect(checkpoint.rowCount).toBe(0);
+  });
+
+  it("rejects oversized adapter output without writing a checkpoint", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { payload: "x".repeat(49 * 1024) },
+    })).rejects.toThrow("automation_step_output_too_large");
+
+    const checkpoint = await pool.query(
+      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      [fixture.workspaceId, step.automationRunId],
+    );
+    expect(checkpoint.rowCount).toBe(0);
+  });
+
+  it("replays the immutable checkpoint for duplicate successful completion", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    const completion = {
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded" as const,
+      output: { briefId: 123, status: "created" },
+    };
+
+    const first = await completeAutomationStep(completion);
+    const replay = await completeAutomationStep(completion);
+    expect(first).toMatchObject({ status: "succeeded", replayed: false });
+    expect(replay).toMatchObject({ status: "succeeded", replayed: true, output: completion.output });
+
+    const stored = await pool.query(
+      "SELECT status FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    const checkpoints = await pool.query(
+      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      [fixture.workspaceId, step.automationRunId],
+    );
+    expect(stored.rows[0].status).toBe("succeeded");
+    expect(checkpoints.rowCount).toBe(1);
+  });
+
+  it("renews only a live step lease owned by the current claim token", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+
+    await expect(renewAutomationStepLease({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+    })).resolves.toBe(true);
+
+    await pool.query(
+      "UPDATE workspace_automation_steps SET lease_expires_at = now() - interval '1 second' WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    await expect(renewAutomationStepLease({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+    })).resolves.toBe(false);
   });
 
   it("does not claim pending steps after their parent agent run requests cancellation", async () => {
