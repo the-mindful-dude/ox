@@ -263,6 +263,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Add PostgreSQL adapter integration coverage for workspace isolation, membership revocation, cancellation and output bounds before enabling further adapters.
 - [ ] Implement and security-test workspace-write adapters. Keep research brief/content draft writes disabled until exact-input execution, authorization, cancellation, bounded I/O and idempotency behavior are verified.
 - [x] Add a bounded step worker that polls the durable immutable step ledger, schedules oldest work fairly across workspaces, and uses fenced claims plus lease recovery; wire it into the authenticated automation worker entry point.
+- [x] Enforce workflow step order at claim time: a step waits for its predecessor, and is blocked when a predecessor reaches a failed/blocked/cancelled terminal state.
+- [x] Serialize step-completion timeline sequence allocation by locking the parent agent-run row, preventing concurrent step completions from allocating the same event sequence.
 - [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus explicit run-cancellation propagation, retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
 - [ ] Add PostgreSQL integration coverage for concurrent approval races, complete/replay races, stale step-worker completion, lease renewal, duplicate signal delivery, out-of-order signal handling and worker fairness.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
