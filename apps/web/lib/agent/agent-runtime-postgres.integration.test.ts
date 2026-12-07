@@ -5,7 +5,7 @@ import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { hashAutomationStepInput } from "./automation-execution";
-import { recordAutomationStepApproval } from "./automation-execution-store";
+import { claimAutomationStep, recordAutomationStepApproval } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -462,6 +462,31 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
   });
 
 
+  it("does not claim pending steps after their parent agent run requests cancellation", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture);
+    await pool.query(
+      "UPDATE workspace_agent_runs SET cancel_requested_at = now() WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+    const result = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+    });
+    expect(result).toMatchObject({ status: "cancelled", reason: "run_cancelled" });
+    const stored = await pool.query(
+      "SELECT status, error_code, claim_token, lease_expires_at FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      status: "cancelled",
+      error_code: "automation_run_cancelled",
+      claim_token: null,
+      lease_expires_at: null,
+    });
+  });
   it("keeps automation step rows workspace-scoped and rejects cross-tenant references", async () => {
     const first = await createFixture();
     const second = await createFixture();
