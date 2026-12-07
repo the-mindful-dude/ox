@@ -23,7 +23,7 @@ export interface AutomationStepRecordInput extends AutomationStepIdentity {
   inputHash: string;
   inputSnapshot: Record<string, unknown>;
   approvalRequired: boolean;
-  status: "awaiting_approval" | "blocked";
+  status: "pending" | "awaiting_approval" | "blocked";
   errorCode: string | null;
 }
 
