@@ -606,10 +606,56 @@ export async function completeAutomationStep(input: {
 }
 
 
+async function isAutomationRunCancellationRequested(input: {
+  workspaceId: number;
+  automationRunId: number;
+}) {
+  const [run] = await getDb().select({
+    status: workspaceAgentRuns.status,
+    cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+  }).from(workspaceAutomationRuns).innerJoin(
+    workspaceAgentRuns,
+    and(
+      eq(workspaceAgentRuns.workspaceId, workspaceAutomationRuns.workspaceId),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ),
+  ).where(and(
+    eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
+    eq(workspaceAutomationRuns.id, input.automationRunId),
+  )).limit(1);
+  return !run || run.status === "cancelled" || run.cancelRequestedAt !== null;
+}
+
+async function markAutomationStepCancelled(input: {
+  workspaceId: number;
+  automationRunId: number;
+  stepId: string;
+  claimToken: string;
+}) {
+  const [updated] = await getDb().update(workspaceAutomationSteps).set({
+    status: "cancelled",
+    errorCode: "automation_run_cancelled",
+    claimToken: null,
+    claimedAt: null,
+    leaseExpiresAt: null,
+    completedAt: new Date(),
+    updatedAt: new Date(),
+  }).where(and(
+    eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
+    eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
+    eq(workspaceAutomationSteps.stepId, input.stepId),
+    eq(workspaceAutomationSteps.status, "running"),
+    eq(workspaceAutomationSteps.claimToken, input.claimToken),
+  )).returning({ id: workspaceAutomationSteps.id });
+  return Boolean(updated);
+}
+
 /**
  * Execute only through a server-registered adapter. A crashed/uncertain adapter
  * retains its lease until expiry and is retried with the same idempotency key;
  * successful output and terminal state are committed in one transaction.
+ * Run cancellation is polled while the adapter is active and propagated through
+ * its AbortSignal; a cancelled run cannot be checkpointed as successful.
  */
 export async function executeAutomationStep(input: {
   workspaceId: number;
@@ -619,7 +665,23 @@ export async function executeAutomationStep(input: {
   const claim = await claimAutomationStep(input);
   if (claim.status !== "claimed") return claim;
 
+  const controller = new AbortController();
+  const timeoutSignal = AbortSignal.timeout(claim.timeoutMs);
+  const abortOnTimeout = () => controller.abort(timeoutSignal.reason);
+  timeoutSignal.addEventListener("abort", abortOnTimeout, { once: true });
+  const cancellationPoll = setInterval(() => {
+    void isAutomationRunCancellationRequested(input).then((cancelled) => {
+      if (cancelled) controller.abort(new Error("automation_run_cancelled"));
+    }).catch(() => {
+      // A transient database error must not be interpreted as cancellation.
+    });
+  }, 1_000);
+
   try {
+    if (await isAutomationRunCancellationRequested(input)) {
+      await markAutomationStepCancelled({ ...input, claimToken: claim.claimToken });
+      return { status: "cancelled" as const, reason: "run_cancelled" as const };
+    }
     const output = await claim.adapter.execute({
       ...claim.identity,
       actionId: claim.actionId,
@@ -627,8 +689,12 @@ export async function executeAutomationStep(input: {
       inputHash: claim.inputHash,
       idempotencyKey: claim.idempotencyKey,
       input: claim.input,
-      signal: AbortSignal.timeout(claim.timeoutMs),
+      signal: controller.signal,
     });
+    if (await isAutomationRunCancellationRequested(input)) {
+      await markAutomationStepCancelled({ ...input, claimToken: claim.claimToken });
+      return { status: "cancelled" as const, reason: "run_cancelled" as const };
+    }
     return await completeAutomationStep({
       ...input,
       claimToken: claim.claimToken,
@@ -636,9 +702,15 @@ export async function executeAutomationStep(input: {
       output,
     });
   } catch {
-    // The adapter may have performed an idempotent write before the worker
-    // lost its response. Do not record a false failure or release its lease.
-    // Lease expiry will permit a fenced retry using the same idempotency key.
+    if (await isAutomationRunCancellationRequested(input)) {
+      await markAutomationStepCancelled({ ...input, claimToken: claim.claimToken });
+      return { status: "cancelled" as const, reason: "run_cancelled" as const };
+    }
+    // An uncertain adapter result retains its lease and is retried with the
+    // same idempotency key after expiry; never record a false success/failure.
     return { status: "lease_recovery_pending" as const, errorCode: "automation_step_adapter_failed" };
+  } finally {
+    clearInterval(cancellationPoll);
+    timeoutSignal.removeEventListener("abort", abortOnTimeout);
   }
 }
