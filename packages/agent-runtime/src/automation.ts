@@ -161,9 +161,33 @@ export function validateAutomationSignalEnvelope(
  * Existing interactive agent runs retain their current tool policy. Automation
  * runs fail closed: only the explicit prepare mode receives workspace tools.
  */
+const automationToolNames = new Set([
+  "research_search_saved_evidence",
+  "research_create_brief",
+  "content_create_draft",
+]);
+
+export function getAutomationAllowedToolNames(inputSnapshot: Record<string, unknown>): string[] {
+  if (!("automationExecution" in inputSnapshot)) return [];
+  const execution = inputSnapshot.automationExecution;
+  if (!execution || typeof execution !== "object" || Array.isArray(execution)) return [];
+  const policy = execution as Record<string, unknown>;
+  if (policy.autonomy !== "prepare" || policy.runtimeToolsEnabled !== true || !Array.isArray(policy.allowedToolNames)) return [];
+  return [...new Set(policy.allowedToolNames.filter((name): name is string =>
+    typeof name === "string" && automationToolNames.has(name)))];
+}
+
+/**
+ * Interactive agent runs retain the normal tool registry. Automation runs fail
+ * closed unless a trusted server-side runtime explicitly supplies a non-empty
+ * allowlist. Client/model-provided action names never grant capabilities.
+ */
 export function isAutomationToolExecutionAllowed(inputSnapshot: Record<string, unknown>): boolean {
   if (!("automationExecution" in inputSnapshot)) return true;
-  const execution = inputSnapshot.automationExecution;
-  if (!execution || typeof execution !== "object" || Array.isArray(execution)) return false;
-  return (execution as Record<string, unknown>).autonomy === "prepare";
+  return getAutomationAllowedToolNames(inputSnapshot).length > 0;
+}
+
+export function isAutomationToolAllowed(inputSnapshot: Record<string, unknown>, toolName: string): boolean {
+  if (!("automationExecution" in inputSnapshot)) return true;
+  return getAutomationAllowedToolNames(inputSnapshot).includes(toolName);
 }

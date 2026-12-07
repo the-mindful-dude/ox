@@ -1,21 +1,40 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { workspaceAutomations } from "@/lib/db/schema";
-import { parseHttpMonitorConfig, probeHttpEndpoint } from "./http-monitor";
+import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
+import { applyMonitorIncidentState } from "./monitor-incidents";
+import { classifyMonitorSeverity } from "./monitor-incident-policy";
+import { parseHttpMonitorConfig, probeHttpEndpoint, readSafeJsonPath } from "./http-monitor";
 type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
 function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
   if (!result.ok) return true;
   if (result.statusCode !== (config.expectedStatus ?? 200)) return true;
   if (config.maxLatencyMs !== undefined && result.latencyMs > config.maxLatencyMs) return true;
   if (config.containsText !== undefined && !result.bodyText.includes(config.containsText)) return true;
+  if (config.jsonPath && config.jsonExpected !== undefined) {
+    let parsed: unknown; try { parsed = JSON.parse(result.bodyText); } catch { return true; }
+    const selected = readSafeJsonPath(parsed, config.jsonPath);
+    if (!selected.found || JSON.stringify(selected.value) !== config.jsonExpected) return true;
+  }
   return false;
 }
 export async function processHttpEndpointMonitors(limit = 5) {
   const db = getDb();
-  const automations = await db.select({ id: workspaceAutomations.id, workspaceId: workspaceAutomations.workspaceId, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig })
+  const automations = await db.select({ name: workspaceAutomations.name, id: workspaceAutomations.id, workspaceId: workspaceAutomations.workspaceId, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig })
     .from(workspaceAutomations)
-    .where(and(eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition"), sql`${workspaceAutomations.triggerConfig} ->> 'monitorType' = 'http_endpoint'`))
+    .where(and(
+      eq(workspaceAutomations.status, "active"),
+      eq(workspaceAutomations.triggerType, "monitor_condition"),
+      sql`${workspaceAutomations.triggerConfig} ->> 'monitorType' = 'http_endpoint'`,
+      sql`NOT EXISTS (
+        SELECT 1 FROM workspace_http_monitor_states state
+        WHERE state.workspace_id = ${workspaceAutomations.workspaceId}
+          AND state.automation_id = ${workspaceAutomations.id}
+          AND state.last_checked_at > now() - make_interval(mins => CASE
+            WHEN ${workspaceAutomations.triggerConfig}->>'intervalMinutes' ~ '^[0-9]{1,4}$'
+            THEN (${workspaceAutomations.triggerConfig}->>'intervalMinutes')::int ELSE 60 END)
+      )`,
+    ))
     .orderBy(asc(workspaceAutomations.updatedAt))
     .limit(Math.max(1, Math.min(limit, 5)));
   let checked = 0; let enqueued = 0; let skipped = 0;
@@ -50,11 +69,22 @@ export async function processHttpEndpointMonitors(limit = 5) {
         UPDATE workspace_http_monitor_states SET last_condition_met = ${conditionMet}, last_status_code = ${result.statusCode},
           last_latency_ms = ${result.latencyMs}, last_content_hash = ${result.contentHash}, last_error_code = ${result.errorCode}, updated_at = now()
         WHERE workspace_id = ${automation.workspaceId} AND automation_id = ${automation.id}
-      `);
+      `);      await tx.insert(workspaceHttpMonitorHistory).values({
+        workspaceId: automation.workspaceId, automationId: automation.id, conditionMet,
+        statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode,
+      });
       if (!eventType) return;
       const fingerprint = result.contentHash ?? `${result.statusCode ?? "none"}:${result.errorCode ?? "ok"}:${result.latencyMs}`;
       const deduplicationKey = `http-monitor:${eventType}:${fingerprint}:${randomUUID()}`;
       const payload = { monitorType: "http_endpoint", hostname: new URL(config.url).hostname, eventType, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, conditionMet, contentChanged };
+      await applyMonitorIncidentState(tx, {
+        workspaceId: automation.workspaceId, automationId: automation.id, automationName: automation.name,
+        source: "http_endpoint", conditionMet,
+        severity: classifyMonitorSeverity({ source: "http_endpoint", conditionMet, errorCode: result.errorCode, statusCode: result.statusCode, ...(config.expectedStatus !== undefined ? { expectedStatus: config.expectedStatus } : {}) }),
+        title: new URL(config.url).hostname + " HTTP monitor",
+        description: result.errorCode ? "Probe failed: " + result.errorCode : conditionMet ? "The endpoint did not satisfy its configured health conditions." : "The endpoint is responding within its configured conditions.",
+        payload: { hostname: new URL(config.url).hostname, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, contentChanged },
+      });
       await tx.execute(sql`
         WITH current_version AS (
           SELECT v.snapshot FROM workspace_automation_versions v

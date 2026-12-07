@@ -1,4 +1,4 @@
-export const NOTIFICATION_CATEGORIES = ["content", "publishing", "agent", "research", "system"] as const;
+export const NOTIFICATION_CATEGORIES = ["content", "publishing", "agent", "research", "system", "monitoring"] as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 export type NotificationPreferences = Record<NotificationCategory, boolean>;
@@ -9,6 +9,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   agent: true,
   research: true,
   system: true,
+  monitoring: true,
 };
 
 export function isNotificationCategory(value: unknown): value is NotificationCategory {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAutomationToolExecutionAllowed, validateAutomationSignalEnvelope } from "../../../../packages/agent-runtime/src/automation";
+import { getAutomationAllowedToolNames, isAutomationToolAllowed, isAutomationToolExecutionAllowed, validateAutomationSignalEnvelope } from "../../../../packages/agent-runtime/src/automation";
 
 const validSignal = {
   id: "signal_01",
@@ -78,7 +78,19 @@ describe("automation tool execution policy", () => {
     expect(isAutomationToolExecutionAllowed({ automationExecution: null })).toBe(false);
   });
 
-  it("allows only prepare-mode automation runs to use workspace draft tools", () => {
-    expect(isAutomationToolExecutionAllowed({ automationExecution: { autonomy: "prepare" } })).toBe(true);
+  it("fails closed unless a trusted runtime supplies an explicit prepare-mode allowlist", () => {
+    const empty = { automationExecution: { autonomy: "prepare" } };
+    expect(isAutomationToolExecutionAllowed(empty)).toBe(false);
+    const enabled = { automationExecution: {
+      autonomy: "prepare", runtimeToolsEnabled: true,
+      allowedToolNames: ["research_create_brief", "unknown_tool"],
+    } };
+    expect(getAutomationAllowedToolNames(enabled)).toEqual(["research_create_brief"]);
+    expect(isAutomationToolExecutionAllowed(enabled)).toBe(true);
+    expect(isAutomationToolAllowed(enabled, "research_create_brief")).toBe(true);
+    expect(isAutomationToolAllowed(enabled, "content_create_draft")).toBe(false);
+    expect(isAutomationToolExecutionAllowed({ automationExecution: {
+      autonomy: "observe", runtimeToolsEnabled: true, allowedToolNames: ["research_search_saved_evidence"],
+    } })).toBe(false);
   });
 });

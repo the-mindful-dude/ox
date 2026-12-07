@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { createIncidentWebhookSignature, planIncidentDeliveryRetry } from "./incident-notification-policy";
+import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
+
+describe("incident notification delivery retry policy", () => {
+  const now = new Date("2026-12-04T12:00:00.000Z");
+
+  it("uses bounded exponential retry delays", () => {
+    expect(planIncidentDeliveryRetry(1, 8, true, now)).toEqual({
+      status: "retrying", availableAt: new Date("2026-12-04T12:00:30.000Z"),
+    });
+    expect(planIncidentDeliveryRetry(4, 8, true, now).availableAt).toEqual(new Date("2026-12-04T12:04:00.000Z"));
+  });
+
+  it("caps retry delay at six hours", () => {
+    expect(planIncidentDeliveryRetry(12, 20, true, now).availableAt).toEqual(new Date("2026-12-04T18:00:00.000Z"));
+  });
+
+  it("dead-letters permanent failures", () => {
+    expect(planIncidentDeliveryRetry(1, 8, false, now)).toEqual({ status: "dead_lettered", availableAt: null });
+  });
+
+  it("dead-letters when the configured attempt budget is exhausted", () => {
+    expect(planIncidentDeliveryRetry(8, 8, true, now)).toEqual({ status: "dead_lettered", availableAt: null });
+  });
+
+  it("rejects invalid retry state", () => {
+    expect(() => planIncidentDeliveryRetry(0, 8, true, now)).toThrow("incident_delivery_retry_state_invalid");
+    expect(() => planIncidentDeliveryRetry(1, 21, true, now)).toThrow("incident_delivery_retry_state_invalid");
+    expect(() => planIncidentDeliveryRetry(1, 8, true, new Date("invalid"))).toThrow("incident_delivery_retry_state_invalid");
+  });
+});
+
+describe("incident notification destination security", () => {
+  it("accepts only HTTPS destinations on the standard port", () => {
+    expect(validateHttpMonitorUrl("https://hooks.slack.com/services/example")).not.toBeNull();
+    expect(validateHttpMonitorUrl("http://example.com/hook")).toBeNull();
+    expect(validateHttpMonitorUrl("https://example.com:8443/hook")).toBeNull();
+    expect(validateHttpMonitorUrl("https://localhost/hook")).toBeNull();
+    expect(validateHttpMonitorUrl("https://127.0.0.1/hook")).toBeNull();
+  });
+
+  it("blocks private, loopback and link-local addresses", () => {
+    expect(isMonitorAddressAllowed("10.0.0.4", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("127.0.0.1", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("169.254.10.2", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("192.168.1.1", 4)).toBe(false);
+    expect(isMonitorAddressAllowed("8.8.8.8", 4)).toBe(true);
+    expect(isMonitorAddressAllowed("::1", 6)).toBe(false);
+    expect(isMonitorAddressAllowed("2606:4700:4700::1111", 6)).toBe(true);
+  });
+});
+
+describe("signed incident webhooks", () => {
+  it("signs the exact timestamp and serialized body with HMAC-SHA256", () => {
+    const body = JSON.stringify({ event: "monitor.incident.opened", incidentId: "incident-1" });
+    expect(createIncidentWebhookSignature("secret", "1733300000", body)).toBe("sha256=c63a55322b5278f5939e416917e2cdb8059db13f8e3c882d7a3ca44818f631d4");
+  });
+});
