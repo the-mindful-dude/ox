@@ -270,6 +270,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a partial queue index for pending and running steps so durable polling can use status/lease/age order without scanning terminal history.
 - [x] Serialize step-completion timeline sequence allocation by locking the parent agent-run row, preventing concurrent step completions from allocating the same event sequence.
 - [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
-- [ ] Add PostgreSQL integration coverage for concurrent approval races, complete/replay races, stale step-worker completion, lease renewal, duplicate signal delivery, out-of-order signal handling and worker fairness.
+- [x] Add PostgreSQL integration coverage for cancellation-versus-completion, stale step-worker completion after lease takeover, live/expired lease renewal, duplicate completion replay and oversized output rejection.
+- [ ] Add PostgreSQL integration coverage for concurrent approval races, duplicate signal delivery, out-of-order signal handling and worker fairness.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
