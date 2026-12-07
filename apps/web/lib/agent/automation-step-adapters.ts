@@ -32,7 +32,7 @@ function abortIfRequested(signal: AbortSignal) {
 
 function escapeLike(value: string) {
   return value.split("").map((character) =>
-    character === "\\\\" || character === "%" || character === "_"
+    character.charCodeAt(0) === 92 || character === "%" || character === "_"
       ? String.fromCharCode(92) + character
       : character,
   ).join("");
