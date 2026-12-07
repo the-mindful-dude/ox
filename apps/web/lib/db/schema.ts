@@ -1154,6 +1154,7 @@ export const workspaceAutomationSteps = pgTable("workspace_automation_steps", {
 }, (table) => [
   uniqueIndex("workspace_automation_steps_workspace_run_step_unique").on(table.workspaceId, table.automationRunId, table.stepId),
   index("workspace_automation_steps_workspace_status_idx").on(table.workspaceId, table.status, table.createdAt),
+  index("workspace_automation_steps_queue_idx").on(table.status, table.leaseExpiresAt, table.createdAt, table.workspaceId).where(sql`${table.status} IN ('pending', 'running')),
   foreignKey({ columns: [table.workspaceId, table.automationRunId], foreignColumns: [workspaceAutomationRuns.workspaceId, workspaceAutomationRuns.id], name: "workspace_automation_steps_run_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_steps_automation_workspace_fk" }).onDelete("cascade"),
 ]);
