@@ -30,7 +30,7 @@ function abortIfRequested(signal: AbortSignal) {
   if (signal.aborted) throw new Error("automation_step_cancelled");
 }
 
-function escapeLike(value: string) {
+export function escapeAutomationSearchLikePattern(value: string) {
   return value.split("").map((character) =>
     character.charCodeAt(0) === 92 || character === "%" || character === "_"
       ? String.fromCharCode(92) + character
@@ -38,7 +38,7 @@ function escapeLike(value: string) {
   ).join("");
 }
 
-function parseSearchInput(input: Record<string, unknown>) {
+export function parseAutomationSearchInput(input: Record<string, unknown>) {
   const query = typeof input.query === "string" ? input.query.trim() : "";
   const limit = input.limit === undefined ? 4 : input.limit;
   if (query.length < 2 || query.length > 200 || !Number.isInteger(limit)
@@ -54,7 +54,7 @@ const searchSavedEvidenceAdapter: AutomationStepAdapter = {
   actionVersion: 1,
   async execute(context) {
     abortIfRequested(context.signal);
-    const { query, limit } = parseSearchInput(context.input);
+    const { query, limit } = parseAutomationSearchInput(context.input);
     const [membership] = await getDb().select({
       role: workspaceMembers.role,
     }).from(workspaceMembers).where(and(
@@ -66,7 +66,7 @@ const searchSavedEvidenceAdapter: AutomationStepAdapter = {
     }
     abortIfRequested(context.signal);
 
-    const pattern = `%${escapeLike(query)}%`;
+    const pattern = `%${escapeAutomationSearchLikePattern(query)}%`;
     const rows = await getDb().select({
       id: researchItems.id,
       title: researchItems.title,
