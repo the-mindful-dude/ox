@@ -80,10 +80,13 @@ describe("deterministic automation step execution contracts", () => {
     })).toEqual([]);
   });
 
-  it("never treats an absent adapter as executable, even when an adapter flag is claimed", () => {
+  it("requires the trusted runtime registry to confirm the exact adapter", () => {
+    expect(evaluateAutomationStepReadiness({
+      step, autonomy: "observe", adapterRegistered: false,
+    })).toEqual({ status: "blocked", reason: "adapter_unavailable" });
     expect(evaluateAutomationStepReadiness({
       step, autonomy: "observe", adapterRegistered: true,
-    })).toEqual({ status: "blocked", reason: "adapter_unavailable" });
+    })).toEqual({ status: "ready", input: { query: "release notes", limit: 3 } });
   });
 
   it("rejects a changed saved input before considering adapter readiness", () => {
@@ -122,10 +125,10 @@ describe("deterministic automation step execution contracts", () => {
   it("requires an exact, unexpired approval before a protected action can become ready", () => {
     const protectedStep = { ...step, approvalRequired: true, status: "awaiting_approval" as const };
     expect(evaluateAutomationStepReadiness({
-      step: protectedStep, autonomy: "observe", adapterRegistered: true,
+      step: protectedStep, autonomy: "observe", adapterRegistered: false,
     })).toEqual({ status: "awaiting_approval", reason: "approval_required" });
     expect(evaluateAutomationStepReadiness({
-      step: protectedStep, autonomy: "observe", adapterRegistered: true,
+      step: protectedStep, autonomy: "observe", adapterRegistered: false,
       approval: { ...approval, inputHash: "b".repeat(64) },
     })).toEqual({ status: "blocked", reason: "approval_binding_mismatch" });
     expect(evaluateAutomationStepReadiness({
