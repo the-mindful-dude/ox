@@ -24,7 +24,7 @@ export interface AutomationStepRecordInput extends AutomationStepIdentity {
   inputSnapshot: Record<string, unknown>;
   approvalRequired: boolean;
   status: "awaiting_approval" | "blocked";
-  errorCode: "runtime_adapter_unavailable" | null;
+  errorCode: string | null;
 }
 
 export interface AutomationApprovalBinding extends AutomationStepIdentity {
@@ -74,8 +74,8 @@ export function hashAutomationStepInput(value: unknown): string {
 
 /**
  * Materialize exact, immutable workflow inputs for one automation run.
- * There is deliberately no model-generated input path here. Until a trusted
- * adapter registry exists, every row is persisted as blocked.
+ * There is deliberately no model-generated input path here. Steps are pending only when a reviewed adapter is registered; all other
+ * non-approval actions remain blocked.
  */
 export function buildAutomationStepRecords(input: {
   identity: AutomationStepIdentity;
@@ -119,8 +119,8 @@ export function buildAutomationStepRecords(input: {
       inputHash,
       inputSnapshot,
       approvalRequired: step.approvalRequired,
-      status: step.approvalRequired ? "awaiting_approval" as const : "blocked" as const,
-      errorCode: step.approvalRequired ? null : "runtime_adapter_unavailable" as const,
+      status: step.approvalRequired ? "awaiting_approval" as const : action.runtimeReady ? "pending" as const : "blocked" as const,
+      errorCode: step.approvalRequired || action.runtimeReady ? null : "runtime_adapter_unavailable" as const,
     };
   });
 }
