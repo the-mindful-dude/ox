@@ -66,8 +66,8 @@ describe("deterministic automation step execution contracts", () => {
       stepOrder: 0,
       actionId: "research.search_saved_evidence",
       inputSnapshot: { query: "release notes", limit: 3 },
-      status: "blocked",
-      errorCode: "runtime_adapter_unavailable",
+      status: "pending",
+      errorCode: null,
     });
     const anotherWorkspace = buildAutomationStepRecords({
       identity: { ...identity, workspaceId: 43 },
