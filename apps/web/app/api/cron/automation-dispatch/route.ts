@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
+import { processAutomationStepQueue } from "@/lib/agent/automation-step-worker";
 import { processDueScheduleTriggers } from "@/lib/agent/automation-schedule-worker";
 import { processHttpEndpointMonitors } from "@/lib/agent/http-monitor-worker";
 import { processDnsTlsMonitors } from "@/lib/agent/dns-tls-monitor-worker";
@@ -33,8 +34,9 @@ export async function GET(request: Request) {
     const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
     const dispatch = await processAutomationDispatchQueue();
+    const stepExecution = await processAutomationStepQueue();
     const notifications = await processIncidentNotificationDeliveries();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, notifications }, {
+    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, stepExecution, notifications }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
@@ -58,8 +60,9 @@ export async function POST(request: Request) {
     const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
     const dispatch = await processAutomationDispatchQueue();
+    const stepExecution = await processAutomationStepQueue();
     const notifications = await processIncidentNotificationDeliveries();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, notifications, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, stepExecution, notifications, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
   }

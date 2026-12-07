@@ -239,3 +239,36 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expand monitor conditions beyond research-source keyword matching with public HTTPS endpoint monitoring.
 - [x] Add a GitHub-native repository webhook delivery adapter using X-Hub-Signature-256, X-GitHub-Event normalization, UUID delivery deduplication and the existing durable dispatch queue. Repository webhook setup remains manual in GitHub.
 - [ ] Add provider-native app installation/subscription handshakes where supported; the GitHub adapter currently validates incoming repository webhooks but does not create/manage subscriptions through a GitHub App.
+
+## Automation Builder and execution observability (December 2026)
+
+- [x] Add a provider-neutral starter-template catalogue for HTTP health, TLS expiry, research keyword monitoring, weekday operations briefs and content approval review; templates remain draft-only and never carry live targets or elevated autonomy.
+- [x] Add template selection to the automation creation flow, prefill supported trigger settings and require workspace-specific values to be reviewed before saving.
+- [x] Extend workspace-scoped automation run history with ordered signal intake, dispatch lifecycle and agent run events, correlated by signal/run IDs and rendered as a per-run execution timeline.
+- [x] Add editable automation versions with row-locked optimistic concurrency, workspace-scoped authorization and immutable version snapshots; stale edits return HTTP 409 and existing run snapshots remain pinned.
+- [x] Add a typed action catalog with versioned action IDs, strict input contracts, side-effect classes, autonomy allowlists, bounded timeouts and reserved external publishing.
+- [x] Add a workflow-definition editor and server-side validator; persist workflow snapshots and action allowlists with immutable automation versions.
+- [x] Revalidate queued and manually initiated runs against the exact workspace-scoped immutable version row before creating an agent run; reject snapshot drift, identity/version mismatch, malformed workflows and allowlist mismatch.
+- [x] Build prompts, autonomy policy and run metadata from pinned immutable versions rather than mutable current automation fields; persist canonical SHA-256 definition digests for trace correlation.
+- [x] Materialize each configured workflow step into a workspace-scoped execution ledger row with immutable action identity, exact saved input snapshot, canonical input hash, version digest, lifecycle state, attempt counter and lease fields.
+- [x] Persist workflow-step lifecycle states in the run timeline and expose step status, action class, input hash and failure code in workspace-scoped run history.
+- [x] Add a server-side adapter registry with one reviewed read-only saved-evidence adapter; workspace-write and external-write adapters remain disabled, and model-generated arguments cannot replace configured inputs or authorize actions.
+- [x] Add deterministic step-claim validation against the immutable run snapshot, action version/class, autonomy, exact input hash and workspace/run identity.
+- [x] Add fenced step leases, bounded attempts, expired-lease reclamation, lease renewal and stale-worker rejection.
+- [x] Add immutable per-step checkpoints with one checkpoint per workspace/run/step, exact input-hash binding and atomic checkpoint/result-state persistence.
+- [x] Add append-only approval decisions bound to workspace, automation run, automation version, definition digest, step, action version and exact input hash.
+- [x] Add an authenticated approval endpoint. Only workspace owners/admins may decide; the requester cannot approve their own run; expired, mismatched, duplicate or ineligible approvals fail closed.
+- [x] Add PostgreSQL integration coverage for step tenant isolation, cross-workspace foreign-key rejection, checkpoint replay/conflict, checkpoint immutability, concurrent expired-lease recovery, approval binding rejection and role/separation-of-duties enforcement.
+- [x] Implement the first deterministic read-only adapter for workspace saved-evidence search. It uses exact saved inputs, rechecks current workspace membership, scopes every query by workspace, escapes LIKE wildcards, bounds result count/output and honors cancellation checks. No network or external side effects are available.
+- [ ] Add PostgreSQL adapter integration coverage for workspace isolation, membership revocation, in-flight cancellation behavior and output bounds before enabling further adapters.
+- [x] Add PostgreSQL integration coverage proving a parent run cancellation prevents a pending step from being claimed and clears its lease fields.
+- [ ] Implement and security-test workspace-write adapters. Keep research brief/content draft writes disabled until exact-input execution, authorization, cancellation, bounded I/O and idempotency behavior are verified.
+- [x] Add a bounded step worker that polls the durable immutable step ledger, schedules oldest work fairly across workspaces, and uses fenced claims plus lease recovery; wire it into the authenticated automation worker entry point.
+- [x] Enforce workflow step order at claim time: a step waits for its predecessor, and is blocked when a predecessor reaches a failed/blocked/cancelled terminal state.
+- [x] Propagate parent agent-run cancellation to pending automation steps before claim and poll cancellation during active adapter execution, aborting the adapter signal and preventing a cancelled run from being checkpointed as successful.
+- [x] Add a partial queue index for pending and running steps so durable polling can use status/lease/age order without scanning terminal history.
+- [x] Serialize step-completion timeline sequence allocation by locking the parent agent-run row, preventing concurrent step completions from allocating the same event sequence.
+- [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
+- [ ] Add PostgreSQL integration coverage for concurrent approval races, complete/replay races, stale step-worker completion, lease renewal, duplicate signal delivery, out-of-order signal handling and worker fairness.
+- [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
+- [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.

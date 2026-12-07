@@ -1116,11 +1116,87 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_automation_runs_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  uniqueIndex("workspace_automation_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_automation_runs_agent_run_unique").on(table.agentRunId),
   index("workspace_automation_runs_recent_idx").on(table.workspaceId, table.automationId, table.createdAt),
   index("workspace_automation_runs_workspace_recent_idx").on(table.workspaceId, table.createdAt),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_runs_automation_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),
+]);
+
+
+export const workspaceAutomationSteps = pgTable("workspace_automation_steps", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationRunId: bigint("automation_run_id", { mode: "number" }).notNull(),
+  automationId: uuid("automation_id").notNull(),
+  automationVersion: integer("automation_version").notNull(),
+  definitionDigest: text("definition_digest").notNull(),
+  stepId: text("step_id").notNull(),
+  stepOrder: integer("step_order").notNull(),
+  actionId: text("action_id").notNull(),
+  actionVersion: integer("action_version").notNull(),
+  actionClass: text("action_class", { enum: ["read", "workspace_write", "external_write", "restricted"] }).notNull(),
+  inputHash: text("input_hash").notNull(),
+  inputSnapshot: jsonb("input_snapshot").$type<Record<string, unknown>>().notNull(),
+  approvalRequired: boolean("approval_required").notNull().default(false),
+  status: text("status", { enum: ["pending", "awaiting_approval", "running", "succeeded", "failed", "blocked", "cancelled"] }).notNull().default("pending"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  claimToken: uuid("claim_token"),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+  output: jsonb("output").$type<Record<string, unknown>>().notNull().default({}),
+  errorCode: text("error_code"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_steps_workspace_run_step_unique").on(table.workspaceId, table.automationRunId, table.stepId),
+  index("workspace_automation_steps_workspace_status_idx").on(table.workspaceId, table.status, table.createdAt),
+  index("workspace_automation_steps_queue_idx").on(table.status, table.leaseExpiresAt, table.createdAt, table.workspaceId).where(sql`${table.status} IN ('pending', 'running')`),
+  foreignKey({ columns: [table.workspaceId, table.automationRunId], foreignColumns: [workspaceAutomationRuns.workspaceId, workspaceAutomationRuns.id], name: "workspace_automation_steps_run_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_steps_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
+export const workspaceAutomationStepApprovals = pgTable("workspace_automation_step_approvals", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationRunId: bigint("automation_run_id", { mode: "number" }).notNull(),
+  stepId: text("step_id").notNull(),
+  automationId: uuid("automation_id").notNull(),
+  automationVersion: integer("automation_version").notNull(),
+  definitionDigest: text("definition_digest").notNull(),
+  actionId: text("action_id").notNull(),
+  actionVersion: integer("action_version").notNull(),
+  inputHash: text("input_hash").notNull(),
+  decision: text("decision", { enum: ["approved", "rejected"] }).notNull(),
+  actorUserId: text("actor_user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  comment: text("comment").notNull().default(""),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_step_approvals_binding_unique").on(table.workspaceId, table.automationRunId, table.stepId),
+  index("workspace_automation_step_approvals_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationRunId, table.stepId], foreignColumns: [workspaceAutomationSteps.workspaceId, workspaceAutomationSteps.automationRunId, workspaceAutomationSteps.stepId], name: "workspace_automation_step_approvals_step_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_step_approvals_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
+
+export const workspaceAutomationStepCheckpoints = pgTable("workspace_automation_step_checkpoints", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationRunId: bigint("automation_run_id", { mode: "number" }).notNull(),
+  stepId: text("step_id").notNull(),
+  inputHash: text("input_hash").notNull(),
+  outcome: text("outcome", { enum: ["succeeded", "failed"] }).notNull(),
+  output: jsonb("output").$type<Record<string, unknown>>().notNull().default({}),
+  errorCode: text("error_code"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_step_checkpoints_replay_unique").on(table.workspaceId, table.automationRunId, table.stepId),
+  index("workspace_automation_step_checkpoints_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationRunId, table.stepId], foreignColumns: [workspaceAutomationSteps.workspaceId, workspaceAutomationSteps.automationRunId, workspaceAutomationSteps.stepId], name: "workspace_automation_step_checkpoints_step_workspace_fk" }).onDelete("cascade"),
 ]);
 
 

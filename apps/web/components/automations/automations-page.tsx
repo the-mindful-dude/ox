@@ -11,16 +11,20 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MonitorHealthSummary } from "./monitor-health-summary";
+import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
+import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
   id: string; name: string; description: string; status: "draft" | "active" | "paused" | "archived";
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
-  currentVersion: number; createdAt: string; updatedAt: string;
+  currentVersion: number; createdAt: string; updatedAt: string; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
-type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null };
+type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
+type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
+type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[] };
 type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 
 const triggerLabels: Record<TriggerType, string> = {
@@ -47,6 +51,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingAutomation, setEditingAutomation] = useState<Automation | null>(null);
   const [saving, setSaving] = useState(false);
   const [changingId, setChangingId] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -59,6 +64,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [webhookBusy, setWebhookBusy] = useState(false);
   const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
+  const [selectedTemplateId, setSelectedTemplateId] = useState("blank");
+  const [workflowSteps, setWorkflowSteps] = useState<AutomationWorkflowStep[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
@@ -147,6 +154,79 @@ export function AutomationsPage({ role }: { role: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to revoke webhook endpoint.'); }
     finally { setWebhookBusy(false); }
   }
+  function applyTemplate(templateId: string) {
+    setSelectedTemplateId(templateId);
+    if (templateId === "blank") {
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setWorkflowSteps([]);
+      setMonitorMode("research"); setHttpMonitorUrl(""); setHttpMonitorInterval("60");
+      setHttpExpectedStatus("200"); setTlsWarningDays("30"); setMonitorId(""); setConditionId("");
+      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setSchedulePreset("daily");
+      setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
+      setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
+      return;
+    }
+    const template = getAutomationTemplate(templateId);
+    if (!template) return;
+    setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
+    setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
+    setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
+    setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
+    setScheduleExpression(template.scheduleExpression ?? "0 9 * * *"); setTriggerTimezone(template.scheduleTimezone ?? "UTC");
+    setEventTypes(template.eventTypes ?? ""); setSchedulePreset(template.scheduleExpression === "0 9 * * 1-5" ? "weekdays" : "custom");
+    setNotice("Template applied. Review its settings and required workspace-specific values before saving.");
+  }
+
+  function openEditor(item?: Automation) {
+    setEditingAutomation(item ?? null);
+    setSelectedTemplateId("blank");
+    setWorkflowSteps(item?.workflow?.steps ?? []);
+    if (!item) { applyTemplate("blank"); }
+    else {
+      setName(item.name); setDescription(item.description); setTriggerType(item.triggerType); setAutonomy(item.autonomy);
+      const config = item.triggerConfig ?? {};
+      if (item.triggerType === "schedule") {
+        setScheduleExpression(String(config.expression ?? "0 9 * * *")); setTriggerTimezone(String(config.timezone ?? "UTC"));
+        setSchedulePreset("custom");
+      } else if (item.triggerType === "integration_event") {
+        setConnectorId(String(config.connectorId ?? "")); setEventTypes(Array.isArray(config.eventTypes) ? config.eventTypes.join(", ") : "");
+      } else if (item.triggerType === "internal_event") {
+        setEventTypes(Array.isArray(config.eventTypes) ? config.eventTypes.join(", ") : "");
+      } else if (item.triggerType === "monitor_condition") {
+        const mode = config.monitorType === "http_endpoint" ? "http" : config.monitorType === "dns_records" ? "dns" : config.monitorType === "tls_certificate" ? "tls" : "research";
+        setMonitorMode(mode);
+        setHttpMonitorUrl(String(config.url ?? config.hostname ?? ""));
+        setHttpMonitorInterval(String(config.intervalMinutes ?? 60));
+        setHttpExpectedStatus(String(config.expectedStatus ?? 200));
+        setTlsWarningDays(String(config.warningDays ?? 30));
+        setDnsRecordTypes(Array.isArray(config.recordTypes) ? config.recordTypes.join(",") : "A,AAAA,CNAME");
+        setMonitorId(String(config.sourceId ?? ""));
+        setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
+        setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
+        setHttpMaxLatency(String(config.maxLatencyMs ?? ""));
+        setHttpContainsText(String(config.containsText ?? ""));
+        setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
+        setHttpAlertOnChange(config.alertOnContentChange === true);
+      }
+    }
+    setError(""); setDialogOpen(true);
+  }
+
+  function addWorkflowStep(actionId: string) {
+    const action = getAutomationAction(actionId);
+    if (!action || action.status !== "available") return;
+    const input = actionId === "research.search_saved_evidence" ? { query: "" }
+      : actionId === "research.create_brief" ? { title: "", researchQuestion: "" }
+      : actionId === "content.create_draft" ? { platform: "x", body: "" } : {};
+    setWorkflowSteps((current) => [...current, {
+      id: crypto.randomUUID().replaceAll("-", "").slice(0, 24),
+      actionId, actionVersion: action.version, actionClass: action.actionClass,
+      input, approvalRequired: action.approvalRequired, timeoutMs: action.timeoutMs,
+    }]);
+  }
+  function updateWorkflowStep(stepId: string, input: Record<string, unknown>) {
+    setWorkflowSteps((current) => current.map((step) => step.id === stepId ? { ...step, input: { ...step.input, ...input } } : step));
+  }
+
   async function createAutomation() {
     setSaving(true); setError(""); setNotice("");
     try {
@@ -162,18 +242,20 @@ export function AutomationsPage({ role }: { role: string }) {
         : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, triggerType, triggerConfig, autonomy }),
+        method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingAutomation
+          ? { operation: "update_definition", id: editingAutomation.id, expectedVersion: editingAutomation.currentVersion, name, description, triggerType, triggerConfig, autonomy, workflow: { version: 1, steps: workflowSteps } }
+          : { name, description, triggerType, triggerConfig, autonomy, workflow: { version: 1, steps: workflowSteps } }),
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
-      if (!response.ok) throw new Error(payload.error || "Unable to create automation.");
-      if (payload.automation) setItems((current) => [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
+      if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
+      if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
-      setDialogOpen(false); setNotice("Automation definition saved as a draft.");
+      setDialogOpen(false); setEditingAutomation(null); setNotice(editingAutomation ? "A new immutable automation version was saved." : "Automation definition saved as a draft.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to create automation.");
+      setError(cause instanceof Error ? cause.message : "Unable to save automation.");
     } finally { setSaving(false); }
   }
 
@@ -258,7 +340,7 @@ export function AutomationsPage({ role }: { role: string }) {
         <div className="page-title">Work that moves <span className="title-accent">without being asked.</span></div>
         <div className="page-description">Define what OX should watch for, how work should be prepared and which operating boundaries apply.</div>
       </div>
-      {canManage && <Button onClick={() => setDialogOpen(true)}><Plus size={15} /> New automation</Button>}
+      {canManage && <Button onClick={() => openEditor()}><Plus size={15} /> New automation</Button>}
     </div>
 
     <div className="automation-metrics">
@@ -323,7 +405,7 @@ export function AutomationsPage({ role }: { role: string }) {
                 <p>{item.description || "No description supplied."}</p>
                 <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
               </div>
-              <div className="automation-row-actions">
+              <div className="automation-row-actions"><Button size="sm" variant="outline" disabled={!canManage || item.status === "archived"} onClick={() => openEditor(item)}>Edit definition</Button>
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
                 <Button size="sm" variant="ghost" disabled={runningId === item.id} onClick={() => void loadRunHistory(item)}><History size={13} /> {historyOpenId === item.id ? "Hide runs" : "History"}</Button>
                 {item.triggerType === "monitor_condition" && ["http_endpoint", "dns_records", "tls_certificate"].includes(String(item.triggerConfig.monitorType)) && item.status !== "archived" && <Button size="sm" variant="ghost" disabled={monitorHistoryBusyId === item.id} onClick={() => void loadMonitorHistory(item)}><Activity size={13} /> {monitorHistoryOpenId === item.id ? "Hide checks" : "Checks"}</Button>}
@@ -357,7 +439,7 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
                     <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
                     {run.resultSummary && <p>{run.resultSummary}</p>}
-                    {run.errorCode && <small>{run.errorCode}</small>}
+                    {run.errorCode && <small>{run.errorCode}</small>}{(run.timeline ?? []).length > 0 && <div className="automation-run-timeline"><strong>Execution timeline</strong>{run.timeline!.map((event) => <div key={event.key}><span><Badge variant="outline">{event.kind}</Badge> {event.label}</span><small>{new Date(event.at).toLocaleString()}{event.detail ? " · " + event.detail : ""}</small></div>)}</div>}
                   </div>)}
               </div>}
             </div>;
@@ -383,8 +465,10 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
       <DialogContent className="automation-dialog">
-        <DialogHeader><DialogTitle>Create an automation definition</DialogTitle><DialogDescription>Start with a narrow purpose and an explicit trigger. New definitions are saved as drafts; no background action is started.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{editingAutomation ? "Edit automation definition" : "Create an automation definition"}</DialogTitle><DialogDescription>{editingAutomation ? `Saving creates version ${(editingAutomation.currentVersion ?? 0) + 1}; existing run snapshots remain unchanged.` : "Start with a narrow purpose and an explicit trigger. New definitions are saved as drafts; no background action is started."}</DialogDescription></DialogHeader>
         <div className="automation-form">
+          {!editingAutomation && <><div><Label>Start from a template</Label><Select value={selectedTemplateId} onValueChange={applyTemplate}><SelectTrigger><SelectValue placeholder="Choose a starter or start blank" /></SelectTrigger><SelectContent><SelectItem value="blank">Start from blank</SelectItem>{AUTOMATION_TEMPLATES.map((template) => <SelectItem key={template.id} value={template.id}>{template.title}</SelectItem>)}</SelectContent></Select></div>
+          {selectedTemplateId !== "blank" && <p className="automation-form-note">{getAutomationTemplate(selectedTemplateId)?.setupNote}</p>}</>}
           <div><Label htmlFor="automation-name">Name</Label><Input id="automation-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="e.g. Monitor service availability" /></div>
           <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
           <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
@@ -419,10 +503,25 @@ export function AutomationsPage({ role }: { role: string }) {
           </>}
           {triggerType === "internal_event" && <><div><Label htmlFor="automation-internal-events">Event types</Label><Input id="automation-internal-events" value={eventTypes} onChange={(event) => setEventTypes(event.target.value)} placeholder="content.created, content.approved, research.ingested, publishing.succeeded" /></div><p className="automation-form-note">Connected events are emitted by content, research, agent and publishing operations. Queue processing currently runs on the daily schedule.</p></>}
           {triggerType === "webhook" && <p className="automation-form-note">After saving and activating the definition, use its Endpoint action to generate a one-time signing secret. Signed requests are dispatched immediately when accepted.</p>}
+          <section className="space-y-3 rounded-lg border p-3">
+            <div><Label>Workflow steps</Label><p className="automation-form-note">Compose a versioned workflow from the typed action catalog. These definitions are saved for review; execution adapters are not enabled yet.</p></div>
+            {workflowSteps.length === 0 && <p className="text-sm text-muted-foreground">No steps configured. Add an action to define the workflow.</p>}
+            {workflowSteps.map((step, index) => {
+              const action = getAutomationAction(step.actionId);
+              return <div key={step.id} className="space-y-2 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-2"><div><strong className="text-sm">{index + 1}. {action?.title ?? step.actionId}</strong><p className="text-xs text-muted-foreground">{action?.actionClass.replaceAll("_", " ")} · {action?.timeoutMs ?? step.timeoutMs} ms · {action?.runtimeReady ? "Runtime available" : "Definition only"}</p></div><Button type="button" size="sm" variant="ghost" onClick={() => setWorkflowSteps((current) => current.filter((item) => item.id !== step.id))}>Remove</Button></div>
+                {step.actionId === "research.search_saved_evidence" && <div><Label>Search query</Label><Input value={String(step.input.query ?? "")} onChange={(event) => updateWorkflowStep(step.id, { query: event.target.value })} placeholder="e.g. security release" /></div>}
+                {step.actionId === "research.create_brief" && <><div><Label>Brief title</Label><Input value={String(step.input.title ?? "")} onChange={(event) => updateWorkflowStep(step.id, { title: event.target.value })} /></div><div><Label>Research question</Label><Textarea value={String(step.input.researchQuestion ?? "")} onChange={(event) => updateWorkflowStep(step.id, { researchQuestion: event.target.value })} rows={2} /></div></>}
+                {step.actionId === "content.create_draft" && <><div><Label>Platform</Label><Select value={String(step.input.platform ?? "x")} onValueChange={(value) => updateWorkflowStep(step.id, { platform: value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="x">X</SelectItem><SelectItem value="linkedin">LinkedIn</SelectItem><SelectItem value="facebook_page">Facebook Page</SelectItem><SelectItem value="daily_dev">daily.dev</SelectItem></SelectContent></Select></div><div><Label>Draft body</Label><Textarea value={String(step.input.body ?? "")} onChange={(event) => updateWorkflowStep(step.id, { body: event.target.value })} rows={3} /></div></>}
+              </div>;
+            })}
+            <div className="flex flex-wrap gap-2">{listAutomationActions().filter((action) => action.status === "available").map((action) => <Button key={action.id} type="button" size="sm" variant="outline" disabled={!action.allowedAutonomy.includes(autonomy as "observe" | "prepare")} onClick={() => addWorkflowStep(action.id)}>Add {action.title}</Button>)}</div>
+            <p className="automation-form-note">External publishing is reserved and excluded. Current action definitions are not dispatched; the existing agent runner remains separately restricted to observe/prepare tools.</p>
+          </section>
           <div><Label>Autonomy mode</Label><Select value={autonomy} onValueChange={setAutonomy}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="observe">Observe — read and report</SelectItem><SelectItem value="prepare">Prepare — create internal work</SelectItem></SelectContent></Select></div>
           <p className="automation-form-note">External writes and autonomous execution are unavailable. Trigger configuration and workflow steps can be added in a later editor revision.</p>
         </div>
-        <div className="automation-dialog-footer"><Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : "Save draft"} <ArrowRight size={14} /></Button></div>
+        <div className="automation-dialog-footer"><Button variant="outline" onClick={() => { setDialogOpen(false); setEditingAutomation(null); }} disabled={saving}>Cancel</Button><Button onClick={() => void createAutomation()} disabled={saving || name.trim().length < 2}>{saving ? "Saving…" : editingAutomation ? "Save new version" : "Save draft"} <ArrowRight size={14} /></Button></div>
       </DialogContent>
     </Dialog>
   </div>;
