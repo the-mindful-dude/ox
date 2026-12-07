@@ -21,7 +21,7 @@ const ACTIONS: readonly AutomationActionDefinition[] = [
     id: "research.search_saved_evidence", version: 1, title: "Search saved research",
     description: "Search evidence already stored in this workspace. Does not browse the public web.",
     actionClass: "read", allowedAutonomy: ["observe", "prepare"], approvalRequired: false,
-    timeoutMs: 10_000, runtimeTool: "research_search_saved_evidence", runtimeReady: false, status: "available",
+    timeoutMs: 10_000, runtimeTool: "research_search_saved_evidence", runtimeReady: true, status: "available",
     inputSchema: { type: "object", additionalProperties: false, required: ["query"], properties: {
       query: { type: "string", minLength: 2, maxLength: 200 },
       limit: { type: "integer", minimum: 1, maximum: 4 },
