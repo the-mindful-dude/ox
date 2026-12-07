@@ -1,4 +1,7 @@
+import { and, desc, eq, ilike, or } from "drizzle-orm";
 import type { AutomationActionDefinition } from "./automation-actions";
+import { getDb } from "../db";
+import { researchItems, researchSources, workspaceMembers } from "../db/schema";
 
 export interface AutomationStepAdapterContext {
   workspaceId: number;
@@ -23,12 +26,90 @@ export interface AutomationStepAdapter {
   execute(context: AutomationStepAdapterContext): Promise<Record<string, unknown>>;
 }
 
-/**
- * Runtime adapters are intentionally empty. An adapter may only be added
- * alongside reviewed workspace authorization, bounded I/O, cancellation and
- * idempotency tests. The workflow editor is not an execution capability.
- */
-const ADAPTERS: readonly AutomationStepAdapter[] = [];
+function abortIfRequested(signal: AbortSignal) {
+  if (signal.aborted) throw new Error("automation_step_cancelled");
+}
+
+function escapeLike(value: string) {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function parseSearchInput(input: Record<string, unknown>) {
+  const query = typeof input.query === "string" ? input.query.trim() : "";
+  const limit = input.limit === undefined ? 4 : input.limit;
+  if (query.length < 2 || query.length > 200 || !Number.isInteger(limit)
+    || Number(limit) < 1 || Number(limit) > 4
+    || Object.keys(input).some((key) => !["query", "limit"].includes(key))) {
+    throw new Error("automation_research_search_input_invalid");
+  }
+  return { query, limit: Number(limit) };
+}
+
+const searchSavedEvidenceAdapter: AutomationStepAdapter = {
+  actionId: "research.search_saved_evidence",
+  actionVersion: 1,
+  async execute(context) {
+    abortIfRequested(context.signal);
+    const { query, limit } = parseSearchInput(context.input);
+    const [membership] = await getDb().select({
+      role: workspaceMembers.role,
+    }).from(workspaceMembers).where(and(
+      eq(workspaceMembers.workspaceId, context.workspaceId),
+      eq(workspaceMembers.userId, context.actorUserId),
+    )).limit(1);
+    if (!membership || membership.role !== context.actorRole) {
+      throw new Error("automation_step_principal_membership_changed");
+    }
+    abortIfRequested(context.signal);
+
+    const pattern = `%${escapeLike(query)}%`;
+    const rows = await getDb().select({
+      id: researchItems.id,
+      title: researchItems.title,
+      url: researchItems.url,
+      summary: researchItems.summary,
+      description: researchItems.description,
+      author: researchItems.author,
+      publishedAt: researchItems.publishedAt,
+      fetchedAt: researchItems.fetchedAt,
+      sourceLabel: researchSources.label,
+    }).from(researchItems).innerJoin(
+      researchSources,
+      and(
+        eq(researchSources.id, researchItems.sourceId),
+        eq(researchSources.workspaceId, context.workspaceId),
+      ),
+    ).where(and(
+      eq(researchItems.workspaceId, context.workspaceId),
+      or(
+        ilike(researchItems.title, pattern),
+        ilike(researchItems.summary, pattern),
+        ilike(researchItems.description, pattern),
+      ),
+    )).orderBy(desc(researchItems.publishedAt), desc(researchItems.fetchedAt))
+      .limit(limit);
+
+    abortIfRequested(context.signal);
+    return {
+      query,
+      count: rows.length,
+      items: rows.map((item) => ({
+        id: item.id,
+        title: item.title.slice(0, 500),
+        url: item.url.slice(0, 2048),
+        summary: item.summary.slice(0, 4000),
+        description: item.description.slice(0, 4000),
+        author: item.author?.slice(0, 300) ?? null,
+        source: item.sourceLabel.slice(0, 300),
+        publishedAt: item.publishedAt?.toISOString() ?? null,
+        fetchedAt: item.fetchedAt.toISOString(),
+      })),
+    };
+  },
+};
+
+/** Only deterministic, workspace-scoped and bounded adapters belong here. */
+const ADAPTERS: readonly AutomationStepAdapter[] = [searchSavedEvidenceAdapter];
 
 export function getAutomationStepAdapter(
   action: AutomationActionDefinition,
