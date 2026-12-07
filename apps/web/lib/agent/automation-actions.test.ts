@@ -19,7 +19,7 @@ describe("automation action catalogue", () => {
     });
   });
 
-  it("allows safe definitions to be composed without enabling runtime execution", () => {
+  it("allows the registered read-only action while keeping writes unavailable", () => {
     const result = validateAutomationWorkflow({
       version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release notes" })],
     }, "observe");
@@ -45,7 +45,11 @@ describe("automation action catalogue", () => {
   it("does not mistake a valid definition for executable runtime capability", () => {
     const workflow = validateAutomationWorkflow({ version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release" })] }, "observe");
     expect(workflow.valid).toBe(true);
-    if (workflow.valid) expect(areAutomationWorkflowActionsExecutable(workflow.value)).toBe(false);
+    if (workflow.valid) expect(areAutomationWorkflowActionsExecutable(workflow.value)).toBe(true);
+    const writeWorkflow = validateAutomationWorkflow({
+      version: 1, steps: [step("brief", "research.create_brief", { title: "Brief", researchQuestion: "What changed?" })],
+    }, "prepare");
+    if (writeWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(writeWorkflow.value)).toBe(false);
   });
 
   it("keeps the catalogue versioned and deterministic", () => {
