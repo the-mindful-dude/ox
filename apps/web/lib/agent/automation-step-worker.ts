@@ -48,6 +48,7 @@ export async function processAutomationStepQueue() {
     scanned: candidates.length,
     claimedOrCompleted: outcomes.filter((item) => ["succeeded", "failed", "lease_recovery_pending"].includes(item.status)).length,
     blocked: outcomes.filter((item) => item.status === "blocked").length,
+    cancelled: outcomes.filter((item) => item.status === "cancelled").length,
     busy: outcomes.filter((item) => item.status === "busy").length,
     pending: outcomes.filter((item) => item.status === "pending" || item.status === "awaiting_approval").length,
     workerErrors: outcomes.filter((item) => item.status === "worker_error").length,
