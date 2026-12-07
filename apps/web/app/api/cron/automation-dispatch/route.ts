@@ -60,6 +60,7 @@ export async function POST(request: Request) {
     const slos = await processMonitorSloEvaluations();
     const escalations = await processMonitorIncidentEscalations();
     const dispatch = await processAutomationDispatchQueue();
+    const stepExecution = await processAutomationStepQueue();
     const notifications = await processIncidentNotificationDeliveries();
     return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, stepExecution, notifications, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
