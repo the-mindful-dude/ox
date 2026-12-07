@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { workspaceAutomationSteps } from "@/lib/db/schema";
 import { executeAutomationStep } from "@/lib/agent/automation-execution-store";
 
-const STEP_BATCH_LIMIT = 20;
+const STEP_BATCH_LIMIT = 8;
 
 /**
  * The immutable step ledger is also the durable queue: pending rows are
@@ -32,18 +32,17 @@ export async function processAutomationStepQueue() {
     workspaceAutomationSteps.id,
   ).limit(STEP_BATCH_LIMIT);
 
-  const outcomes: Array<{ status: string; reason?: string }> = [];
-  for (const candidate of candidates) {
+  const outcomes = await Promise.all(candidates.map(async (candidate) => {
     try {
       const result = await executeAutomationStep(candidate);
-      outcomes.push({
+      return {
         status: result.status,
         ...("reason" in result && typeof result.reason === "string" ? { reason: result.reason } : {}),
-      });
+      };
     } catch {
-      outcomes.push({ status: "worker_error", reason: "automation_step_worker_error" });
+      return { status: "worker_error", reason: "automation_step_worker_error" };
     }
-  }
+  }));
 
   return {
     scanned: candidates.length,
