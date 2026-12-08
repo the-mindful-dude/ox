@@ -24,7 +24,7 @@ export async function recordAutomationStepApproval(input: {
   decision: "approved" | "rejected";
   comment?: string;
   expiresAt?: Date | null;
-}) {
+}, database = getDb()) {
   if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0
     || !Number.isSafeInteger(input.automationRunId) || input.automationRunId <= 0
     || !input.automationId || !input.stepId || !input.actorUserId) {
@@ -38,7 +38,7 @@ export async function recordAutomationStepApproval(input: {
     throw new Error("automation_approval_expiry_invalid");
   }
 
-  return getDb().transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     const [membership] = await tx.select({
       role: workspaceMembers.role,
     }).from(workspaceMembers).where(and(
@@ -505,13 +505,13 @@ export async function completeAutomationStep(input: {
   output: Record<string, unknown>;
   errorCode?: string | null;
   now?: Date;
-}) {
+}, database = getDb()) {
   const now = input.now ?? new Date();
   const output = safeStepOutput(input.output);
   const errorCode = input.errorCode ?? null;
   if (errorCode && !/^[a-z0-9_]{1,80}$/.test(errorCode)) throw new Error("automation_step_error_code_invalid");
 
-  return getDb().transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     // Serialize completion against the cancellation endpoint with the shared
     // advisory lock. The parent row lock below separately protects event sequencing.
     const [run] = await tx.select({
