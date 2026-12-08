@@ -13,7 +13,9 @@ describe("automation action catalogue", () => {
   it("declares side-effect classes and keeps external publishing reserved", () => {
     const actions = listAutomationActions();
     expect(actions.find((action) => action.id === "research.search_saved_evidence")?.actionClass).toBe("read");
-    expect(actions.find((action) => action.id === "research.create_brief")?.actionClass).toBe("workspace_write");
+    expect(actions.find((action) => action.id === "research.create_brief")).toMatchObject({
+      actionClass: "workspace_write", approvalRequired: true, runtimeReady: false,
+    });
     expect(actions.find((action) => action.id === "publishing.publish_content")).toMatchObject({
       actionClass: "external_write", status: "reserved", runtimeReady: false,
     });
