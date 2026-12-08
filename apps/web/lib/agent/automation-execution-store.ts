@@ -523,6 +523,11 @@ export async function completeAutomationStep(input: {
     )).limit(1);
     if (!run) throw new Error("automation_step_run_missing");
 
+    // Use the same advisory lock as the run-cancellation endpoint. The parent
+    // row lock below protects event sequencing; this shared lock orders the
+    // cancellation request and checkpoint transaction against each other.
+    await tx.execute(sql`select pg_advisory_xact_lock(${run.agentRunId}::bigint)`);
+
     const [lockedRun] = await tx.select({
       id: workspaceAgentRuns.id,
       status: workspaceAgentRuns.status,
@@ -555,7 +560,7 @@ export async function completeAutomationStep(input: {
       || !step.leaseExpiresAt || step.leaseExpiresAt <= now) {
       throw new Error("automation_step_lease_lost");
     }
-    if (lockedRun.status !== "running" || lockedRun.cancelRequestedAt) {
+    if (lockedRun.status === "cancelled" || lockedRun.cancelRequestedAt) {
       throw new Error("automation_step_run_cancelled");
     }
 
