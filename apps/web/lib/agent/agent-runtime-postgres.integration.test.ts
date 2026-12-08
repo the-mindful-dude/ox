@@ -896,13 +896,17 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     fixtures.push(fixture);
     const step = await createAutomationStepFixture(fixture, { status: "awaiting_approval", approvalRequired: true });
     const approverId = `automation_approver_${randomUUID().replaceAll("-", "")}`;
+    const secondApproverId = `automation_approver_${randomUUID().replaceAll("-", "")}`;
     await pool.query(
-      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
-      [approverId, "Automation Approver", `${approverId}@example.test`],
+      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3), ($4, $5, $6)',
+      [
+        approverId, "Automation Approver One", `${approverId}@example.test`,
+        secondApproverId, "Automation Approver Two", `${secondApproverId}@example.test`,
+      ],
     );
     await pool.query(
-      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
-      [fixture.workspaceId, approverId],
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin'), ($1, $3, 'admin')",
+      [fixture.workspaceId, approverId, secondApproverId],
     );
 
     const approvalLocker = await pool.connect();
@@ -926,7 +930,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
           automationRunId: step.automationRunId,
           automationId: step.automationId,
           stepId: step.stepId,
-          actorUserId: approverId,
+          actorUserId: secondApproverId,
           decision: "rejected",
         }, drizzle(pool, { schema })),
       ];
@@ -955,11 +959,14 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       await approvalLocker.query("ROLLBACK").catch(() => undefined);
       approvalLocker.release();
       await pool.query(
-        "DELETE FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND actor_user_id = $2",
-        [fixture.workspaceId, approverId],
+        "DELETE FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND actor_user_id IN ($2, $3)",
+        [fixture.workspaceId, approverId, secondApproverId],
       );
-      await pool.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [fixture.workspaceId, approverId]);
-      await pool.query('DELETE FROM "user" WHERE id = $1', [approverId]);
+      await pool.query(
+        "DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id IN ($2, $3)",
+        [fixture.workspaceId, approverId, secondApproverId],
+      );
+      await pool.query('DELETE FROM "user" WHERE id IN ($1, $2)', [approverId, secondApproverId]);
     }
   });
 
