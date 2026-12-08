@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "../db/schema";
 import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
@@ -698,8 +700,8 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       await completionLocker.query("BEGIN");
       await completionLocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.runId]);
       const completions = [
-        completeAutomationStep(completion),
-        completeAutomationStep(completion),
+        completeAutomationStep(completion, drizzle(pool, { schema })),
+        completeAutomationStep(completion, drizzle(pool, { schema })),
       ];
       await waitForAdvisoryLockState(fixture.runId, (state) => state.waiting >= 2);
       await completionLocker.query("COMMIT");
@@ -918,7 +920,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
           stepId: step.stepId,
           actorUserId: approverId,
           decision: "approved",
-        }),
+        }, drizzle(pool, { schema })),
         recordAutomationStepApproval({
           workspaceId: fixture.workspaceId,
           automationRunId: step.automationRunId,
@@ -926,7 +928,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
           stepId: step.stepId,
           actorUserId: approverId,
           decision: "rejected",
-        }),
+        }, drizzle(pool, { schema })),
       ];
       await waitForDatabaseLockWaiters(2);
       await approvalLocker.query("COMMIT");
