@@ -80,6 +80,23 @@ async function waitForAdvisoryLockState(
   throw new Error(`Timed out waiting for advisory lock state for run ${runId}`);
 }
 
+async function waitForDatabaseLockWaiters(minimum: number) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const result = await pool.query(
+      `SELECT count(*)::int AS waiting
+       FROM pg_stat_activity
+       WHERE datname = current_database()
+         AND wait_event_type = 'Lock'
+         AND query ILIKE '%workspace_automation_steps%'
+         AND query ILIKE '%FOR UPDATE%'`,
+    );
+    if (Number(result.rows[0]?.waiting ?? 0) >= minimum) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${minimum} automation-step row-lock waiters`);
+}
+
 function draftCall(id = "draft-call-001") {
   return {
     id,
@@ -111,6 +128,7 @@ async function createAutomationStepFixture(
     [fixture.workspaceId, fixture.userId],
   );
   const automationId = automation.rows[0].id as string;
+  const approvalRequired = options.approvalRequired ?? true;
   const workflow = {
     version: 1,
     steps: [{
@@ -119,7 +137,7 @@ async function createAutomationStepFixture(
       actionVersion: 1,
       actionClass: "workspace_write",
       input: { title: "Integration brief", researchQuestion: "What changed in the service?" },
-      approvalRequired: false,
+      approvalRequired,
       timeoutMs: 15_000,
     }],
   };
@@ -191,7 +209,7 @@ async function createAutomationStepFixture(
        $8, $9, $10, CASE WHEN $9 = 'running' THEN now() ELSE NULL END,
        CASE WHEN $9 = 'running' THEN now() + interval '10 minutes' ELSE NULL END)`,
     [fixture.workspaceId, automationRunId, automationId, validated.digest, stepId, inputHash,
-      JSON.stringify(inputSnapshot), options.approvalRequired ?? false, status, claimToken],
+      JSON.stringify(inputSnapshot), approvalRequired, status, claimToken],
   );
   return { automationId, automationRunId, stepId, definitionDigest: validated.digest, inputHash, claimToken };
 }
@@ -674,10 +692,22 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       output: { briefId: 123, status: "created" },
     };
 
-    const results = await Promise.all([
-      completeAutomationStep(completion),
-      completeAutomationStep(completion),
-    ]);
+    const completionLocker = await pool.connect();
+    let results: Awaited<ReturnType<typeof completeAutomationStep>>[];
+    try {
+      await completionLocker.query("BEGIN");
+      await completionLocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.runId]);
+      const completions = [
+        completeAutomationStep(completion),
+        completeAutomationStep(completion),
+      ];
+      await waitForAdvisoryLockState(fixture.runId, (state) => state.waiting >= 2);
+      await completionLocker.query("COMMIT");
+      results = await Promise.all(completions);
+    } finally {
+      await completionLocker.query("ROLLBACK").catch(() => undefined);
+      completionLocker.release();
+    }
     expect(results.filter((result) => result.replayed === false)).toHaveLength(1);
     expect(results.filter((result) => result.replayed === true)).toHaveLength(1);
     expect(results.every((result) => result.status === "succeeded")).toBe(true);
@@ -873,8 +903,14 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       [fixture.workspaceId, approverId],
     );
 
+    const approvalLocker = await pool.connect();
     try {
-      const decisions = await Promise.allSettled([
+      await approvalLocker.query("BEGIN");
+      await approvalLocker.query(
+        "SELECT id FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3 FOR UPDATE",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      const decisionPromises = [
         recordAutomationStepApproval({
           workspaceId: fixture.workspaceId,
           automationRunId: step.automationRunId,
@@ -891,7 +927,10 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
           actorUserId: approverId,
           decision: "rejected",
         }),
-      ]);
+      ];
+      await waitForDatabaseLockWaiters(2);
+      await approvalLocker.query("COMMIT");
+      const decisions = await Promise.allSettled(decisionPromises);
       expect(decisions.filter((decision) => decision.status === "fulfilled")).toHaveLength(1);
       const rejected = decisions.find((decision) => decision.status === "rejected");
       expect(rejected?.status).toBe("rejected");
@@ -911,6 +950,12 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       expect(["approved", "rejected"]).toContain(approvals.rows[0].decision);
       expect(storedStep.rows[0].status).toBe(approvals.rows[0].decision === "approved" ? "pending" : "blocked");
     } finally {
+      await approvalLocker.query("ROLLBACK").catch(() => undefined);
+      approvalLocker.release();
+      await pool.query(
+        "DELETE FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND actor_user_id = $2",
+        [fixture.workspaceId, approverId],
+      );
       await pool.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [fixture.workspaceId, approverId]);
       await pool.query('DELETE FROM "user" WHERE id = $1', [approverId]);
     }
