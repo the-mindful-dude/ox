@@ -272,6 +272,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
 - [x] Add PostgreSQL integration coverage for cancellation-versus-completion, stale step-worker completion after lease takeover, live/expired lease renewal, duplicate completion replay and oversized output rejection.
 - [x] Require explicit approval for internal research-brief workspace writes; keep the adapter runtime-disabled until its authorization, cancellation, idempotency and output-bound tests pass.
+- [x] Block runtime-disabled actions before creating approval requests, so operators are not asked to approve steps that cannot execute.
 - [x] Add PostgreSQL integration coverage for concurrent conflicting approval decisions and concurrent duplicate step completion/replay, synchronized to prove both transactions are concurrently waiting at their database lock boundaries.
 - [ ] Add PostgreSQL integration coverage for duplicate signal delivery, out-of-order signal handling and worker fairness.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
