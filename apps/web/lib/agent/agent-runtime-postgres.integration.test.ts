@@ -621,6 +621,25 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     expect(checkpoint.rowCount).toBe(0);
   });
 
+  it("allows a valid step completion after the parent run has advanced beyond running", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    await pool.query(
+      "UPDATE workspace_agent_runs SET status = 'succeeded' WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { result: "parent-status-is-not-cancellation" },
+    })).resolves.toMatchObject({ status: "succeeded", replayed: false });
+  });
+
   it("rejects oversized adapter output without writing a checkpoint", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
@@ -642,7 +661,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     expect(checkpoint.rowCount).toBe(0);
   });
 
-  it("replays the immutable checkpoint for duplicate successful completion", async () => {
+  it("replays one immutable checkpoint for concurrent duplicate completions", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
     const step = await createAutomationStepFixture(fixture, { status: "running" });
@@ -655,10 +674,14 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       output: { briefId: 123, status: "created" },
     };
 
-    const first = await completeAutomationStep(completion);
-    const replay = await completeAutomationStep(completion);
-    expect(first).toMatchObject({ status: "succeeded", replayed: false });
-    expect(replay).toMatchObject({ status: "succeeded", replayed: true, output: completion.output });
+    const results = await Promise.all([
+      completeAutomationStep(completion),
+      completeAutomationStep(completion),
+    ]);
+    expect(results.filter((result) => result.replayed === false)).toHaveLength(1);
+    expect(results.filter((result) => result.replayed === true)).toHaveLength(1);
+    expect(results.every((result) => result.status === "succeeded")).toBe(true);
+    expect(results.find((result) => result.replayed)?.output).toEqual(completion.output);
 
     const stored = await pool.query(
       "SELECT status FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
@@ -834,6 +857,63 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       actorUserId: fixture.userId,
       decision: "approved",
     })).rejects.toThrow("automation_approval_separation_of_duties_required");
+  });
+
+  it("serializes conflicting concurrent approval decisions into one immutable result", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "awaiting_approval", approvalRequired: true });
+    const approverId = `automation_approver_${randomUUID().replaceAll("-", "")}`;
+    await pool.query(
+      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+      [approverId, "Automation Approver", `${approverId}@example.test`],
+    );
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [fixture.workspaceId, approverId],
+    );
+
+    try {
+      const decisions = await Promise.allSettled([
+        recordAutomationStepApproval({
+          workspaceId: fixture.workspaceId,
+          automationRunId: step.automationRunId,
+          automationId: step.automationId,
+          stepId: step.stepId,
+          actorUserId: approverId,
+          decision: "approved",
+        }),
+        recordAutomationStepApproval({
+          workspaceId: fixture.workspaceId,
+          automationRunId: step.automationRunId,
+          automationId: step.automationId,
+          stepId: step.stepId,
+          actorUserId: approverId,
+          decision: "rejected",
+        }),
+      ]);
+      expect(decisions.filter((decision) => decision.status === "fulfilled")).toHaveLength(1);
+      const rejected = decisions.find((decision) => decision.status === "rejected");
+      expect(rejected?.status).toBe("rejected");
+      if (rejected?.status === "rejected") {
+        expect(rejected.reason).toMatchObject({ message: "automation_approval_conflict" });
+      }
+
+      const approvals = await pool.query(
+        "SELECT decision FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      const storedStep = await pool.query(
+        "SELECT status FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      expect(approvals.rowCount).toBe(1);
+      expect(["approved", "rejected"]).toContain(approvals.rows[0].decision);
+      expect(storedStep.rows[0].status).toBe(approvals.rows[0].decision === "approved" ? "pending" : "blocked");
+    } finally {
+      await pool.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [fixture.workspaceId, approverId]);
+      await pool.query('DELETE FROM "user" WHERE id = $1', [approverId]);
+    }
   });
 
   it("does not allow a workspace editor to issue an automation approval", async () => {
