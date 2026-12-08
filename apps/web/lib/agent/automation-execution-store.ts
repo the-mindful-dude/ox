@@ -388,6 +388,15 @@ export async function claimAutomationStep(input: {
       return { status: "blocked" as const, reason: "principal_not_authorized" as const };
     }
 
+    // Never ask an operator to approve an action that cannot execute in this runtime.
+    const adapter = getAutomationStepAdapter(action);
+    if (!action.runtimeReady || !adapter) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "runtime_adapter_unavailable", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
+    }
+
     if (step.approvalRequired) {
       const [approvalRow] = await tx.select().from(workspaceAutomationStepApprovals).where(and(
         eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
@@ -421,14 +430,6 @@ export async function claimAutomationStep(input: {
         }).where(eq(workspaceAutomationSteps.id, step.id));
         return { status, reason };
       }
-    }
-
-    const adapter = getAutomationStepAdapter(action);
-    if (!action.runtimeReady || !adapter) {
-      await tx.update(workspaceAutomationSteps).set({
-        status: "blocked", errorCode: "runtime_adapter_unavailable", updatedAt: now,
-      }).where(eq(workspaceAutomationSteps.id, step.id));
-      return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
     }
 
     const claimToken = randomUUID();
