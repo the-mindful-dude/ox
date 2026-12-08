@@ -751,6 +751,32 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     })).resolves.toBe(false);
   });
 
+  it("blocks runtime-disabled actions before creating an approval request", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture);
+    const result = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+    });
+    expect(result).toMatchObject({ status: "blocked", reason: "runtime_adapter_unavailable" });
+
+    const stored = await pool.query(
+      "SELECT status, error_code FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      status: "blocked",
+      error_code: "runtime_adapter_unavailable",
+    });
+    const approvals = await pool.query(
+      "SELECT id FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(approvals.rowCount).toBe(0);
+  });
+
   it("does not claim pending steps after their parent agent run requests cancellation", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
