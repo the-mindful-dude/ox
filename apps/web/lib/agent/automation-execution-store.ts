@@ -512,9 +512,8 @@ export async function completeAutomationStep(input: {
   if (errorCode && !/^[a-z0-9_]{1,80}$/.test(errorCode)) throw new Error("automation_step_error_code_invalid");
 
   return getDb().transaction(async (tx) => {
-    // Serialize completion against the parent run's cancellation transition.
-    // The cancellation endpoint updates this row; taking the same row lock
-    // gives completion and cancellation a single, deterministic ordering.
+    // Serialize completion against the cancellation endpoint with the shared
+    // advisory lock. The parent row lock below separately protects event sequencing.
     const [run] = await tx.select({
       agentRunId: workspaceAutomationRuns.agentRunId,
     }).from(workspaceAutomationRuns).where(and(
