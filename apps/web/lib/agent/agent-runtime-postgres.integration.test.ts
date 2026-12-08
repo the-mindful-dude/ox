@@ -693,7 +693,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     };
 
     const completionLocker = await pool.connect();
-    let results: Awaited<ReturnType<typeof completeAutomationStep>>[];
+    let results: Awaited<ReturnType<typeof completeAutomationStep>>[] = [];
     try {
       await completionLocker.query("BEGIN");
       await completionLocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.runId]);
