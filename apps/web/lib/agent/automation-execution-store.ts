@@ -59,6 +59,8 @@ export async function recordAutomationStepApproval(input: {
       actionId: workspaceAutomationSteps.actionId,
       actionVersion: workspaceAutomationSteps.actionVersion,
       inputHash: workspaceAutomationSteps.inputHash,
+      correlationId: workspaceAutomationSteps.correlationId,
+      causationId: workspaceAutomationSteps.causationId,
       inputSnapshot: workspaceAutomationSteps.inputSnapshot,
       actionClass: workspaceAutomationSteps.actionClass,
       approvalRequired: workspaceAutomationSteps.approvalRequired,
@@ -125,6 +127,8 @@ export async function recordAutomationStepApproval(input: {
       comment: workspaceAutomationStepApprovals.comment,
       expiresAt: workspaceAutomationStepApprovals.expiresAt,
       inputHash: workspaceAutomationStepApprovals.inputHash,
+      correlationId: workspaceAutomationStepApprovals.correlationId,
+      causationId: workspaceAutomationStepApprovals.causationId,
     }).from(workspaceAutomationStepApprovals).where(and(
       eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
       eq(workspaceAutomationStepApprovals.automationRunId, input.automationRunId),
@@ -134,6 +138,8 @@ export async function recordAutomationStepApproval(input: {
     if (existing) {
       if (existing.decision !== input.decision || existing.actorUserId !== input.actorUserId
         || existing.comment !== comment
+        || existing.correlationId !== step.correlationId
+        || existing.causationId !== step.causationId
         || (input.expiresAt !== undefined && input.expiresAt !== null && existing.expiresAt?.getTime() !== expiresAt.getTime())) {
         throw new Error("automation_approval_conflict");
       }
@@ -142,6 +148,8 @@ export async function recordAutomationStepApproval(input: {
         decision: existing.decision,
         status: step.status,
         inputHash: step.inputHash,
+        correlationId: step.correlationId,
+        causationId: step.causationId,
       };
     }
     if (step.status !== "awaiting_approval") throw new Error("automation_step_not_awaiting_approval");
@@ -156,6 +164,8 @@ export async function recordAutomationStepApproval(input: {
       actionId: step.actionId,
       actionVersion: step.actionVersion,
       inputHash: step.inputHash,
+      correlationId: step.correlationId,
+      causationId: step.causationId,
       decision: input.decision,
       actorUserId: input.actorUserId,
       comment,
@@ -181,6 +191,8 @@ export async function recordAutomationStepApproval(input: {
       decision: input.decision,
       status: input.decision === "approved" ? "pending" as const : "blocked" as const,
       inputHash: step.inputHash,
+      correlationId: step.correlationId,
+      causationId: step.causationId,
     };
   });
 }
@@ -307,15 +319,19 @@ export async function claimAutomationStep(input: {
       outcome: workspaceAutomationStepCheckpoints.outcome,
       output: workspaceAutomationStepCheckpoints.output,
       errorCode: workspaceAutomationStepCheckpoints.errorCode,
+      correlationId: workspaceAutomationStepCheckpoints.correlationId,
+      causationId: workspaceAutomationStepCheckpoints.causationId,
     }).from(workspaceAutomationStepCheckpoints).where(and(
       eq(workspaceAutomationStepCheckpoints.workspaceId, input.workspaceId),
       eq(workspaceAutomationStepCheckpoints.automationRunId, input.automationRunId),
       eq(workspaceAutomationStepCheckpoints.stepId, input.stepId),
     )).limit(1);
     if (checkpoint) {
-      if (checkpoint.inputHash !== step.inputHash) {
-        await tx.update(workspaceAutomationSteps).set({ status: "blocked", errorCode: "automation_step_checkpoint_hash_mismatch", updatedAt: now }).where(eq(workspaceAutomationSteps.id, step.id));
-        return { status: "blocked" as const, reason: "checkpoint_hash_mismatch" as const };
+      if (checkpoint.inputHash !== step.inputHash
+        || checkpoint.correlationId !== step.correlationId
+        || checkpoint.causationId !== step.causationId) {
+        await tx.update(workspaceAutomationSteps).set({ status: "blocked", errorCode: "automation_step_checkpoint_binding_mismatch", updatedAt: now }).where(eq(workspaceAutomationSteps.id, step.id));
+        return { status: "blocked" as const, reason: "checkpoint_binding_mismatch" as const };
       }
       await tx.update(workspaceAutomationSteps).set({
         status: checkpoint.outcome,
@@ -327,7 +343,13 @@ export async function claimAutomationStep(input: {
         completedAt: now,
         updatedAt: now,
       }).where(eq(workspaceAutomationSteps.id, step.id));
-      return { status: checkpoint.outcome as "succeeded" | "failed", replayed: true as const, output: checkpoint.output };
+      return {
+        status: checkpoint.outcome as "succeeded" | "failed",
+        replayed: true as const,
+        output: checkpoint.output,
+        correlationId: step.correlationId,
+        causationId: step.causationId,
+      };
     }
 
     if (["succeeded", "failed", "blocked", "cancelled"].includes(step.status)) {
@@ -461,6 +483,8 @@ export async function claimAutomationStep(input: {
       timeoutMs: action.timeoutMs,
       idempotencyKey: `ox-automation-step:${input.workspaceId}:${input.automationRunId}:${step.stepId}:${step.inputHash}`,
       adapter,
+      correlationId: step.correlationId,
+      causationId: step.causationId,
       identity: {
         workspaceId: input.workspaceId,
         actorUserId: run.requestedBy!,
@@ -470,6 +494,8 @@ export async function claimAutomationStep(input: {
         automationVersion: step.automationVersion,
         definitionDigest: step.definitionDigest,
         stepId: step.stepId,
+        correlationId: step.correlationId,
+        causationId: step.causationId,
       },
     };
   });
@@ -551,9 +577,17 @@ export async function completeAutomationStep(input: {
       eq(workspaceAutomationStepCheckpoints.stepId, input.stepId),
     )).limit(1);
     if (existing) {
-      if (existing.inputHash !== step.inputHash || existing.outcome !== input.outcome || hashAutomationStepInput(existing.output) !== hashAutomationStepInput(output)
+      if (existing.inputHash !== step.inputHash || existing.outcome !== input.outcome
+        || existing.correlationId !== step.correlationId || existing.causationId !== step.causationId
+        || hashAutomationStepInput(existing.output) !== hashAutomationStepInput(output)
         || existing.errorCode !== errorCode) throw new Error("automation_step_checkpoint_conflict");
-      return { status: existing.outcome, replayed: true as const, output: existing.output };
+      return {
+        status: existing.outcome,
+        replayed: true as const,
+        output: existing.output,
+        correlationId: step.correlationId,
+        causationId: step.causationId,
+      };
     }
 
     if (step.status !== "running" || step.claimToken !== input.claimToken
@@ -569,6 +603,8 @@ export async function completeAutomationStep(input: {
       automationRunId: input.automationRunId,
       stepId: input.stepId,
       inputHash: step.inputHash,
+      correlationId: step.correlationId,
+      causationId: step.causationId,
       outcome: input.outcome,
       output,
       errorCode,
@@ -578,7 +614,9 @@ export async function completeAutomationStep(input: {
       eq(workspaceAutomationStepCheckpoints.automationRunId, input.automationRunId),
       eq(workspaceAutomationStepCheckpoints.stepId, input.stepId),
     )).limit(1);
-    if (!checkpoint || checkpoint.inputHash !== step.inputHash || checkpoint.outcome !== input.outcome
+    if (!checkpoint || checkpoint.inputHash !== step.inputHash
+      || checkpoint.correlationId !== step.correlationId || checkpoint.causationId !== step.causationId
+      || checkpoint.outcome !== input.outcome
       || hashAutomationStepInput(checkpoint.output) !== hashAutomationStepInput(output)
       || checkpoint.errorCode !== errorCode) {
       throw new Error("automation_step_checkpoint_conflict");
@@ -615,6 +653,8 @@ export async function completeAutomationStep(input: {
         stepId: input.stepId,
         actionId: step.actionId,
         inputHash: step.inputHash,
+        correlationId: step.correlationId,
+        causationId: step.causationId,
         errorCode,
       },
     });
