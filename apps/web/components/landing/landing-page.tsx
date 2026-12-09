@@ -1,10 +1,7 @@
-"use client";
-
 import Link from "next/link";
 import {
   Activity, ArrowRight, ArrowUpRight, BellRing, Check, CheckCircle2,
-  CircleDot, Clock3, GitBranch, LockKeyhole, RadioTower, ShieldCheck,
-  Workflow, Zap,
+  Clock3, GitBranch, LockKeyhole, RadioTower, ShieldCheck, Workflow,
 } from "lucide-react";
 import "./landing.css";
 

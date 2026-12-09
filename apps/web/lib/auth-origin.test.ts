@@ -1,11 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { normalizeAuthOrigin, resolveAuthBaseURL, resolveTrustedOrigins } from "./auth-origin";
-
-const originalEnv = { ...process.env };
-
-afterEach(() => {
-  process.env = { ...originalEnv };
-});
 
 describe("authentication origin configuration", () => {
   it("uses the stable branch domain for Preview instead of the production origin", () => {
