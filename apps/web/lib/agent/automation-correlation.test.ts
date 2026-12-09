@@ -32,15 +32,16 @@ describe("automation correlation context", () => {
     }).deliveryLagMs).toBe(-1500);
   });
 
-  it.each([
-    { correlationId: "not-a-uuid" },
-    { signalId: "not-a-uuid" },
-    { causationId: "not-a-uuid" },
-    { dispatchId: 0 },
-    { depth: 16 },
-    { depth: -1 },
-    { occurredAt: new Date("invalid") },
-  ])("rejects malformed correlation input: %o", (override) => {
+  const invalidCases: Array<[string, Partial<typeof base>]> = [
+    ["correlation ID", { correlationId: "not-a-uuid" }],
+    ["signal ID", { signalId: "not-a-uuid" }],
+    ["causation ID", { causationId: "not-a-uuid" }],
+    ["dispatch ID", { dispatchId: 0 }],
+    ["depth above limit", { depth: 16 }],
+    ["negative depth", { depth: -1 }],
+    ["invalid event time", { occurredAt: new Date("invalid") }],
+  ];
+  it.each(invalidCases)("rejects malformed %s", (_label, override) => {
     expect(() => buildAutomationCorrelationContext({ ...base, ...override })).toThrow("invalid_automation_correlation_context");
   });
 });
