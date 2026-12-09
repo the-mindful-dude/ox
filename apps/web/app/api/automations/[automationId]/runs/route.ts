@@ -88,6 +88,8 @@ export async function GET(_request: Request, context: RouteContext) {
     actionVersion: workspaceAutomationSteps.actionVersion,
     actionClass: workspaceAutomationSteps.actionClass,
     inputHash: workspaceAutomationSteps.inputHash,
+    correlationId: workspaceAutomationSteps.correlationId,
+    causationId: workspaceAutomationSteps.causationId,
     approvalRequired: workspaceAutomationSteps.approvalRequired,
     status: workspaceAutomationSteps.status,
     attemptCount: workspaceAutomationSteps.attemptCount,
