@@ -279,7 +279,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Require explicit approval for internal research-brief workspace writes; keep the adapter runtime-disabled until its authorization, cancellation, idempotency and output-bound tests pass.
 - [x] Block runtime-disabled actions before creating approval requests, so operators are not asked to approve steps that cannot execute.
 - [x] Add PostgreSQL integration coverage for concurrent conflicting approval decisions and concurrent duplicate step completion/replay, synchronized to prove both transactions are concurrently waiting at their database lock boundaries.
-- [ ] Add PostgreSQL integration coverage for duplicate signal delivery, out-of-order signal handling and worker fairness.
+- [x] Add PostgreSQL integration coverage proving dispatch claims take one eligible item per workspace before a tenant receives a second slot in the same batch.
+- [ ] Add PostgreSQL integration coverage for duplicate signal delivery and out-of-order signal handling.
 - [x] Propagate the signal correlation ID and causation chain into automation dispatch, agent-run snapshots, run events, outbox payloads, step timeline events, activity metadata and lifecycle events; retain original occurred/received timestamps and measured delivery lag.
 - [ ] Extend correlation IDs into step claim/checkpoint and approval decision records, and add database-backed multi-tenant worker-fairness and out-of-order-delivery integration coverage.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
