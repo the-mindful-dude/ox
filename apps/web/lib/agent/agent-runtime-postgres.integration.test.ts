@@ -9,6 +9,7 @@ import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapsh
 import { hashAutomationStepInput } from "./automation-execution";
 import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval, renewAutomationStepLease } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
+import { claimAutomationDispatchBatch } from "./automation-dispatch-worker";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -115,6 +116,41 @@ function context(fixture: Fixture, leaseToken = fixture.leaseToken) {
     role: "owner" as const,
     leaseToken,
   };
+}
+
+
+async function createAutomationDispatchQueueFixture(fixture: Fixture, dispatchCount: number) {
+  const automation = await pool.query(
+    `INSERT INTO workspace_automations
+      (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
+     VALUES ($1, $2, 'Fair dispatch fixture', 'Exercise tenant-aware queue claiming', 'active', 'manual', 'observe', 1)
+     RETURNING id`,
+    [fixture.workspaceId, fixture.userId],
+  );
+  const automationId = automation.rows[0].id as string;
+  const snapshot = { id: automationId, workspaceId: fixture.workspaceId, version: 1 };
+  await pool.query(
+    `INSERT INTO workspace_automation_versions (workspace_id, automation_id, version, snapshot, created_by)
+     VALUES ($1, $2, 1, $3::jsonb, $4)`,
+    [fixture.workspaceId, automationId, JSON.stringify(snapshot), fixture.userId],
+  );
+  for (let index = 0; index < dispatchCount; index += 1) {
+    const signal = await pool.query(
+      `INSERT INTO workspace_automation_signals
+        (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+         occurred_at, deduplication_key, provenance, payload, status)
+       VALUES ($1, $2, $2, 'manual', 'automation.manual_requested', $3,
+         now(), $4, 'internal', '{}'::jsonb, 'matched')
+       RETURNING id`,
+      [fixture.workspaceId, automationId, `fairness:${index}`, `fairness-signal-${index}-${randomUUID()}`],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatches
+        (workspace_id, signal_id, automation_id, automation_version, idempotency_key, definition_snapshot, available_at)
+       VALUES ($1, $2, $3, 1, $4, $5::jsonb, now() - interval '1 second')`,
+      [fixture.workspaceId, signal.rows[0].id, automationId, `fairness-dispatch-${index}`, JSON.stringify(snapshot)],
+    );
+  }
 }
 
 
@@ -232,6 +268,30 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("claims dispatches round-robin across workspaces before taking a second item from a tenant", async () => {
+    const fixturesForFairness = await Promise.all([
+      createFixture("queued"),
+      createFixture("queued"),
+      createFixture("queued"),
+      createFixture("queued"),
+    ]);
+    fixtures.push(...fixturesForFairness);
+    await Promise.all([
+      createAutomationDispatchQueueFixture(fixturesForFairness[0], 4),
+      createAutomationDispatchQueueFixture(fixturesForFairness[1], 2),
+      createAutomationDispatchQueueFixture(fixturesForFairness[2], 2),
+      createAutomationDispatchQueueFixture(fixturesForFairness[3], 1),
+    ]);
+
+    const claimed = await claimAutomationDispatchBatch(6);
+    expect(claimed).toHaveLength(6);
+    const workspaceOrder = claimed.map((dispatch) => dispatch.workspaceId);
+    expect(new Set(workspaceOrder.slice(0, 4)).size).toBe(4);
+    const counts = new Map<number, number>();
+    for (const workspaceId of workspaceOrder) counts.set(workspaceId, (counts.get(workspaceId) ?? 0) + 1);
+    expect([...counts.values()].sort()).toEqual([1, 1, 2, 2]);
   });
 
   it("admits exactly one concurrent worker for a queued run", async () => {
