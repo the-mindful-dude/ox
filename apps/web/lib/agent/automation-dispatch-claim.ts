@@ -55,7 +55,14 @@ export async function claimAutomationDispatchBatch(limit = MAX_BATCH): Promise<C
       LIMIT ${batchLimit}
       FOR UPDATE OF dispatch SKIP LOCKED
     `) as unknown as { rows: Omit<ClaimedDispatch, "claimToken">[] };
-    const candidates = candidateResult.rows;
+    const candidates = candidateResult.rows.map((item) => {
+      const id = Number(item.id);
+      const workspaceId = Number(item.workspaceId);
+      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(workspaceId) || workspaceId <= 0) {
+        throw new Error("invalid_automation_dispatch_identifier");
+      }
+      return { ...item, id, workspaceId };
+    });
 
     const claimed: ClaimedDispatch[] = [];
     for (const item of candidates) {
@@ -69,7 +76,10 @@ export async function claimAutomationDispatchBatch(limit = MAX_BATCH): Promise<C
       }).where(and(
         eq(workspaceAutomationDispatches.id, item.id),
         or(
-          eq(workspaceAutomationDispatches.status, "queued"),
+          and(
+            eq(workspaceAutomationDispatches.status, "queued"),
+            lte(workspaceAutomationDispatches.availableAt, now),
+          ),
           and(eq(workspaceAutomationDispatches.status, "claimed"), lte(workspaceAutomationDispatches.claimedAt, expiredBefore)),
         ),
       )).returning({ id: workspaceAutomationDispatches.id });
