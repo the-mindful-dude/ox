@@ -24,7 +24,7 @@ export async function recordAutomationStepApproval(input: {
   decision: "approved" | "rejected";
   comment?: string;
   expiresAt?: Date | null;
-}) {
+}, database = getDb()) {
   if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0
     || !Number.isSafeInteger(input.automationRunId) || input.automationRunId <= 0
     || !input.automationId || !input.stepId || !input.actorUserId) {
@@ -38,7 +38,7 @@ export async function recordAutomationStepApproval(input: {
     throw new Error("automation_approval_expiry_invalid");
   }
 
-  return getDb().transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     const [membership] = await tx.select({
       role: workspaceMembers.role,
     }).from(workspaceMembers).where(and(
@@ -388,6 +388,15 @@ export async function claimAutomationStep(input: {
       return { status: "blocked" as const, reason: "principal_not_authorized" as const };
     }
 
+    // Never ask an operator to approve an action that cannot execute in this runtime.
+    const adapter = getAutomationStepAdapter(action);
+    if (!action.runtimeReady || !adapter) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked", errorCode: "runtime_adapter_unavailable", updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
+    }
+
     if (step.approvalRequired) {
       const [approvalRow] = await tx.select().from(workspaceAutomationStepApprovals).where(and(
         eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
@@ -421,14 +430,6 @@ export async function claimAutomationStep(input: {
         }).where(eq(workspaceAutomationSteps.id, step.id));
         return { status, reason };
       }
-    }
-
-    const adapter = getAutomationStepAdapter(action);
-    if (!action.runtimeReady || !adapter) {
-      await tx.update(workspaceAutomationSteps).set({
-        status: "blocked", errorCode: "runtime_adapter_unavailable", updatedAt: now,
-      }).where(eq(workspaceAutomationSteps.id, step.id));
-      return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
     }
 
     const claimToken = randomUUID();
@@ -505,13 +506,38 @@ export async function completeAutomationStep(input: {
   output: Record<string, unknown>;
   errorCode?: string | null;
   now?: Date;
-}) {
+}, database = getDb()) {
   const now = input.now ?? new Date();
   const output = safeStepOutput(input.output);
   const errorCode = input.errorCode ?? null;
   if (errorCode && !/^[a-z0-9_]{1,80}$/.test(errorCode)) throw new Error("automation_step_error_code_invalid");
 
-  return getDb().transaction(async (tx) => {
+  return database.transaction(async (tx) => {
+    // Serialize completion against the cancellation endpoint with the shared
+    // advisory lock. The parent row lock below separately protects event sequencing.
+    const [run] = await tx.select({
+      agentRunId: workspaceAutomationRuns.agentRunId,
+    }).from(workspaceAutomationRuns).where(and(
+      eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
+      eq(workspaceAutomationRuns.id, input.automationRunId),
+    )).limit(1);
+    if (!run) throw new Error("automation_step_run_missing");
+
+    // Use the same advisory lock as the run-cancellation endpoint. The parent
+    // row lock below protects event sequencing; this shared lock orders the
+    // cancellation request and checkpoint transaction against each other.
+    await tx.execute(sql`select pg_advisory_xact_lock(${run.agentRunId}::bigint)`);
+
+    const [lockedRun] = await tx.select({
+      id: workspaceAgentRuns.id,
+      status: workspaceAgentRuns.status,
+      cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, run.agentRunId),
+    )).for("update").limit(1);
+    if (!lockedRun) throw new Error("automation_step_agent_run_missing");
+
     const [step] = await tx.select().from(workspaceAutomationSteps).where(and(
       eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
       eq(workspaceAutomationSteps.automationRunId, input.automationRunId),
@@ -533,6 +559,9 @@ export async function completeAutomationStep(input: {
     if (step.status !== "running" || step.claimToken !== input.claimToken
       || !step.leaseExpiresAt || step.leaseExpiresAt <= now) {
       throw new Error("automation_step_lease_lost");
+    }
+    if (lockedRun.status === "cancelled" || lockedRun.cancelRequestedAt) {
+      throw new Error("automation_step_run_cancelled");
     }
 
     await tx.insert(workspaceAutomationStepCheckpoints).values({
@@ -571,18 +600,6 @@ export async function completeAutomationStep(input: {
     )).returning({ id: workspaceAutomationSteps.id });
     if (!updated) throw new Error("automation_step_lease_lost");
 
-    const [run] = await tx.select({ agentRunId: workspaceAutomationRuns.agentRunId })
-      .from(workspaceAutomationRuns).where(and(
-        eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
-        eq(workspaceAutomationRuns.id, input.automationRunId),
-      )).limit(1);
-    if (!run) throw new Error("automation_step_run_missing");
-    const [lockedRun] = await tx.select({ id: workspaceAgentRuns.id })
-      .from(workspaceAgentRuns).where(and(
-        eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-        eq(workspaceAgentRuns.id, run.agentRunId),
-      )).for("update").limit(1);
-    if (!lockedRun) throw new Error("automation_step_agent_run_missing");
     const [lastEvent] = await tx.select({ sequence: workspaceAgentRunEvents.sequence })
       .from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),

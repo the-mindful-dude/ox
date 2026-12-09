@@ -266,9 +266,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a bounded step worker that polls the durable immutable step ledger, schedules oldest work fairly across workspaces, and uses fenced claims plus lease recovery; wire it into the authenticated automation worker entry point.
 - [x] Enforce workflow step order at claim time: a step waits for its predecessor, and is blocked when a predecessor reaches a failed/blocked/cancelled terminal state.
 - [x] Propagate parent agent-run cancellation to pending automation steps before claim and poll cancellation during active adapter execution, aborting the adapter signal and preventing a cancelled run from being checkpointed as successful.
+- [x] Serialize step completion against the same transaction-scoped advisory lock used by parent-run cancellation; retain the parent row lock for timeline sequence allocation and recheck cancellation before checkpoint insertion, with PostgreSQL race coverage for both lock orders.
 - [x] Add a partial queue index for pending and running steps so durable polling can use status/lease/age order without scanning terminal history.
 - [x] Serialize step-completion timeline sequence allocation by locking the parent agent-run row, preventing concurrent step completions from allocating the same event sequence.
 - [ ] Add a dedicated transactional step outbox if delivery volume requires event-driven wakeups, plus retry classification and recovery drills. Current polling cadence inherits the daily Vercel Hobby cron unless an external scheduler is configured.
-- [ ] Add PostgreSQL integration coverage for concurrent approval races, complete/replay races, stale step-worker completion, lease renewal, duplicate signal delivery, out-of-order signal handling and worker fairness.
+- [x] Add PostgreSQL integration coverage for cancellation-versus-completion, stale step-worker completion after lease takeover, live/expired lease renewal, duplicate completion replay and oversized output rejection.
+- [x] Require explicit approval for internal research-brief workspace writes; keep the adapter runtime-disabled until its authorization, cancellation, idempotency and output-bound tests pass.
+- [x] Block runtime-disabled actions before creating approval requests, so operators are not asked to approve steps that cannot execute.
+- [x] Add PostgreSQL integration coverage for concurrent conflicting approval decisions and concurrent duplicate step completion/replay, synchronized to prove both transactions are concurrently waiting at their database lock boundaries.
+- [ ] Add PostgreSQL integration coverage for duplicate signal delivery, out-of-order signal handling and worker fairness.
 - [ ] Add timeline correlation across signal intake, automation dispatch, agent run, step claim/checkpoint, approval decision and terminal outcome using shared correlation/causation IDs.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.

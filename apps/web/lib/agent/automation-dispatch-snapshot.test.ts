@@ -19,7 +19,7 @@ const snapshot = {
       actionVersion: 1,
       actionClass: "workspace_write",
       input: { title: "Daily brief", researchQuestion: "What changed in the sector?" },
-      approvalRequired: false,
+      approvalRequired: true,
       timeoutMs: 15_000,
     }],
   },

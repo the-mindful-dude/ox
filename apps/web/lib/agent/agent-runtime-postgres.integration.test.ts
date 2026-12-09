@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "../db/schema";
 import { executeAgentTool } from "./tool-registry";
 import { writeAgentCheckpoint } from "./agent-checkpoints";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { hashAutomationStepInput } from "./automation-execution";
-import { claimAutomationStep, recordAutomationStepApproval } from "./automation-execution-store";
+import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval, renewAutomationStepLease } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -56,6 +58,47 @@ async function destroyFixture(fixture: Fixture) {
   await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
 }
 
+async function waitForAdvisoryLockState(
+  runId: number,
+  predicate: (state: { granted: number; waiting: number }) => boolean,
+) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const result = await pool.query(
+      `SELECT
+         count(*) FILTER (WHERE granted)::int AS granted,
+         count(*) FILTER (WHERE NOT granted)::int AS waiting
+       FROM pg_locks
+       WHERE locktype = 'advisory'
+         AND classid = 0::oid
+         AND objid = $1::oid
+         AND objsubid = 1`,
+      [runId],
+    );
+    const state = result.rows[0] as { granted: number; waiting: number };
+    if (predicate(state)) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for advisory lock state for run ${runId}`);
+}
+
+async function waitForDatabaseLockWaiters(minimum: number) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const result = await pool.query(
+      `SELECT count(*)::int AS waiting
+       FROM pg_stat_activity
+       WHERE datname = current_database()
+         AND wait_event_type = 'Lock'
+         AND query ILIKE '%workspace_automation_steps%'
+         AND query ILIKE '%FOR UPDATE%'`,
+    );
+    if (Number(result.rows[0]?.waiting ?? 0) >= minimum) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${minimum} automation-step row-lock waiters`);
+}
+
 function draftCall(id = "draft-call-001") {
   return {
     id,
@@ -87,6 +130,7 @@ async function createAutomationStepFixture(
     [fixture.workspaceId, fixture.userId],
   );
   const automationId = automation.rows[0].id as string;
+  const approvalRequired = options.approvalRequired ?? true;
   const workflow = {
     version: 1,
     steps: [{
@@ -95,7 +139,7 @@ async function createAutomationStepFixture(
       actionVersion: 1,
       actionClass: "workspace_write",
       input: { title: "Integration brief", researchQuestion: "What changed in the service?" },
-      approvalRequired: false,
+      approvalRequired,
       timeoutMs: 15_000,
     }],
   };
@@ -167,7 +211,7 @@ async function createAutomationStepFixture(
        $8, $9, $10, CASE WHEN $9 = 'running' THEN now() ELSE NULL END,
        CASE WHEN $9 = 'running' THEN now() + interval '10 minutes' ELSE NULL END)`,
     [fixture.workspaceId, automationRunId, automationId, validated.digest, stepId, inputHash,
-      JSON.stringify(inputSnapshot), options.approvalRequired ?? false, status, claimToken],
+      JSON.stringify(inputSnapshot), approvalRequired, status, claimToken],
   );
   return { automationId, automationRunId, stepId, definitionDigest: validated.digest, inputHash, claimToken };
 }
@@ -462,6 +506,277 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
   });
 
 
+  it("orders completion before a later cancellation request using the shared advisory lock", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    const stepLocker = await pool.connect();
+    const cancellationClient = await pool.connect();
+    try {
+      await stepLocker.query("BEGIN");
+      await stepLocker.query(
+        "SELECT id FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3 FOR UPDATE",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+
+      const completion = completeAutomationStep({
+        workspaceId: fixture.workspaceId,
+        automationRunId: step.automationRunId,
+        stepId: step.stepId,
+        claimToken: step.claimToken!,
+        outcome: "succeeded",
+        output: { result: "completed-before-cancellation" },
+      });
+      await waitForAdvisoryLockState(fixture.runId, (state) => state.granted >= 1);
+
+      const cancellation = (async () => {
+        await cancellationClient.query("BEGIN");
+        await cancellationClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.runId]);
+        await cancellationClient.query(
+          "UPDATE workspace_agent_runs SET cancel_requested_at = now() WHERE workspace_id = $1 AND id = $2 AND status = 'running' AND cancel_requested_at IS NULL",
+          [fixture.workspaceId, fixture.runId],
+        );
+        await cancellationClient.query("COMMIT");
+      })();
+      await waitForAdvisoryLockState(fixture.runId, (state) => state.waiting >= 1);
+
+      await stepLocker.query("COMMIT");
+      await expect(completion).resolves.toMatchObject({ status: "succeeded", replayed: false });
+      await cancellation;
+
+      const stored = await pool.query(
+        `SELECT step.status, checkpoint.step_id, run.cancel_requested_at
+         FROM workspace_automation_steps AS step
+         JOIN workspace_automation_runs AS automation_run
+           ON automation_run.workspace_id = step.workspace_id
+          AND automation_run.id = step.automation_run_id
+         JOIN workspace_agent_runs AS run
+           ON run.workspace_id = automation_run.workspace_id
+          AND run.id = automation_run.agent_run_id
+         LEFT JOIN workspace_automation_step_checkpoints AS checkpoint
+           ON checkpoint.workspace_id = step.workspace_id
+          AND checkpoint.automation_run_id = step.automation_run_id
+          AND checkpoint.step_id = step.step_id
+         WHERE step.workspace_id = $1 AND step.automation_run_id = $2 AND step.step_id = $3`,
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      expect(stored.rows[0].status).toBe("succeeded");
+      expect(stored.rows[0].step_id).toBe(step.stepId);
+      expect(stored.rows[0].cancel_requested_at).not.toBeNull();
+    } finally {
+      await stepLocker.query("ROLLBACK").catch(() => undefined);
+      await cancellationClient.query("ROLLBACK").catch(() => undefined);
+      stepLocker.release();
+      cancellationClient.release();
+    }
+  });
+
+  it("rejects completion when cancellation acquires the shared advisory lock first", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    const cancellationClient = await pool.connect();
+    try {
+      await cancellationClient.query("BEGIN");
+      await cancellationClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.runId]);
+      await cancellationClient.query(
+        "UPDATE workspace_agent_runs SET cancel_requested_at = now() WHERE workspace_id = $1 AND id = $2",
+        [fixture.workspaceId, fixture.runId],
+      );
+
+      const completion = completeAutomationStep({
+        workspaceId: fixture.workspaceId,
+        automationRunId: step.automationRunId,
+        stepId: step.stepId,
+        claimToken: step.claimToken!,
+        outcome: "succeeded",
+        output: { result: "must-not-be-checkpointed" },
+      });
+      await waitForAdvisoryLockState(fixture.runId, (state) => state.waiting >= 1);
+      await cancellationClient.query("COMMIT");
+      await expect(completion).rejects.toThrow("automation_step_run_cancelled");
+
+      const stored = await pool.query(
+        `SELECT step.status, checkpoint.step_id
+         FROM workspace_automation_steps AS step
+         LEFT JOIN workspace_automation_step_checkpoints AS checkpoint
+           ON checkpoint.workspace_id = step.workspace_id
+          AND checkpoint.automation_run_id = step.automation_run_id
+          AND checkpoint.step_id = step.step_id
+         WHERE step.workspace_id = $1 AND step.automation_run_id = $2 AND step.step_id = $3`,
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      expect(stored.rows[0].status).toBe("running");
+      expect(stored.rows[0].step_id).toBeNull();
+    } finally {
+      await cancellationClient.query("ROLLBACK").catch(() => undefined);
+      cancellationClient.release();
+    }
+  });
+
+  it("rejects stale step-worker completion after a lease takeover", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    await pool.query(
+      `UPDATE workspace_automation_steps
+       SET claim_token = $4, claimed_at = now(), lease_expires_at = now() + interval '1 minute'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, randomUUID()],
+    );
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { briefId: 123 },
+    })).rejects.toThrow("automation_step_lease_lost");
+
+    const checkpoint = await pool.query(
+      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      [fixture.workspaceId, step.automationRunId],
+    );
+    expect(checkpoint.rowCount).toBe(0);
+  });
+
+  it("allows a valid step completion after the parent run has advanced beyond running", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    await pool.query(
+      "UPDATE workspace_agent_runs SET status = 'succeeded' WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { result: "parent-status-is-not-cancellation" },
+    })).resolves.toMatchObject({ status: "succeeded", replayed: false });
+  });
+
+  it("rejects oversized adapter output without writing a checkpoint", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+
+    await expect(completeAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded",
+      output: { payload: "x".repeat(49 * 1024) },
+    })).rejects.toThrow("automation_step_output_too_large");
+
+    const checkpoint = await pool.query(
+      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      [fixture.workspaceId, step.automationRunId],
+    );
+    expect(checkpoint.rowCount).toBe(0);
+  });
+
+  it("replays one immutable checkpoint for concurrent duplicate completions", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+    const completion = {
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+      outcome: "succeeded" as const,
+      output: { briefId: 123, status: "created" },
+    };
+
+    const completionLocker = await pool.connect();
+    let results: Awaited<ReturnType<typeof completeAutomationStep>>[] = [];
+    try {
+      await completionLocker.query("BEGIN");
+      await completionLocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.runId]);
+      const completions = [
+        completeAutomationStep(completion, drizzle(pool, { schema })),
+        completeAutomationStep(completion, drizzle(pool, { schema })),
+      ];
+      await waitForAdvisoryLockState(fixture.runId, (state) => state.waiting >= 2);
+      await completionLocker.query("COMMIT");
+      results = await Promise.all(completions);
+    } finally {
+      await completionLocker.query("ROLLBACK").catch(() => undefined);
+      completionLocker.release();
+    }
+    expect(results.filter((result) => result.replayed === false)).toHaveLength(1);
+    expect(results.filter((result) => result.replayed === true)).toHaveLength(1);
+    expect(results.every((result) => result.status === "succeeded")).toBe(true);
+    expect(results.find((result) => result.replayed)?.output).toEqual(completion.output);
+
+    const stored = await pool.query(
+      "SELECT status FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    const checkpoints = await pool.query(
+      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      [fixture.workspaceId, step.automationRunId],
+    );
+    expect(stored.rows[0].status).toBe("succeeded");
+    expect(checkpoints.rowCount).toBe(1);
+  });
+
+  it("renews only a live step lease owned by the current claim token", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "running" });
+
+    await expect(renewAutomationStepLease({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+    })).resolves.toBe(true);
+
+    await pool.query(
+      "UPDATE workspace_automation_steps SET lease_expires_at = now() - interval '1 second' WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    await expect(renewAutomationStepLease({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+      claimToken: step.claimToken!,
+    })).resolves.toBe(false);
+  });
+
+  it("blocks runtime-disabled actions before creating an approval request", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture);
+    const result = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+    });
+    expect(result).toMatchObject({ status: "blocked", reason: "runtime_adapter_unavailable" });
+
+    const stored = await pool.query(
+      "SELECT status, error_code FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      status: "blocked",
+      error_code: "runtime_adapter_unavailable",
+    });
+    const approvals = await pool.query(
+      "SELECT id FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(approvals.rowCount).toBe(0);
+  });
+
   it("does not claim pending steps after their parent agent run requests cancellation", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
@@ -600,6 +915,85 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       actorUserId: fixture.userId,
       decision: "approved",
     })).rejects.toThrow("automation_approval_separation_of_duties_required");
+  });
+
+  it("serializes conflicting concurrent approval decisions into one immutable result", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, { status: "awaiting_approval", approvalRequired: true });
+    const approverId = `automation_approver_${randomUUID().replaceAll("-", "")}`;
+    const secondApproverId = `automation_approver_${randomUUID().replaceAll("-", "")}`;
+    await pool.query(
+      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3), ($4, $5, $6)',
+      [
+        approverId, "Automation Approver One", `${approverId}@example.test`,
+        secondApproverId, "Automation Approver Two", `${secondApproverId}@example.test`,
+      ],
+    );
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin'), ($1, $3, 'admin')",
+      [fixture.workspaceId, approverId, secondApproverId],
+    );
+
+    const approvalLocker = await pool.connect();
+    try {
+      await approvalLocker.query("BEGIN");
+      await approvalLocker.query(
+        "SELECT id FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3 FOR UPDATE",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      const decisionPromises = [
+        recordAutomationStepApproval({
+          workspaceId: fixture.workspaceId,
+          automationRunId: step.automationRunId,
+          automationId: step.automationId,
+          stepId: step.stepId,
+          actorUserId: approverId,
+          decision: "approved",
+        }, drizzle(pool, { schema })),
+        recordAutomationStepApproval({
+          workspaceId: fixture.workspaceId,
+          automationRunId: step.automationRunId,
+          automationId: step.automationId,
+          stepId: step.stepId,
+          actorUserId: secondApproverId,
+          decision: "rejected",
+        }, drizzle(pool, { schema })),
+      ];
+      await waitForDatabaseLockWaiters(2);
+      await approvalLocker.query("COMMIT");
+      const decisions = await Promise.allSettled(decisionPromises);
+      expect(decisions.filter((decision) => decision.status === "fulfilled")).toHaveLength(1);
+      const rejected = decisions.find((decision) => decision.status === "rejected");
+      expect(rejected?.status).toBe("rejected");
+      if (rejected?.status === "rejected") {
+        expect(rejected.reason).toMatchObject({ message: "automation_approval_conflict" });
+      }
+
+      const approvals = await pool.query(
+        "SELECT decision FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      const storedStep = await pool.query(
+        "SELECT status FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      expect(approvals.rowCount).toBe(1);
+      expect(["approved", "rejected"]).toContain(approvals.rows[0].decision);
+      expect(storedStep.rows[0].status).toBe(approvals.rows[0].decision === "approved" ? "pending" : "blocked");
+    } finally {
+      await approvalLocker.query("ROLLBACK").catch(() => undefined);
+      approvalLocker.release();
+      await pool.query(
+        "DELETE FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND actor_user_id IN ($2, $3)",
+        [fixture.workspaceId, approverId, secondApproverId],
+      );
+      await pool.query(
+        "DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id IN ($2, $3)",
+        [fixture.workspaceId, approverId, secondApproverId],
+      );
+      await pool.query('DELETE FROM "user" WHERE id IN ($1, $2)', [approverId, secondApproverId]);
+    }
   });
 
   it("does not allow a workspace editor to issue an automation approval", async () => {
