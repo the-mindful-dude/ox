@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Github, LoaderCircle, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { isGitHubAuthorizationURL } from "@/lib/auth-origin";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,11 +34,10 @@ export function AuthForm({ githubConfigured, authBaseURL, configurationError, in
 
       const authorizationUrl = result.data?.url;
       if (!authorizationUrl) throw new Error("Missing authorization URL.");
-      const destination = new URL(authorizationUrl);
-      if (destination.origin !== "https://github.com" || destination.pathname !== "/login/oauth/authorize") {
+      if (!isGitHubAuthorizationURL(authorizationUrl)) {
         throw new Error("Unexpected authentication destination.");
       }
-      window.location.assign(destination.toString());
+      window.location.assign(authorizationUrl);
     } catch {
       setError("Unable to start GitHub sign-in. Please try again or contact the workspace administrator.");
       setPending(false);

@@ -48,11 +48,24 @@ export function resolveTrustedOrigins(baseURL: string, env: NodeJS.ProcessEnv): 
     .filter(Boolean);
   const additionalOrigins = configured.map((origin) => {
     const normalized = normalizeAuthOrigin(origin);
-    if (!normalized) {
+    if (!normalized || !normalized.startsWith("https://")) {
       throw new Error(`BETTER_AUTH_TRUSTED_ORIGINS contains an invalid origin: ${origin}`);
     }
     return normalized;
   });
 
   return [...new Set([baseURL, ...additionalOrigins])];
+}
+
+export function isGitHubAuthorizationURL(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.origin === "https://github.com"
+      && url.pathname === "/login/oauth/authorize"
+      && !url.username
+      && !url.password
+      && !url.hash;
+  } catch {
+    return false;
+  }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeAuthOrigin, resolveAuthBaseURL, resolveTrustedOrigins } from "./auth-origin";
+import { isGitHubAuthorizationURL, normalizeAuthOrigin, resolveAuthBaseURL, resolveTrustedOrigins } from "./auth-origin";
 
 describe("authentication origin configuration", () => {
   it("uses the stable branch domain for Preview instead of the production origin", () => {
@@ -61,7 +61,18 @@ describe("authentication origin configuration", () => {
     expect(() => resolveTrustedOrigins("https://ox.example.com", {
       BETTER_AUTH_TRUSTED_ORIGINS: "https://console.example.com/unexpected-path",
     })).toThrow("invalid origin");
+    expect(() => resolveTrustedOrigins("https://ox.example.com", {
+      BETTER_AUTH_TRUSTED_ORIGINS: "http://localhost:3000",
+    })).toThrow("invalid origin");
     expect(normalizeAuthOrigin("not a valid host")).toBeNull();
+  });
+
+  it("accepts only the exact HTTPS GitHub OAuth authorization endpoint", () => {
+    expect(isGitHubAuthorizationURL("https://github.com/login/oauth/authorize?client_id=abc")).toBe(true);
+    expect(isGitHubAuthorizationURL("https://github.com.evil.example/login/oauth/authorize")).toBe(false);
+    expect(isGitHubAuthorizationURL("https://github.com:444/login/oauth/authorize")).toBe(false);
+    expect(isGitHubAuthorizationURL("https://github.com/logout")).toBe(false);
+    expect(isGitHubAuthorizationURL("javascript:alert(1)")).toBe(false);
   });
 
   it("uses localhost only as the non-deployment development fallback", () => {
