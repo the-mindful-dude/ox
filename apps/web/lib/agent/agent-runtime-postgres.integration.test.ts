@@ -10,6 +10,7 @@ import { hashAutomationStepInput } from "./automation-execution";
 import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval, renewAutomationStepLease } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 import { claimAutomationDispatchBatch } from "./automation-dispatch-claim";
+import { listAutomationStepCandidates } from "./automation-step-candidates";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -157,7 +158,11 @@ async function createAutomationDispatchQueueFixture(fixture: Fixture, dispatchCo
 
 async function createAutomationStepFixture(
   fixture: Fixture,
-  options: { status?: "pending" | "awaiting_approval" | "running"; approvalRequired?: boolean } = {},
+  options: {
+    status?: "pending" | "awaiting_approval" | "running";
+    approvalRequired?: boolean;
+    actionId?: "research.create_brief" | "research.search_saved_evidence";
+  } = {},
 ) {
   const automation = await pool.query(
     `INSERT INTO workspace_automations
@@ -167,17 +172,23 @@ async function createAutomationStepFixture(
     [fixture.workspaceId, fixture.userId],
   );
   const automationId = automation.rows[0].id as string;
-  const approvalRequired = options.approvalRequired ?? true;
+  const actionId = options.actionId ?? "research.create_brief";
+  const actionClass = actionId === "research.search_saved_evidence" ? "read" : "workspace_write";
+  const approvalRequired = options.approvalRequired ?? actionId === "research.create_brief";
+  const inputSnapshot = actionId === "research.search_saved_evidence"
+    ? { query: "service reliability", limit: 2 }
+    : { title: "Integration brief", researchQuestion: "What changed in the service?" };
+  const actionTimeoutMs = actionId === "research.search_saved_evidence" ? 10_000 : 15_000;
   const workflow = {
     version: 1,
     steps: [{
       id: "brief",
-      actionId: "research.create_brief",
+      actionId,
       actionVersion: 1,
-      actionClass: "workspace_write",
-      input: { title: "Integration brief", researchQuestion: "What changed in the service?" },
+      actionClass,
+      input: inputSnapshot,
       approvalRequired,
-      timeoutMs: 15_000,
+      timeoutMs: actionTimeoutMs,
     }],
   };
   const snapshot = {
@@ -188,7 +199,7 @@ async function createAutomationStepFixture(
     description: "Exercise immutable step execution records",
     trigger: { type: "manual", config: {} },
     autonomy: "prepare",
-    allowedActionIds: ["research.create_brief"],
+    allowedActionIds: [actionId],
     workflow,
     policy: { externalWrites: "denied", approvalRequired: true },
     createdAt: new Date().toISOString(),
@@ -198,7 +209,7 @@ async function createAutomationStepFixture(
     queuedSnapshot: snapshot,
     identity: { automationId, workspaceId: fixture.workspaceId, version: 1 },
   });
-  if (!validated.valid) throw new Error("Automation integration snapshot invalid");
+  if (!validated.valid) throw new Error(`Automation integration snapshot invalid: ${validated.reason}`);
 
   await pool.query(
     `INSERT INTO workspace_automation_versions
@@ -206,15 +217,33 @@ async function createAutomationStepFixture(
      VALUES ($1, $2, 1, $3::jsonb, $4)`,
     [fixture.workspaceId, automationId, JSON.stringify(snapshot), fixture.userId],
   );
+
+  const correlationId = randomUUID();
+  const causationId = randomUUID();
   const signal = await pool.query(
     `INSERT INTO workspace_automation_signals
       (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
-       occurred_at, deduplication_key, provenance, payload, status)
+       occurred_at, deduplication_key, correlation_id, causation_id, provenance, payload, status)
      VALUES ($1, $2::uuid, $2::uuid::text, 'manual', 'automation.manual_requested', $3,
-       now(), $4, 'internal', '{}'::jsonb, 'matched')
+       now(), $4, $5, $6, 'internal', '{}'::jsonb, 'matched')
      RETURNING id`,
-    [fixture.workspaceId, automationId, `user:${fixture.userId}`, randomUUID()],
+    [fixture.workspaceId, automationId, `user:${fixture.userId}`, randomUUID(), correlationId, causationId],
   );
+  await pool.query(
+    `UPDATE workspace_agent_runs
+     SET input_snapshot = COALESCE(input_snapshot, '{}'::jsonb) || jsonb_build_object(
+       'automationExecution',
+       jsonb_build_object(
+         'signalId', $3::text,
+         'correlationId', $4::text,
+         'causationId', $5::text,
+         'depth', 0
+       )
+     )
+     WHERE workspace_id = $1 AND id = $2`,
+    [fixture.workspaceId, fixture.runId, signal.rows[0].id, correlationId, causationId],
+  );
+
   const automationRun = await pool.query(
     `INSERT INTO workspace_automation_runs
       (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
@@ -223,7 +252,6 @@ async function createAutomationStepFixture(
     [fixture.workspaceId, automationId, signal.rows[0].id, fixture.runId, randomUUID(), JSON.stringify(snapshot), fixture.userId],
   );
   const automationRunId = Number(automationRun.rows[0].id);
-  const inputSnapshot = workflow.steps[0].input;
   const stepId = "brief";
   const inputHash = hashAutomationStepInput({
     workspaceId: fixture.workspaceId,
@@ -232,9 +260,9 @@ async function createAutomationStepFixture(
     automationVersion: 1,
     definitionDigest: validated.digest,
     stepId,
-    actionId: "research.create_brief",
+    actionId,
     actionVersion: 1,
-    actionClass: "workspace_write",
+    actionClass,
     input: inputSnapshot,
   });
   const status = options.status ?? "pending";
@@ -242,15 +270,24 @@ async function createAutomationStepFixture(
   await pool.query(
     `INSERT INTO workspace_automation_steps
       (workspace_id, automation_run_id, automation_id, automation_version, definition_digest,
-       step_id, step_order, action_id, action_version, action_class, input_hash, input_snapshot,
-       approval_required, status, claim_token, claimed_at, lease_expires_at)
-     VALUES ($1, $2, $3, 1, $4, $5, 0, 'research.create_brief', 1, 'workspace_write', $6, $7::jsonb,
-       $8, $9, $10, CASE WHEN $9 = 'running' THEN now() ELSE NULL END,
-       CASE WHEN $9 = 'running' THEN now() + interval '10 minutes' ELSE NULL END)`,
-    [fixture.workspaceId, automationRunId, automationId, validated.digest, stepId, inputHash,
-      JSON.stringify(inputSnapshot), approvalRequired, status, claimToken],
+       correlation_id, causation_id, step_id, step_order, action_id, action_version, action_class,
+       input_hash, input_snapshot, approval_required, status, claim_token, claimed_at, lease_expires_at)
+     VALUES ($1, $2, $3, 1, $4, $5, $6, $7, 0, $8, 1, $9, $10, $11::jsonb,
+       $12, $13, $14, CASE WHEN $13 = 'running' THEN now() ELSE NULL END,
+       CASE WHEN $13 = 'running' THEN now() + interval '10 minutes' ELSE NULL END)`,
+    [fixture.workspaceId, automationRunId, automationId, validated.digest, correlationId, causationId,
+      stepId, actionId, actionClass, inputHash, JSON.stringify(inputSnapshot), approvalRequired, status, claimToken],
   );
-  return { automationId, automationRunId, stepId, definitionDigest: validated.digest, inputHash, claimToken };
+  return {
+    automationId,
+    automationRunId,
+    stepId,
+    definitionDigest: validated.digest,
+    inputHash,
+    correlationId,
+    causationId,
+    claimToken,
+  };
 }
 
 integration("agent runtime PostgreSQL integration and fault-injection", () => {
@@ -269,6 +306,68 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("polls automation steps fairly across workspaces while retaining per-workspace FIFO order", async () => {
+    const workspaceFixtures = await Promise.all([
+      createFixture(),
+      createFixture(),
+      createFixture(),
+      createFixture(),
+    ]);
+    fixtures.push(...workspaceFixtures);
+
+    const perWorkspace = [4, 2, 2, 1];
+    for (let index = 0; index < workspaceFixtures.length; index += 1) {
+      for (let step = 0; step < perWorkspace[index]; step += 1) {
+        await createAutomationStepFixture(workspaceFixtures[index]);
+      }
+    }
+
+    const candidates = await listAutomationStepCandidates(6);
+    expect(candidates).toHaveLength(6);
+    const workspaceOrder = candidates.map((candidate) => candidate.workspaceId);
+    expect(new Set(workspaceOrder.slice(0, 4)).size).toBe(4);
+    const counts = new Map<number, number>();
+    for (const workspaceId of workspaceOrder) {
+      counts.set(workspaceId, (counts.get(workspaceId) ?? 0) + 1);
+    }
+    expect([...counts.values()].sort()).toEqual([1, 1, 2, 2]);
+
+    const storedByWorkspace = new Map<number, number[]>();
+    for (const candidate of candidates) {
+      const ids = storedByWorkspace.get(candidate.workspaceId) ?? [];
+      ids.push(candidate.automationRunId);
+      storedByWorkspace.set(candidate.workspaceId, ids);
+    }
+    for (const ids of storedByWorkspace.values()) {
+      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+    }
+  });
+
+  it("returns the originating correlation and causation IDs from a valid step claim", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, {
+      actionId: "research.search_saved_evidence",
+      approvalRequired: false,
+    });
+
+    const claim = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+    });
+
+    expect(claim).toMatchObject({
+      status: "claimed",
+      correlationId: step.correlationId,
+      causationId: step.causationId,
+      identity: {
+        correlationId: step.correlationId,
+        causationId: step.causationId,
+      },
+    });
   });
 
   it("claims dispatches round-robin across workspaces before taking a second item from a tenant", async () => {
@@ -997,10 +1096,10 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     const step = await createAutomationStepFixture(fixture, { status: "running" });
     const insert = (inputHash: string) => pool.query(
       `INSERT INTO workspace_automation_step_checkpoints
-        (workspace_id, automation_run_id, step_id, input_hash, outcome, output)
-       VALUES ($1, $2, $3, $4, 'succeeded', '{"briefId":42}'::jsonb)
+        (workspace_id, automation_run_id, step_id, input_hash, correlation_id, causation_id, outcome, output)
+       VALUES ($1, $2, $3, $4, $5, $6, 'succeeded', '{"briefId":42}'::jsonb)
        ON CONFLICT (workspace_id, automation_run_id, step_id) DO NOTHING`,
-      [fixture.workspaceId, step.automationRunId, step.stepId, inputHash],
+      [fixture.workspaceId, step.automationRunId, step.stepId, inputHash, step.correlationId, step.causationId],
     );
     await insert(step.inputHash);
     await insert(step.inputHash);
@@ -1057,19 +1156,21 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     await expect(pool.query(
       `INSERT INTO workspace_automation_step_approvals
         (workspace_id, automation_run_id, step_id, automation_id, automation_version,
-         definition_digest, action_id, action_version, input_hash, decision, actor_user_id)
-       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, 'approved', $7)`,
+         definition_digest, action_id, action_version, input_hash, correlation_id, causation_id,
+         decision, actor_user_id)
+       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, 'approved', $9)`,
       [fixture.workspaceId, step.automationRunId, step.stepId, step.automationId,
-        step.definitionDigest, "b".repeat(64), fixture.userId],
+        step.definitionDigest, "b".repeat(64), step.correlationId, step.causationId, fixture.userId],
     )).rejects.toMatchObject({ code: "P0001" });
     const validApproval = await pool.query(
       `INSERT INTO workspace_automation_step_approvals
         (workspace_id, automation_run_id, step_id, automation_id, automation_version,
-         definition_digest, action_id, action_version, input_hash, decision, actor_user_id)
-       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, 'approved', $7)
+         definition_digest, action_id, action_version, input_hash, correlation_id, causation_id,
+         decision, actor_user_id)
+       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, 'approved', $9)
        RETURNING id`,
       [fixture.workspaceId, step.automationRunId, step.stepId, step.automationId,
-        step.definitionDigest, step.inputHash, fixture.userId],
+        step.definitionDigest, step.inputHash, step.correlationId, step.causationId, fixture.userId],
     );
     expect(validApproval.rowCount).toBe(1);
     await expect(pool.query(
