@@ -282,7 +282,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage proving dispatch claims take one eligible item per workspace before a tenant receives a second slot in the same batch.
 - [x] Normalize raw PostgreSQL bigint dispatch identifiers at the claim boundary and reject unsafe/non-positive identifiers before worker processing.
 - [x] Recheck queued dispatch availability during the claim update so a concurrent retry cannot bypass its backoff deadline.
-- [x] Add PostgreSQL integration coverage for concurrent duplicate signal delivery, idempotent dispatch creation and preservation of producer occurrence time when events arrive out of order.
+- [x] Add PostgreSQL integration coverage for signal/dispatch uniqueness constraints and timestamp storage when event rows are inserted out of order; this verifies database-level behavior, not the complete intake/worker delivery path.
+- [ ] Add end-to-end tests through the signed webhook and trusted internal-event intake paths, covering concurrent duplicate delivery, delivery-key/idempotency handling and preservation of producer occurrence time.
 - [x] Propagate the signal correlation ID and causation chain into automation dispatch, agent-run snapshots, run events, outbox payloads, step timeline events, activity metadata and lifecycle events; retain original occurred/received timestamps and measured delivery lag.
 - [ ] Extend correlation IDs into step claim/checkpoint and approval decision records, and add database-backed multi-tenant worker-fairness and out-of-order-delivery integration coverage.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
