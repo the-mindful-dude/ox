@@ -162,6 +162,7 @@ async function createAutomationStepFixture(
     status?: "pending" | "awaiting_approval" | "running";
     approvalRequired?: boolean;
     actionId?: "research.create_brief" | "research.search_saved_evidence";
+    separateAgentRun?: boolean;
   } = {},
 ) {
   const automation = await pool.query(
@@ -218,6 +219,17 @@ async function createAutomationStepFixture(
     [fixture.workspaceId, automationId, JSON.stringify(snapshot), fixture.userId],
   );
 
+  const agentRunId = options.separateAgentRun
+    ? Number((await pool.query(
+      `INSERT INTO workspace_agent_runs
+        (workspace_id, conversation_id, requested_by, idempotency_key, status,
+         attempt_count, max_attempts, lease_owner, lease_token, lease_expires_at)
+       VALUES ($1, $2, $3, $4, 'running', 1, 3, 'integration-test', $5,
+         now() + interval '10 minutes')
+       RETURNING id`,
+      [fixture.workspaceId, fixture.conversationId, fixture.userId, randomUUID(), randomUUID()],
+    )).rows[0].id)
+    : fixture.runId;
   const correlationId = randomUUID();
   const causationId = randomUUID();
   const signal = await pool.query(
@@ -241,7 +253,7 @@ async function createAutomationStepFixture(
        )
      )
      WHERE workspace_id = $1 AND id = $2`,
-    [fixture.workspaceId, fixture.runId, signal.rows[0].id, correlationId, causationId],
+    [fixture.workspaceId, agentRunId, signal.rows[0].id, correlationId, causationId],
   );
 
   const automationRun = await pool.query(
@@ -249,7 +261,7 @@ async function createAutomationStepFixture(
       (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
      VALUES ($1, $2, $3, $4, 1, $5, $6::jsonb, $7)
      RETURNING id`,
-    [fixture.workspaceId, automationId, signal.rows[0].id, fixture.runId, randomUUID(), JSON.stringify(snapshot), fixture.userId],
+    [fixture.workspaceId, automationId, signal.rows[0].id, agentRunId, randomUUID(), JSON.stringify(snapshot), fixture.userId],
   );
   const automationRunId = Number(automationRun.rows[0].id);
   const stepId = "brief";
@@ -281,6 +293,7 @@ async function createAutomationStepFixture(
   return {
     automationId,
     automationRunId,
+    agentRunId,
     stepId,
     definitionDigest: validated.digest,
     inputHash,
@@ -320,7 +333,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     const perWorkspace = [4, 2, 2, 1];
     for (let index = 0; index < workspaceFixtures.length; index += 1) {
       for (let step = 0; step < perWorkspace[index]; step += 1) {
-        await createAutomationStepFixture(workspaceFixtures[index]);
+        await createAutomationStepFixture(workspaceFixtures[index], { separateAgentRun: true });
       }
     }
 
@@ -1096,9 +1109,12 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     await expect(pool.query(
       `INSERT INTO workspace_automation_steps
         (workspace_id, automation_run_id, automation_id, automation_version, definition_digest,
-         step_id, step_order, action_id, action_version, action_class, input_hash, input_snapshot)
-       VALUES ($1, $2, $3, 1, $4, 'cross-tenant', 0, 'research.create_brief', 1, 'workspace_write', $5, '{}'::jsonb)`,
-      [second.workspaceId, step.automationRunId, step.automationId, step.definitionDigest, "a".repeat(64)],
+         correlation_id, causation_id, step_id, step_order, action_id, action_version, action_class,
+         input_hash, input_snapshot)
+       VALUES ($1, $2, $3, 1, $4, $5, $6, 'cross-tenant', 0, 'research.create_brief', 1,
+         'workspace_write', $7, '{}'::jsonb)`,
+      [second.workspaceId, step.automationRunId, step.automationId, step.definitionDigest,
+        randomUUID(), randomUUID(), "a".repeat(64)],
     )).rejects.toMatchObject({ code: "23503" });
   });
 
