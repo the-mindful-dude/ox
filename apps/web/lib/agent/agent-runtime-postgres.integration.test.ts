@@ -989,11 +989,23 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       [fixture.workspaceId, step.automationRunId, step.stepId],
     );
     const checkpoints = await pool.query(
-      "SELECT step_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
+      "SELECT step_id, correlation_id, causation_id FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2",
       [fixture.workspaceId, step.automationRunId],
+    );
+    const terminalEvent = await pool.query(
+      `SELECT payload
+       FROM workspace_agent_run_events
+       WHERE workspace_id = $1 AND run_id = $2 AND event_type = 'automation.step.succeeded'`,
+      [fixture.workspaceId, fixture.runId],
     );
     expect(stored.rows[0].status).toBe("succeeded");
     expect(checkpoints.rowCount).toBe(1);
+    expect(checkpoints.rows[0].correlation_id).toBe(step.correlationId);
+    expect(checkpoints.rows[0].causation_id).toBe(step.causationId);
+    expect(terminalEvent.rows[0]?.payload).toMatchObject({
+      correlationId: step.correlationId,
+      causationId: step.causationId,
+    });
   });
 
   it("renews only a live step lease owned by the current claim token", async () => {
@@ -1103,6 +1115,12 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     );
     await insert(step.inputHash);
     await insert(step.inputHash);
+    await expect(pool.query(
+      `INSERT INTO workspace_automation_step_checkpoints
+        (workspace_id, automation_run_id, step_id, input_hash, correlation_id, causation_id, outcome, output)
+       VALUES ($1, $2, $3, $4, $5, $6, 'succeeded', '{"briefId":43}'::jsonb)`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, step.inputHash, randomUUID(), step.causationId],
+    )).rejects.toMatchObject({ code: "P0001" });
     const stored = await pool.query(
       "SELECT input_hash, output FROM workspace_automation_step_checkpoints WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
       [fixture.workspaceId, step.automationRunId, step.stepId],
@@ -1174,6 +1192,15 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     );
     expect(validApproval.rowCount).toBe(1);
     await expect(pool.query(
+      `INSERT INTO workspace_automation_step_approvals
+        (workspace_id, automation_run_id, step_id, automation_id, automation_version,
+         definition_digest, action_id, action_version, input_hash, correlation_id, causation_id,
+         decision, actor_user_id)
+       VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, 'rejected', $9)`,
+      [fixture.workspaceId, step.automationRunId, step.stepId, step.automationId,
+        step.definitionDigest, step.inputHash, randomUUID(), step.causationId, fixture.userId],
+    )).rejects.toMatchObject({ code: "P0001" });
+    await expect(pool.query(
       "UPDATE workspace_automation_step_approvals SET decision = 'rejected' WHERE id = $1",
       [validApproval.rows[0].id],
     )).rejects.toMatchObject({ code: "P0001" });
@@ -1242,7 +1269,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       }
 
       const approvals = await pool.query(
-        "SELECT decision FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+        "SELECT decision, correlation_id, causation_id FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
         [fixture.workspaceId, step.automationRunId, step.stepId],
       );
       const storedStep = await pool.query(
@@ -1251,6 +1278,8 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       );
       expect(approvals.rowCount).toBe(1);
       expect(["approved", "rejected"]).toContain(approvals.rows[0].decision);
+      expect(approvals.rows[0].correlation_id).toBe(step.correlationId);
+      expect(approvals.rows[0].causation_id).toBe(step.causationId);
       expect(storedStep.rows[0].status).toBe(approvals.rows[0].decision === "approved" ? "pending" : "blocked");
     } finally {
       await approvalLocker.query("ROLLBACK").catch(() => undefined);
