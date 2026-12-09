@@ -28,6 +28,7 @@ export interface TrustedInternalEvent {
   payload: Record<string, unknown>;
   occurredAt?: Date;
   causationId?: string;
+  correlationId?: string;
   depth?: number;
 }
 
@@ -55,6 +56,7 @@ export async function recordTrustedInternalEvent(
     || !isRecord(input.payload) || payloadSize > 16 * 1024
     || !Number.isSafeInteger(depth) || depth < 0 || depth >= MAX_INTERNAL_EVENT_DEPTH
     || (input.causationId !== undefined && !/^[0-9a-f-]{36}$/i.test(input.causationId))
+    || (input.correlationId !== undefined && !/^[0-9a-f-]{36}$/i.test(input.correlationId))
     || (input.occurredAt !== undefined && !Number.isFinite(input.occurredAt.getTime()))
   ) {
     throw new Error("invalid_trusted_internal_event");
@@ -69,6 +71,7 @@ export async function recordTrustedInternalEvent(
     sourceId: input.sourceId,
     occurredAt: input.occurredAt ?? new Date(),
     deduplicationKey: input.deduplicationKey,
+    correlationId: input.correlationId,
     causationId: input.causationId,
     depth,
     provenance: "internal",
@@ -79,17 +82,18 @@ export async function recordTrustedInternalEvent(
     workspaceId: workspaceAutomationSignals.workspaceId,
     eventType: workspaceAutomationSignals.eventType,
     depth: workspaceAutomationSignals.depth,
+    correlationId: workspaceAutomationSignals.correlationId,
   });
 
   if (!signal) {
-    const [existing] = await tx.select({ id: workspaceAutomationSignals.id })
+    const [existing] = await tx.select({ id: workspaceAutomationSignals.id, correlationId: workspaceAutomationSignals.correlationId })
       .from(workspaceAutomationSignals)
       .where(and(
         eq(workspaceAutomationSignals.workspaceId, input.workspaceId),
         eq(workspaceAutomationSignals.triggerId, input.producer),
         eq(workspaceAutomationSignals.deduplicationKey, input.deduplicationKey),
       )).limit(1);
-    return { signalId: existing?.id ?? null, duplicate: true, dispatchesCreated: 0 };
+    return { signalId: existing?.id ?? null, correlationId: existing?.correlationId ?? null, duplicate: true, dispatchesCreated: 0 };
   }
 
   const subscriptions = await tx.select({
@@ -136,7 +140,7 @@ export async function recordTrustedInternalEvent(
     eq(workspaceAutomationSignals.workspaceId, input.workspaceId),
   ));
 
-  return { signalId: signal.id, duplicate: false, dispatchesCreated };
+  return { signalId: signal.id, correlationId: signal.correlationId, duplicate: false, dispatchesCreated };
 }
 
 
@@ -168,6 +172,9 @@ export async function recordAgentRunLifecycleEvent(
   const parentSignalId = execution && typeof execution.signalId === "string"
     ? execution.signalId
     : undefined;
+  const parentCorrelationId = execution && typeof execution.correlationId === "string"
+    ? execution.correlationId
+    : undefined;
   const parentDepth = execution && Number.isSafeInteger(execution.depth)
     ? Number(execution.depth)
     : 0;
@@ -183,6 +190,7 @@ export async function recordAgentRunLifecycleEvent(
     sourceId: String(input.runId),
     deduplicationKey: `${input.eventType}:${input.runId}`,
     ...(parentSignalId ? { causationId: parentSignalId } : {}),
+    ...(parentCorrelationId ? { correlationId: parentCorrelationId } : {}),
     depth,
     payload: { runId: input.runId, ...(input.payload ?? {}) },
   });

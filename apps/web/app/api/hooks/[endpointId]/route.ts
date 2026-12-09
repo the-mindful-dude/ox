@@ -107,13 +107,13 @@ export async function POST(request: Request, context: Context) {
     const [delivery] = await tx.insert(automationWebhookDeliveries).values({ workspaceId: endpoint.workspaceId, endpointId, deliveryKey }).onConflictDoNothing().returning({ id: automationWebhookDeliveries.id });
     if (!delivery) return { duplicate: true as const };
     const occurredAt = new Date(timestamp * 1000);
-    const [signal] = await tx.insert(workspaceAutomationSignals).values({ workspaceId: endpoint.workspaceId, automationId: endpoint.automationId, triggerId: endpointId, triggerType: automation.triggerType, schemaVersion: 1, eventType, sourceId: automation.triggerType === "integration_event" ? "integration:" + String(isRecord(automation.triggerConfig) ? automation.triggerConfig.connectorId : "unknown") : "webhook:" + endpointId, occurredAt, deduplicationKey: deliveryKey, provenance: "signed_webhook", payload: { body: payload, deliveryId: deliveryKey, receivedTimestamp: timestamp }, status: "matched" }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id });
+    const [signal] = await tx.insert(workspaceAutomationSignals).values({ workspaceId: endpoint.workspaceId, automationId: endpoint.automationId, triggerId: endpointId, triggerType: automation.triggerType, schemaVersion: 1, eventType, sourceId: automation.triggerType === "integration_event" ? "integration:" + String(isRecord(automation.triggerConfig) ? automation.triggerConfig.connectorId : "unknown") : "webhook:" + endpointId, occurredAt, deduplicationKey: deliveryKey, provenance: "signed_webhook", payload: { body: payload, deliveryId: deliveryKey, receivedTimestamp: timestamp }, status: "matched" }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id, correlationId: workspaceAutomationSignals.correlationId, occurredAt: workspaceAutomationSignals.occurredAt, receivedAt: workspaceAutomationSignals.receivedAt });
     if (!signal) return { duplicate: true as const };
     const [dispatch] = await tx.insert(workspaceAutomationDispatches).values({ workspaceId: endpoint.workspaceId, signalId: signal.id, automationId: endpoint.automationId, automationVersion: automation.currentVersion, idempotencyKey: "webhook:" + deliveryKey, definitionSnapshot: version.snapshot }).onConflictDoNothing().returning({ id: workspaceAutomationDispatches.id });
     if (!dispatch) return { duplicate: true as const };
     await tx.update(automationWebhookDeliveries).set({ signalId: signal.id }).where(eq(automationWebhookDeliveries.id, delivery.id));
     await tx.update(automationWebhookEndpoints).set({ lastReceivedAt: new Date(), updatedAt: new Date() }).where(eq(automationWebhookEndpoints.endpointId, endpointId));
-    return { accepted: true as const, signalId: signal.id };
+    return { accepted: true as const, signalId: signal.id, correlationId: signal.correlationId, occurredAt: signal.occurredAt.toISOString(), receivedAt: signal.receivedAt.toISOString(), deliveryLagMs: signal.receivedAt.getTime() - signal.occurredAt.getTime() };
   });
   if ("error" in result) {
     if (result.error === "inactive") return NextResponse.json({ error: "Automation is not active." }, { status: 409 });
@@ -128,5 +128,5 @@ export async function POST(request: Request, context: Context) {
   let dispatchAttempted = false;
   try { await processAutomationDispatchQueue(); dispatchAttempted = true; }
   catch { /* The durable queue remains authoritative; the scheduled worker retries later. */ }
-  return NextResponse.json({ accepted: true, signalId: result.signalId, dispatchAttempted }, { status: 202 });
+  return NextResponse.json({ accepted: true, signalId: result.signalId, correlationId: result.correlationId, occurredAt: result.occurredAt, receivedAt: result.receivedAt, deliveryLagMs: result.deliveryLagMs, dispatchAttempted }, { status: 202 });
 }

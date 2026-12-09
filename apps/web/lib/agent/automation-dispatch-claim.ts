@@ -1,0 +1,80 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, lte, or, sql } from "drizzle-orm";
+import { getDb } from "../db";
+import { workspaceAutomationDispatches } from "../db/schema";
+
+const CLAIM_LEASE_MS = 5 * 60 * 1000;
+const MAX_BATCH = 10;
+
+export type ClaimedDispatch = {
+  id: number;
+  workspaceId: number;
+  signalId: string;
+  automationId: string;
+  automationVersion: number;
+  idempotencyKey: string;
+  definitionSnapshot: Record<string, unknown>;
+  attemptCount: number;
+  maxAttempts: number;
+  claimToken: string;
+};
+
+export async function claimAutomationDispatchBatch(limit = MAX_BATCH): Promise<ClaimedDispatch[]> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const now = new Date();
+    const expiredBefore = new Date(now.getTime() - CLAIM_LEASE_MS);
+    const rotationSeed = randomUUID();
+    const batchLimit = Math.max(1, Math.min(limit, MAX_BATCH));
+    // Rank each workspace's eligible rows independently, then claim rank 1
+    // across tenants before rank 2. The per-call seed rotates ties so a
+    // permanently busy low-ID workspace cannot monopolize the first slots.
+    const candidateResult = await tx.execute(sql`
+      WITH eligible AS (
+        SELECT id,
+          row_number() OVER (PARTITION BY workspace_id ORDER BY available_at ASC, id ASC) AS workspace_rank
+        FROM workspace_automation_dispatches
+        WHERE (status = 'queued' AND available_at <= ${now})
+          OR (status = 'claimed' AND claimed_at <= ${expiredBefore})
+      )
+      SELECT dispatch.id,
+        dispatch.workspace_id AS "workspaceId",
+        dispatch.signal_id AS "signalId",
+        dispatch.automation_id AS "automationId",
+        dispatch.automation_version AS "automationVersion",
+        dispatch.idempotency_key AS "idempotencyKey",
+        dispatch.definition_snapshot AS "definitionSnapshot",
+        dispatch.attempt_count AS "attemptCount",
+        dispatch.max_attempts AS "maxAttempts"
+      FROM workspace_automation_dispatches dispatch
+      INNER JOIN eligible ON eligible.id = dispatch.id
+      ORDER BY eligible.workspace_rank ASC,
+        md5(dispatch.workspace_id::text || ${rotationSeed}) ASC,
+        dispatch.available_at ASC,
+        dispatch.id ASC
+      LIMIT ${batchLimit}
+      FOR UPDATE OF dispatch SKIP LOCKED
+    `) as unknown as { rows: Omit<ClaimedDispatch, "claimToken">[] };
+    const candidates = candidateResult.rows;
+
+    const claimed: ClaimedDispatch[] = [];
+    for (const item of candidates) {
+      const claimToken = randomUUID();
+      const [updated] = await tx.update(workspaceAutomationDispatches).set({
+        status: "claimed",
+        claimToken,
+        claimedAt: now,
+        attemptCount: item.attemptCount + 1,
+        updatedAt: now,
+      }).where(and(
+        eq(workspaceAutomationDispatches.id, item.id),
+        or(
+          eq(workspaceAutomationDispatches.status, "queued"),
+          and(eq(workspaceAutomationDispatches.status, "claimed"), lte(workspaceAutomationDispatches.claimedAt, expiredBefore)),
+        ),
+      )).returning({ id: workspaceAutomationDispatches.id });
+      if (updated) claimed.push({ ...item, attemptCount: item.attemptCount + 1, claimToken });
+    }
+    return claimed;
+  });
+}
