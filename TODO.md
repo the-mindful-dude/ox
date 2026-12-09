@@ -11,6 +11,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] shadcn/ui component foundation using Radix primitives, CVA and shared class utility.
 - [x] Reusable Button, Card, Badge, Input, Textarea, Select, ScrollArea, Separator, Avatar, DropdownMenu, Tabs, Dialog and Tooltip components.
 - [x] Shared design tokens with near-black void dark mode and consistent lilac accent.
+- [x] Rebuild the public landing page around a restrained, responsive product-interface preview instead of decorative orbital artwork.
 - [x] Rebuilt responsive workspace shell and core preview pages.
 - [ ] Generate and commit a pnpm lockfile; make CI use frozen installs.
 - [ ] Add component tests and Playwright smoke tests for navigation, theme, source editing and approval interactions.
@@ -22,6 +23,10 @@ This checklist records implementation state. Do not mark an item complete becaus
 
 - [x] Select Better Auth and document the authentication threat model.
 - [x] Implement Better Auth sign-in/sign-up/sign-out, persistent sessions and protected server routes.
+- [x] Harden canonical OAuth origins: Preview requires VERCEL_BRANCH_URL, production uses its configured canonical origin, and per-deployment VERCEL_URL is excluded from trusted origins.
+- [x] Validate additional trusted origins as HTTPS origins only; reject paths, fragments, credentials and malformed values.
+- [x] Restrict browser OAuth redirects to the exact HTTPS GitHub authorization endpoint and avoid reflecting provider error messages.
+- [x] Add unit coverage for Preview/Production origin selection, missing Preview configuration, trusted-origin allowlisting and invalid origin rejection.
 - [x] Personal workspace bootstrap, owner membership and initial role checks.
 - [x] Create additional team/project workspaces with normalized names, unique slugs, owner membership and audit activity.
 - [x] Persist the active workspace in an HttpOnly same-site cookie; resolve it only through the authenticated user membership join and fall back safely to the personal workspace.
