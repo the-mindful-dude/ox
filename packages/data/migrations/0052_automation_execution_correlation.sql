@@ -13,7 +13,8 @@ SET correlation_id = COALESCE(
           ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         THEN (agent_run.input_snapshot #>> '{automationExecution,correlationId}')::uuid
       END,
-      signal.correlation_id
+      signal.correlation_id,
+      gen_random_uuid()
     ),
     causation_id = COALESCE(
       CASE
@@ -27,7 +28,7 @@ FROM workspace_automation_runs AS automation_run
 JOIN workspace_agent_runs AS agent_run
   ON agent_run.workspace_id = automation_run.workspace_id
  AND agent_run.id = automation_run.agent_run_id
-JOIN workspace_automation_signals AS signal
+LEFT JOIN workspace_automation_signals AS signal
   ON signal.workspace_id = automation_run.workspace_id
  AND signal.id = automation_run.signal_id
 WHERE step.workspace_id = automation_run.workspace_id
