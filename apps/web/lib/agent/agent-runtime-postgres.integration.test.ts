@@ -139,10 +139,10 @@ async function createAutomationDispatchQueueFixture(fixture: Fixture, dispatchCo
       `INSERT INTO workspace_automation_signals
         (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
          occurred_at, deduplication_key, provenance, payload, status)
-       VALUES ($1, $2, $2::text, 'manual', 'automation.manual_requested', $3,
-         now(), $4, 'internal', '{}'::jsonb, 'matched')
+       VALUES ($1, $2, $3, 'manual', 'automation.manual_requested', $4,
+         now(), $5, 'internal', '{}'::jsonb, 'matched')
        RETURNING id`,
-      [fixture.workspaceId, automationId, `fairness:${index}`, `fairness-signal-${index}-${randomUUID()}`],
+      [fixture.workspaceId, automationId, automationId, `fairness:${index}`, `fairness-signal-${index}-${randomUUID()}`],
     );
     await pool.query(
       `INSERT INTO workspace_automation_dispatches
