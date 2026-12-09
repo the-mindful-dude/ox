@@ -9,7 +9,7 @@ import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapsh
 import { hashAutomationStepInput } from "./automation-execution";
 import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval, renewAutomationStepLease } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
-import { claimAutomationDispatchBatch } from "./automation-dispatch-worker";
+import { claimAutomationDispatchBatch } from "./automation-dispatch-claim";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
