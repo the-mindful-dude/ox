@@ -26,20 +26,20 @@ export function AuthForm({ githubConfigured, authBaseURL, configurationError, in
       });
 
       if (result.error) {
-        setError(result.error.message ?? "GitHub authentication could not be started.");
+        setError("GitHub sign-in could not be started. Check your connection and try again.");
         setPending(false);
         return;
       }
 
       const authorizationUrl = result.data?.url;
-      if (!authorizationUrl) throw new Error("GitHub did not return an authorization URL.");
+      if (!authorizationUrl) throw new Error("Missing authorization URL.");
       const destination = new URL(authorizationUrl);
-      if (destination.protocol !== "https:" || destination.hostname !== "github.com") {
-        throw new Error("The authentication provider returned an unexpected destination.");
+      if (destination.origin !== "https://github.com" || destination.pathname !== "/login/oauth/authorize") {
+        throw new Error("Unexpected authentication destination.");
       }
       window.location.assign(destination.toString());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to start GitHub authentication. Check the OAuth configuration and try again.");
+    } catch {
+      setError("Unable to start GitHub sign-in. Please try again or contact the workspace administrator.");
       setPending(false);
     }
   }
@@ -56,7 +56,7 @@ export function AuthForm({ githubConfigured, authBaseURL, configurationError, in
           <div className="auth-icon"><ShieldCheck size={18} /></div>
           <CardTitle>Continue to your workspace</CardTitle>
           <CardDescription>
-            Your OX workspace is connected to your GitHub identity. Sign in to continue where your work left off.
+            Sign in with the GitHub identity connected to your OX workspace.
           </CardDescription>
         </CardHeader>
         <CardContent>

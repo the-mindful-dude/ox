@@ -11,19 +11,27 @@ export default async function SignInPage({
 }) {
   const { error } = await searchParams;
   const authBaseURL = getAuthBaseURL();
-  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_BRANCH_URL) {
+
+  if (process.env.VERCEL_ENV === "preview") {
     const requestHeaders = await headers();
-    const requestHost = (requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "").split(",").at(0)?.trim() ?? "";
-    const requestProtocol = (requestHeaders.get("x-forwarded-proto") ?? "https").split(",").at(0)?.trim() ?? "https";
-    if (requestHost) {
-      const requestOrigin = new URL(`${requestProtocol}://${requestHost}`).origin;
-      if (requestOrigin !== authBaseURL) {
-        const canonicalSignIn = new URL("/sign-in", authBaseURL);
-        if (error) canonicalSignIn.searchParams.set("error", error);
-        redirect(canonicalSignIn.toString());
-      }
+    const requestHost = (requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "")
+      .split(",").at(0)?.trim() ?? "";
+    const requestProtocol = (requestHeaders.get("x-forwarded-proto") ?? "https")
+      .split(",").at(0)?.trim() ?? "https";
+    let requestOrigin = "";
+    try {
+      if (requestHost) requestOrigin = new URL(`${requestProtocol}://${requestHost}`).origin;
+    } catch {
+      requestOrigin = "";
+    }
+
+    if (requestOrigin !== authBaseURL) {
+      const canonicalSignIn = new URL("/sign-in", authBaseURL);
+      if (error === "github_oauth") canonicalSignIn.searchParams.set("error", error);
+      redirect(canonicalSignIn.toString());
     }
   }
+
   const githubConfigured = Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
   const authSecretConfigured = Boolean(process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_SECRET.length >= 32);
   const databaseConfigured = Boolean(process.env.DATABASE_URL);
@@ -35,6 +43,7 @@ export default async function SignInPage({
         ? "DATABASE_URL is missing for this deployment."
         : "";
   if (!configurationError && await getCurrentSession()) redirect("/workspace");
+
   const initialError = error === "github_oauth"
     ? "GitHub sign-in was not completed. Check the GitHub authorization and try again."
     : "";
