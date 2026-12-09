@@ -23,6 +23,7 @@ import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { planAutomationDispatchRetry } from "../../../../packages/agent-runtime/src/automation-dispatch";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { buildAutomationStepRecords } from "./automation-execution";
+import { buildAutomationCorrelationContext } from "./automation-correlation";
 import type { AutomationWorkflow } from "./automation-actions";
 
 const CLAIM_LEASE_MS = 5 * 60 * 1000;
@@ -166,11 +167,25 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       eventType: workspaceAutomationSignals.eventType,
       payload: workspaceAutomationSignals.payload,
       depth: workspaceAutomationSignals.depth,
+      correlationId: workspaceAutomationSignals.correlationId,
+      causationId: workspaceAutomationSignals.causationId,
+      occurredAt: workspaceAutomationSignals.occurredAt,
+      receivedAt: workspaceAutomationSignals.receivedAt,
+      provenance: workspaceAutomationSignals.provenance,
     }).from(workspaceAutomationSignals).where(and(
       eq(workspaceAutomationSignals.id, dispatch.signalId),
       eq(workspaceAutomationSignals.workspaceId, dispatch.workspaceId),
     )).limit(1);
     if (!signal) throw new Error("dispatch_signal_missing");
+    const correlation = buildAutomationCorrelationContext({
+      correlationId: signal.correlationId,
+      causationId: signal.causationId,
+      signalId: dispatch.signalId,
+      dispatchId: dispatch.id,
+      depth: signal.depth,
+      occurredAt: signal.occurredAt,
+      receivedAt: signal.receivedAt,
+    });
 
     await tx.insert(workspaceAgentBudgets).values({ workspaceId: dispatch.workspaceId }).onConflictDoNothing();
     const [budget] = await tx.select({
@@ -230,7 +245,12 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
         automationVersion: dispatch.automationVersion,
         signalId: dispatch.signalId,
         eventType: signal.eventType,
-        provenance: "internal",
+        provenance: signal.provenance,
+        correlationId: correlation.correlationId,
+        causationId: correlation.causationId ?? null,
+        signalOccurredAt: correlation.occurredAt,
+        signalReceivedAt: correlation.receivedAt,
+        deliveryLagMs: correlation.deliveryLagMs,
       },
     }).returning({ id: workspaceAgentMessages.id });
     if (!message) throw new Error("dispatch_message_create_failed");
@@ -252,6 +272,11 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
           signalId: dispatch.signalId,
           depth: signal.depth,
           dispatchId: dispatch.id,
+          correlationId: correlation.correlationId,
+          causationId: correlation.causationId ?? null,
+          signalOccurredAt: correlation.occurredAt,
+          signalReceivedAt: correlation.receivedAt,
+          deliveryLagMs: correlation.deliveryLagMs,
         },
       },
     }).returning({
@@ -266,13 +291,13 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       runId: agentRun.id,
       sequence: 1,
       eventType: "run.queued",
-      payload: { source: "automation_dispatch", automationId: dispatch.automationId, signalId: dispatch.signalId, definitionDigest: validatedDefinition.digest },
+      payload: { source: "automation_dispatch", automationId: dispatch.automationId, signalId: dispatch.signalId, dispatchId: dispatch.id, correlationId: correlation.correlationId, causationId: correlation.causationId ?? null, signalOccurredAt: correlation.occurredAt, signalReceivedAt: correlation.receivedAt, deliveryLagMs: correlation.deliveryLagMs, definitionDigest: validatedDefinition.digest },
     });
     await tx.insert(workspaceAgentOutbox).values({
       workspaceId: dispatch.workspaceId,
       runId: agentRun.id,
       eventType: "agent.run.requested",
-      payload: { automationId: dispatch.automationId, signalId: dispatch.signalId, dispatchId: dispatch.id },
+      payload: { automationId: dispatch.automationId, signalId: dispatch.signalId, dispatchId: dispatch.id, correlationId: correlation.correlationId, causationId: correlation.causationId ?? null },
     });
     const [automationRun] = await tx.insert(workspaceAutomationRuns).values({
       workspaceId: dispatch.workspaceId,
@@ -306,6 +331,10 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
           eventType: step.status === "awaiting_approval" ? "automation.step.awaiting_approval" : step.status === "pending" ? "automation.step.pending" : "automation.step.blocked",
           payload: {
             automationRunId: automationRun.id,
+            signalId: dispatch.signalId,
+            dispatchId: dispatch.id,
+            correlationId: correlation.correlationId,
+            causationId: correlation.causationId ?? null,
             stepId: step.stepId,
             actionId: step.actionId,
             actionVersion: step.actionVersion,
@@ -329,7 +358,7 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       entityType: "automation",
       entityId: dispatch.automationId,
       summary: "Automation run queued",
-      metadata: { dispatchId: dispatch.id, automationRunId: automationRun.id, agentRunId: agentRun.id, definitionDigest: validatedDefinition.digest },
+      metadata: { dispatchId: dispatch.id, automationRunId: automationRun.id, agentRunId: agentRun.id, signalId: dispatch.signalId, correlationId: correlation.correlationId, causationId: correlation.causationId ?? null, definitionDigest: validatedDefinition.digest },
     });
 
     return { created: { id: automationRun.id, agentRunId: agentRun.id, userId: workspace.ownerUserId, traceId: agentRun.traceId } };
