@@ -265,7 +265,11 @@ export async function POST(request: Request, context: RouteContext) {
       provenance: "internal",
       payload: { automationId: automation.id, version: automation.currentVersion },
       status: "matched",
-    }).returning({ id: workspaceAutomationSignals.id });
+    }).returning({
+      id: workspaceAutomationSignals.id,
+      correlationId: workspaceAutomationSignals.correlationId,
+      causationId: workspaceAutomationSignals.causationId,
+    });
     if (!signal) return { error: "signal_conflict" as const };
 
     const [conversation] = await tx.insert(workspaceAgentConversations).values({
@@ -304,7 +308,13 @@ export async function POST(request: Request, context: RouteContext) {
       conversationId: conversation.id,
       role: "user",
       content: prompt,
-      metadata: { automationId: automation.id, automationVersion: automation.currentVersion, signalId: signal.id },
+      metadata: {
+        automationId: automation.id,
+        automationVersion: automation.currentVersion,
+        signalId: signal.id,
+        correlationId: signal.correlationId,
+        causationId: signal.causationId,
+      },
     }).returning({ id: workspaceAgentMessages.id });
     if (!message) throw new Error("automation_message_create_failed");
 
@@ -324,6 +334,9 @@ export async function POST(request: Request, context: RouteContext) {
           autonomy,
           definitionDigest: validatedDefinition.digest,
           signalId: signal.id,
+          correlationId: signal.correlationId,
+          causationId: signal.causationId,
+          depth: 0,
         },
       },
     }).returning({
@@ -336,11 +349,23 @@ export async function POST(request: Request, context: RouteContext) {
 
     await tx.insert(workspaceAgentRunEvents).values({
       workspaceId: workspace.id, runId: agentRun.id, sequence: 1,
-      eventType: "run.queued", payload: { source: "automation", automationId: automation.id, signalId: signal.id },
+      eventType: "run.queued", payload: {
+        source: "automation",
+        automationId: automation.id,
+        signalId: signal.id,
+        correlationId: signal.correlationId,
+        causationId: signal.causationId,
+      },
     });
     await tx.insert(workspaceAgentOutbox).values({
       workspaceId: workspace.id, runId: agentRun.id, eventType: "agent.run.requested",
-      payload: { conversationId: conversation.id, automationId: automation.id, signalId: signal.id },
+      payload: {
+        conversationId: conversation.id,
+        automationId: automation.id,
+        signalId: signal.id,
+        correlationId: signal.correlationId,
+        causationId: signal.causationId,
+      },
     });
     const [automationRun] = await tx.insert(workspaceAutomationRuns).values({
       workspaceId: workspace.id,
@@ -365,8 +390,13 @@ export async function POST(request: Request, context: RouteContext) {
       workflow: definition.workflow as AutomationWorkflow,
     });
     if (stepRecords.length) {
-      await tx.insert(workspaceAutomationSteps).values(stepRecords);
-      for (const [index, step] of stepRecords.entries()) {
+      const correlatedStepRecords = stepRecords.map((step) => ({
+        ...step,
+        correlationId: signal.correlationId,
+        causationId: signal.causationId,
+      }));
+      await tx.insert(workspaceAutomationSteps).values(correlatedStepRecords);
+      for (const [index, step] of correlatedStepRecords.entries()) {
         await tx.insert(workspaceAgentRunEvents).values({
           workspaceId: workspace.id,
           runId: agentRun.id,
@@ -374,6 +404,9 @@ export async function POST(request: Request, context: RouteContext) {
           eventType: step.status === "awaiting_approval" ? "automation.step.awaiting_approval" : step.status === "pending" ? "automation.step.pending" : "automation.step.blocked",
           payload: {
             automationRunId: automationRun.id,
+            signalId: signal.id,
+            correlationId: signal.correlationId,
+            causationId: signal.causationId,
             stepId: step.stepId,
             actionId: step.actionId,
             actionVersion: step.actionVersion,
