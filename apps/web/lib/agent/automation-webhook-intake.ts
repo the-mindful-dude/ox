@@ -43,7 +43,7 @@ export function resolveWebhookOccurredAt(
   if (!Number.isFinite(fallback.getTime())) return null;
   if (payload.occurredAt === undefined) return new Date(fallback);
   if (typeof payload.occurredAt !== "string"
-    || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(payload.occurredAt)) {
+    || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(payload.occurredAt)) {
     return null;
   }
   const milliseconds = Date.parse(payload.occurredAt);
