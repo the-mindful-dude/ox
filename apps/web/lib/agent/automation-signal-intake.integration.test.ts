@@ -13,7 +13,7 @@ import {
   isFreshWebhookTimestamp,
   verifyWebhookSignature,
 } from "./webhook-signature";
-import { CREDENTIAL_KEY_VERSION, encryptCredential } from "../integrations/credential-vault";
+import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "../integrations/credential-vault";
 
 vi.mock("server-only", () => ({}));
 
@@ -86,6 +86,7 @@ async function createWebhookFixture(fixture: Fixture) {
       keyVersion: CREDENTIAL_KEY_VERSION,
     },
     secret,
+    encryptionKey,
   };
 }
 
@@ -115,11 +116,13 @@ async function createInternalEventSubscription(fixture: Fixture, eventTypes: str
 }
 
 function signedWebhookInput(
-  endpoint: Awaited<ReturnType<typeof createWebhookFixture>>["endpoint"],
-  secret: string,
+  webhook: Awaited<ReturnType<typeof createWebhookFixture>>,
   deliveryKey: string,
   occurredAt: string,
 ) {
+  const { endpoint, encryptionKey } = webhook;
+  const context = `automation-webhook:${endpoint.workspaceId}:${endpoint.automationId}:${endpoint.endpointId}`;
+  const secret = decryptCredential<{ secret: string }>(Buffer.from(endpoint.encryptedSecret), context, encryptionKey).secret;
   const payload = { occurredAt, message: `producer event ${deliveryKey}` };
   const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
   const timestampText = String(Math.floor(Date.now() / 1000));
@@ -165,8 +168,7 @@ integration("automation signal intake PostgreSQL integration", () => {
     fixtures.push(fixture);
     const webhook = await createWebhookFixture(fixture);
     const input = signedWebhookInput(
-      webhook.endpoint,
-      webhook.secret,
+      webhook,
       `delivery:${randomUUID()}`,
       new Date(Date.now() - 30_000).toISOString(),
     );
@@ -212,14 +214,12 @@ integration("automation signal intake PostgreSQL integration", () => {
     const database = drizzle(pool, { schema });
 
     const newer = signedWebhookInput(
-      webhook.endpoint,
-      webhook.secret,
+      webhook,
       `delivery:newer:${randomUUID()}`,
       newerOccurredAt.toISOString(),
     );
     const older = signedWebhookInput(
-      webhook.endpoint,
-      webhook.secret,
+      webhook,
       `delivery:older:${randomUUID()}`,
       olderOccurredAt.toISOString(),
     );
