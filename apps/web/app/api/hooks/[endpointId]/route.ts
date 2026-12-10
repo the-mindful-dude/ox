@@ -99,6 +99,7 @@ export async function POST(request: Request, context: Context) {
     },
     deliveryKey,
     eventType,
+    provider: hasGitHubHeaders ? "github" : "ox",
     timestamp,
     occurredAt,
     payload,
