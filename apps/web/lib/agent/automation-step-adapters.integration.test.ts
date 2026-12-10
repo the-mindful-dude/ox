@@ -171,9 +171,10 @@ integration("saved-evidence automation adapter PostgreSQL integration", () => {
     });
 
     const result = await adapter.execute(adapterContext(first, { query: "edge%_target" }));
+    const items = result.items as Array<{ id: number; title: string }>;
     expect(result).toMatchObject({ query: "edge%_target", count: 1 });
-    expect(result.items).toHaveLength(1);
-    expect(result.items[0].id).toBe(expectedId);
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(expectedId);
   });
 
   it("rechecks current workspace membership before every read", async () => {
@@ -230,7 +231,7 @@ integration("saved-evidence automation adapter PostgreSQL integration", () => {
   });
 
   it("limits result count and truncates every evidence field before returning output", async () => {
-    const fixture = await createFixture("Adapter bounded output");
+    const fixture = await createFixture(`Adapter bounded output ${"s".repeat(500)}`);
     fixtures.push(fixture);
     const long = (length: number) => "bounded evidence " + "x".repeat(length);
     const oversizedId = await insertEvidence(fixture, {
@@ -251,9 +252,18 @@ integration("saved-evidence automation adapter PostgreSQL integration", () => {
     }
 
     const result = await adapter.execute(adapterContext(fixture, { query: "bounded evidence" }));
+    const items = result.items as Array<{
+      id: number;
+      title: string;
+      url: string;
+      summary: string;
+      description: string;
+      author: string | null;
+      source: string;
+    }>;
     expect(result.count).toBe(4);
-    expect(result.items).toHaveLength(4);
-    const oversized = result.items.find((item) => item.id === oversizedId);
+    expect(items).toHaveLength(4);
+    const oversized = items.find((item) => item.id === oversizedId);
     expect(oversized).toBeDefined();
     expect(oversized!.title.length).toBeLessThanOrEqual(500);
     expect(oversized!.url.length).toBeLessThanOrEqual(2048);
