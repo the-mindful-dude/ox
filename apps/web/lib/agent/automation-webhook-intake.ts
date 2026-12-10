@@ -64,6 +64,8 @@ export async function recordAuthenticatedWebhookDelivery(
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${endpoint.endpointId}, 0))`);
 
   const [current] = await tx.select({
+    workspaceId: automationWebhookEndpoints.workspaceId,
+    automationId: automationWebhookEndpoints.automationId,
     revokedAt: automationWebhookEndpoints.revokedAt,
     encryptedSecret: automationWebhookEndpoints.encryptedSecret,
     keyVersion: automationWebhookEndpoints.keyVersion,
@@ -72,7 +74,9 @@ export async function recordAuthenticatedWebhookDelivery(
     .for("update")
     .limit(1);
 
-  if (!current || current.revokedAt || current.keyVersion !== endpoint.keyVersion
+  if (!current || current.workspaceId !== endpoint.workspaceId
+    || current.automationId !== endpoint.automationId
+    || current.revokedAt || current.keyVersion !== endpoint.keyVersion
     || !Buffer.from(current.encryptedSecret).equals(Buffer.from(endpoint.encryptedSecret))) {
     return { error: "revoked" as const };
   }
