@@ -42,10 +42,31 @@ export function resolveWebhookOccurredAt(
 ): Date | null {
   if (!Number.isFinite(fallback.getTime())) return null;
   if (payload.occurredAt === undefined) return new Date(fallback);
-  if (typeof payload.occurredAt !== "string"
-    || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(payload.occurredAt)) {
+  if (typeof payload.occurredAt !== "string") return null;
+  const match = payload.occurredAt.match(
+    /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[.]([0-9]{1,9}))?(Z|([+-])([0-9]{2}):([0-9]{2}))$/,
+  );
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const offsetHour = match[10] === undefined ? 0 : Number(match[10]);
+  const offsetMinute = match[11] === undefined ? 0 : Number(match[11]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = month === 2
+    ? (leapYear ? 29 : 28)
+    : [4, 6, 9, 11].includes(month) ? 30 : 31;
+
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth
+    || hour > 23 || minute > 59 || second > 59
+    || offsetHour > 23 || offsetMinute > 59) {
     return null;
   }
+
   const milliseconds = Date.parse(payload.occurredAt);
   return Number.isFinite(milliseconds) ? new Date(milliseconds) : null;
 }
