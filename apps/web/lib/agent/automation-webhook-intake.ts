@@ -24,6 +24,7 @@ export interface VerifiedWebhookDelivery {
   endpoint: VerifiedWebhookEndpoint;
   deliveryKey: string;
   eventType: string;
+  provider: "ox" | "github";
   timestamp: number;
   occurredAt: Date;
   payload: Record<string, unknown>;
@@ -96,7 +97,13 @@ export async function recordAuthenticatedWebhookDelivery(
     if (!isRecord(config) || !Array.isArray(config.eventTypes) || !config.eventTypes.includes(eventType)) {
       return { error: "event_not_subscribed" as const };
     }
-  } else if (automation.triggerType !== "webhook") {
+    if (input.provider === "github" && config.connectorId !== "github") {
+      return { error: "provider_mismatch" as const };
+    }
+    if (input.provider === "ox" && config.connectorId === "github") {
+      return { error: "provider_signature_required" as const };
+    }
+  } else if (input.provider === "github" || automation.triggerType !== "webhook") {
     return { error: "provider_mismatch" as const };
   }
 
@@ -134,7 +141,7 @@ export async function recordAuthenticatedWebhookDelivery(
     schemaVersion: 1,
     eventType,
     sourceId: automation.triggerType === "integration_event"
-      ? "integration:webhook"
+      ? "integration:" + String(isRecord(automation.triggerConfig) ? automation.triggerConfig.connectorId : "unknown")
       : "webhook:" + endpoint.endpointId,
     occurredAt,
     deduplicationKey: deliveryKey,
