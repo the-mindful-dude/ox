@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -12,6 +12,7 @@ import {
   createWebhookSignature,
   isFreshWebhookTimestamp,
   verifyWebhookSignature,
+  verifyGitHubWebhookSignature,
 } from "./webhook-signature";
 import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "../integrations/credential-vault";
 
@@ -41,14 +42,19 @@ async function destroyFixture(fixture: Fixture) {
   await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
 }
 
-async function createWebhookFixture(fixture: Fixture) {
+async function createWebhookFixture(
+  fixture: Fixture,
+  options: { triggerType?: "webhook" | "integration_event"; triggerConfig?: Record<string, unknown> } = {},
+) {
+  const triggerType = options.triggerType ?? "webhook";
+  const triggerConfig = options.triggerConfig ?? {};
   const automation = await pool.query(
     `INSERT INTO workspace_automations
       (workspace_id, created_by, name, description, status, trigger_type, trigger_config, autonomy, current_version)
      VALUES ($1, $2, 'Signed webhook integration', 'Exercise authenticated webhook intake', 'active',
-       'webhook', '{}'::jsonb, 'observe', 1)
+       $3, $4::jsonb, 'observe', 1)
      RETURNING id`,
-    [fixture.workspaceId, fixture.userId],
+    [fixture.workspaceId, fixture.userId, triggerType, JSON.stringify(triggerConfig)],
   );
   const automationId = automation.rows[0].id as string;
   const snapshot = {
@@ -203,6 +209,81 @@ integration("automation signal intake PostgreSQL integration", () => {
       dispatches: 1,
       linked_deliveries: 1,
     });
+  });
+
+  it("enforces GitHub signature mode, connector binding and exact event subscriptions", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const webhook = await createWebhookFixture(fixture, {
+      triggerType: "integration_event",
+      triggerConfig: { connectorId: "github", eventTypes: ["github.push"] },
+    });
+    const payload = {
+      occurredAt: new Date(Date.now() - 12_000).toISOString(),
+      ref: "refs/heads/main",
+      repository: { full_name: "example/repository" },
+    };
+    const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
+    const signature = "sha256=" + createHmac("sha256", webhook.secret).update(rawBody).digest("hex");
+    expect(verifyGitHubWebhookSignature(webhook.secret, rawBody, signature)).toBe(true);
+    expect(verifyGitHubWebhookSignature(webhook.secret, Buffer.concat([rawBody, Buffer.from(" ")]), signature)).toBe(false);
+
+    const parsed = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+    const timestamp = Math.floor(Date.now() / 1000);
+    const occurredAt = resolveWebhookOccurredAt(parsed, new Date(timestamp * 1000));
+    if (!occurredAt) throw new Error("integration_github_occurred_at_invalid");
+    const database = drizzle(pool, { schema });
+    const common = {
+      endpoint: webhook.endpoint,
+      deliveryKey: `github:${randomUUID()}`,
+      timestamp,
+      occurredAt,
+      payload: parsed,
+    };
+
+    const genericSignatureAttempt = await database.transaction((tx) =>
+      recordAuthenticatedWebhookDelivery(tx, {
+        ...common,
+        eventType: "github.push",
+        provider: "ox",
+      }),
+    );
+    expect(genericSignatureAttempt).toMatchObject({ error: "provider_signature_required" });
+
+    const unsupportedEvent = await database.transaction((tx) =>
+      recordAuthenticatedWebhookDelivery(tx, {
+        ...common,
+        deliveryKey: `github:${randomUUID()}`,
+        eventType: "github.issues",
+        provider: "github",
+      }),
+    );
+    expect(unsupportedEvent).toMatchObject({ error: "event_not_subscribed" });
+
+    const accepted = await database.transaction((tx) =>
+      recordAuthenticatedWebhookDelivery(tx, {
+        ...common,
+        eventType: "github.push",
+        provider: "github",
+      }),
+    );
+    expect(accepted).toMatchObject({ accepted: true });
+
+    const persisted = await pool.query(
+      `SELECT signal.source_id, signal.event_type, count(dispatch.id)::int AS dispatches
+       FROM workspace_automation_signals AS signal
+       LEFT JOIN workspace_automation_dispatches AS dispatch
+         ON dispatch.workspace_id = signal.workspace_id
+        AND dispatch.signal_id = signal.id
+       WHERE signal.workspace_id = $1 AND signal.trigger_id = $2
+       GROUP BY signal.source_id, signal.event_type`,
+      [fixture.workspaceId, webhook.endpoint.endpointId],
+    );
+    expect(persisted.rows).toEqual([{
+      source_id: "integration:github",
+      event_type: "github.push",
+      dispatches: 1,
+    }]);
   });
 
   it("preserves signed producer occurrence times when webhook deliveries arrive out of order", async () => {
