@@ -13,6 +13,10 @@ This catalog describes the first server-originated event producers connected to 
 
 The event payload is domain data, not an instruction source. It cannot select a workspace, grant a role, bypass an approval or expand an automation's tool permissions.
 
+## Integration verification
+
+PostgreSQL integration tests exercise the trusted intake function through concurrent duplicate deliveries and out-of-order producer timestamps. They assert one signal and one version-pinned dispatch per idempotency key, stable signal/correlation identity on replay, workspace-scoped subscription resolution, and preservation of producer `occurred_at` independently from database-assigned `received_at`. These tests verify the transactional intake boundary; they do not claim the daily worker has been deployed or that internal-event dispatch is near-real-time.
+
 ## Connected event types
 
 | Producer | Event type | Emitted from |
