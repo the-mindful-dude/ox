@@ -171,10 +171,10 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add a durable workspace-scoped automation dispatch queue with immutable version-pinned snapshots, idempotency, lease/claim fields, bounded attempts and dead-letter states; add bounded exponential retry policy tests.
 - [x] Implement a skip-locked, lease-reclaiming dispatch worker with claim-token-fenced completion, durable agent workflow handoff, observe/prepare enforcement, workspace budgets, retry/dead-letter policy, workspace queue inspection and audited dead-letter replay/cancel controls.
 - [x] Add the Automations UI dispatch queue panel with status counts, recent dispatches, refresh, and owner/admin replay/cancel actions.
-- [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Broader schedule/webhook/external integration/monitor adapters remain outstanding.
-- [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; active manual automations now support run-now and persisted run history, while external triggers remain configuration-only.
+- [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Signed generic webhooks, GitHub repository webhooks, trusted internal events, schedules and keyword/HTTP monitor signal adapters now feed the durable dispatch path; provider-native GitHub App subscription management and a higher-frequency external scheduler remain outstanding.
+- [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; manual, scheduled, signed webhook, GitHub repository webhook, trusted internal-event and keyword/HTTP monitor intake paths now create durable signals/dispatches, but the full cross-trigger editor and operator timeline remain incomplete.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Add tenant-isolation, concurrent manual-trigger deduplication, trigger replay, duplicate delivery, out-of-order event, event-loop, lease recovery and approval-bypass integration tests; current coverage verifies run idempotency/snapshot immutability, signal validation and observe/prepare tool boundaries.
+- [ ] Complete the remaining tenant-isolation, concurrent manual-trigger deduplication, trigger replay, event-loop, lease recovery and approval-bypass integration tests; signed webhook/internal-event duplicate and out-of-order intake coverage is tracked separately below.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
@@ -283,12 +283,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Normalize raw PostgreSQL bigint dispatch identifiers at the claim boundary and reject unsafe/non-positive identifiers before worker processing.
 - [x] Recheck queued dispatch availability during the claim update so a concurrent retry cannot bypass its backoff deadline.
 - [x] Add PostgreSQL integration coverage for signal/dispatch uniqueness constraints and timestamp storage when event rows are inserted out of order; this verifies database-level behavior, not the complete intake/worker delivery path.
-- [ ] Add end-to-end tests through the signed webhook and trusted internal-event intake paths, covering concurrent duplicate delivery, delivery-key/idempotency handling and preservation of producer occurrence time.
+- [x] Add PostgreSQL integration tests through the signed webhook intake service and trusted internal-event transaction path: concurrent duplicate deliveries produce one signal/dispatch, delivery keys remain idempotent, producer occurred_at is preserved independently of received_at, GitHub provider/signature/subscription gates are enforced, and cross-workspace internal subscriptions are excluded.
 - [x] Propagate the signal correlation ID and causation chain into automation dispatch, agent-run snapshots, run events, outbox payloads, step timeline events, activity metadata and lifecycle events; retain original occurred/received timestamps and measured delivery lag.
 - [x] Persist immutable correlation/causation IDs on workflow steps, approval decisions and checkpoints; include them in step claims, adapter context, checkpoint replay/completion, approval results and workspace run-history reads.
 - [x] Bind approval/checkpoint inserts to the parent step trace in PostgreSQL and prevent updates to a step's correlation/causation identity.
 - [x] Propagate trace identity into step records and initial run/step events for both background dispatches and manual run-now requests.
 - [x] Extract step candidate polling and add PostgreSQL coverage proving first-slot-per-workspace ordering and FIFO ordering within each workspace.
-- [ ] Add end-to-end out-of-order and duplicate delivery tests through the signed webhook and trusted internal-event intake paths; current signal assertions remain database-level.
+- [x] Validate signed producer occurredAt values as RFC3339 calendar/time/offset values; reject impossible dates and clock/offset fields rather than silently normalizing them.
 - [ ] Verify these migration and execution paths against a migrated Neon environment before production enablement.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
