@@ -40,6 +40,21 @@ Automation observe mode is enforced in the gateway by withholding all tools. Pre
 
 This is a deliberately narrow first executable path. Schedule definitions now produce durable version-pinned dispatches; signed generic webhooks and the GitHub repository webhook adapter persist normalized deliveries; trusted internal domain events resolve exact same-workspace subscriptions; and keyword/HTTP monitor conditions can emit signals. These adapters share the durable queue and immutable run snapshots. Delivery cadence and adapter scope remain constrained: the Vercel Hobby worker is daily, GitHub webhook installation is manual, and only the reviewed read-only saved-evidence step adapter is enabled.
 
+## Workspace background-execution control (December 2026)
+
+The workspace has a durable `automation_execution_enabled` control, defaulting to enabled for existing workspaces. Owners and admins can pause or resume it from the Automations workspace.
+
+The setting is enforced at three server boundaries rather than only in the UI:
+
+- Durable dispatch candidates are excluded while execution is paused, and each selected dispatch rechecks the workspace control under the shared workspace advisory lock before its claim is committed.
+- Dispatch-to-agent-run materialization rechecks the setting under the same lock. A claim that races with a pause is returned to the queued state without consuming an attempt or losing its dispatch.
+- Workflow-step candidate polling excludes paused workspaces, and the authoritative step claim checks the setting again under that lock before moving a step into running state.
+- New operator-initiated manual runs are rejected while the control is paused. Idempotent retries of an already-created request still return the original run.
+
+Pausing does not delete automation definitions, signals, dispatches, steps or checkpoints. Accepted signals may continue to be persisted, and queued dispatches remain available for processing when execution resumes. The pause does not interrupt agent workflows or adapter calls that were already running when it was applied. Use the individual run-cancellation flow for supported in-flight cancellation; do not treat the workspace pause as a hard emergency stop.
+
+Control changes are owner/admin-only, same-origin mutations and produce activity audit events. The database advisory lock serializes the operator change against dispatch materialization and step claims so a claim that obtains the lock after the pause commit observes the disabled state.
+
 ## Core entities
 
 ### Automation definition
