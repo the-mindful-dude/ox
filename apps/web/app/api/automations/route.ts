@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
+import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -64,7 +64,7 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
-  const [automations, signals] = await Promise.all([
+  const [automations, signals, workspaceControl] = await Promise.all([
     getDb().select({
       id: workspaceAutomations.id, name: workspaceAutomations.name, description: workspaceAutomations.description,
       status: workspaceAutomations.status, triggerType: workspaceAutomations.triggerType,
@@ -76,6 +76,11 @@ export async function GET() {
       .orderBy(desc(workspaceAutomations.updatedAt)).limit(100),
     getDb().select({ status: workspaceAutomationSignals.status, count: sql<number>`count(*)::int` }).from(workspaceAutomationSignals)
       .where(eq(workspaceAutomationSignals.workspaceId, workspace.id)).groupBy(workspaceAutomationSignals.status),
+    getDb().select({
+      enabled: workspaces.automationExecutionEnabled,
+      updatedAt: workspaces.automationExecutionUpdatedAt,
+      reason: workspaces.automationExecutionReason,
+    }).from(workspaces).where(eq(workspaces.id, workspace.id)).limit(1).then((rows) => rows[0]),
   ]);
   const versions = automations.length ? await getDb().select({
     automationId: workspaceAutomationVersions.automationId,
@@ -98,6 +103,11 @@ export async function GET() {
   return NextResponse.json({
     automations: automationsWithWorkflow,
     signalCounts: Object.fromEntries(signals.map((signal) => [signal.status, Number(signal.count)])),
+    workspaceControl: {
+      enabled: workspaceControl?.enabled === true,
+      updatedAt: workspaceControl?.updatedAt ?? null,
+      reason: workspaceControl?.reason ?? null,
+    },
     execution: {
       enabled: true,
       manual: { enabled: true },
