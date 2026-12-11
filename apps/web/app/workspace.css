@@ -646,6 +646,11 @@
 .automation-runtime-notice .ui-card-content > div { min-width:0; flex:1; }
 .automation-runtime-notice strong { font-size:11px; font-weight:650; }
 .automation-runtime-notice p { margin-top:4px; color:var(--ox-muted); font-size:9px; line-height:1.55; }
+.automation-execution-control .ui-card-content { display:flex; align-items:center; flex-wrap:wrap; gap:10px 14px; padding:13px 16px; }
+.automation-execution-control .ui-card-content > div { min-width:0; flex:1 1 300px; }
+.automation-execution-control strong { color:var(--ox-fg); font-size:10px; font-weight:650; }
+.automation-execution-control p,.automation-execution-control small { display:block; margin-top:4px; color:var(--ox-muted); font-size:8px; line-height:1.55; }
+.automation-execution-control .ui-button { flex:0 0 auto; }
 .automation-filter { width:160px; }
 .automation-list { display:flex; flex-direction:column; }
 .automation-row { display:flex; align-items:center; gap:13px; border-top:1px solid var(--ox-border); padding:15px 2px; }

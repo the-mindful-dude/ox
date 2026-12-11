@@ -358,6 +358,60 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     }
   });
 
+  it("holds durable dispatches while workspace background execution is paused, then resumes them", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    await createAutomationDispatchQueueFixture(fixture, 1);
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1", [fixture.workspaceId]);
+
+    const pausedClaims = await claimAutomationDispatchBatch(10, [fixture.workspaceId]);
+    expect(pausedClaims).toHaveLength(0);
+    const held = await pool.query(
+      "SELECT status, attempt_count FROM workspace_automation_dispatches WHERE workspace_id = $1",
+      [fixture.workspaceId],
+    );
+    expect(held.rows).toHaveLength(1);
+    expect(held.rows[0]).toMatchObject({ status: "queued", attempt_count: 0 });
+
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = TRUE WHERE id = $1", [fixture.workspaceId]);
+    const resumedClaims = await claimAutomationDispatchBatch(10, [fixture.workspaceId]);
+    expect(resumedClaims).toHaveLength(1);
+    expect(resumedClaims[0].workspaceId).toBe(fixture.workspaceId);
+  });
+
+  it("hides and refuses pending step claims while workspace background execution is paused", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, {
+      actionId: "research.search_saved_evidence",
+      approvalRequired: false,
+    });
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1", [fixture.workspaceId]);
+
+    const candidates = await listAutomationStepCandidates(10);
+    expect(candidates.some((candidate) => candidate.workspaceId === fixture.workspaceId)).toBe(false);
+    const pausedClaim = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+    });
+    expect(pausedClaim).toMatchObject({ status: "paused", reason: "workspace_execution_disabled" });
+    const held = await pool.query(
+      "SELECT status, claim_token FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+      [fixture.workspaceId, step.automationRunId, step.stepId],
+    );
+    expect(held.rows).toHaveLength(1);
+    expect(held.rows[0]).toMatchObject({ status: "pending", claim_token: null });
+
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = TRUE WHERE id = $1", [fixture.workspaceId]);
+    const resumedClaim = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: step.automationRunId,
+      stepId: step.stepId,
+    });
+    expect(resumedClaim.status).toBe("claimed");
+  });
+
   it("returns the originating correlation and causation IDs from a valid step claim", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);

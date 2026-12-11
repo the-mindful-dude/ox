@@ -52,6 +52,33 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       return { stale: true as const };
     }
 
+    // The workspace lock is shared with the operator pause/resume transaction.
+    // Check it before loading/restarting an existing run so a held dispatch
+    // cannot bypass a pause during workflow handoff recovery.
+    await tx.execute(sql`select pg_advisory_xact_lock(${dispatch.workspaceId}::bigint)`);
+
+    const [workspace] = await tx.select({
+      ownerUserId: workspaces.ownerUserId,
+      automationExecutionEnabled: workspaces.automationExecutionEnabled,
+    }).from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
+    if (!workspace) throw new Error("dispatch_workspace_missing");
+    if (!workspace.automationExecutionEnabled) {
+      await tx.update(workspaceAutomationDispatches).set({
+        status: "queued",
+        claimToken: null,
+        claimedAt: null,
+        attemptCount: Math.max(0, dispatch.attemptCount - 1),
+        deadLetteredAt: null,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(workspaceAutomationDispatches.id, dispatch.id),
+        eq(workspaceAutomationDispatches.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatches.status, "claimed"),
+        eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
+      ));
+      return { paused: true as const };
+    }
+
     const [existing] = await tx.select({
       id: workspaceAutomationRuns.id,
       agentRunId: workspaceAutomationRuns.agentRunId,
@@ -65,13 +92,6 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       eq(workspaceAutomationRuns.idempotencyKey, dispatch.idempotencyKey),
     )).limit(1);
     if (existing) return { existing };
-
-    await tx.execute(sql`select pg_advisory_xact_lock(${dispatch.workspaceId}::bigint)`);
-
-    const [workspace] = await tx.select({
-      ownerUserId: workspaces.ownerUserId,
-    }).from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
-    if (!workspace) throw new Error("dispatch_workspace_missing");
 
     const [automation] = await tx.select({
       status: workspaceAutomations.status,
@@ -348,11 +368,13 @@ export async function processAutomationDispatchQueue() {
   let retried = 0;
   let deadLettered = 0;
   let stale = 0;
+  let paused = 0;
 
   for (const dispatch of claimed) {
     try {
       const result = await createOrLoadAgentRun(dispatch);
       if ("stale" in result) { stale += 1; continue; }
+      if ("paused" in result) { paused += 1; continue; }
       if ("existing" in result) {
         if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
           await getDb().update(workspaceAutomationDispatches).set({
@@ -405,5 +427,5 @@ export async function processAutomationDispatchQueue() {
     }
   }
 
-  return { claimed: claimed.length, dispatched, retried, deadLettered, stale };
+  return { claimed: claimed.length, dispatched, retried, deadLettered, stale, paused };
 }
