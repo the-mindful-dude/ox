@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { workspaceAutomationSteps } from "../db/schema";
+import { workspaceAutomationSteps, workspaces } from "../db/schema";
 
 const DEFAULT_BATCH_LIMIT = 8;
 const MAX_BATCH_LIMIT = 32;
@@ -36,11 +36,16 @@ export async function listAutomationStepCandidates(
     workspaceId: workspaceAutomationSteps.workspaceId,
     automationRunId: workspaceAutomationSteps.automationRunId,
     stepId: workspaceAutomationSteps.stepId,
-  }).from(workspaceAutomationSteps).where(or(
-    eq(workspaceAutomationSteps.status, "pending"),
-    and(
-      eq(workspaceAutomationSteps.status, "running"),
-      lte(workspaceAutomationSteps.leaseExpiresAt, now),
+  }).from(workspaceAutomationSteps).innerJoin(
+    workspaces, eq(workspaceAutomationSteps.workspaceId, workspaces.id),
+  ).where(and(
+    eq(workspaces.automationExecutionEnabled, true),
+    or(
+      eq(workspaceAutomationSteps.status, "pending"),
+      and(
+        eq(workspaceAutomationSteps.status, "running"),
+        lte(workspaceAutomationSteps.leaseExpiresAt, now),
+      ),
     ),
   )).orderBy(
     sql`row_number() over (
