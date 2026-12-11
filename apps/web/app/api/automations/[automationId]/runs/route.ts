@@ -18,6 +18,7 @@ import {
   workspaceAutomationDispatches,
   workspaceAutomationVersions,
   workspaceAutomations,
+  workspaces,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -205,6 +206,11 @@ export async function POST(request: Request, context: RouteContext) {
         eq(workspaceAutomationRuns.idempotencyKey, requestKey),
       )).limit(1);
     if (existing) return { existing };
+
+    const [executionControl] = await tx.select({
+      enabled: workspaces.automationExecutionEnabled,
+    }).from(workspaces).where(eq(workspaces.id, workspace.id)).limit(1);
+    if (!executionControl?.enabled) return { error: "workspace_execution_paused" as const };
 
     const [automation] = await tx.select().from(workspaceAutomations).where(and(
       eq(workspaceAutomations.id, automationId),
@@ -448,6 +454,7 @@ export async function POST(request: Request, context: RouteContext) {
       daily_budget: { message: "This workspace has reached its daily agent run limit.", status: 429 },
       concurrency_limit: { message: "This workspace has reached its concurrent agent run limit.", status: 429 },
       signal_conflict: { message: "This run request was already received. Retry with a new idempotency key.", status: 409 },
+      workspace_execution_paused: { message: "Background automation execution is paused for this workspace. Resume it before starting a new run.", status: 409 },
     };
     const issue = messages[result.error] ?? { message: "Unable to queue automation run.", status: 500 };
     return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
