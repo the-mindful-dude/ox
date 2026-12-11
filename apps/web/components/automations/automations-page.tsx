@@ -45,7 +45,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [workspaceExecutionReason, setWorkspaceExecutionReason] = useState<string | null>(null);
   const [workspaceExecutionUpdatedAt, setWorkspaceExecutionUpdatedAt] = useState<string | null>(null);
   const [workspaceExecutionBusy, setWorkspaceExecutionBusy] = useState(false);
-  const [dispatches, setDispatches = useState<Dispatch[]>([]);
+  const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
