@@ -118,6 +118,11 @@ export function AutomationsPage({ role }: { role: string }) {
         counts?: Record<string, number>;
         workspaceControl?: { enabled: boolean; updatedAt: string | null; reason: string | null };
       };
+      if (queuePayload.workspaceControl) {
+        setWorkspaceExecutionEnabled(queuePayload.workspaceControl.enabled);
+        setWorkspaceExecutionReason(queuePayload.workspaceControl.reason);
+        setWorkspaceExecutionUpdatedAt(queuePayload.workspaceControl.updatedAt);
+      }
       setDispatches(queuePayload.dispatches ?? []);
       setDispatchCounts(queuePayload.counts ?? {});
     }
