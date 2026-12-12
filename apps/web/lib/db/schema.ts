@@ -1254,3 +1254,18 @@ export const automationWebhookDeliveries = pgTable("automation_webhook_deliverie
   uniqueIndex("automation_webhook_delivery_replay_unique").on(table.endpointId, table.deliveryKey),
   index("automation_webhook_delivery_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
 ]);
+
+export const automationWorkerRuns = pgTable("automation_worker_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  invokedBy: text("invoked_by", { enum: ["vercel_cron", "external_scheduler"] }).notNull(),
+  status: text("status", { enum: ["running", "succeeded", "partial_failure", "failed"] }).notNull().default("running"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  durationMs: integer("duration_ms"),
+  stageResults: jsonb("stage_results").$type<Array<{ name: string; status: string; durationMs: number; errorCode?: string }>>().notNull().default([]),
+  failedStages: jsonb("failed_stages").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("automation_worker_runs_recent_idx").on(table.startedAt),
+  index("automation_worker_runs_status_started_idx").on(table.status, table.startedAt),
+]);
