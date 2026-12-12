@@ -26,9 +26,13 @@ Dispatch claims older than five minutes are reported as stale according to the d
 
 The diagnostics use a read-only repeatable-read snapshot. They do not reclaim leases, replay dispatches, or mutate queue state. The next worker invocation may mark stale invocation ledger rows failed as part of recovery.
 
+## Retention
+
+Completed invocation metadata is retained for 90 days by default. AUTOMATION_WORKER_RUN_RETENTION_DAYS accepts integer values from 30 through 365; invalid values fall back to 90. Each worker tick deletes at most 500 expired completed rows using an age-ordered, SKIP LOCKED batch. Running rows are never eligible. Cleanup does not affect workflow, dispatch, incident, notification-delivery or user-content records. See [Automation worker recovery](./AUTOMATION-WORKER-RECOVERY.md).
+
 ## Limitations
 
 - No external scheduler is configured by this change.
 - An invocation record proves the route started and its recorded stages completed; it does not prove every queued item finished.
 - The default cadence reflects the daily Vercel Hobby fallback. Set the expected interval only to the cadence actually configured.
-- Alerting and invocation-history retention remain follow-up work; no unbounded notification stream or destructive cleanup job is added.
+- Worker health alert routing and Neon runtime verification remain follow-up work; no external scheduler or destructive Production cleanup drill is enabled.
