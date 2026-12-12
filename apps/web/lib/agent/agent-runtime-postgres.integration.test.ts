@@ -10,6 +10,7 @@ import { hashAutomationStepInput } from "./automation-execution";
 import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval, renewAutomationStepLease } from "./automation-execution-store";
 import { startAgentTraceSpan, finishAgentTraceSpan, listAgentTraceSpans } from "./agent-tracing";
 import { claimAutomationDispatchBatch } from "./automation-dispatch-claim";
+import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 import { listAutomationStepCandidates } from "./automation-step-candidates";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -410,6 +411,192 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       stepId: step.stepId,
     });
     expect(resumedClaim.status).toBe("claimed");
+  });
+
+  it("serializes a dispatch claim behind a pause that acquired the workspace lock first", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    await createAutomationDispatchQueueFixture(fixture, 1);
+
+    const pauseClient = await pool.connect();
+    let claimPromise: ReturnType<typeof claimAutomationDispatchBatch> | undefined;
+    try {
+      await pauseClient.query("BEGIN");
+      await pauseClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.workspaceId]);
+      await pauseClient.query(
+        "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
+        [fixture.workspaceId],
+      );
+
+      claimPromise = claimAutomationDispatchBatch(10, [fixture.workspaceId]);
+      await waitForAdvisoryLockState(fixture.workspaceId, (state) => state.waiting >= 1);
+      await pauseClient.query("COMMIT");
+
+      const claimed = await claimPromise;
+      expect(claimed).toHaveLength(0);
+      const stored = await pool.query(
+        "SELECT status, attempt_count, claim_token FROM workspace_automation_dispatches WHERE workspace_id = $1",
+        [fixture.workspaceId],
+      );
+      expect(stored.rows).toHaveLength(1);
+      expect(stored.rows[0]).toMatchObject({ status: "queued", attempt_count: 0, claim_token: null });
+    } finally {
+      await pauseClient.query("ROLLBACK").catch(() => undefined);
+      if (claimPromise) await claimPromise.catch(() => []);
+      pauseClient.release();
+    }
+  });
+
+  it("serializes a workflow-step claim behind a pause that acquired the workspace lock first", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const step = await createAutomationStepFixture(fixture, {
+      actionId: "research.search_saved_evidence",
+      approvalRequired: false,
+    });
+
+    const pauseClient = await pool.connect();
+    let claimPromise: ReturnType<typeof claimAutomationStep> | undefined;
+    try {
+      await pauseClient.query("BEGIN");
+      await pauseClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.workspaceId]);
+      await pauseClient.query(
+        "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
+        [fixture.workspaceId],
+      );
+
+      claimPromise = claimAutomationStep({
+        workspaceId: fixture.workspaceId,
+        automationRunId: step.automationRunId,
+        stepId: step.stepId,
+      });
+      await waitForAdvisoryLockState(fixture.workspaceId, (state) => state.waiting >= 1);
+      await pauseClient.query("COMMIT");
+
+      expect(await claimPromise).toMatchObject({
+        status: "paused",
+        reason: "workspace_execution_disabled",
+      });
+      const stored = await pool.query(
+        "SELECT status, claim_token, attempt_count FROM workspace_automation_steps WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
+        [fixture.workspaceId, step.automationRunId, step.stepId],
+      );
+      expect(stored.rows).toHaveLength(1);
+      expect(stored.rows[0]).toMatchObject({ status: "pending", claim_token: null, attempt_count: 0 });
+    } finally {
+      await pauseClient.query("ROLLBACK").catch(() => undefined);
+      if (claimPromise) await claimPromise.catch(() => ({ status: "error" as const }));
+      pauseClient.release();
+    }
+  });
+
+  it("waits for a dispatch claim critical section to finish before applying a workspace pause", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    await createAutomationDispatchQueueFixture(fixture, 2);
+    const rows = await pool.query(
+      "SELECT id FROM workspace_automation_dispatches WHERE workspace_id = $1 ORDER BY id",
+      [fixture.workspaceId],
+    );
+    const dispatchId = Number(rows.rows[0].id);
+    const workerToken = randomUUID();
+
+    const workerClient = await pool.connect();
+    const pauseClient = await pool.connect();
+    let pausePromise: Promise<void> | undefined;
+    let pauseApplied = false;
+    try {
+      await workerClient.query("BEGIN");
+      await workerClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.workspaceId]);
+      const enabled = await workerClient.query(
+        "SELECT automation_execution_enabled FROM workspaces WHERE id = $1",
+        [fixture.workspaceId],
+      );
+      expect(enabled.rows[0].automation_execution_enabled).toBe(true);
+      await workerClient.query(
+        `UPDATE workspace_automation_dispatches
+         SET status = 'claimed', claim_token = $2, claimed_at = now(), attempt_count = attempt_count + 1
+         WHERE id = $1 AND workspace_id = $3 AND status = 'queued'`,
+        [dispatchId, workerToken, fixture.workspaceId],
+      );
+
+      await pauseClient.query("BEGIN");
+      pausePromise = (async () => {
+        await pauseClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.workspaceId]);
+        await pauseClient.query(
+          "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
+          [fixture.workspaceId],
+        );
+        await pauseClient.query("COMMIT");
+        pauseApplied = true;
+      })();
+
+      await waitForAdvisoryLockState(fixture.workspaceId, (state) => state.waiting >= 1);
+      expect(pauseApplied).toBe(false);
+      await workerClient.query("COMMIT");
+      await pausePromise;
+
+      expect(pauseApplied).toBe(true);
+      const stored = await pool.query(
+        "SELECT status, attempt_count, claim_token FROM workspace_automation_dispatches WHERE id = $1 AND workspace_id = $2",
+        [dispatchId, fixture.workspaceId],
+      );
+      expect(stored.rows[0]).toMatchObject({
+        status: "claimed",
+        attempt_count: 1,
+        claim_token: workerToken,
+      });
+
+      const remainingClaims = await claimAutomationDispatchBatch(10, [fixture.workspaceId]);
+      expect(remainingClaims).toHaveLength(0);
+      const heldSnapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId);
+      expect(heldSnapshot.workspaceControl.enabled).toBe(false);
+      expect(heldSnapshot.counts.held).toBe(2);
+      expect(heldSnapshot.dispatches.filter((item) => item.held)).toHaveLength(2);
+    } finally {
+      await workerClient.query("ROLLBACK").catch(() => undefined);
+      await pauseClient.query("ROLLBACK").catch(() => undefined);
+      if (pausePromise) await pausePromise.catch(() => undefined);
+      workerClient.release();
+      pauseClient.release();
+    }
+  });
+
+  it("reports queued and claimed dispatches as held while paused, then clears the overlay after resume", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    await createAutomationDispatchQueueFixture(fixture, 2);
+    const rows = await pool.query(
+      "SELECT id FROM workspace_automation_dispatches WHERE workspace_id = $1 ORDER BY id",
+      [fixture.workspaceId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claim_token = $2, claimed_at = now(), attempt_count = 1
+       WHERE id = $1 AND workspace_id = $3`,
+      [Number(rows.rows[0].id), randomUUID(), fixture.workspaceId],
+    );
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
+      [fixture.workspaceId],
+    );
+
+    const paused = await getAutomationDispatchQueueSnapshot(fixture.workspaceId);
+    expect(paused.workspaceControl.enabled).toBe(false);
+    expect(paused.counts.queued).toBe(1);
+    expect(paused.counts.claimed).toBe(1);
+    expect(paused.counts.held).toBe(2);
+    expect(paused.dispatches).toHaveLength(2);
+    expect(paused.dispatches.every((dispatch) => dispatch.held)).toBe(true);
+
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = TRUE WHERE id = $1",
+      [fixture.workspaceId],
+    );
+    const resumed = await getAutomationDispatchQueueSnapshot(fixture.workspaceId);
+    expect(resumed.workspaceControl.enabled).toBe(true);
+    expect(resumed.counts.held).toBe(0);
+    expect(resumed.dispatches.every((dispatch) => !dispatch.held)).toBe(true);
   });
 
   it("returns the originating correlation and causation IDs from a valid step claim", async () => {
