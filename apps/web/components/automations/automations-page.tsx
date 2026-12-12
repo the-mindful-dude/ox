@@ -21,7 +21,7 @@ type Automation = {
   currentVersion: number; createdAt: string; updatedAt: string; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
 type SignalCounts = Record<string, number>;
-type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[] };
@@ -113,7 +113,11 @@ export function AutomationsPage({ role }: { role: string }) {
     setWorkspaceExecutionUpdatedAt(payload.workspaceControl?.updatedAt ?? null);
     const queueResponse = await fetch("/api/automations/dispatches", { cache: "no-store" });
     if (queueResponse.ok) {
-      const queuePayload = await queueResponse.json() as { dispatches?: Dispatch[]; counts?: Record<string, number> };
+      const queuePayload = await queueResponse.json() as {
+        dispatches?: Dispatch[];
+        counts?: Record<string, number>;
+        workspaceControl?: { enabled: boolean; updatedAt: string | null; reason: string | null };
+      };
       setDispatches(queuePayload.dispatches ?? []);
       setDispatchCounts(queuePayload.counts ?? {});
     }
@@ -421,17 +425,19 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Card className="automation-dispatch-card">
       <CardHeader className="section-card-header">
-        <div><CardTitle>Event dispatch queue</CardTitle><CardDescription>Internal events matched to active definitions and waiting for durable execution.</CardDescription></div>
+        <div><CardTitle>Event dispatch queue</CardTitle><CardDescription>{workspaceExecutionEnabled
+          ? "Internal events matched to active definitions and waiting for durable execution."
+          : `${dispatchCounts.held ?? 0} queued or claimed dispatches are held by the workspace pause. They remain persisted and become eligible again after resume.`}</CardDescription></div>
         <Button size="sm" variant="outline" disabled={dispatchLoading} onClick={() => { setDispatchLoading(true); void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to refresh the dispatch queue.")).finally(() => setDispatchLoading(false)); }}><RefreshCw size={13} /> Refresh</Button>
       </CardHeader>
       <CardContent>
         <div className="automation-dispatch-metrics">
-          {["queued", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
+          {["queued", "held", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status === "held" ? "held (subset)" : status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
         </div>
         {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <div className="automation-dispatch-list">
           {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
             <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
-            <Badge variant={dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.status.replaceAll("_", " ")}</Badge>
+            <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
@@ -439,7 +445,7 @@ export function AutomationsPage({ role }: { role: string }) {
             </div>}
           </div>)}
         </div>}
-        <p className="automation-dispatch-footnote">Schedules, research monitors and internal events are evaluated on the configured daily worker cadence. Signed webhook and integration deliveries also attempt immediate queue dispatch.</p>
+        <p className="automation-dispatch-footnote">Held is an overlay on queued/claimed work, not a new persisted dispatch status. Schedules, research monitors and internal events are evaluated on the configured daily worker cadence. Signed webhook and integration deliveries also attempt immediate queue dispatch.</p>
       </CardContent>
     </Card>
 
