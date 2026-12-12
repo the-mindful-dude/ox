@@ -10,6 +10,7 @@ import { processIncidentNotificationDeliveries } from "@/lib/agent/incident-noti
 import { materializeRecurringMaintenanceOccurrences } from "@/lib/agent/maintenance-recurrence-worker";
 import { processMonitorSloEvaluations } from "@/lib/agent/monitor-slo-worker";
 import { runAutomationWorkerPipeline } from "@/lib/agent/automation-worker-pipeline";
+import { failAutomationWorkerRun, finishAutomationWorkerRun, startAutomationWorkerRun } from "@/lib/agent/automation-worker-ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +27,10 @@ function authorized(request: Request) {
 }
 
 async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
-  const report = await runAutomationWorkerPipeline([
+  const invocation = await startAutomationWorkerRun(invokedBy);
+  let report;
+  try {
+    report = await runAutomationWorkerPipeline([
     { name: "schedules", run: processDueScheduleTriggers },
     { name: "maintenance", run: () => materializeRecurringMaintenanceOccurrences({ limit: 100 }) },
     { name: "monitors", run: processHttpEndpointMonitors },
@@ -37,12 +41,18 @@ async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
     { name: "stepExecution", run: processAutomationStepQueue },
     { name: "notifications", run: processIncidentNotificationDeliveries },
   ]);
+  } catch {
+    await failAutomationWorkerRun(invocation.id);
+    throw new Error("automation_worker_pipeline_failed");
+  }
+  const ledgerStatus = await finishAutomationWorkerRun(invocation.id, report);
 
   const results = Object.fromEntries(report.stages.map((stage) => [stage.name, stage.result ?? null]));
   const response = {
     worker: "automation-dispatch",
     invokedBy,
-    status: report.failedStages.length === 0 ? "succeeded" : "partially_failed",
+    status: ledgerStatus,
+    invocationId: invocation.id,
     durationMs: report.durationMs,
     failedStages: report.failedStages,
     stages: report.stages.map(({ name, status, durationMs, errorCode }) => ({
