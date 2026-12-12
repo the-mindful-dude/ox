@@ -555,8 +555,8 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       expect(heldSnapshot.dispatches.filter((item) => item.held)).toHaveLength(2);
     } finally {
       await workerClient.query("ROLLBACK").catch(() => undefined);
-      await pauseClient.query("ROLLBACK").catch(() => undefined);
       if (pausePromise) await pausePromise.catch(() => undefined);
+      await pauseClient.query("ROLLBACK").catch(() => undefined);
       workerClient.release();
       pauseClient.release();
     }
