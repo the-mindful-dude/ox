@@ -684,6 +684,8 @@ export const workspaceAutomationDispatches = pgTable("workspace_automation_dispa
   uniqueIndex("workspace_automation_dispatch_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
   index("workspace_automation_dispatch_due_idx").on(table.availableAt, table.id).where(sql`${table.status} in ('queued', 'claimed')`),
   index("workspace_automation_dispatch_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_automation_dispatch_workspace_due_idx").on(table.workspaceId, table.availableAt).where(sql`${table.status} = 'queued'`),
+  index("workspace_automation_dispatch_workspace_claimed_idx").on(table.workspaceId, table.claimedAt).where(sql`${table.status} = 'claimed'`),
   foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "workspace_automation_dispatch_signal_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_dispatch_automation_workspace_fk" }).onDelete("cascade"),
 ]);
@@ -1160,6 +1162,7 @@ export const workspaceAutomationSteps = pgTable("workspace_automation_steps", {
 }, (table) => [
   uniqueIndex("workspace_automation_steps_workspace_run_step_unique").on(table.workspaceId, table.automationRunId, table.stepId),
   index("workspace_automation_steps_workspace_status_idx").on(table.workspaceId, table.status, table.createdAt),
+  index("workspace_automation_steps_workspace_lease_idx").on(table.workspaceId, table.leaseExpiresAt).where(sql`${table.status} = 'running'`),
   index("workspace_automation_steps_correlation_idx").on(table.workspaceId, table.correlationId, table.createdAt),
   index("workspace_automation_steps_queue_idx").on(table.status, table.leaseExpiresAt, table.createdAt, table.workspaceId).where(sql`${table.status} IN ('pending', 'running')`),
   foreignKey({ columns: [table.workspaceId, table.automationRunId], foreignColumns: [workspaceAutomationRuns.workspaceId, workspaceAutomationRuns.id], name: "workspace_automation_steps_run_workspace_fk" }).onDelete("cascade"),
