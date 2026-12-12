@@ -44,12 +44,14 @@ This is a deliberately narrow first executable path. Schedule definitions now pr
 
 The workspace has a durable `automation_execution_enabled` control, defaulting to enabled for existing workspaces. Owners and admins can pause or resume it from the Automations workspace.
 
-The setting is enforced at three server boundaries rather than only in the UI:
+The setting is enforced at the server-side start and claim boundaries rather than only in the UI:
 
 - Durable dispatch candidates are excluded while execution is paused, and each selected dispatch rechecks the workspace control under the shared workspace advisory lock before its claim is committed.
 - Dispatch-to-agent-run materialization rechecks the setting under the same lock. A claim that races with a pause is returned to the queued state without consuming an attempt or losing its dispatch.
 - Workflow-step candidate polling excludes paused workspaces, and the authoritative step claim checks the setting again under that lock before moving a step into running state.
 - New operator-initiated manual runs are rejected while the control is paused. Idempotent retries of an already-created request still return the original run.
+- Workspace queue inspection computes a `held` overlay for queued and still-claimed dispatches while execution is paused. `held` is not a persisted dispatch status: it is a read-model label/count over retained queue rows, and it clears after resume without rewriting dispatch history.
+- PostgreSQL fault-injection tests cover both lock orders: dispatch and step claimers wait when the pause owns the workspace advisory lock first, while a pause waits for a claim critical section that acquired the lock first.
 
 Pausing does not delete automation definitions, signals, dispatches, steps or checkpoints. Accepted signals may continue to be persisted, and queued dispatches remain available for processing when execution resumes. The pause does not interrupt agent workflows or adapter calls that were already running when it was applied. Use the individual run-cancellation flow for supported in-flight cancellation; do not treat the workspace pause as a hard emergency stop.
 
