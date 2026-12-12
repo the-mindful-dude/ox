@@ -9,6 +9,7 @@ import { processMonitorIncidentEscalations } from "@/lib/agent/monitor-incident-
 import { processIncidentNotificationDeliveries } from "@/lib/agent/incident-notifications";
 import { materializeRecurringMaintenanceOccurrences } from "@/lib/agent/maintenance-recurrence-worker";
 import { processMonitorSloEvaluations } from "@/lib/agent/monitor-slo-worker";
+import { runAutomationWorkerPipeline } from "@/lib/agent/automation-worker-pipeline";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,24 +25,41 @@ function authorized(request: Request) {
   });
 }
 
+async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
+  const report = await runAutomationWorkerPipeline([
+    { name: "schedules", run: processDueScheduleTriggers },
+    { name: "maintenance", run: () => materializeRecurringMaintenanceOccurrences({ limit: 100 }) },
+    { name: "monitors", run: processHttpEndpointMonitors },
+    { name: "dnsTls", run: processDnsTlsMonitors },
+    { name: "slos", run: processMonitorSloEvaluations },
+    { name: "escalations", run: processMonitorIncidentEscalations },
+    { name: "dispatch", run: processAutomationDispatchQueue },
+    { name: "stepExecution", run: processAutomationStepQueue },
+    { name: "notifications", run: processIncidentNotificationDeliveries },
+  ]);
+
+  const results = Object.fromEntries(report.stages.map((stage) => [stage.name, stage.result ?? null]));
+  const response = {
+    worker: "automation-dispatch",
+    invokedBy,
+    status: report.failedStages.length === 0 ? "succeeded" : "partially_failed",
+    durationMs: report.durationMs,
+    failedStages: report.failedStages,
+    stages: report.stages.map(({ name, status, durationMs, errorCode }) => ({
+      name, status, durationMs, ...(errorCode ? { errorCode } : {}),
+    })),
+    ...results,
+  };
+
+  return NextResponse.json(response, {
+    status: report.failedStages.length === 0 ? 200 : 503,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
 export async function GET(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  try {
-    const schedules = await processDueScheduleTriggers();
-    const maintenance = await materializeRecurringMaintenanceOccurrences({ limit: 100 });
-    const monitors = await processHttpEndpointMonitors();
-    const dnsTls = await processDnsTlsMonitors();
-    const slos = await processMonitorSloEvaluations();
-    const escalations = await processMonitorIncidentEscalations();
-    const dispatch = await processAutomationDispatchQueue();
-    const stepExecution = await processAutomationStepQueue();
-    const notifications = await processIncidentNotificationDeliveries();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, stepExecution, notifications }, {
-      headers: { "Cache-Control": "no-store" },
-    });
-  } catch {
-    return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
-  }
+  return executeWorker("vercel_cron");
 }
 
 /**
@@ -52,18 +70,5 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  try {
-    const schedules = await processDueScheduleTriggers();
-    const maintenance = await materializeRecurringMaintenanceOccurrences({ limit: 100 });
-    const monitors = await processHttpEndpointMonitors();
-    const dnsTls = await processDnsTlsMonitors();
-    const slos = await processMonitorSloEvaluations();
-    const escalations = await processMonitorIncidentEscalations();
-    const dispatch = await processAutomationDispatchQueue();
-    const stepExecution = await processAutomationStepQueue();
-    const notifications = await processIncidentNotificationDeliveries();
-    return NextResponse.json({ worker: "automation-dispatch", schedules, maintenance, monitors, dnsTls, slos, escalations, dispatch, stepExecution, notifications, invokedBy: "external_scheduler" }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
-    return NextResponse.json({ error: "Automation dispatch worker failed." }, { status: 500 });
-  }
+  return executeWorker("external_scheduler");
 }
