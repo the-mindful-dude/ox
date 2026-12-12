@@ -507,6 +507,10 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     let pauseApplied = false;
     try {
       await workerClient.query("BEGIN");
+      await workerClient.query(
+        "SELECT id FROM workspace_automation_dispatches WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
+        [dispatchId, fixture.workspaceId],
+      );
       await workerClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.workspaceId]);
       const enabled = await workerClient.query(
         "SELECT automation_execution_enabled FROM workspaces WHERE id = $1",
