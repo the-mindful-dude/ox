@@ -7,19 +7,23 @@ export async function getAutomationDispatchQueueSnapshot(workspaceId: number) {
     throw new Error("automation_dispatch_workspace_id_invalid");
   }
 
-  const [counts, workspaceControl, dispatches] = await Promise.all([
-    getDb().select({
+  return getDb().transaction(async (tx) => {
+    // The status counts, workspace pause state and per-row held overlay must
+    // share one snapshot or a concurrent pause/resume can make them disagree.
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`);
+
+    const counts = await tx.select({
       status: workspaceAutomationDispatches.status,
       count: sql<number>`count(*)::int`,
     }).from(workspaceAutomationDispatches)
       .where(eq(workspaceAutomationDispatches.workspaceId, workspaceId))
-      .groupBy(workspaceAutomationDispatches.status),
-    getDb().select({
+      .groupBy(workspaceAutomationDispatches.status);
+    const [workspaceControl] = await tx.select({
       enabled: workspaces.automationExecutionEnabled,
       updatedAt: workspaces.automationExecutionUpdatedAt,
       reason: workspaces.automationExecutionReason,
-    }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1).then((rows) => rows[0]),
-    getDb().select({
+    }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+    const dispatches = await tx.select({
       id: workspaceAutomationDispatches.id,
       automationId: workspaceAutomationDispatches.automationId,
       automationName: workspaceAutomations.name,
@@ -39,20 +43,20 @@ export async function getAutomationDispatchQueueSnapshot(workspaceId: number) {
       workspaceAutomations, eq(workspaceAutomationDispatches.automationId, workspaceAutomations.id),
     ).innerJoin(workspaces, eq(workspaceAutomationDispatches.workspaceId, workspaces.id))
       .where(eq(workspaceAutomationDispatches.workspaceId, workspaceId))
-      .orderBy(desc(workspaceAutomationDispatches.createdAt)).limit(100),
-  ]);
+      .orderBy(desc(workspaceAutomationDispatches.createdAt)).limit(100);
 
-  const countsByStatus = Object.fromEntries(counts.map((item) => [item.status, Number(item.count)]));
-  const executionEnabled = workspaceControl?.enabled === true;
-  const held = executionEnabled ? 0 : (countsByStatus.queued ?? 0) + (countsByStatus.claimed ?? 0);
+    const countsByStatus = Object.fromEntries(counts.map((item) => [item.status, Number(item.count)]));
+    const executionEnabled = workspaceControl?.enabled === true;
+    const held = executionEnabled ? 0 : (countsByStatus.queued ?? 0) + (countsByStatus.claimed ?? 0);
 
-  return {
-    counts: { ...countsByStatus, held },
-    workspaceControl: {
-      enabled: executionEnabled,
-      updatedAt: workspaceControl?.updatedAt ?? null,
-      reason: workspaceControl?.reason ?? null,
-    },
-    dispatches,
-  };
+    return {
+      counts: { ...countsByStatus, held },
+      workspaceControl: {
+        enabled: executionEnabled,
+        updatedAt: workspaceControl?.updatedAt ?? null,
+        reason: workspaceControl?.reason ?? null,
+      },
+      dispatches,
+    };
+  });
 }
