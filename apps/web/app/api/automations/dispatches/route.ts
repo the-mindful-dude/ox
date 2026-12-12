@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAutomationDispatches, workspaceAutomations } from "@/lib/db/schema";
+import { getAutomationDispatchQueueSnapshot } from "@/lib/agent/automation-dispatch-read-model";
+import { activityEvents, workspaceAutomationDispatches } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -13,37 +14,8 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
-  const [counts, recent] = await Promise.all([
-    getDb().select({
-      status: workspaceAutomationDispatches.status,
-      count: sql<number>`count(*)::int`,
-    }).from(workspaceAutomationDispatches)
-      .where(eq(workspaceAutomationDispatches.workspaceId, workspace.id))
-      .groupBy(workspaceAutomationDispatches.status),
-    getDb().select({
-      id: workspaceAutomationDispatches.id,
-      automationId: workspaceAutomationDispatches.automationId,
-      automationName: workspaceAutomations.name,
-      automationVersion: workspaceAutomationDispatches.automationVersion,
-      signalId: workspaceAutomationDispatches.signalId,
-      status: workspaceAutomationDispatches.status,
-      attemptCount: workspaceAutomationDispatches.attemptCount,
-      maxAttempts: workspaceAutomationDispatches.maxAttempts,
-      availableAt: workspaceAutomationDispatches.availableAt,
-      claimedAt: workspaceAutomationDispatches.claimedAt,
-      lastErrorCode: workspaceAutomationDispatches.lastErrorCode,
-      createdAt: workspaceAutomationDispatches.createdAt,
-      dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
-      deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
-    }).from(workspaceAutomationDispatches).innerJoin(
-      workspaceAutomations, eq(workspaceAutomationDispatches.automationId, workspaceAutomations.id),
-    ).where(eq(workspaceAutomationDispatches.workspaceId, workspace.id))
-      .orderBy(desc(workspaceAutomationDispatches.createdAt)).limit(100),
-  ]);
-  return NextResponse.json({
-    counts: Object.fromEntries(counts.map((item) => [item.status, Number(item.count)])),
-    dispatches: recent,
-  }, { headers: { "Cache-Control": "private, no-store" } });
+  const snapshot = await getAutomationDispatchQueueSnapshot(workspace.id);
+  return NextResponse.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
