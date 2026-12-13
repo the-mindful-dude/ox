@@ -24,7 +24,25 @@ type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
-type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[] };
+type AutomationRunStep = {
+  stepId: string; stepOrder: number; actionId: string; actionVersion: number; actionClass: string;
+  inputHash: string; approvalRequired: boolean;
+  status: string; attemptCount: number; errorCode: string | null; createdAt: string;
+  startedAt: string | null; completedAt: string | null; updatedAt: string;
+};
+type AutomationRunApproval = {
+  stepId: string; actionId: string; decision: "approved" | "rejected";
+  expiresAt: string | null; createdAt: string;
+};
+type AutomationRunCheckpoint = {
+  stepId: string; outcome: "succeeded" | "failed"; errorCode: string | null; createdAt: string;
+};
+type AutomationRun = {
+  id: number; agentRunId: number; version: number; status: string; resultSummary: string | null;
+  errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
+  events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[];
+  steps?: AutomationRunStep[]; approvals?: AutomationRunApproval[]; checkpoints?: AutomationRunCheckpoint[];
+};
 type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 type WorkerAlert = { id: string; alert_key: string; title: string; summary: string; severity: "warning" | "critical"; observed_value: number | string | null; threshold_value: number | string | null; occurrence_count: number; opened_at: string; last_seen_at: string };
 type WorkerAlertSweep = {
@@ -579,7 +597,25 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
                     <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
                     {run.resultSummary && <p>{run.resultSummary}</p>}
-                    {run.errorCode && <small>{run.errorCode}</small>}{(run.timeline ?? []).length > 0 && <div className="automation-run-timeline"><strong>Execution timeline</strong>{run.timeline!.map((event) => <div key={event.key}><span><Badge variant="outline">{event.kind}</Badge> {event.label}</span><small>{new Date(event.at).toLocaleString()}{event.detail ? " · " + event.detail : ""}</small></div>)}</div>}
+                    {run.errorCode && <small>{run.errorCode}</small>}
+                    {(run.steps ?? []).length > 0 && <div className="automation-run-timeline">
+                      <strong>Workflow steps</strong>
+                      {run.steps!.map((step) => {
+                        const approval = (run.approvals ?? []).find((item) => item.stepId === step.stepId);
+                        const checkpoint = (run.checkpoints ?? []).find((item) => item.stepId === step.stepId);
+                        return <div key={step.stepId} className="space-y-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <strong>{step.stepOrder + 1}. {step.actionId}</strong>
+                            <Badge variant={step.status === "succeeded" ? "success" : ["failed", "blocked", "cancelled"].includes(step.status) ? "destructive" : "outline"}>{step.status.replaceAll("_", " ")}</Badge>
+                          </span>
+                          <small>v{step.actionVersion} · {step.actionClass.replaceAll("_", " ")} · attempt {step.attemptCount} · input {step.inputHash.slice(0, 12)}</small>
+                          {step.approvalRequired && <small>Approval required{approval ? ` · ${approval.decision}` : ""}</small>}
+                          {checkpoint && <small>Checkpoint {checkpoint.outcome}{checkpoint.errorCode ? " · " + checkpoint.errorCode : ""}</small>}
+                          {step.errorCode && <small className="text-destructive">{step.errorCode}</small>}
+                        </div>;
+                      })}
+                    </div>}
+                    {(run.timeline ?? []).length > 0 && <div className="automation-run-timeline"><strong>Execution timeline</strong>{run.timeline!.map((event) => <div key={event.key}><span><Badge variant="outline">{event.kind}</Badge> {event.label}</span><small>{new Date(event.at).toLocaleString()}{event.detail ? " · " + event.detail : ""}</small></div>)}</div>}
                   </div>)}
               </div>}
             </div>;
