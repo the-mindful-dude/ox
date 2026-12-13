@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
@@ -23,10 +24,12 @@ async function reserveWorkspaceBatch() {
   const db = getDb();
   return db.transaction(async (tx) => {
     const cursorResult = await tx.execute(sql`
-      SELECT last_workspace_id FROM automation_worker_alert_sweep_state
+      SELECT last_workspace_id, lease_expires_at > now() AS lease_active FROM automation_worker_alert_sweep_state
       WHERE id = 1 FOR UPDATE
-    `) as unknown as { rows?: Array<{ last_workspace_id: number | string }> };
-    const lastWorkspaceId = Number(cursorResult.rows?.[0]?.last_workspace_id ?? 0);
+    `) as unknown as { rows?: Array<{ last_workspace_id: number | string; lease_active: boolean }> };
+    const cursor = cursorResult.rows?.[0];
+    if (cursor?.lease_active) return null;
+    const lastWorkspaceId = Number(cursor?.last_workspace_id ?? 0);
     const batchSize = getAutomationWorkerAlertPolicy().workspaceBatchSize;
     let result = await tx.execute(sql`
       SELECT id FROM workspaces WHERE id > ${lastWorkspaceId}
@@ -38,15 +41,19 @@ async function reserveWorkspaceBatch() {
       `) as unknown as { rows?: Array<{ id: number | string }> };
     }
     const ids = (result.rows ?? []).map((row) => Number(row.id));
-    if (ids.length) {
-      await tx.execute(sql`
-        UPDATE automation_worker_alert_sweep_state
-        SET last_workspace_id = ${ids[ids.length - 1]}, updated_at = now()
-        WHERE id = 1
-      `);
-    }
-    return ids;
+    const leaseToken = randomUUID();
+    await tx.execute(sql`
+      UPDATE automation_worker_alert_sweep_state
+      SET last_workspace_id = CASE WHEN ${ids.length > 0} THEN ${ids[ids.length - 1] ?? lastWorkspaceId} ELSE last_workspace_id END,
+          lease_token = ${leaseToken}::uuid, lease_expires_at = now() + interval '5 minutes', updated_at = now()
+      WHERE id = 1
+    `);
+    return { workspaceIds: ids, leaseToken };
   });
+}
+
+async function releaseWorkspaceBatch(leaseToken: string, retryFrom?: number) {
+  await getDb().execute(sql`UPDATE automation_worker_alert_sweep_state SET last_workspace_id = CASE WHEN ${retryFrom ?? null}::bigint IS NULL THEN last_workspace_id ELSE LEAST(last_workspace_id, ${retryFrom ?? null}::bigint) END, lease_token = NULL, lease_expires_at = NULL, updated_at = now() WHERE id = 1 AND lease_token = ${leaseToken}::uuid`);
 }
 
 async function enqueueAlertDelivery(
@@ -167,8 +174,12 @@ async function reconcileWorkspaceAlerts(workspaceId: number, signals: Automation
  * signals. Alert transitions and notification outbox inserts are atomic.
  */
 export async function reconcileAutomationWorkerAlerts() {
-  const workspaceIds = await reserveWorkspaceBatch();
+  const reservation = await reserveWorkspaceBatch();
   const policy = getAutomationWorkerAlertPolicy();
+  if (!reservation) {
+    return { workspacesChecked: 0, opened: 0, recovered: 0, updated: 0, failed: 0, skipped: true, batchSize: policy.workspaceBatchSize };
+  }
+  const { workspaceIds, leaseToken } = reservation;
   let opened = 0;
   let recovered = 0;
   let updated = 0;
@@ -196,8 +207,9 @@ export async function reconcileAutomationWorkerAlerts() {
 
   if (failedWorkspaceIds.length > 0) {
     const retryFrom = Math.max(0, Math.min(...failedWorkspaceIds) - 1);
-    await getDb().execute(sql`UPDATE automation_worker_alert_sweep_state SET last_workspace_id = LEAST(last_workspace_id, ${retryFrom}), updated_at = now() WHERE id = 1`);
+    await releaseWorkspaceBatch(leaseToken, retryFrom);
     throw new Error("automation_worker_alert_reconciliation_partial_failure");
   }
-  return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, batchSize: policy.workspaceBatchSize };
+  await releaseWorkspaceBatch(leaseToken);
+  return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, skipped: false, batchSize: policy.workspaceBatchSize };
 }
