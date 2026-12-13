@@ -21,6 +21,7 @@ describe("automation worker request authentication", () => {
       CRON_SECRET: "legacy-secret",
     };
     expect(isAuthorizedAutomationWorkerRequest(request("Bearer health-read-only-secret"), "health", env)).toBe(true);
+    expect(isAuthorizedAutomationWorkerRequest(request("Bearer health-read-only-secret"), "execute", env)).toBe(false);
     expect(isAuthorizedAutomationWorkerRequest(request("Bearer worker-secret"), "health", env)).toBe(false);
     expect(isAuthorizedAutomationWorkerRequest(request("Bearer legacy-secret"), "health", env)).toBe(false);
     expect(isAuthorizedAutomationWorkerRequest(request("Bearer worker-secret"), "execute", env)).toBe(true);
