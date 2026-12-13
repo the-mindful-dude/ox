@@ -41,8 +41,8 @@ async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
     { name: "escalations", run: processMonitorIncidentEscalations },
     { name: "dispatch", run: processAutomationDispatchQueue },
     { name: "stepExecution", run: processAutomationStepQueue },
-    { name: "notifications", run: processIncidentNotificationDeliveries },
     { name: "workerAlerts", run: reconcileAutomationWorkerAlerts },
+    { name: "notifications", run: processIncidentNotificationDeliveries },
     { name: "workerRetention", run: pruneAutomationWorkerRuns },
   ]);
   } catch {
