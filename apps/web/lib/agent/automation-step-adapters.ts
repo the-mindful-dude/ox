@@ -12,6 +12,8 @@ export interface AutomationStepAdapterContext {
   automationVersion: number;
   definitionDigest: string;
   stepId: string;
+  correlationId: string;
+  causationId: string | null;
   actionId: string;
   actionVersion: number;
   inputHash: string;

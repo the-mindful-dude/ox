@@ -1132,6 +1132,8 @@ export const workspaceAutomationSteps = pgTable("workspace_automation_steps", {
   automationId: uuid("automation_id").notNull(),
   automationVersion: integer("automation_version").notNull(),
   definitionDigest: text("definition_digest").notNull(),
+  correlationId: uuid("correlation_id").notNull(),
+  causationId: uuid("causation_id"),
   stepId: text("step_id").notNull(),
   stepOrder: integer("step_order").notNull(),
   actionId: text("action_id").notNull(),
@@ -1154,6 +1156,7 @@ export const workspaceAutomationSteps = pgTable("workspace_automation_steps", {
 }, (table) => [
   uniqueIndex("workspace_automation_steps_workspace_run_step_unique").on(table.workspaceId, table.automationRunId, table.stepId),
   index("workspace_automation_steps_workspace_status_idx").on(table.workspaceId, table.status, table.createdAt),
+  index("workspace_automation_steps_correlation_idx").on(table.workspaceId, table.correlationId, table.createdAt),
   index("workspace_automation_steps_queue_idx").on(table.status, table.leaseExpiresAt, table.createdAt, table.workspaceId).where(sql`${table.status} IN ('pending', 'running')`),
   foreignKey({ columns: [table.workspaceId, table.automationRunId], foreignColumns: [workspaceAutomationRuns.workspaceId, workspaceAutomationRuns.id], name: "workspace_automation_steps_run_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_steps_automation_workspace_fk" }).onDelete("cascade"),
@@ -1170,6 +1173,8 @@ export const workspaceAutomationStepApprovals = pgTable("workspace_automation_st
   actionId: text("action_id").notNull(),
   actionVersion: integer("action_version").notNull(),
   inputHash: text("input_hash").notNull(),
+  correlationId: uuid("correlation_id").notNull(),
+  causationId: uuid("causation_id"),
   decision: text("decision", { enum: ["approved", "rejected"] }).notNull(),
   actorUserId: text("actor_user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
   comment: text("comment").notNull().default(""),
@@ -1178,6 +1183,7 @@ export const workspaceAutomationStepApprovals = pgTable("workspace_automation_st
 }, (table) => [
   uniqueIndex("workspace_automation_step_approvals_binding_unique").on(table.workspaceId, table.automationRunId, table.stepId),
   index("workspace_automation_step_approvals_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_automation_step_approvals_correlation_idx").on(table.workspaceId, table.correlationId, table.createdAt),
   foreignKey({ columns: [table.workspaceId, table.automationRunId, table.stepId], foreignColumns: [workspaceAutomationSteps.workspaceId, workspaceAutomationSteps.automationRunId, workspaceAutomationSteps.stepId], name: "workspace_automation_step_approvals_step_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_step_approvals_automation_workspace_fk" }).onDelete("cascade"),
 ]);
@@ -1189,6 +1195,8 @@ export const workspaceAutomationStepCheckpoints = pgTable("workspace_automation_
   automationRunId: bigint("automation_run_id", { mode: "number" }).notNull(),
   stepId: text("step_id").notNull(),
   inputHash: text("input_hash").notNull(),
+  correlationId: uuid("correlation_id").notNull(),
+  causationId: uuid("causation_id"),
   outcome: text("outcome", { enum: ["succeeded", "failed"] }).notNull(),
   output: jsonb("output").$type<Record<string, unknown>>().notNull().default({}),
   errorCode: text("error_code"),
@@ -1196,6 +1204,7 @@ export const workspaceAutomationStepCheckpoints = pgTable("workspace_automation_
 }, (table) => [
   uniqueIndex("workspace_automation_step_checkpoints_replay_unique").on(table.workspaceId, table.automationRunId, table.stepId),
   index("workspace_automation_step_checkpoints_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_automation_step_checkpoints_correlation_idx").on(table.workspaceId, table.correlationId, table.createdAt),
   foreignKey({ columns: [table.workspaceId, table.automationRunId, table.stepId], foreignColumns: [workspaceAutomationSteps.workspaceId, workspaceAutomationSteps.automationRunId, workspaceAutomationSteps.stepId], name: "workspace_automation_step_checkpoints_step_workspace_fk" }).onDelete("cascade"),
 ]);
 

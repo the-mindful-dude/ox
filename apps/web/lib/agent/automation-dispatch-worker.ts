@@ -266,8 +266,13 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       workflow: definition.workflow as AutomationWorkflow,
     });
     if (stepRecords.length) {
-      await tx.insert(workspaceAutomationSteps).values(stepRecords);
-      for (const [index, step] of stepRecords.entries()) {
+      const correlatedStepRecords = stepRecords.map((step) => ({
+        ...step,
+        correlationId: correlation.correlationId,
+        causationId: correlation.causationId ?? null,
+      }));
+      await tx.insert(workspaceAutomationSteps).values(correlatedStepRecords);
+      for (const [index, step] of correlatedStepRecords.entries()) {
         await tx.insert(workspaceAgentRunEvents).values({
           workspaceId: dispatch.workspaceId,
           runId: agentRun.id,

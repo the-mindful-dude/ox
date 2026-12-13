@@ -285,5 +285,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage for signal/dispatch uniqueness constraints and timestamp storage when event rows are inserted out of order; this verifies database-level behavior, not the complete intake/worker delivery path.
 - [ ] Add end-to-end tests through the signed webhook and trusted internal-event intake paths, covering concurrent duplicate delivery, delivery-key/idempotency handling and preservation of producer occurrence time.
 - [x] Propagate the signal correlation ID and causation chain into automation dispatch, agent-run snapshots, run events, outbox payloads, step timeline events, activity metadata and lifecycle events; retain original occurred/received timestamps and measured delivery lag.
-- [ ] Extend correlation IDs into step claim/checkpoint and approval decision records, and add database-backed multi-tenant worker-fairness and out-of-order-delivery integration coverage.
+- [x] Persist immutable correlation/causation IDs on workflow steps, approval decisions and checkpoints; include them in step claims, adapter context, checkpoint replay/completion, approval results and workspace run-history reads.
+- [x] Bind approval/checkpoint inserts to the parent step trace in PostgreSQL and prevent updates to a step's correlation/causation identity.
+- [x] Propagate trace identity into step records and initial run/step events for both background dispatches and manual run-now requests.
+- [x] Extract step candidate polling and add PostgreSQL coverage proving first-slot-per-workspace ordering and FIFO ordering within each workspace.
+- [ ] Add end-to-end out-of-order and duplicate delivery tests through the signed webhook and trusted internal-event intake paths; current signal assertions remain database-level.
+- [ ] Verify these migration and execution paths against a migrated Neon environment before production enablement.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
