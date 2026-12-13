@@ -313,3 +313,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Configure an independent uptime monitor to call the health probe; do not rely on the worker scheduler to monitor its own absence.
 - [ ] Verify concurrent invocation, process interruption, stale completion fencing, queue lease recovery and scheduler outage/recovery against an isolated Neon Preview database.
 - [ ] Validate higher-frequency scheduling against database connection limits, worker duration, query load and retry/concurrency controls before enabling it.
+
+
+## Worker health credential isolation (December 2026)
+
+- [x] Add a dedicated read-only health-probe credential; when configured, reject worker-execution and legacy cron credentials on the health endpoint.
+- [x] Share worker bearer authentication across GET/POST execution routes and the health probe; compare UTF-8 byte lengths safely before constant-time comparison.
+- [x] Add unit coverage for credential purpose separation, legacy fallback, malformed headers and non-ASCII secret byte lengths.
+- [ ] Configure and verify `AUTOMATION_WORKER_HEALTH_SECRET` in the target environment before connecting an external uptime monitor.
