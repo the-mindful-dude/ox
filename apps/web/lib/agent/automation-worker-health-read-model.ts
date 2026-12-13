@@ -18,6 +18,10 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       durationMs: automationWorkerRuns.durationMs, stageResults: automationWorkerRuns.stageResults,
       failedStages: automationWorkerRuns.failedStages,
     }).from(automationWorkerRuns).orderBy(desc(automationWorkerRuns.startedAt)).limit(1);
+    const [latestCompletedRun] = await tx.select({
+      status: automationWorkerRuns.status, startedAt: automationWorkerRuns.startedAt, completedAt: automationWorkerRuns.completedAt,
+    }).from(automationWorkerRuns).where(sql`${automationWorkerRuns.status} <> 'running')
+      .orderBy(desc(automationWorkerRuns.startedAt)).limit(1);
     const [lastSuccessfulRun] = await tx.select({
       startedAt: automationWorkerRuns.startedAt, completedAt: automationWorkerRuns.completedAt, status: automationWorkerRuns.status,
     }).from(automationWorkerRuns).where(eq(automationWorkerRuns.status, "succeeded"))
@@ -49,6 +53,19 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       FROM workspace_automation_steps WHERE workspace_id = ${workspaceId}
     `) as unknown as { rows: Array<Record<string, number>> };
     const staleRunningCount = Number(staleRunsResult.rows[0]?.count ?? 0);
+    const alertHealth = deriveAutomationWorkerHealth({
+      latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
+      lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
+      staleRunningCount, expectedIntervalSeconds: expectedIntervalSeconds(),
+    });
+    const alertsResult = await tx.execute(sql`
+      SELECT id, alert_key, title, summary, severity, status, observed_value, threshold_value,
+        occurrence_count, opened_at, last_seen_at, resolved_at
+      FROM automation_worker_alerts
+      WHERE workspace_id = ${workspaceId} AND status = 'active'
+      ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END, opened_at ASC
+      LIMIT 20
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const health = deriveAutomationWorkerHealth({
       latestRun: latestRun ? { status: latestRun.status, startedAt: latestRun.startedAt, completedAt: latestRun.completedAt } : null,
       lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
@@ -63,6 +80,8 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
           durationMs: latestRun.durationMs, stages: latestRun.stageResults, failedStages: latestRun.failedStages,
         } : null,
         lastSuccessfulAt: lastSuccessfulRun?.completedAt ?? null,
+        alertStatus: alertHealth.status,
+        activeAlerts: alertsResult.rows ?? [],
       },
       queues: { dispatch: dispatchResult.rows[0] ?? {}, steps: stepResult.rows[0] ?? {} },
     };
