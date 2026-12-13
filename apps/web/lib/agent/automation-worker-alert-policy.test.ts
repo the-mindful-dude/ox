@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveAutomationWorkerAlertSignals, getAutomationWorkerAlertPolicy } from "./automation-worker-alert-policy";
+import { deriveAutomationWorkerAlertSignals, getAutomationWorkerAlertPolicy, planAutomationWorkerAlertTransition } from "./automation-worker-alert-policy";
 
 describe("automation worker alert policy", () => {
   it("uses bounded defaults and rejects out-of-range configuration", () => {
@@ -36,5 +36,15 @@ describe("automation worker alert policy", () => {
     expect(deriveAutomationWorkerAlertSignals({ ...base, workerStatus: "running" })).toEqual([]);
     expect(deriveAutomationWorkerAlertSignals({ ...base, workerStatus: "degraded" })[0]?.severity).toBe("warning");
     expect(deriveAutomationWorkerAlertSignals({ ...base, workerStatus: "overdue" })[0]?.severity).toBe("critical");
+  });
+});
+
+describe("automation worker alert transitions", () => {
+  it("opens once, updates while active, reopens after recovery, and resolves once", () => {
+    expect(planAutomationWorkerAlertTransition(null, true)).toBe("open");
+    expect(planAutomationWorkerAlertTransition("active", true)).toBe("update");
+    expect(planAutomationWorkerAlertTransition("active", false)).toBe("recover");
+    expect(planAutomationWorkerAlertTransition("resolved", false)).toBe("unchanged");
+    expect(planAutomationWorkerAlertTransition("resolved", true)).toBe("reopen");
   });
 });
