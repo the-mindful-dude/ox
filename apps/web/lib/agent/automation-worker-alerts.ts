@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb } from "../db";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
 import {
   deriveAutomationWorkerAlertSignals,
