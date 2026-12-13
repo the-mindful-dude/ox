@@ -342,3 +342,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage proving a failed workspace leaves the cursor before the failed workspace and the next sweep retries it successfully.
 - [x] Add PostgreSQL integration coverage proving an old lease token cannot renew or release a page after a newer token takes ownership.
 - [ ] Run isolated Neon Preview fault-injection and lease-takeover drills before production enablement.
+
+
+
+## Independent worker health probe (December 2026)
+
+- [x] Extend the independent read-only health probe to inspect scheduler invocation and alert-sweep freshness in one repeatable-read snapshot.
+- [x] Return bounded alert-sweep status, last-success age, page counters and lease-expiration diagnostics without exposing lease tokens or cursors.
+- [x] Return HTTP 503 when scheduler liveness or alert-sweep freshness requires attention; tolerate an unobserved sweep only while the first worker invocation is actively running.
+- [x] Add deterministic combined-health policy tests for healthy, running, failed, stale and degraded states.
+- [ ] Connect and verify an independent uptime monitor with the dedicated health-only credential.

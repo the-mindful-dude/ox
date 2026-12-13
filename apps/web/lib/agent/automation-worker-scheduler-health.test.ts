@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveAutomationWorkerSchedulerHealth, getAutomationWorkerSchedulerPolicy } from "./automation-worker-scheduler-health";
+import { deriveAutomationWorkerProbeHealth, deriveAutomationWorkerSchedulerHealth, getAutomationWorkerSchedulerPolicy } from "./automation-worker-scheduler-health";
 
 const now = Date.parse("2026-12-13T10:00:00.000Z");
 const base = { expectedIntervalSeconds: 3600, graceSeconds: 300, nowMs: now };
@@ -59,4 +59,29 @@ describe("automation worker scheduler policy", () => {
     expect(result.ageSeconds).toBe(0);
     expect(result.expectedNextAt).toBe(new Date(now + 3660000).toISOString());
   });
+
+  it("combines scheduler liveness with alert-sweep freshness", () => {
+    const combine = (schedulerStatus: "unobserved" | "running" | "healthy" | "degraded" | "stale" | "overdue",
+      schedulerHealthy: boolean,
+      alertSweepStatus: "unobserved" | "running" | "healthy" | "failed" | "stale" | "overdue",
+      alertSweepHealthy: boolean) =>
+      deriveAutomationWorkerProbeHealth({ schedulerStatus, schedulerHealthy, alertSweepStatus, alertSweepHealthy });
+
+    expect(combine("running", true, "unobserved", false)).toMatchObject({
+      status: "running", isHealthy: true,
+    });
+    expect(combine("healthy", true, "healthy", true)).toMatchObject({
+      status: "healthy", isHealthy: true,
+    });
+    expect(combine("healthy", true, "failed", false)).toMatchObject({
+      status: "failed", isHealthy: false,
+    });
+    expect(combine("healthy", true, "stale", false)).toMatchObject({
+      status: "stale", isHealthy: false,
+    });
+    expect(combine("degraded", false, "healthy", true)).toMatchObject({
+      status: "degraded", isHealthy: false,
+    });
+  });
+
 });

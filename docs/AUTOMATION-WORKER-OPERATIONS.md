@@ -86,3 +86,11 @@ The Worker health panel now distinguishes scheduler invocation health from alert
 The sweep renews its five-minute lease before each workspace and uses token-fenced renewal/completion. A stale worker cannot continue into the next workspace after losing its reservation. If a page fails for one or more extant workspaces, successful workspace transitions remain committed, the cursor rewinds to just before the earliest failed workspace, a bounded failure is recorded, and the next tick retries that page. Lease-expiration recovery is observable and retries from the persisted cursor.
 
 This telemetry does not change the scheduler cadence. The existing daily Vercel Hobby fallback still means alert evaluation may be delayed by a day unless a separately operated scheduler is configured.
+
+
+
+## Independent health probe coverage
+
+The read-only `/api/cron/automation-dispatch/health` probe evaluates the durable worker invocation and the alert-reconciliation sweep from the same repeatable-read database snapshot. It returns scheduler status and bounded sweep freshness/counters separately, plus an overall result. HTTP 503 is returned when the scheduler is degraded/stale/overdue/unobserved or when an already-started sweep is failed, stale or overdue. An unobserved sweep is tolerated only while the first worker invocation is currently running, before its alert stage has completed.
+
+The probe exposes no sweep lease token, workspace cursor, notification payload or workspace data. It does not claim, retry, replay or otherwise mutate work.
