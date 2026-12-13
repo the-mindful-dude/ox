@@ -41,6 +41,10 @@ export function AutomationsPage({ role }: { role: string }) {
   const [signalCounts, setSignalCounts] = useState<SignalCounts>({});
   const [executionEnabled, setExecutionEnabled] = useState(false);
   const [executionReason, setExecutionReason] = useState("");
+  const [workspaceExecutionEnabled, setWorkspaceExecutionEnabled] = useState(true);
+  const [workspaceExecutionReason, setWorkspaceExecutionReason] = useState<string | null>(null);
+  const [workspaceExecutionUpdatedAt, setWorkspaceExecutionUpdatedAt] = useState<string | null>(null);
+  const [workspaceExecutionBusy, setWorkspaceExecutionBusy] = useState(false);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [dispatchLoading, setDispatchLoading] = useState(false);
@@ -95,13 +99,18 @@ export function AutomationsPage({ role }: { role: string }) {
     const response = await fetch("/api/automations", { cache: "no-store" });
     const payload = await response.json() as {
       automations?: Automation[]; signalCounts?: SignalCounts;
-      execution?: { enabled: boolean; reason: string }; error?: string;
+      execution?: { enabled: boolean; reason: string };
+      workspaceControl?: { enabled: boolean; reason: string | null; updatedAt: string | null };
+      error?: string;
     };
     if (!response.ok) throw new Error(payload.error || "Unable to load automation definitions.");
     setItems(payload.automations ?? []);
     setSignalCounts(payload.signalCounts ?? {});
     setExecutionEnabled(payload.execution?.enabled === true);
     setExecutionReason(payload.execution?.reason ?? "");
+    setWorkspaceExecutionEnabled(payload.workspaceControl?.enabled === true);
+    setWorkspaceExecutionReason(payload.workspaceControl?.reason ?? null);
+    setWorkspaceExecutionUpdatedAt(payload.workspaceControl?.updatedAt ?? null);
     const queueResponse = await fetch("/api/automations/dispatches", { cache: "no-store" });
     if (queueResponse.ok) {
       const queuePayload = await queueResponse.json() as { dispatches?: Dispatch[]; counts?: Record<string, number> };
@@ -299,6 +308,35 @@ export function AutomationsPage({ role }: { role: string }) {
     } finally { setDispatchActionId(null); }
   }
 
+  async function changeWorkspaceExecution(enabled: boolean) {
+    setWorkspaceExecutionBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/execution-control", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, reason: enabled ? null : "Paused from the Automations workspace control." }),
+      });
+      const payload = await response.json() as {
+        workspaceControl?: { enabled: boolean; reason: string | null; updatedAt: string | null };
+        error?: string;
+      };
+      if (!response.ok || !payload.workspaceControl) {
+        throw new Error(payload.error || "Unable to update workspace execution control.");
+      }
+      setWorkspaceExecutionEnabled(payload.workspaceControl.enabled);
+      setWorkspaceExecutionReason(payload.workspaceControl.reason);
+      setWorkspaceExecutionUpdatedAt(payload.workspaceControl.updatedAt);
+      setNotice(enabled
+        ? "Background automation execution resumed. Retained work is eligible for the next worker run."
+        : "Background automation execution paused. Queued work is retained; already-running work is not cancelled.");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update workspace execution control.");
+    } finally {
+      setWorkspaceExecutionBusy(false);
+    }
+  }
+
   async function runAutomation(item: Automation) {
     setRunningId(item.id); setError(""); setNotice("");
     try {
@@ -352,10 +390,32 @@ export function AutomationsPage({ role }: { role: string }) {
 
     <Card className="automation-runtime-notice">
       <CardContent><span className="automation-runtime-icon"><ShieldCheck size={17} /></span>
-        <div><strong>{executionEnabled ? "Manual and internal-event runs are available" : "Definitions are available; trigger execution is not enabled"}</strong>
-          <p>{executionReason || "No background worker is currently configured for these definitions."} External writes remain unavailable. Definitions can be authored and governed without implying that triggers are being delivered.</p>
+        <div><strong>{!workspaceExecutionEnabled ? "Workspace background execution is paused" : executionEnabled ? "Manual and internal-event runs are available" : "Definitions are available; trigger execution is not enabled"}</strong>
+          <p>{!workspaceExecutionEnabled ? "The workspace pause is holding new dispatch, manual-run and workflow-step claims. Queued work is retained. " : executionReason || "No background worker is currently configured for these definitions."} External writes remain unavailable. Definitions can be authored and governed without implying that triggers are being delivered.</p>
         </div>
         <Badge variant="outline">{executionEnabled ? "Event + manual" : "Registry only"}</Badge>
+      </CardContent>
+    </Card>
+
+    <Card className="automation-execution-control">
+      <CardContent>
+        <div>
+          <strong>Workspace background execution</strong>
+          <p>{workspaceExecutionEnabled
+            ? "New automation dispatches, manual runs and workflow steps are allowed."
+            : "New dispatches, manual runs and workflow steps are paused. Incoming signals and queued dispatches remain stored."}</p>
+          {workspaceExecutionReason && !workspaceExecutionEnabled && <small>{workspaceExecutionReason}</small>}
+          {workspaceExecutionUpdatedAt && <small>Updated {new Date(workspaceExecutionUpdatedAt).toLocaleString()}</small>}
+          <p>Pausing does not cancel workflows or adapter calls that are already running. Use run cancellation separately for in-flight work.</p>
+        </div>
+        <Badge variant={workspaceExecutionEnabled ? "success" : "warning"}>
+          {workspaceExecutionEnabled ? "Execution enabled" : "Execution paused"}
+        </Badge>
+        {canOperateQueue && <Button size="sm" variant={workspaceExecutionEnabled ? "outline" : "default"}
+          disabled={workspaceExecutionBusy || loading}
+          onClick={() => void changeWorkspaceExecution(!workspaceExecutionEnabled)}>
+          {workspaceExecutionBusy ? "Saving…" : workspaceExecutionEnabled ? <><Pause size={13} /> Pause execution</> : <><Play size={13} /> Resume execution</>}
+        </Button>}
       </CardContent>
     </Card>
 

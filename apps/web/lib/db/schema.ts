@@ -81,6 +81,10 @@ export const workspaces = pgTable("workspaces", {
   ownerUserId: text("owner_user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
   isPersonal: boolean("is_personal").notNull().default(true),
   timezone: text("timezone").notNull().default("UTC"),
+  automationExecutionEnabled: boolean("automation_execution_enabled").notNull().default(true),
+  automationExecutionUpdatedAt: timestamp("automation_execution_updated_at", { withTimezone: true }).notNull().defaultNow(),
+  automationExecutionUpdatedBy: text("automation_execution_updated_by").references(() => user.id, { onDelete: "set null" }),
+  automationExecutionReason: text("automation_execution_reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

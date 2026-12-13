@@ -13,6 +13,7 @@ import {
   workspaceAutomationStepCheckpoints,
   workspaceAutomationSteps,
   workspaceMembers,
+  workspaces,
 } from "../db/schema";
 
 export async function recordAutomationStepApproval(input: {
@@ -235,6 +236,15 @@ export async function claimAutomationStep(input: {
 }) {
   const now = input.now ?? new Date();
   return getDb().transaction(async (tx) => {
+    // This authoritative check is serialized with workspace pause/resume.
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.workspaceId}::bigint)`);
+    const [executionControl] = await tx.select({
+      enabled: workspaces.automationExecutionEnabled,
+    }).from(workspaces).where(eq(workspaces.id, input.workspaceId)).for("update").limit(1);
+    if (!executionControl?.enabled) {
+      return { status: "paused" as const, reason: "workspace_execution_disabled" as const };
+    }
+
     const [step] = await tx.select().from(workspaceAutomationSteps).where(and(
       eq(workspaceAutomationSteps.workspaceId, input.workspaceId),
       eq(workspaceAutomationSteps.automationRunId, input.automationRunId),

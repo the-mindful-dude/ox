@@ -32,6 +32,7 @@ export async function processAutomationStepQueue() {
     cancelled: outcomes.filter((item) => item.status === "cancelled").length,
     busy: outcomes.filter((item) => item.status === "busy").length,
     pending: outcomes.filter((item) => item.status === "pending" || item.status === "awaiting_approval").length,
+    paused: outcomes.filter((item) => item.status === "paused").length,
     workerErrors: outcomes.filter((item) => item.status === "worker_error").length,
     outcomes,
   };

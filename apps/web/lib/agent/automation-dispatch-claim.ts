@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { workspaceAutomationDispatches } from "../db/schema";
+import { workspaceAutomationDispatches, workspaces } from "../db/schema";
 
 const CLAIM_LEASE_MS = 5 * 60 * 1000;
 const MAX_BATCH = 10;
@@ -31,7 +31,7 @@ export async function claimAutomationDispatchBatch(
     throw new Error("invalid_automation_dispatch_workspace_filter");
   }
   const workspaceFilter = workspaceIds
-    ? sql`AND workspace_id IN (${sql.join(workspaceIds.map((workspaceId) => sql`${workspaceId}`), sql`, `)})`
+    ? sql`AND dispatch.workspace_id IN (${sql.join(workspaceIds.map((workspaceId) => sql`${workspaceId}`), sql`, `)})`
     : sql``;
   const db = getDb();
   return db.transaction(async (tx) => {
@@ -44,13 +44,15 @@ export async function claimAutomationDispatchBatch(
     // permanently busy low-ID workspace cannot monopolize the first slots.
     const candidateResult = await tx.execute(sql`
       WITH eligible AS (
-        SELECT id,
-          row_number() OVER (PARTITION BY workspace_id ORDER BY available_at ASC, id ASC) AS workspace_rank
-        FROM workspace_automation_dispatches
-        WHERE (
-          (status = 'queued' AND available_at <= ${now})
-          OR (status = 'claimed' AND claimed_at <= ${expiredBefore})
-        )
+        SELECT dispatch.id,
+          row_number() OVER (PARTITION BY dispatch.workspace_id ORDER BY dispatch.available_at ASC, dispatch.id ASC) AS workspace_rank
+        FROM workspace_automation_dispatches dispatch
+        INNER JOIN workspaces workspace ON workspace.id = dispatch.workspace_id
+        WHERE workspace.automation_execution_enabled = TRUE
+          AND (
+            (dispatch.status = 'queued' AND dispatch.available_at <= ${now})
+            OR (dispatch.status = 'claimed' AND dispatch.claimed_at <= ${expiredBefore})
+          )
         ${workspaceFilter}
       )
       SELECT dispatch.id,
@@ -82,6 +84,14 @@ export async function claimAutomationDispatchBatch(
 
     const claimed: ClaimedDispatch[] = [];
     for (const item of candidates) {
+      // Serialize a claim with the owner/admin workspace pause operation, then
+      // re-read the durable control while holding the same transaction lock.
+      await tx.execute(sql`select pg_advisory_xact_lock(${item.workspaceId}::bigint)`);
+      const [executionControl] = await tx.select({
+        enabled: workspaces.automationExecutionEnabled,
+      }).from(workspaces).where(eq(workspaces.id, item.workspaceId)).limit(1);
+      if (!executionControl?.enabled) continue;
+
       const claimToken = randomUUID();
       const [updated] = await tx.update(workspaceAutomationDispatches).set({
         status: "claimed",

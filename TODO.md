@@ -167,7 +167,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Add internal domain-event triggers with causation tracking, recursion depth limits and loop detection.
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
-- [ ] Add automation pause/disable and workspace background-execution kill switches.
+- [x] Add owner/admin-only workspace background-execution pause/resume with durable audit events, advisory-lock serialization, dispatch/manual-run/step-claim enforcement, and retained queued work. This is a pause gate, not a force-cancellation mechanism for in-flight workflows.
 - [x] Add a durable workspace-scoped automation dispatch queue with immutable version-pinned snapshots, idempotency, lease/claim fields, bounded attempts and dead-letter states; add bounded exponential retry policy tests.
 - [x] Implement a skip-locked, lease-reclaiming dispatch worker with claim-token-fenced completion, durable agent workflow handoff, observe/prepare enforcement, workspace budgets, retry/dead-letter policy, workspace queue inspection and audited dead-letter replay/cancel controls.
 - [x] Add the Automations UI dispatch queue panel with status counts, recent dispatches, refresh, and owner/admin replay/cancel actions.
