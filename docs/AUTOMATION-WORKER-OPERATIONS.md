@@ -66,6 +66,13 @@ The expected interval is controlled by `AUTOMATION_WORKER_EXPECTED_INTERVAL_SECO
 This endpoint is a probe, not a scheduler and not a self-healing mechanism. Configure an independent uptime monitor or external control plane to call it. A worker cannot reliably detect its own absence because no worker tick runs to evaluate that absence. A healthy probe confirms a recent invocation was recorded; it does not prove every stage completed or every queue item drained. Inspect the invocation ledger, stage summaries and workspace queue diagnostics for those separate conditions. Do not enable automatic queue replay from this endpoint.
 
 
+## Bounded scheduler retry guidance
+
+A worker tick that completes with one or more failed stages returns HTTP 503 and a `Retry-After` header. `AUTOMATION_WORKER_RETRY_AFTER_SECONDS` controls the hint (default 300 seconds; valid 30–3600); malformed or out-of-range values use the default. Successful ticks do not include the header.
+
+The header is guidance for an external scheduler, not an in-process retry loop. Configure the scheduler to honor the delay, cap total attempts and apply its own bounded retry budget. A retry repeats the full worker tick, not only the failed stage. Do not use unbounded retries or blindly replay queue items; each stage must continue to rely on durable idempotency, transactional claims, fencing and lease recovery. A 503 indicates at least one stage failed, not that all stages failed.
+
+
 ## Health-probe credential isolation
 
 Set `AUTOMATION_WORKER_HEALTH_SECRET` to a dedicated high-entropy secret for independent uptime monitoring. When this variable is configured, the health endpoint accepts only that credential; it does not accept `AUTOMATION_WORKER_SECRET` or `CRON_SECRET`. The worker execution endpoints continue to accept `AUTOMATION_WORKER_SECRET` or the legacy `CRON_SECRET` fallback. This limits the impact of a monitoring credential disclosure: it can read scheduler health but cannot start worker execution.

@@ -2,12 +2,6 @@ import { timingSafeEqual } from "node:crypto";
 
 export type AutomationWorkerAuthPurpose = "execute" | "health";
 
-type AutomationWorkerAuthEnvironment = {
-  AUTOMATION_WORKER_SECRET?: string;
-  AUTOMATION_WORKER_HEALTH_SECRET?: string;
-  CRON_SECRET?: string;
-};
-
 /**
  * Validates worker bearer credentials without leaking secret comparisons.
  * A configured health secret is exclusive to the read-only probe, so uptime
@@ -16,7 +10,7 @@ type AutomationWorkerAuthEnvironment = {
 export function isAuthorizedAutomationWorkerRequest(
   request: Request,
   purpose: AutomationWorkerAuthPurpose = "execute",
-  env: AutomationWorkerAuthEnvironment = process.env,
+  env: Record<string, string | undefined> = process.env,
 ) {
   const authorization = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(.+)$/i.exec(authorization);
