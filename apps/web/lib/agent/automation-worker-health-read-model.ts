@@ -1,6 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { automationWorkerRuns } from "@/lib/db/schema";
+import { getDb } from "../db";
+import { automationWorkerRuns } from "../db/schema";
 import { deriveAutomationWorkerHealth } from "./automation-worker-health";
 
 function expectedIntervalSeconds() {
