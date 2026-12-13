@@ -334,3 +334,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add deterministic health-state tests and PostgreSQL integration coverage for concurrent reservations, active-lease skipping, successful page telemetry and expired-lease recovery.
 - [ ] Run the sweep concurrency/lease-expiration drill against an isolated Neon Preview deployment after migrations are applied.
 - [ ] Verify alert freshness under the actual external scheduler cadence before treating workspace alerts as real-time.
+
+
+
+## Alert-sweep failure recovery verification (December 2026)
+
+- [x] Add PostgreSQL integration coverage proving a failed workspace leaves the cursor before the failed workspace and the next sweep retries it successfully.
+- [x] Add PostgreSQL integration coverage proving an old lease token cannot renew or release a page after a newer token takes ownership.
+- [ ] Run isolated Neon Preview fault-injection and lease-takeover drills before production enablement.

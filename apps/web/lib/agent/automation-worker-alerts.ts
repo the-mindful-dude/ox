@@ -92,7 +92,8 @@ async function reserveWorkspaceBatch() {
   });
 }
 
-async function renewWorkspaceBatchLease(leaseToken: string) {
+/** @internal Exported for PostgreSQL fencing integration tests. */
+export async function renewAutomationWorkerAlertSweepLease(leaseToken: string) {
   const result = await getDb().execute(sql`
     UPDATE automation_worker_alert_sweep_state
     SET lease_expires_at = now() + ${SWEEP_LEASE_DURATION_SQL}, updated_at = now()
@@ -102,7 +103,8 @@ async function renewWorkspaceBatchLease(leaseToken: string) {
   return (result.rows?.length ?? 0) === 1;
 }
 
-async function releaseWorkspaceBatch(
+/** @internal Exported for PostgreSQL fencing integration tests. */
+export async function releaseAutomationWorkerAlertSweepPage(
   leaseToken: string,
   input: {
     nextWorkspaceId: number;
@@ -277,7 +279,7 @@ export async function reconcileAutomationWorkerAlerts() {
   const failedWorkspaceIds: number[] = [];
 
   for (const workspaceId of workspaceIds) {
-    if (!(await renewWorkspaceBatchLease(leaseToken))) {
+    if (!(await renewAutomationWorkerAlertSweepLease(leaseToken))) {
       throw new Error("automation_worker_alert_sweep_lease_lost");
     }
     try {
@@ -304,7 +306,7 @@ export async function reconcileAutomationWorkerAlerts() {
 
   if (failedWorkspaceIds.length > 0) {
     const retryFrom = Math.max(0, Math.min(...failedWorkspaceIds) - 1);
-    const released = await releaseWorkspaceBatch(leaseToken, {
+    const released = await releaseAutomationWorkerAlertSweepPage(leaseToken, {
       nextWorkspaceId, retryFrom, status: "failed", workspaceCount: workspaceIds.length,
       opened, recovered, updated, failedWorkspaceCount: failedWorkspaceIds.length,
       errorCode: "workspace_reconciliation_failed",
@@ -312,7 +314,7 @@ export async function reconcileAutomationWorkerAlerts() {
     if (!released) throw new Error("automation_worker_alert_sweep_lease_lost");
     throw new Error("automation_worker_alert_reconciliation_partial_failure");
   }
-  const released = await releaseWorkspaceBatch(leaseToken, {
+  const released = await releaseAutomationWorkerAlertSweepPage(leaseToken, {
     nextWorkspaceId, status: "succeeded", workspaceCount: workspaceIds.length,
     opened, recovered, updated, failedWorkspaceCount: 0,
   });

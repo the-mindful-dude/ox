@@ -42,3 +42,11 @@ The platform-wide alert sweep now records its latest attempt status, start/finis
 The five-minute reservation is renewed before each workspace is evaluated. Renewal and completion are fenced by the current lease token. If a later worker has reclaimed an expired lease, the previous worker cannot continue processing another workspace or advance the cursor. Successful pages advance the cursor and clear the consecutive-failure count; partial failures rewind the cursor to just before the earliest failed workspace and persist a bounded error code. Expired reservations are counted and the same page is retried by the next reservation.
 
 Sweep health is classified as unobserved, running, healthy, failed, stale, or overdue. Overdue uses the configured worker expected interval plus scheduler grace; it is a freshness diagnostic, not proof that an independent scheduler exists.
+
+
+
+## Failure recovery and fencing verification
+
+When a workspace reconciliation fails, its alert transaction rolls back, successful workspace transitions remain committed, and the cursor is rewound to immediately before the earliest failed workspace. The next sweep reserves that same range and retries the failed workspace. This is covered by a PostgreSQL fault-injection test that temporarily forces one fixture workspace's alert write to fail, checks persisted cursor/failure state, removes the fault, and verifies successful recovery.
+
+Lease ownership is separately verified: after a new token takes ownership, the previous token cannot renew the lease or release/advance the page. The current token and cursor remain unchanged.
