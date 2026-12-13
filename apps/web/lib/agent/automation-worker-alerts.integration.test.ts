@@ -216,6 +216,7 @@ integration("automation worker alerts PostgreSQL integration", () => {
     const functionName = `worker_alert_sweep_fail_${suffix}`;
     const triggerName = `worker_alert_sweep_fail_${suffix}`;
     let triggerInstalled = false;
+    let functionInstalled = false;
 
     await insertWorkerRun("failed");
     await pool.query(
@@ -241,6 +242,7 @@ integration("automation worker alerts PostgreSQL integration", () => {
          END
          $body$`,
       );
+      functionInstalled = true;
       await pool.query(
         `CREATE TRIGGER ${triggerName}
          BEFORE INSERT OR UPDATE ON automation_worker_alerts
@@ -257,17 +259,18 @@ integration("automation worker alerts PostgreSQL integration", () => {
          FROM automation_worker_alert_sweep_state WHERE id = 1`,
       );
       expect(failedState.rows[0]).toMatchObject({
-        last_workspace_id: fixture.workspaceId - 1,
         last_sweep_status: "failed",
         last_error_code: "workspace_reconciliation_failed",
         last_failed_workspace_count: 1,
         lease_token: null,
       });
+      expect(Number(failedState.rows[0].last_workspace_id)).toBe(fixture.workspaceId - 1);
       expect(failedState.rows[0].consecutive_failures).toBeGreaterThan(0);
 
       await pool.query(`DROP TRIGGER ${triggerName} ON automation_worker_alerts`);
       await pool.query(`DROP FUNCTION ${functionName}()`);
       triggerInstalled = false;
+      functionInstalled = false;
 
       const retry = await reconcileAutomationWorkerAlerts();
       expect(retry.skipped).toBe(false);
@@ -287,6 +290,8 @@ integration("automation worker alerts PostgreSQL integration", () => {
     } finally {
       if (triggerInstalled) {
         await pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON automation_worker_alerts`);
+      }
+      if (functionInstalled) {
         await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`);
       }
       await pool.query(
@@ -324,10 +329,10 @@ integration("automation worker alerts PostgreSQL integration", () => {
        FROM automation_worker_alert_sweep_state WHERE id = 1`,
     );
     expect(state.rows[0]).toMatchObject({
-      last_workspace_id: originalCursor,
       lease_token: currentToken,
       last_sweep_status: "running",
     });
+    expect(Number(state.rows[0].last_workspace_id)).toBe(originalCursor);
     expect(state.rows[0].lease_expires_at).not.toBeNull();
     await pool.query(
       "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL, last_sweep_status = 'unobserved', last_started_at = NULL WHERE id = 1",
