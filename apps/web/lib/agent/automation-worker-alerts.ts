@@ -19,11 +19,11 @@ type AlertRow = {
 async function reserveWorkspaceBatch() {
   const db = getDb();
   return db.transaction(async (tx) => {
-    const [cursor] = await tx.execute(sql`
+    const cursorResult = await tx.execute(sql`
       SELECT last_workspace_id FROM automation_worker_alert_sweep_state
       WHERE id = 1 FOR UPDATE
-    `) as unknown as Array<{ last_workspace_id: number | string }>;
-    const lastWorkspaceId = Number(cursor?.last_workspace_id ?? 0);
+    `) as unknown as { rows?: Array<{ last_workspace_id: number | string }> };
+    const lastWorkspaceId = Number(cursorResult.rows?.[0]?.last_workspace_id ?? 0);
     let result = await tx.execute(sql`
       SELECT id FROM workspaces WHERE id > ${lastWorkspaceId}
       ORDER BY id ASC LIMIT ${getAutomationWorkerAlertPolicy().workspaceBatchSize}
