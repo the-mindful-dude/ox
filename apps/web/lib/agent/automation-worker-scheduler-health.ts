@@ -34,8 +34,11 @@ export function deriveAutomationWorkerSchedulerHealth(input: {
 }) {
   const nowMs = input.nowMs ?? Date.now();
   const invocation = input.latestInvocation;
-  const startedAtMs = invocation ? new Date(invocation.startedAt).getTime() : null;
-  const ageSeconds = startedAtMs === null ? null : Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
+  const startedAtMs = invocation
+    ? invocation.startedAt instanceof Date ? invocation.startedAt.getTime() : Date.parse(invocation.startedAt)
+    : null;
+  const hasValidStartedAt = startedAtMs !== null && Number.isFinite(startedAtMs);
+  const ageSeconds = !hasValidStartedAt ? null : Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
   let status: AutomationWorkerSchedulerStatus = "unobserved";
 
   if (invocation && ageSeconds !== null) {
@@ -50,7 +53,7 @@ export function deriveAutomationWorkerSchedulerHealth(input: {
     }
   }
 
-  const expectedNextAt = startedAtMs === null
+  const expectedNextAt = !hasValidStartedAt
     ? null
     : new Date(startedAtMs + input.expectedIntervalSeconds * 1000).toISOString();
 
