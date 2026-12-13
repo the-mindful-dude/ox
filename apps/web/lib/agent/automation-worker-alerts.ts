@@ -1,19 +1,22 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
-import { deriveAutomationWorkerAlertSignals, getAutomationWorkerAlertPolicy, type AutomationWorkerAlertSignal } from "./automation-worker-alert-policy";
+import {
+  deriveAutomationWorkerAlertSignals,
+  getAutomationWorkerAlertPolicy,
+  planAutomationWorkerAlertTransition,
+  type AutomationWorkerAlertSignal,
+} from "./automation-worker-alert-policy";
 
 const ALERT_KEYS = [
   "worker_health", "dispatch_queue_age", "step_queue_age",
   "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
 ] as const;
-const ALERT_SWEEP_LOCK_ID = 731904;
 
 type AlertRow = {
   id: string;
   status: "active" | "resolved";
   occurrence_count: number;
-  opened_at: Date | string;
 };
 
 async function reserveWorkspaceBatch() {
@@ -24,14 +27,14 @@ async function reserveWorkspaceBatch() {
       WHERE id = 1 FOR UPDATE
     `) as unknown as { rows?: Array<{ last_workspace_id: number | string }> };
     const lastWorkspaceId = Number(cursorResult.rows?.[0]?.last_workspace_id ?? 0);
+    const batchSize = getAutomationWorkerAlertPolicy().workspaceBatchSize;
     let result = await tx.execute(sql`
       SELECT id FROM workspaces WHERE id > ${lastWorkspaceId}
-      ORDER BY id ASC LIMIT ${getAutomationWorkerAlertPolicy().workspaceBatchSize}
+      ORDER BY id ASC LIMIT ${batchSize}
     `) as unknown as { rows?: Array<{ id: number | string }> };
     if (!result.rows?.length) {
       result = await tx.execute(sql`
-        SELECT id FROM workspaces ORDER BY id ASC
-        LIMIT ${getAutomationWorkerAlertPolicy().workspaceBatchSize}
+        SELECT id FROM workspaces ORDER BY id ASC LIMIT ${batchSize}
       `) as unknown as { rows?: Array<{ id: number | string }> };
     }
     const ids = (result.rows ?? []).map((row) => Number(row.id));
@@ -48,7 +51,13 @@ async function reserveWorkspaceBatch() {
 
 async function enqueueAlertDelivery(
   tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
-  input: { workspaceId: number; alertId: string; occurrence: number; eventType: "automation.worker.alert.opened" | "automation.worker.alert.recovered"; payload: Record<string, unknown> },
+  input: {
+    workspaceId: number;
+    alertId: string;
+    occurrence: number;
+    eventType: "automation.worker.alert.opened" | "automation.worker.alert.recovered";
+    payload: Record<string, unknown>;
+  },
 ) {
   const idempotencyKey = `worker-alert:${input.alertId}:${input.occurrence}:${input.eventType}`;
   await tx.execute(sql`
@@ -64,86 +73,92 @@ async function enqueueAlertDelivery(
   `);
 }
 
-async function reconcileWorkspaceAlert(workspaceId: number, signal: AutomationWorkerAlertSignal | null, alertKey: string) {
+async function reconcileWorkspaceAlerts(workspaceId: number, signals: AutomationWorkerAlertSignal[]) {
   const db = getDb();
+  const byKey = new Map(signals.map((signal) => [signal.key, signal]));
   return db.transaction(async (tx) => {
-    await tx.execute(sql`
-      SELECT pg_advisory_xact_lock(hashtextextended(${workspaceId + ":automation-worker-alert:" + alertKey}, 0))
-    `);
-    const selected = await tx.execute(sql`
-      SELECT id, status, occurrence_count, opened_at
-      FROM automation_worker_alerts
-      WHERE workspace_id = ${workspaceId} AND alert_key = ${alertKey}
-      FOR UPDATE
-    `) as unknown as { rows?: AlertRow[] };
-    const current = selected.rows?.[0];
+    const counts = { opened: 0, recovered: 0, updated: 0 };
+    for (const alertKey of ALERT_KEYS) {
+      await tx.execute(sql`
+        SELECT pg_advisory_xact_lock(hashtextextended(${workspaceId + ":automation-worker-alert:" + alertKey}, 0))
+      `);
+      const selected = await tx.execute(sql`
+        SELECT id, status, occurrence_count
+        FROM automation_worker_alerts
+        WHERE workspace_id = ${workspaceId} AND alert_key = ${alertKey}
+        FOR UPDATE
+      `) as unknown as { rows?: AlertRow[] };
+      const current = selected.rows?.[0];
+      const signal = byKey.get(alertKey) ?? null;
+      const transition = planAutomationWorkerAlertTransition(current?.status ?? null, signal !== null);
 
-    if (signal) {
-      let alert: AlertRow;
-      let opened = false;
-      if (!current) {
-        const inserted = await tx.execute(sql`
-          INSERT INTO automation_worker_alerts
-            (workspace_id, alert_key, title, summary, severity, status, observed_value, threshold_value, occurrence_count, metadata)
-          VALUES (${workspaceId}, ${alertKey}, ${signal.title}, ${signal.summary}, ${signal.severity},
-            'active', ${signal.observedValue}, ${signal.thresholdValue}, 1, ${JSON.stringify(signal.metadata)}::jsonb)
-          RETURNING id, status, occurrence_count, opened_at
-        `) as unknown as { rows?: AlertRow[] };
-        alert = inserted.rows![0]!;
-        opened = true;
-      } else if (current.status === "resolved") {
-        const updated = await tx.execute(sql`
+      if (transition === "unchanged") continue;
+      if (transition === "update") {
+        await tx.execute(sql`
           UPDATE automation_worker_alerts
-          SET title = ${signal.title}, summary = ${signal.summary}, severity = ${signal.severity},
-              status = 'active', observed_value = ${signal.observedValue}, threshold_value = ${signal.thresholdValue},
-              occurrence_count = occurrence_count + 1, metadata = ${JSON.stringify(signal.metadata)}::jsonb,
-              opened_at = now(), last_seen_at = now(), resolved_at = NULL, updated_at = now()
-          WHERE id = ${current.id}::uuid
-          RETURNING id, status, occurrence_count, opened_at
-        `) as unknown as { rows?: AlertRow[] };
-        alert = updated.rows![0]!;
-        opened = true;
-      } else {
-        const updated = await tx.execute(sql`
-          UPDATE automation_worker_alerts
-          SET title = ${signal.title}, summary = ${signal.summary}, severity = ${signal.severity},
-              observed_value = ${signal.observedValue}, threshold_value = ${signal.thresholdValue},
-              metadata = ${JSON.stringify(signal.metadata)}::jsonb, last_seen_at = now(), updated_at = now()
-          WHERE id = ${current.id}::uuid
-          RETURNING id, status, occurrence_count, opened_at
-        `) as unknown as { rows?: AlertRow[] };
-        alert = updated.rows![0]!;
+          SET title = ${signal!.title}, summary = ${signal!.summary}, severity = ${signal!.severity},
+              observed_value = ${signal!.observedValue}, threshold_value = ${signal!.thresholdValue},
+              metadata = ${JSON.stringify(signal!.metadata)}::jsonb, last_seen_at = now(), updated_at = now()
+          WHERE id = ${current!.id}::uuid
+        `);
+        counts.updated++;
+        continue;
       }
-      if (opened) {
+      if (transition === "open" || transition === "reopen") {
+        let alert: AlertRow;
+        if (transition === "open") {
+          const inserted = await tx.execute(sql`
+            INSERT INTO automation_worker_alerts
+              (workspace_id, alert_key, title, summary, severity, status, observed_value, threshold_value, occurrence_count, metadata)
+            VALUES (${workspaceId}, ${alertKey}, ${signal!.title}, ${signal!.summary}, ${signal!.severity},
+              'active', ${signal!.observedValue}, ${signal!.thresholdValue}, 1, ${JSON.stringify(signal!.metadata)}::jsonb)
+            RETURNING id, status, occurrence_count
+          `) as unknown as { rows?: AlertRow[] };
+          alert = inserted.rows![0]!;
+        } else {
+          const updated = await tx.execute(sql`
+            UPDATE automation_worker_alerts
+            SET title = ${signal!.title}, summary = ${signal!.summary}, severity = ${signal!.severity},
+                status = 'active', observed_value = ${signal!.observedValue}, threshold_value = ${signal!.thresholdValue},
+                occurrence_count = occurrence_count + 1, metadata = ${JSON.stringify(signal!.metadata)}::jsonb,
+                opened_at = now(), last_seen_at = now(), resolved_at = NULL, updated_at = now()
+            WHERE id = ${current!.id}::uuid
+            RETURNING id, status, occurrence_count
+          `) as unknown as { rows?: AlertRow[] };
+          alert = updated.rows![0]!;
+        }
         await enqueueAlertDelivery(tx, {
           workspaceId, alertId: alert.id, occurrence: alert.occurrence_count,
           eventType: "automation.worker.alert.opened",
           payload: {
-            title: signal.title, severity: signal.severity, message: signal.summary,
-            alertKey, observedValue: signal.observedValue, thresholdValue: signal.thresholdValue,
-            occurrence: alert.occurrence_count, metadata: signal.metadata,
+            title: signal!.title, severity: signal!.severity, message: signal!.summary,
+            alertKey, observedValue: signal!.observedValue, thresholdValue: signal!.thresholdValue,
+            occurrence: alert.occurrence_count, metadata: signal!.metadata,
           },
         });
+        counts.opened++;
+        continue;
       }
-      return opened ? "opened" as const : "updated" as const;
-    }
 
-    if (!current || current.status === "resolved") return "unchanged" as const;
-    await tx.execute(sql`
-      UPDATE automation_worker_alerts
-      SET status = 'resolved', resolved_at = now(), updated_at = now()
-      WHERE id = ${current.id}::uuid AND status = 'active'
-    `);
-    await enqueueAlertDelivery(tx, {
-      workspaceId, alertId: current.id, occurrence: current.occurrence_count,
-      eventType: "automation.worker.alert.recovered",
-      payload: {
-        title: "Recovered: " + alertKey.replaceAll("_", " "),
-        severity: "info", message: "The worker or queue condition has returned below its alert threshold.",
-        alertKey, occurrence: current.occurrence_count,
-      },
-    });
-    return "recovered" as const;
+      if (transition === "recover") {
+        await tx.execute(sql`
+          UPDATE automation_worker_alerts
+          SET status = 'resolved', resolved_at = now(), updated_at = now()
+          WHERE id = ${current!.id}::uuid AND status = 'active'
+        `);
+        await enqueueAlertDelivery(tx, {
+          workspaceId, alertId: current!.id, occurrence: current!.occurrence_count,
+          eventType: "automation.worker.alert.recovered",
+          payload: {
+            title: "Recovered: " + alertKey.replaceAll("_", " "),
+            severity: "info", message: "The worker or queue condition has returned below its alert threshold.",
+            alertKey, occurrence: current!.occurrence_count,
+          },
+        });
+        counts.recovered++;
+      }
+    }
+    return counts;
   });
 }
 
@@ -168,17 +183,15 @@ export async function reconcileAutomationWorkerAlerts() {
         steps: snapshot.queues.steps,
         policy,
       });
-      const byKey = new Map(signals.map((signal) => [signal.key, signal]));
-      for (const key of ALERT_KEYS) {
-        const outcome = await reconcileWorkspaceAlert(workspaceId, byKey.get(key) ?? null, key);
-        if (outcome === "opened") opened++;
-        else if (outcome === "recovered") recovered++;
-        else if (outcome === "updated") updated++;
-      }
+      const result = await reconcileWorkspaceAlerts(workspaceId, signals);
+      opened += result.opened;
+      recovered += result.recovered;
+      updated += result.updated;
     } catch {
       failed++;
     }
   }
 
+  if (failed > 0) throw new Error("automation_worker_alert_reconciliation_partial_failure");
   return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, batchSize: policy.workspaceBatchSize };
 }
