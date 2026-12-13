@@ -290,5 +290,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Propagate trace identity into step records and initial run/step events for both background dispatches and manual run-now requests.
 - [x] Extract step candidate polling and add PostgreSQL coverage proving first-slot-per-workspace ordering and FIFO ordering within each workspace.
 - [x] Validate signed producer occurredAt values as RFC3339 calendar/time/offset values; reject impossible dates and clock/offset fields rather than silently normalizing them.
+- [x] Add PostgreSQL pause/claim race coverage: dispatch and workflow-step claimers wait behind a pause-owned workspace advisory lock, and a pause waits for a claim critical section that acquired the lock first.
+- [x] Add a workspace-scoped dispatch queue read model that marks queued and still-claimed rows as held while background execution is paused, with a held-count overlay that clears on resume without mutating dispatch history.
 - [ ] Verify these migration and execution paths against a migrated Neon environment before production enablement.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
