@@ -3,7 +3,7 @@ import {
   DEFAULT_AUTOMATION_WORKER_RETENTION_DAYS,
   AUTOMATION_WORKER_RETENTION_BATCH_SIZE,
   getAutomationWorkerRetentionPolicy,
-} from "./automation-worker-retention";
+} from "./automation-worker-retention-policy";
 
 describe("getAutomationWorkerRetentionPolicy", () => {
   it("uses a conservative default and a bounded cleanup batch", () => {
