@@ -34,3 +34,11 @@ No external scheduler is configured by this change. With the current daily Hobby
 - A worker invocation currently executing is not classified as degraded solely because it is running. Stale and overdue detection uses completed invocation history and the existing stale-running count.
 - Alert generation does not automatically retry queue items, reclaim leases, resolve incidents, or change automation execution state.
 - Notification delivery is at-least-once; provider timeouts can result in duplicates when the remote endpoint accepted a request but its response was lost.
+
+## Sweep health and lease recovery
+
+The platform-wide alert sweep now records its latest attempt status, start/finish timestamps, last successful completion, workspace-page size, alert transition counts, failed-workspace count, consecutive failures, and expired-lease history. The owner/admin Worker health panel exposes these bounded diagnostics without exposing the sweep cursor or lease token.
+
+The five-minute reservation is renewed before each workspace is evaluated. Renewal and completion are fenced by the current lease token. If a later worker has reclaimed an expired lease, the previous worker cannot continue processing another workspace or advance the cursor. Successful pages advance the cursor and clear the consecutive-failure count; partial failures rewind the cursor to just before the earliest failed workspace and persist a bounded error code. Expired reservations are counted and the same page is retried by the next reservation.
+
+Sweep health is classified as unobserved, running, healthy, failed, stale, or overdue. Overdue uses the configured worker expected interval plus scheduler grace; it is a freshness diagnostic, not proof that an independent scheduler exists.

@@ -27,7 +27,14 @@ type AutomationRunTimelineItem = { key: string; kind: string; label: string; at:
 type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[] };
 type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
 type WorkerAlert = { id: string; alert_key: string; title: string; summary: string; severity: "warning" | "critical"; observed_value: number | string | null; threshold_value: number | string | null; occurrence_count: number; opened_at: string; last_seen_at: string };
-type WorkerHealth = { health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; queues: { dispatch: Record<string, number>; steps: Record<string, number> } };
+type WorkerAlertSweep = {
+  status: string; lastStartedAt: string | null; lastFinishedAt: string | null; lastSuccessAt: string | null;
+  lastSuccessAgeSeconds: number | null; lastAttemptAgeSeconds: number | null; leaseExpiresAt: string | null;
+  lastLeaseExpiredAt: string | null; expectedIntervalSeconds: number; graceSeconds: number;
+  lastWorkspaceCount: number; lastOpenedCount: number; lastRecoveredCount: number; lastUpdatedCount: number;
+  lastFailedWorkspaceCount: number; consecutiveFailures: number; leaseExpirationsTotal: number; lastErrorCode: string | null;
+};
+type WorkerHealth = { health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; alertSweep: WorkerAlertSweep; queues: { dispatch: Record<string, number>; steps: Record<string, number> } };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -452,6 +459,30 @@ export function AutomationsPage({ role }: { role: string }) {
           </div>
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Alert evaluation</strong><span>Based on the latest completed worker invocation and this workspace's queue state.</span></div><Badge variant={workerHealth.health.alertStatus === "healthy" ? "success" : workerHealth.health.alertStatus === "unobserved" ? "outline" : "warning"}>{workerHealth.health.alertStatus}</Badge></div>
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Alert reconciliation sweep</strong>
+                <span>
+                  {workerHealth.alertSweep.lastSuccessAt
+                    ? `Last success ${new Date(workerHealth.alertSweep.lastSuccessAt).toLocaleString()}`
+                    : "No successful sweep recorded"}
+                  {" · "}{workerHealth.alertSweep.lastWorkspaceCount} workspaces checked
+                  {" · "}{workerHealth.alertSweep.lastOpenedCount} opened / {workerHealth.alertSweep.lastRecoveredCount} recovered / {workerHealth.alertSweep.lastUpdatedCount} updated
+                  {workerHealth.alertSweep.lastFailedWorkspaceCount > 0
+                    ? ` · ${workerHealth.alertSweep.lastFailedWorkspaceCount} failed workspaces`
+                    : ""}
+                </span>
+                {workerHealth.alertSweep.consecutiveFailures > 0
+                  ? <small>{workerHealth.alertSweep.consecutiveFailures} consecutive failed attempts</small>
+                  : null}
+                {workerHealth.alertSweep.leaseExpirationsTotal > 0
+                  ? <small>{workerHealth.alertSweep.leaseExpirationsTotal} expired sweep leases recorded</small>
+                  : null}
+              </div>
+              <Badge variant={workerHealth.alertSweep.status === "healthy" ? "success" : workerHealth.alertSweep.status === "running" || workerHealth.alertSweep.status === "unobserved" ? "outline" : "destructive"}>
+                {workerHealth.alertSweep.status}
+              </Badge>
+            </div>
             {workerHealth.health.activeAlerts.length === 0 ? <p className="automation-dispatch-empty">No active worker or queue alerts.</p> : workerHealth.health.activeAlerts.map((alert) => <div className="automation-dispatch-row" key={alert.id}><div className="automation-dispatch-main"><strong>{alert.title}</strong><span>{alert.summary}</span><small>Opened {new Date(alert.opened_at).toLocaleString()} · seen {new Date(alert.last_seen_at).toLocaleString()} · occurrence {alert.occurrence_count}</small></div><Badge variant={alert.severity === "critical" ? "destructive" : "warning"}>{alert.severity}</Badge></div>)}
           </div>
           <div className="automation-dispatch-list">
@@ -461,6 +492,7 @@ export function AutomationsPage({ role }: { role: string }) {
           {workerHealth.health.latestRun?.stages.length ? <div className="automation-dispatch-list">{workerHealth.health.latestRun.stages.map((stage) => <div className="automation-dispatch-row" key={stage.name}><div className="automation-dispatch-main"><strong>{stage.name.replaceAll("_", " ")}</strong><span>{stage.durationMs}ms</span></div><Badge variant={stage.status === "succeeded" ? "success" : "destructive"}>{stage.status}</Badge></div>)}</div> : null}
           {workerHealth.health.latestRun?.failedStages.length ? <p className="connection-error">Failed worker stages: {workerHealth.health.latestRun.failedStages.join(", ")}</p> : null}
           <p className="automation-dispatch-footnote">Last successful completion: {workerHealth.health.lastSuccessfulAt ? new Date(workerHealth.health.lastSuccessfulAt).toLocaleString() : "none recorded"}. Invocation health is platform-wide; queue metrics are scoped to this workspace. Alert thresholds default to 15 minutes for due dispatches and 30 minutes for pending steps. Configure AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS and AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS to match operational SLOs. Worker health uses AUTOMATION_WORKER_EXPECTED_INTERVAL_SECONDS.</p>
+          {workerHealth.alertSweep.lastErrorCode ? <p className="connection-error">Alert sweep error: {workerHealth.alertSweep.lastErrorCode}</p> : null}
         </>}
       </CardContent>
     </Card>}

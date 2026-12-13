@@ -20,16 +20,45 @@ type AlertRow = {
   occurrence_count: number;
 };
 
+const SWEEP_LEASE_DURATION_SQL = sql`interval '5 minutes'`;
+
 async function reserveWorkspaceBatch() {
   const db = getDb();
   return db.transaction(async (tx) => {
     const cursorResult = await tx.execute(sql`
-      SELECT last_workspace_id, lease_expires_at > now() AS lease_active FROM automation_worker_alert_sweep_state
+      SELECT last_workspace_id, lease_token, lease_expires_at,
+        lease_expires_at > now() AS lease_active
+      FROM automation_worker_alert_sweep_state
       WHERE id = 1 FOR UPDATE
-    `) as unknown as { rows?: Array<{ last_workspace_id: number | string; lease_active: boolean }> };
+    `) as unknown as { rows?: Array<{
+      last_workspace_id: number | string;
+      lease_token: string | null;
+      lease_active: boolean;
+    }> };
     const cursor = cursorResult.rows?.[0];
-    if (cursor?.lease_active) return null;
-    const lastWorkspaceId = Number(cursor?.last_workspace_id ?? 0);
+    if (!cursor) throw new Error("automation_worker_alert_sweep_state_missing");
+    if (cursor.lease_active) return null;
+
+    // Expired reservations are durable failed attempts. A subsequent sweep
+    // may take over the page, but the expiration remains visible to operators.
+    if (cursor.lease_token) {
+      await tx.execute(sql`
+        UPDATE automation_worker_alert_sweep_state
+        SET last_sweep_status = 'failed',
+            last_finished_at = now(),
+            consecutive_failures = consecutive_failures + 1,
+            lease_expirations_total = lease_expirations_total + 1,
+            last_lease_expired_at = now(),
+            last_failed_workspace_count = GREATEST(last_failed_workspace_count, 1),
+            last_error_code = 'lease_expired',
+            lease_token = NULL,
+            lease_expires_at = NULL,
+            updated_at = now()
+        WHERE id = 1 AND lease_token = ${cursor.lease_token}::uuid
+      `);
+    }
+
+    const lastWorkspaceId = Number(cursor.last_workspace_id);
     const batchSize = getAutomationWorkerAlertPolicy().workspaceBatchSize;
     let result = await tx.execute(sql`
       SELECT id FROM workspaces WHERE id > ${lastWorkspaceId}
@@ -42,17 +71,74 @@ async function reserveWorkspaceBatch() {
     }
     const ids = (result.rows ?? []).map((row) => Number(row.id));
     const leaseToken = randomUUID();
-    await tx.execute(sql`
+    const acquired = await tx.execute(sql`
       UPDATE automation_worker_alert_sweep_state
-      SET lease_token = ${leaseToken}::uuid, lease_expires_at = now() + interval '5 minutes', updated_at = now()
+      SET lease_token = ${leaseToken}::uuid,
+          lease_expires_at = now() + ${SWEEP_LEASE_DURATION_SQL},
+          last_sweep_status = 'running',
+          last_started_at = now(),
+          last_workspace_count = ${ids.length},
+          last_opened_count = 0,
+          last_recovered_count = 0,
+          last_updated_count = 0,
+          last_failed_workspace_count = 0,
+          last_error_code = NULL,
+          updated_at = now()
       WHERE id = 1
-    `);
+      RETURNING id
+    `) as unknown as { rows?: Array<{ id: number }> };
+    if (!acquired.rows?.length) throw new Error("automation_worker_alert_sweep_reservation_failed");
     return { workspaceIds: ids, leaseToken, nextWorkspaceId: ids[ids.length - 1] ?? lastWorkspaceId };
   });
 }
 
-async function releaseWorkspaceBatch(leaseToken: string, nextWorkspaceId: number, retryFrom?: number) {
-  await getDb().execute(sql`UPDATE automation_worker_alert_sweep_state SET last_workspace_id = CASE WHEN ${retryFrom ?? null}::bigint IS NULL THEN ${nextWorkspaceId} ELSE LEAST(last_workspace_id, ${retryFrom ?? null}::bigint) END, lease_token = NULL, lease_expires_at = NULL, updated_at = now() WHERE id = 1 AND lease_token = ${leaseToken}::uuid`);
+async function renewWorkspaceBatchLease(leaseToken: string) {
+  const result = await getDb().execute(sql`
+    UPDATE automation_worker_alert_sweep_state
+    SET lease_expires_at = now() + ${SWEEP_LEASE_DURATION_SQL}, updated_at = now()
+    WHERE id = 1 AND lease_token = ${leaseToken}::uuid AND lease_expires_at > now()
+    RETURNING id
+  `) as unknown as { rows?: Array<{ id: number }> };
+  return (result.rows?.length ?? 0) === 1;
+}
+
+async function releaseWorkspaceBatch(
+  leaseToken: string,
+  input: {
+    nextWorkspaceId: number;
+    retryFrom?: number;
+    status: "succeeded" | "failed";
+    workspaceCount: number;
+    opened: number;
+    recovered: number;
+    updated: number;
+    failedWorkspaceCount: number;
+    errorCode?: string;
+  },
+) {
+  const result = await getDb().execute(sql`
+    UPDATE automation_worker_alert_sweep_state
+    SET last_workspace_id = CASE
+          WHEN ${input.retryFrom ?? null}::bigint IS NULL THEN ${input.nextWorkspaceId}
+          ELSE LEAST(last_workspace_id, ${input.retryFrom ?? null}::bigint)
+        END,
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        last_sweep_status = ${input.status},
+        last_finished_at = now(),
+        last_success_at = CASE WHEN ${input.status} = 'succeeded' THEN now() ELSE last_success_at END,
+        last_workspace_count = ${input.workspaceCount},
+        last_opened_count = ${input.opened},
+        last_recovered_count = ${input.recovered},
+        last_updated_count = ${input.updated},
+        last_failed_workspace_count = ${input.failedWorkspaceCount},
+        consecutive_failures = CASE WHEN ${input.status} = 'succeeded' THEN 0 ELSE consecutive_failures + 1 END,
+        last_error_code = ${input.errorCode ?? null},
+        updated_at = now()
+    WHERE id = 1 AND lease_token = ${leaseToken}::uuid
+    RETURNING id
+  `) as unknown as { rows?: Array<{ id: number }> };
+  return (result.rows?.length ?? 0) === 1;
 }
 
 async function enqueueAlertDelivery(
@@ -191,6 +277,9 @@ export async function reconcileAutomationWorkerAlerts() {
   const failedWorkspaceIds: number[] = [];
 
   for (const workspaceId of workspaceIds) {
+    if (!(await renewWorkspaceBatchLease(leaseToken))) {
+      throw new Error("automation_worker_alert_sweep_lease_lost");
+    }
     try {
       const snapshot = await getAutomationWorkerHealthSnapshot(workspaceId);
       const signals = deriveAutomationWorkerAlertSignals({
@@ -215,9 +304,18 @@ export async function reconcileAutomationWorkerAlerts() {
 
   if (failedWorkspaceIds.length > 0) {
     const retryFrom = Math.max(0, Math.min(...failedWorkspaceIds) - 1);
-    await releaseWorkspaceBatch(leaseToken, nextWorkspaceId, retryFrom);
+    const released = await releaseWorkspaceBatch(leaseToken, {
+      nextWorkspaceId, retryFrom, status: "failed", workspaceCount: workspaceIds.length,
+      opened, recovered, updated, failedWorkspaceCount: failedWorkspaceIds.length,
+      errorCode: "workspace_reconciliation_failed",
+    });
+    if (!released) throw new Error("automation_worker_alert_sweep_lease_lost");
     throw new Error("automation_worker_alert_reconciliation_partial_failure");
   }
-  await releaseWorkspaceBatch(leaseToken, nextWorkspaceId);
+  const released = await releaseWorkspaceBatch(leaseToken, {
+    nextWorkspaceId, status: "succeeded", workspaceCount: workspaceIds.length,
+    opened, recovered, updated, failedWorkspaceCount: 0,
+  });
+  if (!released) throw new Error("automation_worker_alert_sweep_lease_lost");
   return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, skipped: false, batchSize: policy.workspaceBatchSize };
 }

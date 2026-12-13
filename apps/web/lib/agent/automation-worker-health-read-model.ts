@@ -2,14 +2,12 @@ import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { automationWorkerRuns } from "../db/schema";
 import { deriveAutomationWorkerHealth } from "./automation-worker-health";
-
-function expectedIntervalSeconds() {
-  const configured = Number(process.env.AUTOMATION_WORKER_EXPECTED_INTERVAL_SECONDS ?? 86400);
-  return Number.isSafeInteger(configured) && configured >= 60 && configured <= 604800 ? configured : 86400;
-}
+import { deriveAutomationWorkerAlertSweepHealth } from "./automation-worker-alert-sweep-health";
+import { getAutomationWorkerSchedulerPolicy } from "./automation-worker-scheduler-health";
 
 export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
   if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0) throw new Error("automation_worker_workspace_id_invalid");
+  const schedulerPolicy = getAutomationWorkerSchedulerPolicy();
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`);
     const [latestRun] = await tx.select({
@@ -56,7 +54,35 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
     const alertHealth = deriveAutomationWorkerHealth({
       latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
       lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
-      staleRunningCount, expectedIntervalSeconds: expectedIntervalSeconds(),
+      staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
+    });
+    const sweepResult = await tx.execute(sql`
+      SELECT now() AS database_now, last_sweep_status, last_started_at, last_finished_at,
+        last_success_at, lease_expires_at, last_lease_expired_at, last_error_code,
+        last_workspace_count, last_opened_count, last_recovered_count, last_updated_count,
+        last_failed_workspace_count, consecutive_failures, lease_expirations_total
+      FROM automation_worker_alert_sweep_state
+      WHERE id = 1
+    `) as unknown as { rows: Array<Record<string, unknown>> };
+    const sweep = sweepResult.rows[0];
+    const alertSweep = deriveAutomationWorkerAlertSweepHealth({
+      lastSweepStatus: sweep?.last_sweep_status as string | null | undefined,
+      lastStartedAt: sweep?.last_started_at as Date | string | null | undefined,
+      lastFinishedAt: sweep?.last_finished_at as Date | string | null | undefined,
+      lastSuccessAt: sweep?.last_success_at as Date | string | null | undefined,
+      leaseExpiresAt: sweep?.lease_expires_at as Date | string | null | undefined,
+      lastLeaseExpiredAt: sweep?.last_lease_expired_at as Date | string | null | undefined,
+      lastErrorCode: sweep?.last_error_code as string | null | undefined,
+      lastWorkspaceCount: sweep?.last_workspace_count as number | string | null | undefined,
+      lastOpenedCount: sweep?.last_opened_count as number | string | null | undefined,
+      lastRecoveredCount: sweep?.last_recovered_count as number | string | null | undefined,
+      lastUpdatedCount: sweep?.last_updated_count as number | string | null | undefined,
+      lastFailedWorkspaceCount: sweep?.last_failed_workspace_count as number | string | null | undefined,
+      consecutiveFailures: sweep?.consecutive_failures as number | string | null | undefined,
+      leaseExpirationsTotal: sweep?.lease_expirations_total as number | string | null | undefined,
+      expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
+      graceSeconds: schedulerPolicy.graceSeconds,
+      nowMs: sweep?.database_now ? new Date(String(sweep.database_now)).getTime() : Date.now(),
     });
     const alertsResult = await tx.execute(sql`
       SELECT id, alert_key, title, summary, severity, status, observed_value, threshold_value,
@@ -69,9 +95,10 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
     const health = deriveAutomationWorkerHealth({
       latestRun: latestRun ? { status: latestRun.status, startedAt: latestRun.startedAt, completedAt: latestRun.completedAt } : null,
       lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
-      staleRunningCount, expectedIntervalSeconds: expectedIntervalSeconds(),
+      staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
     });
     return {
+      alertSweep,
       health: {
         ...health,
         latestRun: latestRun ? {

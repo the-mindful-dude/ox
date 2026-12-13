@@ -47,3 +47,9 @@ Alert state is deduplicated by workspace and alert key. Opened and recovered tra
 Default queue-age thresholds are 900 seconds for due dispatches and 1,800 seconds for pending workflow steps. They can be changed with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS` and `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`; valid values range from 60 seconds to 7 days. Dead-letter alert threshold defaults to one and is configurable with `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Invalid values fall back to defaults.
 
 Alert evaluation is bounded to 100 workspaces per tick and advances with a persistent cursor. Detection cadence cannot exceed the configured worker cadence; the Vercel Hobby daily cron is not real-time monitoring. See [Automation worker alerting](./AUTOMATION-WORKER-ALERTING.md).
+
+## Alert reconciliation sweep diagnostics
+
+The workspace health response includes platform-wide alert-sweep health alongside the existing invocation health and workspace-scoped queue metrics. It reports the last sweep status and success time, page size, opened/recovered/updated alert counts, failed workspace count, consecutive failures and cumulative expired leases. Lease tokens and workspace cursor identifiers are never returned.
+
+A sweep lease is renewed before each workspace and every page completion is fenced by its reservation token. Expired leases are recorded and reclaimed from the same cursor position. An old worker cannot renew, release or advance a reservation after another invocation has taken it over.
