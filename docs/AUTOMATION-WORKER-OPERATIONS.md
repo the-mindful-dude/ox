@@ -64,3 +64,10 @@ The authenticated read-only endpoint `GET /api/cron/automation-dispatch/health` 
 The expected interval is controlled by `AUTOMATION_WORKER_EXPECTED_INTERVAL_SECONDS` (60–604800 seconds; default 86400). The overdue grace is controlled by `AUTOMATION_WORKER_SCHEDULER_GRACE_SECONDS` (30–3600 seconds; default 300). A running invocation is considered stale after three minutes, matching the invocation-ledger interruption threshold.
 
 This endpoint is a probe, not a scheduler and not a self-healing mechanism. Configure an independent uptime monitor or external control plane to call it. A worker cannot reliably detect its own absence because no worker tick runs to evaluate that absence. A healthy probe confirms a recent invocation was recorded; it does not prove every stage completed or every queue item drained. Inspect the invocation ledger, stage summaries and workspace queue diagnostics for those separate conditions. Do not enable automatic queue replay from this endpoint.
+
+
+## Health-probe credential isolation
+
+Set `AUTOMATION_WORKER_HEALTH_SECRET` to a dedicated high-entropy secret for independent uptime monitoring. When this variable is configured, the health endpoint accepts only that credential; it does not accept `AUTOMATION_WORKER_SECRET` or `CRON_SECRET`. The worker execution endpoints continue to accept `AUTOMATION_WORKER_SECRET` or the legacy `CRON_SECRET` fallback. This limits the impact of a monitoring credential disclosure: it can read scheduler health but cannot start worker execution.
+
+For backwards compatibility, when `AUTOMATION_WORKER_HEALTH_SECRET` is not configured, the health endpoint temporarily accepts the existing worker/cron credentials. Configure the dedicated secret before connecting a third-party uptime monitor. Store it only in the monitor's encrypted secret store and the server environment; never expose it to browser code or place it in a URL. Rotate it independently of the worker execution secret.
