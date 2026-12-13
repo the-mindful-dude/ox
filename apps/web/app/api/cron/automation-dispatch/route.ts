@@ -78,6 +78,6 @@ export async function GET(request: Request) {
  * scheduler or claim that one is currently running.
  */
 export async function POST(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isAuthorizedAutomationWorkerRequest(request, "execute")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return executeWorker("external_scheduler");
 }
