@@ -12,6 +12,7 @@ import { processMonitorSloEvaluations } from "@/lib/agent/monitor-slo-worker";
 import { runAutomationWorkerPipeline } from "@/lib/agent/automation-worker-pipeline";
 import { failAutomationWorkerRun, finishAutomationWorkerRun, startAutomationWorkerRun } from "@/lib/agent/automation-worker-ledger";
 import { pruneAutomationWorkerRuns } from "@/lib/agent/automation-worker-retention";
+import { reconcileAutomationWorkerAlerts } from "@/lib/agent/automation-worker-alerts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
     { name: "escalations", run: processMonitorIncidentEscalations },
     { name: "dispatch", run: processAutomationDispatchQueue },
     { name: "stepExecution", run: processAutomationStepQueue },
+    { name: "workerAlerts", run: reconcileAutomationWorkerAlerts },
     { name: "notifications", run: processIncidentNotificationDeliveries },
     { name: "workerRetention", run: pruneAutomationWorkerRuns },
   ]);

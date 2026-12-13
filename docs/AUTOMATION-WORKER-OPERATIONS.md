@@ -14,7 +14,7 @@ The checked-in Vercel cron configuration invokes the automation worker once per 
 
 ## Tick behavior and partial failures
 
-The worker runs independent stages sequentially: schedule materialization, recurring maintenance, HTTP monitors, DNS/TLS monitors, SLO evaluation, incident escalation, automation dispatch, workflow-step execution, incident notification delivery, and bounded worker-ledger retention.
+The worker runs independent stages sequentially: schedule materialization, recurring maintenance, HTTP monitors, DNS/TLS monitors, SLO evaluation, incident escalation, automation dispatch, workflow-step execution, worker alert reconciliation, incident/worker notification delivery, and bounded worker-ledger retention.
 
 A stage failure does not prevent later stages from running. The response reports each stage's success/failure and duration, plus the failed stage names. Exception messages and provider response bodies are not returned to the caller.
 
@@ -44,3 +44,14 @@ The cleanup stage is intentionally last and bounded. It does not delete dispatch
 - Higher-frequency operation must be validated against database connection limits, worker execution limits, per-stage query load, and the scheduler's retry/concurrency controls.
 - Vercel Hobby's daily cron remains the configured fallback; it is not a substitute for a higher-frequency service.
 - Run destructive retention and interruption drills only in an isolated Neon Preview database, never Production.
+
+
+## Worker alerting
+
+The worker reconciles worker health and workspace queue conditions before running the notification delivery stage. Alert conditions include failed/stale/overdue worker invocations, due dispatch queue age, pending step queue age, stale dispatch claims, expired step leases, and dead-lettered dispatches.
+
+Alert transitions are persisted per workspace and alert key. Repeated observations update last-seen metadata without creating additional notifications. A resolved-to-active transition creates a new occurrence and a new idempotency key. Recovery transitions enqueue a separate recovery event.
+
+Configure notification destinations to subscribe to `automation.worker.alert.opened` and/or `automation.worker.alert.recovered`. These events are not included in the default destination filters; opt in using the Event filters controls. Worker alert delivery is enqueued before the delivery stage, so a newly generated alert can be attempted during the same tick. Delivery remains subject to the existing bounded delivery batch and retry policy.
+
+The alert sweep evaluates at most 100 workspaces per tick and uses a persistent cursor protected by a five-minute database lease. The cursor advances only after the page completes; an interrupted sweep is retried after lease expiry. A failed workspace is moved back into the next sweep range; successful workspace alert state is committed independently. Queue age defaults are 900 seconds for due dispatches and 1,800 seconds for pending steps. See [Automation worker alerting](./AUTOMATION-WORKER-ALERTING.md).
