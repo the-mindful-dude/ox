@@ -169,8 +169,7 @@ async function reconcileWorkspaceAlerts(workspaceId: number, signals: Automation
 }
 
 async function workspaceStillExists(workspaceId: number) {
-  const result = await getDb().execute(sql`SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ${workspaceId}) AS exists`)
-    as unknown as { rows?: Array<{ exists: boolean }> };
+  const result = await getDb().execute(sql`SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ${workspaceId}) AS exists`) as unknown as { rows?: Array<{ exists: boolean }> };
   return result.rows?.[0]?.exists === true;
 }
 
