@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { isAuthorizedAutomationWorkerRequest } from "@/lib/agent/automation-worker-auth";
 import { automationWorkerRuns } from "@/lib/db/schema";
 import {
   deriveAutomationWorkerSchedulerHealth,
@@ -11,22 +11,12 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function authorized(request: Request) {
-  const authorization = request.headers.get("authorization") ?? "";
-  const supplied = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
-  if (!supplied) return false;
-  return [process.env.AUTOMATION_WORKER_SECRET, process.env.CRON_SECRET].some((secret) => {
-    if (!secret || supplied.length !== secret.length) return false;
-    return timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
-  });
-}
-
 /**
  * Read-only scheduler heartbeat probe. Call from an independent uptime monitor;
  * the worker itself cannot detect that its own scheduler has stopped.
  */
 export async function GET(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isAuthorizedAutomationWorkerRequest(request, "health")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const policy = getAutomationWorkerSchedulerPolicy();
   const [latest] = await getDb().select({
