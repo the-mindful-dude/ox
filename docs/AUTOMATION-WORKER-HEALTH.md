@@ -36,3 +36,14 @@ Completed invocation metadata is retained for 90 days by default. AUTOMATION_WOR
 - An invocation record proves the route started and its recorded stages completed; it does not prove every queued item finished.
 - The default cadence reflects the daily Vercel Hobby fallback. Set the expected interval only to the cadence actually configured.
 - Worker health alert routing and Neon runtime verification remain follow-up work; no external scheduler or destructive Production cleanup drill is enabled.
+
+
+## Proactive alerts
+
+Worker health diagnostics also expose workspace-scoped active alerts. The worker evaluates the latest completed invocation (rather than treating the currently running invocation as a failure), plus workspace queue age, stale dispatch claims, expired step leases, and dead-letter counts.
+
+Alert state is deduplicated by workspace and alert key. Opened and recovered transitions are queued through the existing notification-delivery ledger when a destination subscribes to the corresponding automation worker alert event. The Automations Worker health panel displays active alerts.
+
+Default queue-age thresholds are 900 seconds for due dispatches and 1,800 seconds for pending workflow steps. They can be changed with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS` and `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`; valid values range from 60 seconds to 7 days. Dead-letter alert threshold defaults to one and is configurable with `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Invalid values fall back to defaults.
+
+Alert evaluation is bounded to 100 workspaces per tick and advances with a persistent cursor. Detection cadence cannot exceed the configured worker cadence; the Vercel Hobby daily cron is not real-time monitoring. See [Automation worker alerting](./AUTOMATION-WORKER-ALERTING.md).
