@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { reconcileAutomationWorkerAlerts } from "./automation-worker-alerts";
+import {
+  reconcileAutomationWorkerAlerts,
+  releaseAutomationWorkerAlertSweepPage,
+  renewAutomationWorkerAlertSweepLease,
+} from "./automation-worker-alerts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -202,6 +206,132 @@ integration("automation worker alerts PostgreSQL integration", () => {
     });
     expect(state.rows[0].last_success_at).not.toBeNull();
     expect(state.rows[0].last_lease_expired_at).not.toBeNull();
+  });
+
+
+
+  it("rewinds a failed workspace page and retries it successfully on the next sweep", async () => {
+    if (!fixture) throw new Error("worker_alert_fixture_missing");
+    const suffix = randomUUID().replaceAll("-", "");
+    const functionName = `worker_alert_sweep_fail_${suffix}`;
+    const triggerName = `worker_alert_sweep_fail_${suffix}`;
+    let triggerInstalled = false;
+
+    await insertWorkerRun("failed");
+    await pool.query(
+      `UPDATE automation_worker_alert_sweep_state
+       SET last_workspace_id = $1, lease_token = NULL, lease_expires_at = NULL,
+           last_sweep_status = 'unobserved', last_started_at = NULL,
+           last_finished_at = NULL, last_workspace_count = 0,
+           last_opened_count = 0, last_recovered_count = 0, last_updated_count = 0,
+           last_failed_workspace_count = 0, consecutive_failures = 0, last_error_code = NULL
+       WHERE id = 1`,
+      [fixture.workspaceId - 1],
+    );
+
+    try {
+      await pool.query(
+        `CREATE FUNCTION ${functionName}() RETURNS trigger
+         LANGUAGE plpgsql AS $body$
+         BEGIN
+           IF NEW.workspace_id = ${fixture.workspaceId} THEN
+             RAISE EXCEPTION 'integration_forced_alert_workspace_failure';
+           END IF;
+           RETURN NEW;
+         END
+         $body$`,
+      );
+      await pool.query(
+        `CREATE TRIGGER ${triggerName}
+         BEFORE INSERT OR UPDATE ON automation_worker_alerts
+         FOR EACH ROW EXECUTE FUNCTION ${functionName}()`,
+      );
+      triggerInstalled = true;
+
+      await expect(reconcileAutomationWorkerAlerts())
+        .rejects.toThrow("automation_worker_alert_reconciliation_partial_failure");
+
+      const failedState = await pool.query(
+        `SELECT last_workspace_id, last_sweep_status, last_error_code,
+                last_failed_workspace_count, consecutive_failures, lease_token
+         FROM automation_worker_alert_sweep_state WHERE id = 1`,
+      );
+      expect(failedState.rows[0]).toMatchObject({
+        last_workspace_id: fixture.workspaceId - 1,
+        last_sweep_status: "failed",
+        last_error_code: "workspace_reconciliation_failed",
+        last_failed_workspace_count: 1,
+        lease_token: null,
+      });
+      expect(failedState.rows[0].consecutive_failures).toBeGreaterThan(0);
+
+      await pool.query(`DROP TRIGGER ${triggerName} ON automation_worker_alerts`);
+      await pool.query(`DROP FUNCTION ${functionName}()`);
+      triggerInstalled = false;
+
+      const retry = await reconcileAutomationWorkerAlerts();
+      expect(retry.skipped).toBe(false);
+      const recoveredState = await pool.query(
+        `SELECT last_workspace_id, last_sweep_status, last_error_code,
+                last_failed_workspace_count, consecutive_failures, last_success_at
+         FROM automation_worker_alert_sweep_state WHERE id = 1`,
+      );
+      expect(recoveredState.rows[0]).toMatchObject({
+        last_sweep_status: "succeeded",
+        last_error_code: null,
+        last_failed_workspace_count: 0,
+        consecutive_failures: 0,
+      });
+      expect(Number(recoveredState.rows[0].last_workspace_id)).toBeGreaterThanOrEqual(fixture.workspaceId);
+      expect(recoveredState.rows[0].last_success_at).not.toBeNull();
+    } finally {
+      if (triggerInstalled) {
+        await pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON automation_worker_alerts`);
+        await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`);
+      }
+      await pool.query(
+        "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL WHERE id = 1",
+      );
+    }
+  });
+
+  it("prevents a previous lease holder from renewing or completing after takeover", async () => {
+    const previousToken = randomUUID();
+    const currentToken = randomUUID();
+    const originalCursor = fixture ? fixture.workspaceId - 1 : 0;
+    await pool.query(
+      `UPDATE automation_worker_alert_sweep_state
+       SET last_workspace_id = $1, lease_token = $2::uuid,
+           lease_expires_at = now() + interval '2 minutes',
+           last_sweep_status = 'running', last_started_at = now()
+       WHERE id = 1`,
+      [originalCursor, currentToken],
+    );
+
+    expect(await renewAutomationWorkerAlertSweepLease(previousToken)).toBe(false);
+    expect(await releaseAutomationWorkerAlertSweepPage(previousToken, {
+      nextWorkspaceId: originalCursor + 20,
+      status: "succeeded",
+      workspaceCount: 20,
+      opened: 1,
+      recovered: 0,
+      updated: 2,
+      failedWorkspaceCount: 0,
+    })).toBe(false);
+
+    const state = await pool.query(
+      `SELECT last_workspace_id, lease_token, last_sweep_status, lease_expires_at
+       FROM automation_worker_alert_sweep_state WHERE id = 1`,
+    );
+    expect(state.rows[0]).toMatchObject({
+      last_workspace_id: originalCursor,
+      lease_token: currentToken,
+      last_sweep_status: "running",
+    });
+    expect(state.rows[0].lease_expires_at).not.toBeNull();
+    await pool.query(
+      "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL, last_sweep_status = 'unobserved', last_started_at = NULL WHERE id = 1",
+    );
   });
 
 
