@@ -352,3 +352,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Return HTTP 503 when scheduler liveness or alert-sweep freshness requires attention; tolerate an unobserved sweep only while the first worker invocation is actively running.
 - [x] Add deterministic combined-health policy tests for healthy, running, failed, stale and degraded states.
 - [ ] Connect and verify an independent uptime monitor with the dedicated health-only credential.
+
+
+## Automation execution timeline (December 2026)
+
+- [x] Merge workflow-step lifecycle, approval-decision and immutable-checkpoint metadata into the workspace-scoped automation run read model.
+- [x] Add chronological timeline entries for planned/started/terminal workflow steps, approval decisions and checkpoint outcomes alongside signal, dispatch and agent events.
+- [x] Expose step status, attempt count, action version/class, shortened input hash and approval/checkpoint state without returning raw step inputs, outputs, claim tokens or lease tokens.
+- [x] Add deterministic timeline composition tests for ordering, metadata bounds and malformed timestamps.
+- [ ] Verify run-history rendering against migrated Neon Preview data before production enablement.

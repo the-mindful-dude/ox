@@ -261,3 +261,10 @@ GitHub repository webhook deliveries are supported as a provider-specific integr
 ## HTTPS endpoint monitors
 
 The `monitor_condition` trigger also supports `monitorType: "http_endpoint"` for public HTTPS availability, exact status, latency, required-text and optional content-change checks. Polling state is workspace/automation scoped and durable. See [HTTP monitoring](./HTTP-MONITORING.md) for configuration, security boundaries and scheduler cadence.
+
+
+## Automation run execution timeline
+
+The workspace-scoped run-history endpoint assembles one chronological view across signal intake, dispatch lifecycle, agent events, workflow-step lifecycle, approval decisions and immutable checkpoint outcomes. The response includes only step execution metadata needed for an operator to understand progress: action/version/class, attempt count, status, shortened input hash, bounded error code, approval decision and checkpoint outcome. Raw step input snapshots, checkpoint outputs, claim tokens, lease tokens and approval actor identifiers are not exposed.
+
+Timeline ordering uses persisted timestamps. Records with invalid timestamps are excluded rather than producing unstable ordering.

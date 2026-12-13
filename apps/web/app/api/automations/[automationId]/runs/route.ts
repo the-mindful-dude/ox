@@ -14,6 +14,8 @@ import {
   workspaceAgentRuns,
   workspaceAutomationRuns,
   workspaceAutomationSteps,
+  workspaceAutomationStepApprovals,
+  workspaceAutomationStepCheckpoints,
   workspaceAutomationSignals,
   workspaceAutomationDispatches,
   workspaceAutomationVersions,
@@ -27,6 +29,7 @@ import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 import { validateAutomationDispatchSnapshot } from "@/lib/agent/automation-dispatch-snapshot";
 import { buildAutomationStepRecords } from "@/lib/agent/automation-execution";
+import { buildAutomationRunTimeline } from "@/lib/agent/automation-run-timeline";
 import type { AutomationWorkflow } from "@/lib/agent/automation-actions";
 
 export const runtime = "nodejs";
@@ -95,6 +98,7 @@ export async function GET(_request: Request, context: RouteContext) {
     status: workspaceAutomationSteps.status,
     attemptCount: workspaceAutomationSteps.attemptCount,
     errorCode: workspaceAutomationSteps.errorCode,
+    createdAt: workspaceAutomationSteps.createdAt,
     startedAt: workspaceAutomationSteps.startedAt,
     completedAt: workspaceAutomationSteps.completedAt,
     updatedAt: workspaceAutomationSteps.updatedAt,
@@ -107,6 +111,42 @@ export async function GET(_request: Request, context: RouteContext) {
     const current = stepsByRun.get(step.automationRunId) ?? [];
     current.push(step);
     stepsByRun.set(step.automationRunId, current);
+  }
+
+  const approvals = runs.length ? await getDb().select({
+    automationRunId: workspaceAutomationStepApprovals.automationRunId,
+    stepId: workspaceAutomationStepApprovals.stepId,
+    actionId: workspaceAutomationStepApprovals.actionId,
+    decision: workspaceAutomationStepApprovals.decision,
+    comment: workspaceAutomationStepApprovals.comment,
+    expiresAt: workspaceAutomationStepApprovals.expiresAt,
+    createdAt: workspaceAutomationStepApprovals.createdAt,
+  }).from(workspaceAutomationStepApprovals).where(and(
+    eq(workspaceAutomationStepApprovals.workspaceId, workspace.id),
+    inArray(workspaceAutomationStepApprovals.automationRunId, runs.map((run) => run.id)),
+  )).orderBy(sql`${workspaceAutomationStepApprovals.automationRunId} asc, ${workspaceAutomationStepApprovals.createdAt} asc`) : [];
+  const checkpoints = runs.length ? await getDb().select({
+    automationRunId: workspaceAutomationStepCheckpoints.automationRunId,
+    stepId: workspaceAutomationStepCheckpoints.stepId,
+    inputHash: workspaceAutomationStepCheckpoints.inputHash,
+    outcome: workspaceAutomationStepCheckpoints.outcome,
+    errorCode: workspaceAutomationStepCheckpoints.errorCode,
+    createdAt: workspaceAutomationStepCheckpoints.createdAt,
+  }).from(workspaceAutomationStepCheckpoints).where(and(
+    eq(workspaceAutomationStepCheckpoints.workspaceId, workspace.id),
+    inArray(workspaceAutomationStepCheckpoints.automationRunId, runs.map((run) => run.id)),
+  )).orderBy(sql`${workspaceAutomationStepCheckpoints.automationRunId} asc, ${workspaceAutomationStepCheckpoints.createdAt} asc`) : [];
+  const approvalsByRun = new Map<number, typeof approvals>();
+  for (const approval of approvals) {
+    const current = approvalsByRun.get(approval.automationRunId) ?? [];
+    current.push(approval);
+    approvalsByRun.set(approval.automationRunId, current);
+  }
+  const checkpointsByRun = new Map<number, typeof checkpoints>();
+  for (const checkpoint of checkpoints) {
+    const current = checkpointsByRun.get(checkpoint.automationRunId) ?? [];
+    current.push(checkpoint);
+    checkpointsByRun.set(checkpoint.automationRunId, current);
   }
   const signalIds = [...new Set(runs.map((run) => run.signalId).filter((id): id is string => typeof id === "string"))];
   const signals = signalIds.length ? await getDb().select({
@@ -144,23 +184,36 @@ export async function GET(_request: Request, context: RouteContext) {
   }
   const runsWithTimeline = runs.map((run) => {
     const signal = run.signalId ? signalById.get(run.signalId) : undefined;
-    const timeline = [
-      ...(signal ? [{
-        key: "signal", kind: "signal", label: `Signal received · ${signal.eventType}`,
-        at: signal.receivedAt, detail: `${signal.triggerType} · ${signal.status}`,
-      }] : []),
-      ...(run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : []).map((dispatch) => ({
-        key: `dispatch-${dispatch.id}`, kind: "dispatch", label: `Dispatch ${dispatch.status.replaceAll("_", " ")}`,
-        at: dispatch.dispatchedAt ?? dispatch.deadLetteredAt ?? dispatch.createdAt,
-        detail: `Attempt ${dispatch.attemptCount}/${dispatch.maxAttempts}${dispatch.lastErrorCode ? ` · ${dispatch.lastErrorCode}` : ""}`,
+    const runSteps = stepsByRun.get(run.id) ?? [];
+    const runApprovals = approvalsByRun.get(run.id) ?? [];
+    const runCheckpoints = checkpointsByRun.get(run.id) ?? [];
+    const timeline = buildAutomationRunTimeline({
+      signal: signal ? {
+        eventType: signal.eventType, triggerType: signal.triggerType,
+        status: signal.status, receivedAt: signal.receivedAt,
+      } : null,
+      dispatches: (run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : []).map((dispatch) => ({
+        id: dispatch.id, status: dispatch.status, attemptCount: dispatch.attemptCount,
+        maxAttempts: dispatch.maxAttempts, lastErrorCode: dispatch.lastErrorCode,
+        createdAt: dispatch.createdAt, dispatchedAt: dispatch.dispatchedAt,
+        deadLetteredAt: dispatch.deadLetteredAt,
       })),
-      ...(eventsByRun.get(run.agentRunId) ?? []).map((event) => ({
-        key: `agent-${event.sequence}`, kind: "agent", label: event.eventType.replaceAll(".", " ").replaceAll("_", " "),
-        at: event.createdAt,
-        detail: typeof event.payload.errorCode === "string" ? event.payload.errorCode : null,
+      events: (eventsByRun.get(run.agentRunId) ?? []).map((event) => ({
+        sequence: event.sequence, eventType: event.eventType,
+        payload: event.payload, createdAt: event.createdAt,
       })),
-    ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
-    return { ...run, steps: stepsByRun.get(run.id) ?? [], events: eventsByRun.get(run.agentRunId) ?? [], timeline };
+      steps: runSteps,
+      approvals: runApprovals,
+      checkpoints: runCheckpoints,
+    });
+    return {
+      ...run,
+      steps: runSteps,
+      approvals: runApprovals,
+      checkpoints: runCheckpoints,
+      events: eventsByRun.get(run.agentRunId) ?? [],
+      timeline,
+    };
   });
   return NextResponse.json({ runs: runsWithTimeline }, { headers: { "Cache-Control": "private, no-store" } });
 }
