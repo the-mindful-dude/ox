@@ -173,6 +173,7 @@ export async function reconcileAutomationWorkerAlerts() {
   let recovered = 0;
   let updated = 0;
   let failed = 0;
+  const failedWorkspaceIds: number[] = [];
 
   for (const workspaceId of workspaceIds) {
     try {
@@ -189,9 +190,14 @@ export async function reconcileAutomationWorkerAlerts() {
       updated += result.updated;
     } catch {
       failed++;
+      failedWorkspaceIds.push(workspaceId);
     }
   }
 
-  if (failed > 0) throw new Error("automation_worker_alert_reconciliation_partial_failure");
+  if (failedWorkspaceIds.length > 0) {
+    const retryFrom = Math.max(0, Math.min(...failedWorkspaceIds) - 1);
+    await getDb().execute(sql`UPDATE automation_worker_alert_sweep_state SET last_workspace_id = LEAST(last_workspace_id, ${retryFrom}), updated_at = now() WHERE id = 1`);
+    throw new Error("automation_worker_alert_reconciliation_partial_failure");
+  }
   return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, batchSize: policy.workspaceBatchSize };
 }
