@@ -1,0 +1,184 @@
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
+import { deriveAutomationWorkerAlertSignals, getAutomationWorkerAlertPolicy, type AutomationWorkerAlertSignal } from "./automation-worker-alert-policy";
+
+const ALERT_KEYS = [
+  "worker_health", "dispatch_queue_age", "step_queue_age",
+  "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
+] as const;
+const ALERT_SWEEP_LOCK_ID = 731904;
+
+type AlertRow = {
+  id: string;
+  status: "active" | "resolved";
+  occurrence_count: number;
+  opened_at: Date | string;
+};
+
+async function reserveWorkspaceBatch() {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [cursor] = await tx.execute(sql`
+      SELECT last_workspace_id FROM automation_worker_alert_sweep_state
+      WHERE id = 1 FOR UPDATE
+    `) as unknown as Array<{ last_workspace_id: number | string }>;
+    const lastWorkspaceId = Number(cursor?.last_workspace_id ?? 0);
+    let result = await tx.execute(sql`
+      SELECT id FROM workspaces WHERE id > ${lastWorkspaceId}
+      ORDER BY id ASC LIMIT ${getAutomationWorkerAlertPolicy().workspaceBatchSize}
+    `) as unknown as { rows?: Array<{ id: number | string }> };
+    if (!result.rows?.length) {
+      result = await tx.execute(sql`
+        SELECT id FROM workspaces ORDER BY id ASC
+        LIMIT ${getAutomationWorkerAlertPolicy().workspaceBatchSize}
+      `) as unknown as { rows?: Array<{ id: number | string }> };
+    }
+    const ids = (result.rows ?? []).map((row) => Number(row.id));
+    if (ids.length) {
+      await tx.execute(sql`
+        UPDATE automation_worker_alert_sweep_state
+        SET last_workspace_id = ${ids[ids.length - 1]}, updated_at = now()
+        WHERE id = 1
+      `);
+    }
+    return ids;
+  });
+}
+
+async function enqueueAlertDelivery(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  input: { workspaceId: number; alertId: string; occurrence: number; eventType: "automation.worker.alert.opened" | "automation.worker.alert.recovered"; payload: Record<string, unknown> },
+) {
+  const idempotencyKey = `worker-alert:${input.alertId}:${input.occurrence}:${input.eventType}`;
+  await tx.execute(sql`
+    INSERT INTO workspace_notification_deliveries
+      (workspace_id, destination_id, event_type, incident_id, idempotency_key, payload)
+    SELECT destination.workspace_id, destination.id, ${input.eventType}, NULL,
+      ${idempotencyKey}, ${JSON.stringify(input.payload)}::jsonb
+    FROM workspace_notification_destinations destination
+    WHERE destination.workspace_id = ${input.workspaceId}
+      AND destination.enabled = true
+      AND ${input.eventType} = ANY(destination.event_types)
+    ON CONFLICT (destination_id, idempotency_key) DO NOTHING
+  `);
+}
+
+async function reconcileWorkspaceAlert(workspaceId: number, signal: AutomationWorkerAlertSignal | null, alertKey: string) {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`
+      SELECT pg_advisory_xact_lock(hashtextextended(${workspaceId + ":automation-worker-alert:" + alertKey}, 0))
+    `);
+    const selected = await tx.execute(sql`
+      SELECT id, status, occurrence_count, opened_at
+      FROM automation_worker_alerts
+      WHERE workspace_id = ${workspaceId} AND alert_key = ${alertKey}
+      FOR UPDATE
+    `) as unknown as { rows?: AlertRow[] };
+    const current = selected.rows?.[0];
+
+    if (signal) {
+      let alert: AlertRow;
+      let opened = false;
+      if (!current) {
+        const inserted = await tx.execute(sql`
+          INSERT INTO automation_worker_alerts
+            (workspace_id, alert_key, title, summary, severity, status, observed_value, threshold_value, occurrence_count, metadata)
+          VALUES (${workspaceId}, ${alertKey}, ${signal.title}, ${signal.summary}, ${signal.severity},
+            'active', ${signal.observedValue}, ${signal.thresholdValue}, 1, ${JSON.stringify(signal.metadata)}::jsonb)
+          RETURNING id, status, occurrence_count, opened_at
+        `) as unknown as { rows?: AlertRow[] };
+        alert = inserted.rows![0]!;
+        opened = true;
+      } else if (current.status === "resolved") {
+        const updated = await tx.execute(sql`
+          UPDATE automation_worker_alerts
+          SET title = ${signal.title}, summary = ${signal.summary}, severity = ${signal.severity},
+              status = 'active', observed_value = ${signal.observedValue}, threshold_value = ${signal.thresholdValue},
+              occurrence_count = occurrence_count + 1, metadata = ${JSON.stringify(signal.metadata)}::jsonb,
+              opened_at = now(), last_seen_at = now(), resolved_at = NULL, updated_at = now()
+          WHERE id = ${current.id}::uuid
+          RETURNING id, status, occurrence_count, opened_at
+        `) as unknown as { rows?: AlertRow[] };
+        alert = updated.rows![0]!;
+        opened = true;
+      } else {
+        const updated = await tx.execute(sql`
+          UPDATE automation_worker_alerts
+          SET title = ${signal.title}, summary = ${signal.summary}, severity = ${signal.severity},
+              observed_value = ${signal.observedValue}, threshold_value = ${signal.thresholdValue},
+              metadata = ${JSON.stringify(signal.metadata)}::jsonb, last_seen_at = now(), updated_at = now()
+          WHERE id = ${current.id}::uuid
+          RETURNING id, status, occurrence_count, opened_at
+        `) as unknown as { rows?: AlertRow[] };
+        alert = updated.rows![0]!;
+      }
+      if (opened) {
+        await enqueueAlertDelivery(tx, {
+          workspaceId, alertId: alert.id, occurrence: alert.occurrence_count,
+          eventType: "automation.worker.alert.opened",
+          payload: {
+            title: signal.title, severity: signal.severity, message: signal.summary,
+            alertKey, observedValue: signal.observedValue, thresholdValue: signal.thresholdValue,
+            occurrence: alert.occurrence_count, metadata: signal.metadata,
+          },
+        });
+      }
+      return opened ? "opened" as const : "updated" as const;
+    }
+
+    if (!current || current.status === "resolved") return "unchanged" as const;
+    await tx.execute(sql`
+      UPDATE automation_worker_alerts
+      SET status = 'resolved', resolved_at = now(), updated_at = now()
+      WHERE id = ${current.id}::uuid AND status = 'active'
+    `);
+    await enqueueAlertDelivery(tx, {
+      workspaceId, alertId: current.id, occurrence: current.occurrence_count,
+      eventType: "automation.worker.alert.recovered",
+      payload: {
+        title: "Recovered: " + alertKey.replaceAll("_", " "),
+        severity: "info", message: "The worker or queue condition has returned below its alert threshold.",
+        alertKey, occurrence: current.occurrence_count,
+      },
+    });
+    return "recovered" as const;
+  });
+}
+
+/**
+ * Reconciles a fair, bounded page of workspaces against worker and queue
+ * signals. Alert transitions and notification outbox inserts are atomic.
+ */
+export async function reconcileAutomationWorkerAlerts() {
+  const workspaceIds = await reserveWorkspaceBatch();
+  const policy = getAutomationWorkerAlertPolicy();
+  let opened = 0;
+  let recovered = 0;
+  let updated = 0;
+  let failed = 0;
+
+  for (const workspaceId of workspaceIds) {
+    try {
+      const snapshot = await getAutomationWorkerHealthSnapshot(workspaceId);
+      const signals = deriveAutomationWorkerAlertSignals({
+        workerStatus: snapshot.health.alertStatus ?? snapshot.health.status,
+        dispatch: snapshot.queues.dispatch,
+        steps: snapshot.queues.steps,
+        policy,
+      });
+      const byKey = new Map(signals.map((signal) => [signal.key, signal]));
+      for (const key of ALERT_KEYS) {
+        const outcome = await reconcileWorkspaceAlert(workspaceId, byKey.get(key) ?? null, key);
+        if (outcome === "opened") opened++;
+        else if (outcome === "recovered") recovered++;
+        else if (outcome === "updated") updated++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+
+  return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, batchSize: policy.workspaceBatchSize };
+}
