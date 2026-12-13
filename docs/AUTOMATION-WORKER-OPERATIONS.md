@@ -14,11 +14,17 @@ The checked-in Vercel cron configuration invokes the automation worker once per 
 
 ## Tick behavior and partial failures
 
-The worker runs independent stages sequentially: schedule materialization, recurring maintenance, HTTP monitors, DNS/TLS monitors, SLO evaluation, incident escalation, automation dispatch, workflow-step execution, and incident notification delivery.
+The worker runs independent stages sequentially: schedule materialization, recurring maintenance, HTTP monitors, DNS/TLS monitors, SLO evaluation, incident escalation, automation dispatch, workflow-step execution, incident notification delivery, and bounded worker-ledger retention.
 
 A stage failure does not prevent later stages from running. The response reports each stage's success/failure and duration, plus the failed stage names. Exception messages and provider response bodies are not returned to the caller.
 
 A partially failed tick returns HTTP 503 so external schedulers can apply their retry policy. Retries can repeat a tick. Worker stages therefore continue to rely on durable idempotency keys, transactional claims, claim-token fencing, and lease recovery. Do not add a stage that performs unbounded or non-idempotent external side effects without its own delivery ledger and retry contract.
+
+## Retention contract
+
+Completed worker invocation metadata is retained for 90 days by default. AUTOMATION_WORKER_RUN_RETENTION_DAYS may be set to an integer from 30 to 365. Invalid values use the 90-day default. Each tick deletes at most 500 expired completed rows, oldest first, using row locks with SKIP LOCKED. Running rows are excluded from deletion. A larger backlog drains over subsequent worker ticks.
+
+The cleanup stage is intentionally last and bounded. It does not delete dispatches, workflow steps, workflow runs, incidents, notification deliveries, or user content. The retention policy and destructive recovery drill are documented in [Automation worker recovery](./AUTOMATION-WORKER-RECOVERY.md).
 
 ## Operational verification checklist
 
@@ -29,6 +35,7 @@ A partially failed tick returns HTTP 503 so external schedulers can apply their 
 5. Verify queue age, lease recovery, dead-letter growth, monitor freshness, escalation lag, and notification delivery independently.
 6. Test scheduler retries against duplicate invocation and concurrent invocation before enabling a short cadence.
 7. Keep the Vercel daily cron as a fallback until the external scheduler has been verified; the durable workers must remain idempotent under duplicate invocation.
+8. Verify retention deletes no more than 500 expired completed rows per tick and never deletes a running invocation.
 
 ## Platform and release constraints
 
@@ -36,3 +43,4 @@ A partially failed tick returns HTTP 503 so external schedulers can apply their 
 - No Vercel plan, environment variable, production secret, domain, or deployment setting is changed here.
 - Higher-frequency operation must be validated against database connection limits, worker execution limits, per-stage query load, and the scheduler's retry/concurrency controls.
 - Vercel Hobby's daily cron remains the configured fallback; it is not a substitute for a higher-frequency service.
+- Run destructive retention and interruption drills only in an isolated Neon Preview database, never Production.

@@ -11,6 +11,7 @@ import { materializeRecurringMaintenanceOccurrences } from "@/lib/agent/maintena
 import { processMonitorSloEvaluations } from "@/lib/agent/monitor-slo-worker";
 import { runAutomationWorkerPipeline } from "@/lib/agent/automation-worker-pipeline";
 import { failAutomationWorkerRun, finishAutomationWorkerRun, startAutomationWorkerRun } from "@/lib/agent/automation-worker-ledger";
+import { pruneAutomationWorkerRuns } from "@/lib/agent/automation-worker-retention";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
     { name: "dispatch", run: processAutomationDispatchQueue },
     { name: "stepExecution", run: processAutomationStepQueue },
     { name: "notifications", run: processIncidentNotificationDeliveries },
+    { name: "workerRetention", run: pruneAutomationWorkerRuns },
   ]);
   } catch {
     await failAutomationWorkerRun(invocation.id);
