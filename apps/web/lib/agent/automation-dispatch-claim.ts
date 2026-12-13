@@ -19,7 +19,20 @@ export type ClaimedDispatch = {
   claimToken: string;
 };
 
-export async function claimAutomationDispatchBatch(limit = MAX_BATCH): Promise<ClaimedDispatch[]> {
+export async function claimAutomationDispatchBatch(
+  limit = MAX_BATCH,
+  workspaceIds?: readonly number[],
+): Promise<ClaimedDispatch[]> {
+  if (workspaceIds !== undefined && (
+    workspaceIds.length === 0
+    || workspaceIds.some((workspaceId) => !Number.isSafeInteger(workspaceId) || workspaceId <= 0)
+    || new Set(workspaceIds).size !== workspaceIds.length
+  )) {
+    throw new Error("invalid_automation_dispatch_workspace_filter");
+  }
+  const workspaceFilter = workspaceIds
+    ? sql`AND workspace_id IN (${sql.join(workspaceIds.map((workspaceId) => sql`${workspaceId}`), sql`, `)})`
+    : sql``;
   const db = getDb();
   return db.transaction(async (tx) => {
     const now = new Date();
@@ -34,8 +47,11 @@ export async function claimAutomationDispatchBatch(limit = MAX_BATCH): Promise<C
         SELECT id,
           row_number() OVER (PARTITION BY workspace_id ORDER BY available_at ASC, id ASC) AS workspace_rank
         FROM workspace_automation_dispatches
-        WHERE (status = 'queued' AND available_at <= ${now})
+        WHERE (
+          (status = 'queued' AND available_at <= ${now})
           OR (status = 'claimed' AND claimed_at <= ${expiredBefore})
+        )
+        ${workspaceFilter}
       )
       SELECT dispatch.id,
         dispatch.workspace_id AS "workspaceId",

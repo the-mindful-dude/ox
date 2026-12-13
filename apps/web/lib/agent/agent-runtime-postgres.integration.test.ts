@@ -398,7 +398,10 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       createAutomationDispatchQueueFixture(fixturesForFairness[3], 1),
     ]);
 
-    const claimed = await claimAutomationDispatchBatch(6);
+    const claimed = await claimAutomationDispatchBatch(
+      6,
+      fixturesForFairness.map((fixture) => fixture.workspaceId),
+    );
     expect(claimed).toHaveLength(6);
     for (const dispatch of claimed) {
       expect(typeof dispatch.id).toBe("number");

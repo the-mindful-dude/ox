@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { automationWebhookDeliveries, automationWebhookEndpoints, workspaceAutomationDispatches, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
+import { automationWebhookEndpoints, workspaceAutomations } from "@/lib/db/schema";
 import { CREDENTIAL_KEY_VERSION, decryptCredential } from "@/lib/integrations/credential-vault";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
 import { isFreshWebhookTimestamp, isValidGitHubDeliveryId, normalizeGitHubWebhookEvent, verifyGitHubWebhookSignature, verifyWebhookSignature, WEBHOOK_MAX_BODY_BYTES } from "@/lib/agent/webhook-signature";
+import { recordAuthenticatedWebhookDelivery, resolveWebhookOccurredAt } from "@/lib/agent/automation-webhook-intake";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
@@ -85,36 +86,24 @@ export async function POST(request: Request, context: Context) {
     }
     return NextResponse.json({ accepted: true, ignored: true, eventType: "github.ping" });
   }
-  const result = await getDb().transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${endpointId}, 0))`);
-    const [current] = await tx.select({ revokedAt: automationWebhookEndpoints.revokedAt, encryptedSecret: automationWebhookEndpoints.encryptedSecret, keyVersion: automationWebhookEndpoints.keyVersion }).from(automationWebhookEndpoints).where(eq(automationWebhookEndpoints.endpointId, endpointId)).for("update").limit(1);
-    if (!current || current.revokedAt || current.keyVersion !== endpoint.keyVersion || !Buffer.from(current.encryptedSecret).equals(Buffer.from(endpoint.encryptedSecret))) return { error: "revoked" as const };
-    const [automation] = await tx.select({ status: workspaceAutomations.status, currentVersion: workspaceAutomations.currentVersion, triggerType: workspaceAutomations.triggerType, triggerConfig: workspaceAutomations.triggerConfig }).from(workspaceAutomations).where(and(eq(workspaceAutomations.id, endpoint.automationId), eq(workspaceAutomations.workspaceId, endpoint.workspaceId))).limit(1);
-    if (!automation || automation.status !== "active" || !["webhook", "integration_event"].includes(automation.triggerType)) return { error: "inactive" as const };
-    if (automation.triggerType === "integration_event") {
-      const config = automation.triggerConfig;
-      if (!isRecord(config) || !Array.isArray(config.eventTypes) || !config.eventTypes.includes(eventType)) return { error: "event_not_subscribed" as const };
-      if (hasGitHubHeaders && config.connectorId !== "github") return { error: "provider_mismatch" as const };
-      if (!hasGitHubHeaders && config.connectorId === "github") return { error: "provider_signature_required" as const };
-    } else if (hasGitHubHeaders) {
-      return { error: "provider_mismatch" as const };
-    }
+  const occurredAt = resolveWebhookOccurredAt(payload, new Date(timestamp * 1000));
+  if (!occurredAt) return NextResponse.json({ error: "Webhook occurredAt must be a valid RFC3339 timestamp." }, { status: 400 });
 
-    const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot }).from(workspaceAutomationVersions).where(and(eq(workspaceAutomationVersions.workspaceId, endpoint.workspaceId), eq(workspaceAutomationVersions.automationId, endpoint.automationId), eq(workspaceAutomationVersions.version, automation.currentVersion))).limit(1);
-    const recent = await tx.execute(sql`select count(*)::int as count from automation_webhook_deliveries where endpoint_id = ${endpointId} and received_at >= now() - interval '1 minute'`);
-    if (Number((recent.rows[0] as { count?: number } | undefined)?.count ?? 0) >= 120) return { error: "rate_limited" as const };
-    if (!version || !isRecord(version.snapshot)) return { error: "version_missing" as const };
-    const [delivery] = await tx.insert(automationWebhookDeliveries).values({ workspaceId: endpoint.workspaceId, endpointId, deliveryKey }).onConflictDoNothing().returning({ id: automationWebhookDeliveries.id });
-    if (!delivery) return { duplicate: true as const };
-    const occurredAt = new Date(timestamp * 1000);
-    const [signal] = await tx.insert(workspaceAutomationSignals).values({ workspaceId: endpoint.workspaceId, automationId: endpoint.automationId, triggerId: endpointId, triggerType: automation.triggerType, schemaVersion: 1, eventType, sourceId: automation.triggerType === "integration_event" ? "integration:" + String(isRecord(automation.triggerConfig) ? automation.triggerConfig.connectorId : "unknown") : "webhook:" + endpointId, occurredAt, deduplicationKey: deliveryKey, provenance: "signed_webhook", payload: { body: payload, deliveryId: deliveryKey, receivedTimestamp: timestamp }, status: "matched" }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id, correlationId: workspaceAutomationSignals.correlationId, occurredAt: workspaceAutomationSignals.occurredAt, receivedAt: workspaceAutomationSignals.receivedAt });
-    if (!signal) return { duplicate: true as const };
-    const [dispatch] = await tx.insert(workspaceAutomationDispatches).values({ workspaceId: endpoint.workspaceId, signalId: signal.id, automationId: endpoint.automationId, automationVersion: automation.currentVersion, idempotencyKey: "webhook:" + deliveryKey, definitionSnapshot: version.snapshot }).onConflictDoNothing().returning({ id: workspaceAutomationDispatches.id });
-    if (!dispatch) return { duplicate: true as const };
-    await tx.update(automationWebhookDeliveries).set({ signalId: signal.id }).where(eq(automationWebhookDeliveries.id, delivery.id));
-    await tx.update(automationWebhookEndpoints).set({ lastReceivedAt: new Date(), updatedAt: new Date() }).where(eq(automationWebhookEndpoints.endpointId, endpointId));
-    return { accepted: true as const, signalId: signal.id, correlationId: signal.correlationId, occurredAt: signal.occurredAt.toISOString(), receivedAt: signal.receivedAt.toISOString(), deliveryLagMs: signal.receivedAt.getTime() - signal.occurredAt.getTime() };
-  });
+  const result = await getDb().transaction((tx) => recordAuthenticatedWebhookDelivery(tx, {
+    endpoint: {
+      endpointId,
+      workspaceId: endpoint.workspaceId,
+      automationId: endpoint.automationId,
+      encryptedSecret: Buffer.from(endpoint.encryptedSecret),
+      keyVersion: endpoint.keyVersion,
+    },
+    deliveryKey,
+    eventType,
+    provider: hasGitHubHeaders ? "github" : "ox",
+    timestamp,
+    occurredAt,
+    payload,
+  }));
   if ("error" in result) {
     if (result.error === "inactive") return NextResponse.json({ error: "Automation is not active." }, { status: 409 });
     if (result.error === "version_missing") return NextResponse.json({ error: "Automation version is unavailable." }, { status: 503 });

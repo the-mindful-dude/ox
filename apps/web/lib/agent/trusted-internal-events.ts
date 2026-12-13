@@ -1,14 +1,14 @@
 import "server-only";
 
 import { and, eq } from "drizzle-orm";
-import type { getDb } from "@/lib/db";
+import type { getDb } from "../db";
 import {
   workspaceAutomationDispatches,
   workspaceAutomationSignals,
   workspaceAutomationVersions,
   workspaceAutomations,
   workspaceAgentRuns,
-} from "@/lib/db/schema";
+} from "../db/schema";
 import { isTrustedInternalEventProducer, nextInternalEventDepth } from "../../../../packages/agent-runtime/src/internal-event-producers";
 import {
   internalEventRunIdempotencyKey,
