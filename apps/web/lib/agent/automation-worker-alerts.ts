@@ -44,16 +44,15 @@ async function reserveWorkspaceBatch() {
     const leaseToken = randomUUID();
     await tx.execute(sql`
       UPDATE automation_worker_alert_sweep_state
-      SET last_workspace_id = CASE WHEN ${ids.length > 0} THEN ${ids[ids.length - 1] ?? lastWorkspaceId} ELSE last_workspace_id END,
-          lease_token = ${leaseToken}::uuid, lease_expires_at = now() + interval '5 minutes', updated_at = now()
+      SET lease_token = ${leaseToken}::uuid, lease_expires_at = now() + interval '5 minutes', updated_at = now()
       WHERE id = 1
     `);
-    return { workspaceIds: ids, leaseToken };
+    return { workspaceIds: ids, leaseToken, nextWorkspaceId: ids[ids.length - 1] ?? lastWorkspaceId };
   });
 }
 
-async function releaseWorkspaceBatch(leaseToken: string, retryFrom?: number) {
-  await getDb().execute(sql`UPDATE automation_worker_alert_sweep_state SET last_workspace_id = CASE WHEN ${retryFrom ?? null}::bigint IS NULL THEN last_workspace_id ELSE LEAST(last_workspace_id, ${retryFrom ?? null}::bigint) END, lease_token = NULL, lease_expires_at = NULL, updated_at = now() WHERE id = 1 AND lease_token = ${leaseToken}::uuid`);
+async function releaseWorkspaceBatch(leaseToken: string, nextWorkspaceId: number, retryFrom?: number) {
+  await getDb().execute(sql`UPDATE automation_worker_alert_sweep_state SET last_workspace_id = CASE WHEN ${retryFrom ?? null}::bigint IS NULL THEN ${nextWorkspaceId} ELSE LEAST(last_workspace_id, ${retryFrom ?? null}::bigint) END, lease_token = NULL, lease_expires_at = NULL, updated_at = now() WHERE id = 1 AND lease_token = ${leaseToken}::uuid`);
 }
 
 async function enqueueAlertDelivery(
@@ -179,7 +178,7 @@ export async function reconcileAutomationWorkerAlerts() {
   if (!reservation) {
     return { workspacesChecked: 0, opened: 0, recovered: 0, updated: 0, failed: 0, skipped: true, batchSize: policy.workspaceBatchSize };
   }
-  const { workspaceIds, leaseToken } = reservation;
+  const { workspaceIds, leaseToken, nextWorkspaceId } = reservation;
   let opened = 0;
   let recovered = 0;
   let updated = 0;
@@ -207,9 +206,9 @@ export async function reconcileAutomationWorkerAlerts() {
 
   if (failedWorkspaceIds.length > 0) {
     const retryFrom = Math.max(0, Math.min(...failedWorkspaceIds) - 1);
-    await releaseWorkspaceBatch(leaseToken, retryFrom);
+    await releaseWorkspaceBatch(leaseToken, nextWorkspaceId, retryFrom);
     throw new Error("automation_worker_alert_reconciliation_partial_failure");
   }
-  await releaseWorkspaceBatch(leaseToken);
+  await releaseWorkspaceBatch(leaseToken, nextWorkspaceId);
   return { workspacesChecked: workspaceIds.length, opened, recovered, updated, failed, skipped: false, batchSize: policy.workspaceBatchSize };
 }
