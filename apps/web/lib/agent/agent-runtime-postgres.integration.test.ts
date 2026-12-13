@@ -151,6 +151,7 @@ async function createAutomationDispatchQueueFixture(fixture: Fixture, dispatchCo
       [fixture.workspaceId, signal.rows[0].id, automationId, `fairness-dispatch-${index}`, JSON.stringify(snapshot)],
     );
   }
+  return automationId;
 }
 
 
@@ -287,11 +288,120 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
 
     const claimed = await claimAutomationDispatchBatch(6);
     expect(claimed).toHaveLength(6);
+    for (const dispatch of claimed) {
+      expect(typeof dispatch.id).toBe("number");
+      expect(Number.isSafeInteger(dispatch.id)).toBe(true);
+      expect(dispatch.id).toBeGreaterThan(0);
+      expect(typeof dispatch.workspaceId).toBe("number");
+      expect(Number.isSafeInteger(dispatch.workspaceId)).toBe(true);
+      expect(dispatch.workspaceId).toBeGreaterThan(0);
+    }
     const workspaceOrder = claimed.map((dispatch) => dispatch.workspaceId);
     expect(new Set(workspaceOrder.slice(0, 4)).size).toBe(4);
     const counts = new Map<number, number>();
     for (const workspaceId of workspaceOrder) counts.set(workspaceId, (counts.get(workspaceId) ?? 0) + 1);
     expect([...counts.values()].sort()).toEqual([1, 1, 2, 2]);
+  });
+
+  it("does not claim a queued dispatch before its retry backoff expires", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    await createAutomationDispatchQueueFixture(fixture, 1);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET available_at = now() + interval '10 minutes' WHERE workspace_id = $1",
+      [fixture.workspaceId],
+    );
+
+    const claimed = await claimAutomationDispatchBatch(10);
+    expect(claimed.some((dispatch) => dispatch.workspaceId === fixture.workspaceId)).toBe(false);
+    const stored = await pool.query(
+      "SELECT status, attempt_count FROM workspace_automation_dispatches WHERE workspace_id = $1",
+      [fixture.workspaceId],
+    );
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0].status).toBe("queued");
+    expect(stored.rows[0].attempt_count).toBe(0);
+  });
+
+  it("deduplicates concurrent signal delivery and creates one durable dispatch", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const automationId = await createAutomationDispatchQueueFixture(fixture, 0);
+    const triggerId = `webhook:${randomUUID()}`;
+    const deduplicationKey = `delivery:${randomUUID()}`;
+    const occurredAt = new Date("2026-12-09T10:00:00.000Z");
+    const insertSignal = () => pool.query(
+      `INSERT INTO workspace_automation_signals
+        (workspace_id, automation_id, trigger_id, trigger_type, schema_version, event_type,
+         source_id, occurred_at, deduplication_key, provenance, payload, status)
+       VALUES ($1, $2, $3, 'webhook', 1, 'webhook.received', $4, $5, $6,
+         'signed_webhook', $7::jsonb, 'matched')
+       ON CONFLICT (workspace_id, trigger_id, deduplication_key) DO NOTHING
+       RETURNING id`,
+      [fixture.workspaceId, automationId, triggerId, triggerId, occurredAt, deduplicationKey, JSON.stringify({ delivery: deduplicationKey })],
+    );
+    const [firstSignal, replayedSignal] = await Promise.all([insertSignal(), insertSignal()]);
+    expect(firstSignal.rowCount! + replayedSignal.rowCount!).toBe(1);
+    const signalId = firstSignal.rows[0]?.id ?? replayedSignal.rows[0]?.id;
+    expect(signalId).toBeTruthy();
+
+    const snapshot = { id: automationId, workspaceId: fixture.workspaceId, version: 1 };
+    const insertDispatch = () => pool.query(
+      `INSERT INTO workspace_automation_dispatches
+        (workspace_id, signal_id, automation_id, automation_version, idempotency_key, definition_snapshot)
+       VALUES ($1, $2, $3, 1, $4, $5::jsonb)
+       ON CONFLICT (workspace_id, automation_id, idempotency_key) DO NOTHING
+       RETURNING id`,
+      [fixture.workspaceId, signalId, automationId, `signal:${signalId}`, JSON.stringify(snapshot)],
+    );
+    const [firstDispatch, replayedDispatch] = await Promise.all([insertDispatch(), insertDispatch()]);
+    expect(firstDispatch.rowCount! + replayedDispatch.rowCount!).toBe(1);
+
+    const stored = await pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM workspace_automation_signals
+          WHERE workspace_id = $1 AND trigger_id = $2 AND deduplication_key = $3) AS signals,
+         (SELECT count(*)::int FROM workspace_automation_dispatches
+          WHERE workspace_id = $1 AND automation_id = $4 AND idempotency_key = $5) AS dispatches`,
+      [fixture.workspaceId, triggerId, deduplicationKey, automationId, `signal:${signalId}`],
+    );
+    expect(stored.rows[0]).toEqual({ signals: 1, dispatches: 1 });
+  });
+
+  it("preserves producer occurrence time when signals arrive out of order", async () => {
+    const fixture = await createFixture("queued");
+    fixtures.push(fixture);
+    const automationId = await createAutomationDispatchQueueFixture(fixture, 0);
+    const triggerId = `monitor:${randomUUID()}`;
+    const receivedFirst = new Date("2026-12-09T10:10:00.000Z");
+    const receivedSecond = new Date("2026-12-09T10:05:00.000Z");
+    const insertSignal = (deduplicationKey: string, occurredAt: Date) => pool.query(
+      `INSERT INTO workspace_automation_signals
+        (workspace_id, automation_id, trigger_id, trigger_type, schema_version, event_type,
+         source_id, occurred_at, deduplication_key, provenance, payload, status)
+       VALUES ($1, $2, $3, 'monitor_condition', 1, 'monitor.condition_changed', $4, $5, $6,
+         'trusted_adapter', '{}'::jsonb, 'received')
+       RETURNING id, occurred_at, received_at`,
+      [fixture.workspaceId, automationId, triggerId, triggerId, occurredAt, deduplicationKey],
+    );
+
+    const first = await insertSignal("out-of-order:first", receivedFirst);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const second = await insertSignal("out-of-order:second", receivedSecond);
+    expect(first.rows[0].occurred_at.toISOString()).toBe(receivedFirst.toISOString());
+    expect(second.rows[0].occurred_at.toISOString()).toBe(receivedSecond.toISOString());
+    expect(second.rows[0].received_at.getTime()).toBeGreaterThan(first.rows[0].received_at.getTime());
+
+    const timeline = await pool.query(
+      `SELECT occurred_at, received_at
+       FROM workspace_automation_signals
+       WHERE workspace_id = $1 AND trigger_id = $2
+       ORDER BY received_at ASC`,
+      [fixture.workspaceId, triggerId],
+    );
+    expect(timeline.rows).toHaveLength(2);
+    expect(timeline.rows[0].occurred_at.toISOString()).toBe(receivedFirst.toISOString());
+    expect(timeline.rows[1].occurred_at.toISOString()).toBe(receivedSecond.toISOString());
   });
 
   it("admits exactly one concurrent worker for a queued run", async () => {
