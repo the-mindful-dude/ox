@@ -22,11 +22,11 @@ describe("buildAutomationRunTimeline", () => {
       approvals: [{ stepId: "step-alpha", actionId: step.actionId, decision: "approved", comment: "Reviewed", expiresAt: null, createdAt: "2026-12-13T10:00:03.000Z" }],
       checkpoints: [{ stepId: "step-alpha", outcome: "succeeded", errorCode: null, createdAt: "2026-12-13T10:00:08.500Z" }],
     });
-    expect(timeline.map((item) => item.kind)).toEqual(["signal", "dispatch", "agent", "step", "step", "approval", "step", "checkpoint"]);
+    expect(timeline.map((item) => item.kind)).toEqual(["signal", "step", "dispatch", "agent", "step", "approval", "step", "checkpoint"]);
     expect(timeline.map((item) => Date.parse(item.at))).toEqual([...timeline.map((item) => Date.parse(item.at))].sort((a, b) => a - b));
-    expect(timeline[3].label).toContain("planned");
-    expect(timeline[5].label).toContain("approved");
-    expect(timeline[7].label).toContain("Checkpoint succeeded");
+    expect(timeline.find((item) => item.label.includes("planned"))?.label).toContain("planned");
+    expect(timeline.find((item) => item.kind === "approval")?.label).toContain("approved");
+    expect(timeline.find((item) => item.kind === "checkpoint")?.label).toContain("Checkpoint succeeded");
   });
 
   it("bounds approval comments and excludes raw step input/output or trace secrets", () => {

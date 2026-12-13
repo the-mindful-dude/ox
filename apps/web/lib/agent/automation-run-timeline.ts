@@ -36,7 +36,7 @@ export function buildAutomationRunTimeline(input: {
     errorCode: string | null; createdAt: Timestamp; startedAt: Timestamp; completedAt: Timestamp; updatedAt: Timestamp;
   }>;
   approvals?: Array<{
-    stepId: string; actionId: string; decision: "approved" | "rejected"; comment: string;
+    stepId: string; actionId: string; decision: "approved" | "rejected"; comment?: string | null;
     expiresAt: Timestamp; createdAt: Timestamp;
   }>;
   checkpoints?: Array<{

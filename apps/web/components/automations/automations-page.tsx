@@ -26,16 +26,16 @@ type AutomationRunEvent = { sequence: number; eventType: string; payload: Record
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRunStep = {
   stepId: string; stepOrder: number; actionId: string; actionVersion: number; actionClass: string;
-  inputHash: string; correlationId: string; causationId: string | null; approvalRequired: boolean;
+  inputHash: string; approvalRequired: boolean;
   status: string; attemptCount: number; errorCode: string | null; createdAt: string;
   startedAt: string | null; completedAt: string | null; updatedAt: string;
 };
 type AutomationRunApproval = {
-  stepId: string; actionId: string; decision: "approved" | "rejected"; comment: string;
+  stepId: string; actionId: string; decision: "approved" | "rejected";
   expiresAt: string | null; createdAt: string;
 };
 type AutomationRunCheckpoint = {
-  stepId: string; inputHash: string; outcome: "succeeded" | "failed"; errorCode: string | null; createdAt: string;
+  stepId: string; outcome: "succeeded" | "failed"; errorCode: string | null; createdAt: string;
 };
 type AutomationRun = {
   id: number; agentRunId: number; version: number; status: string; resultSummary: string | null;

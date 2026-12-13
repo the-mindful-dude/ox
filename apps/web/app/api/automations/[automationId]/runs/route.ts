@@ -61,7 +61,6 @@ export async function GET(_request: Request, context: RouteContext) {
     agentRunId: workspaceAutomationRuns.agentRunId,
     signalId: workspaceAutomationRuns.signalId,
     version: workspaceAutomationRuns.version,
-    snapshot: workspaceAutomationRuns.snapshot,
     createdAt: workspaceAutomationRuns.createdAt,
     status: workspaceAgentRuns.status,
     resultSummary: workspaceAgentRuns.resultSummary,
@@ -92,8 +91,6 @@ export async function GET(_request: Request, context: RouteContext) {
     actionVersion: workspaceAutomationSteps.actionVersion,
     actionClass: workspaceAutomationSteps.actionClass,
     inputHash: workspaceAutomationSteps.inputHash,
-    correlationId: workspaceAutomationSteps.correlationId,
-    causationId: workspaceAutomationSteps.causationId,
     approvalRequired: workspaceAutomationSteps.approvalRequired,
     status: workspaceAutomationSteps.status,
     attemptCount: workspaceAutomationSteps.attemptCount,
@@ -118,7 +115,6 @@ export async function GET(_request: Request, context: RouteContext) {
     stepId: workspaceAutomationStepApprovals.stepId,
     actionId: workspaceAutomationStepApprovals.actionId,
     decision: workspaceAutomationStepApprovals.decision,
-    comment: workspaceAutomationStepApprovals.comment,
     expiresAt: workspaceAutomationStepApprovals.expiresAt,
     createdAt: workspaceAutomationStepApprovals.createdAt,
   }).from(workspaceAutomationStepApprovals).where(and(
@@ -128,7 +124,6 @@ export async function GET(_request: Request, context: RouteContext) {
   const checkpoints = runs.length ? await getDb().select({
     automationRunId: workspaceAutomationStepCheckpoints.automationRunId,
     stepId: workspaceAutomationStepCheckpoints.stepId,
-    inputHash: workspaceAutomationStepCheckpoints.inputHash,
     outcome: workspaceAutomationStepCheckpoints.outcome,
     errorCode: workspaceAutomationStepCheckpoints.errorCode,
     createdAt: workspaceAutomationStepCheckpoints.createdAt,
