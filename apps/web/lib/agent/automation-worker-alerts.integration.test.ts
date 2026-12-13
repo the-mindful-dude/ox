@@ -66,6 +66,9 @@ integration("automation worker alerts PostgreSQL integration", () => {
   });
 
   afterAll(async () => {
+    await pool.query(
+      "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL WHERE id = 1",
+    );
     if (fixture) {
       await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
       await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
@@ -78,6 +81,19 @@ integration("automation worker alerts PostgreSQL integration", () => {
 
     const first = await runSweepForFixture();
     expect(first.workspacesChecked).toBeGreaterThan(0);
+    const sweepState = await pool.query(
+      `SELECT last_sweep_status, last_success_at, last_workspace_count,
+              last_opened_count, last_recovered_count, last_updated_count,
+              last_failed_workspace_count, consecutive_failures
+       FROM automation_worker_alert_sweep_state WHERE id = 1`,
+    );
+    expect(sweepState.rows[0]).toMatchObject({
+      last_sweep_status: "succeeded",
+      last_workspace_count: expect.any(Number),
+      last_failed_workspace_count: 0,
+      consecutive_failures: 0,
+    });
+    expect(sweepState.rows[0].last_success_at).not.toBeNull();
     const active = await pool.query(
       "SELECT id, status, occurrence_count FROM automation_worker_alerts WHERE workspace_id = $1 AND alert_key = 'worker_health'",
       [fixture!.workspaceId],
@@ -114,45 +130,46 @@ integration("automation worker alerts PostgreSQL integration", () => {
     expect(recoveryDelivery.rows[0].count).toBe(1);
   });
 
-  it("serializes concurrent sweep reservations and records successful page telemetry", async () => {
+  it("serializes a concurrent reservation behind the sweep-state row lock", async () => {
     if (!fixture) throw new Error("worker_alert_fixture_missing");
-    await insertWorkerRun("succeeded");
-    await pool.query(
-      `UPDATE automation_worker_alert_sweep_state
-       SET last_workspace_id = $1, lease_token = NULL, lease_expires_at = NULL,
-           last_sweep_status = 'unobserved', last_started_at = NULL,
-           last_finished_at = NULL, last_success_at = NULL,
-           last_workspace_count = 0, last_opened_count = 0,
-           last_recovered_count = 0, last_updated_count = 0,
-           last_failed_workspace_count = 0, consecutive_failures = 0,
-           last_error_code = NULL
-       WHERE id = 1`,
-      [fixture.workspaceId - 1],
-    );
+    const activeToken = randomUUID();
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT id FROM automation_worker_alert_sweep_state WHERE id = 1 FOR UPDATE");
 
-    const [first, second] = await Promise.all([
-      reconcileAutomationWorkerAlerts(),
-      reconcileAutomationWorkerAlerts(),
-    ]);
-    expect([first, second].filter((result) => result.skipped)).toHaveLength(1);
-    expect([first, second].find((result) => !result.skipped)?.workspacesChecked).toBeGreaterThan(0);
+      const pendingReservation = reconcileAutomationWorkerAlerts();
+      const completedBeforeRelease = await Promise.race([
+        pendingReservation.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
+      ]);
+      expect(completedBeforeRelease).toBe(false);
 
-    const state = await pool.query(
-      `SELECT last_sweep_status, last_success_at, last_workspace_count,
-              last_opened_count, last_recovered_count, last_updated_count,
-              last_failed_workspace_count, consecutive_failures,
-              lease_token, lease_expires_at
-       FROM automation_worker_alert_sweep_state WHERE id = 1`,
-    );
-    expect(state.rows[0]).toMatchObject({
-      last_sweep_status: "succeeded",
-      last_workspace_count: expect.any(Number),
-      last_failed_workspace_count: 0,
-      consecutive_failures: 0,
-      lease_token: null,
-      lease_expires_at: null,
-    });
-    expect(state.rows[0].last_success_at).not.toBeNull();
+      await blocker.query(
+        `UPDATE automation_worker_alert_sweep_state
+         SET lease_token = $1::uuid, lease_expires_at = now() + interval '2 minutes',
+             last_sweep_status = 'running', last_started_at = now()
+         WHERE id = 1`,
+        [activeToken],
+      );
+      await blocker.query("COMMIT");
+
+      const result = await pendingReservation;
+      expect(result.skipped).toBe(true);
+      const state = await pool.query(
+        "SELECT lease_token, last_sweep_status FROM automation_worker_alert_sweep_state WHERE id = 1",
+      );
+      expect(state.rows[0]).toMatchObject({
+        lease_token: activeToken,
+        last_sweep_status: "running",
+      });
+    } finally {
+      await blocker.query("ROLLBACK").catch(() => undefined);
+      blocker.release();
+      await pool.query(
+        "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL, last_sweep_status = 'unobserved', last_started_at = NULL WHERE id = 1",
+      );
+    }
   });
 
   it("reclaims an expired sweep lease and records the expiration", async () => {
@@ -187,25 +204,5 @@ integration("automation worker alerts PostgreSQL integration", () => {
     expect(state.rows[0].last_lease_expired_at).not.toBeNull();
   });
 
-  it("does not reserve a page while another unexpired sweep lease is active", async () => {
-    const activeToken = randomUUID();
-    await pool.query(
-      `UPDATE automation_worker_alert_sweep_state
-       SET lease_token = $1::uuid, lease_expires_at = now() + interval '2 minutes',
-           last_sweep_status = 'running', last_started_at = now()
-       WHERE id = 1`,
-      [activeToken],
-    );
-
-    const result = await reconcileAutomationWorkerAlerts();
-    expect(result.skipped).toBe(true);
-    const state = await pool.query(
-      "SELECT lease_token, last_sweep_status FROM automation_worker_alert_sweep_state WHERE id = 1",
-    );
-    expect(state.rows[0]).toMatchObject({ lease_token: activeToken, last_sweep_status: "running" });
-    await pool.query(
-      "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL, last_sweep_status = 'unobserved' WHERE id = 1",
-    );
-  });
 
 });

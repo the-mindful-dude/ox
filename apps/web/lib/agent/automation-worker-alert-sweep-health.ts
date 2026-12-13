@@ -30,7 +30,7 @@ export function deriveAutomationWorkerAlertSweepHealth(input: {
   lastSuccessAt: TimestampValue;
   leaseExpiresAt: TimestampValue;
   lastLeaseExpiredAt: TimestampValue;
-  lastErrorCode?: string | null;
+  lastErrorCode?: string | null | undefined;
   lastWorkspaceCount?: number | string | null;
   lastOpenedCount?: number | string | null;
   lastRecoveredCount?: number | string | null;
