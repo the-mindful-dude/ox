@@ -55,3 +55,12 @@ Alert transitions are persisted per workspace and alert key. Repeated observatio
 Configure notification destinations to subscribe to `automation.worker.alert.opened` and/or `automation.worker.alert.recovered`. These events are not included in the default destination filters; opt in using the Event filters controls. Worker alert delivery is enqueued before the delivery stage, so a newly generated alert can be attempted during the same tick. Delivery remains subject to the existing bounded delivery batch and retry policy.
 
 The alert sweep evaluates at most 100 workspaces per tick and uses a persistent cursor protected by a five-minute database lease. The cursor advances only after the page completes; an interrupted sweep is retried after lease expiry. A failed workspace is moved back into the next sweep range; successful workspace alert state is committed independently. Queue age defaults are 900 seconds for due dispatches and 1,800 seconds for pending steps. See [Automation worker alerting](./AUTOMATION-WORKER-ALERTING.md).
+
+
+## Independent scheduler liveness probe
+
+The authenticated read-only endpoint `GET /api/cron/automation-dispatch/health` reports the latest durable worker invocation and classifies it as `healthy`, `running`, `degraded`, `stale`, `overdue`, or `unobserved`. It uses the same bearer-secret contract as the worker endpoint and returns HTTP 503 for states that require attention. The response contains operational timestamps and bounded cadence/grace values only; it does not expose stage errors, workspace data, credentials or queue payloads.
+
+The expected interval is controlled by `AUTOMATION_WORKER_EXPECTED_INTERVAL_SECONDS` (60–604800 seconds; default 86400). The overdue grace is controlled by `AUTOMATION_WORKER_SCHEDULER_GRACE_SECONDS` (30–3600 seconds; default 300). A running invocation is considered stale after three minutes, matching the invocation-ledger interruption threshold.
+
+This endpoint is a probe, not a scheduler and not a self-healing mechanism. Configure an independent uptime monitor or external control plane to call it. A worker cannot reliably detect its own absence because no worker tick runs to evaluate that absence. A healthy probe confirms a recent invocation was recorded; it does not prove every stage completed or every queue item drained. Inspect the invocation ledger, stage summaries and workspace queue diagnostics for those separate conditions. Do not enable automatic queue replay from this endpoint.
