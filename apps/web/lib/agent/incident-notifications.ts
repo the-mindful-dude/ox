@@ -50,7 +50,8 @@ type DeliveryPayload = { deliveryId: string; event: string; incidentId: string; 
 type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string };
 
 function providerBody(provider: string, payload: DeliveryPayload, config: DestinationConfig) {
-  const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor incident")} — incident ${payload.incidentId || "test"}`;
+  const reference = payload.incidentId ? `incident ${payload.incidentId}` : typeof payload.data.alertKey === "string" ? `alert ${payload.data.alertKey}` : "test delivery";
+  const text = `[${payload.event}] ${String(payload.data.title ?? "Monitor alert")} — ${reference}`;
   if (provider === "slack") return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }, { type: "context", elements: [{ type: "mrkdwn", text: `Workspace ${payload.workspaceId} · ${payload.occurredAt}` }] }] };
   if (provider === "discord") return { content: text, allowed_mentions: { parse: [] } };
   if (provider === "email") return { from: config.from, to: [config.to], subject: `${payload.event.startsWith("automation.worker.") ? "OX automation alert" : payload.event.startsWith("monitor.slo.") ? "OX SLO alert" : "OX incident"}: ${String(payload.data.title ?? payload.data.sloName ?? payload.event)}`, text: text + `\nWorkspace: ${payload.workspaceId}\nSeverity: ${String(payload.data.severity ?? "info")}\nOccurred: ${payload.occurredAt}` };
@@ -69,7 +70,7 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   let body: string;
   const headers: Record<string, string> = { "user-agent": "OX-Incident-Delivery/1.0" };
   if (provider === "sms") {
-    body = new URLSearchParams({ To: config.to ?? "", From: config.from ?? "", Body: `[${payload.event}] ${String(payload.data.title ?? "OX monitor alert")} — severity ${String(payload.data.severity ?? "info")}`.slice(0, 1400) }).toString();
+    body = new URLSearchParams({ To: config.to ?? "", From: config.from ?? "", Body: `[${payload.event}] ${String(payload.data.title ?? "OX monitor alert")} — ${typeof payload.data.alertKey === "string" ? "alert " + payload.data.alertKey : "severity " + String(payload.data.severity ?? "info")}`.slice(0, 1400) }).toString();
     headers["content-type"] = "application/x-www-form-urlencoded";
     headers.authorization = "Basic " + Buffer.from((config.accountSid ?? "") + ":" + (config.authToken ?? "")).toString("base64");
   } else {
