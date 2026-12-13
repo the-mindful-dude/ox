@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb } from "../db";
 import { getAutomationWorkerRetentionPolicy } from "./automation-worker-retention-policy";
 
 export { getAutomationWorkerRetentionPolicy } from "./automation-worker-retention-policy";
