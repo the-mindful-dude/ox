@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
 import { processAutomationStepQueue } from "@/lib/agent/automation-step-worker";
@@ -14,20 +13,11 @@ import { failAutomationWorkerRun, finishAutomationWorkerRun, startAutomationWork
 import { pruneAutomationWorkerRuns } from "@/lib/agent/automation-worker-retention";
 import { reconcileAutomationWorkerAlerts } from "@/lib/agent/automation-worker-alerts";
 import { getAutomationWorkerRetryAfterSeconds } from "@/lib/agent/automation-worker-retry-policy";
+import { isAuthorizedAutomationWorkerRequest } from "@/lib/agent/automation-worker-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-function authorized(request: Request) {
-  const authorization = request.headers.get("authorization") ?? "";
-  const supplied = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
-  if (!supplied) return false;
-  return [process.env.AUTOMATION_WORKER_SECRET, process.env.CRON_SECRET].some((secret) => {
-    if (!secret || supplied.length !== secret.length) return false;
-    return timingSafeEqual(Buffer.from(supplied), Buffer.from(secret));
-  });
-}
 
 async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
   const invocation = await startAutomationWorkerRun(invokedBy);
@@ -77,7 +67,7 @@ async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
 }
 
 export async function GET(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isAuthorizedAutomationWorkerRequest(request, "execute")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return executeWorker("vercel_cron");
 }
 

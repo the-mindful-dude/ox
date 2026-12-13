@@ -64,10 +64,3 @@ The authenticated read-only endpoint `GET /api/cron/automation-dispatch/health` 
 The expected interval is controlled by `AUTOMATION_WORKER_EXPECTED_INTERVAL_SECONDS` (60–604800 seconds; default 86400). The overdue grace is controlled by `AUTOMATION_WORKER_SCHEDULER_GRACE_SECONDS` (30–3600 seconds; default 300). A running invocation is considered stale after three minutes, matching the invocation-ledger interruption threshold.
 
 This endpoint is a probe, not a scheduler and not a self-healing mechanism. Configure an independent uptime monitor or external control plane to call it. A worker cannot reliably detect its own absence because no worker tick runs to evaluate that absence. A healthy probe confirms a recent invocation was recorded; it does not prove every stage completed or every queue item drained. Inspect the invocation ledger, stage summaries and workspace queue diagnostics for those separate conditions. Do not enable automatic queue replay from this endpoint.
-
-
-## Bounded scheduler retry guidance
-
-A worker tick that completes with one or more failed stages returns HTTP 503 and a `Retry-After` header. `AUTOMATION_WORKER_RETRY_AFTER_SECONDS` controls the hint (default 300 seconds; valid 30–3600); malformed or out-of-range values use the default. Successful ticks do not include the header.
-
-The header is guidance for an external scheduler, not an in-process retry loop. Configure the scheduler to honor the delay, cap total attempts and apply its own bounded retry budget. A retry repeats the full worker tick, not only the failed stage. Do not use unbounded retries or blindly replay queue items; each stage must continue to rely on durable idempotency, transactional claims, fencing and lease recovery. A 503 indicates at least one stage failed, not that all stages failed.
