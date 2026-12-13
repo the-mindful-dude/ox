@@ -168,6 +168,12 @@ async function reconcileWorkspaceAlerts(workspaceId: number, signals: Automation
   });
 }
 
+async function workspaceStillExists(workspaceId: number) {
+  const result = await getDb().execute(sql`SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ${workspaceId}) AS exists`)
+    as unknown as { rows?: Array<{ exists: boolean }> };
+  return result.rows?.[0]?.exists === true;
+}
+
 /**
  * Reconciles a fair, bounded page of workspaces against worker and queue
  * signals. Alert transitions and notification outbox inserts are atomic.
@@ -199,8 +205,12 @@ export async function reconcileAutomationWorkerAlerts() {
       recovered += result.recovered;
       updated += result.updated;
     } catch {
-      failed++;
-      failedWorkspaceIds.push(workspaceId);
+      // Workspace deletion can race a bounded sweep. Cascading deletion is a
+      // valid lifecycle event, not an alert reconciliation failure.
+      if (await workspaceStillExists(workspaceId)) {
+        failed++;
+        failedWorkspaceIds.push(workspaceId);
+      }
     }
   }
 
