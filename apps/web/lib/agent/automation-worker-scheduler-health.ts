@@ -67,3 +67,31 @@ export function deriveAutomationWorkerSchedulerHealth(input: {
     isHealthy: status === "healthy" || status === "running",
   };
 }
+
+/**
+ * Combines scheduler liveness with alert-sweep freshness for the independent
+ * uptime probe. An unobserved sweep is tolerated only while the first worker
+ * invocation is still in progress; a completed worker with no sweep record is
+ * not considered operationally healthy.
+ */
+export function deriveAutomationWorkerProbeHealth(input: {
+  schedulerStatus: AutomationWorkerSchedulerStatus;
+  schedulerHealthy: boolean;
+  alertSweepStatus: "unobserved" | "running" | "healthy" | "failed" | "stale" | "overdue";
+  alertSweepHealthy: boolean;
+}) {
+  const alertSweepAcceptable = input.alertSweepHealthy
+    || (input.schedulerStatus === "running" && input.alertSweepStatus === "unobserved");
+  const isHealthy = input.schedulerHealthy && alertSweepAcceptable;
+  const status = !input.schedulerHealthy
+    ? input.schedulerStatus
+    : alertSweepAcceptable
+      ? input.schedulerStatus
+      : input.alertSweepStatus;
+  return {
+    status,
+    schedulerStatus: input.schedulerStatus,
+    alertSweepStatus: input.alertSweepStatus,
+    isHealthy,
+  } as const;
+}
