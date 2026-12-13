@@ -29,7 +29,13 @@ CREATE INDEX automation_worker_alerts_workspace_active_idx
 CREATE TABLE automation_worker_alert_sweep_state (
   id SMALLINT PRIMARY KEY CHECK (id = 1),
   last_workspace_id BIGINT NOT NULL DEFAULT 0,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  lease_token UUID,
+  lease_expires_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT automation_worker_alert_sweep_lease_consistency CHECK (
+    (lease_token IS NULL AND lease_expires_at IS NULL)
+    OR (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)
+  )
 );
 INSERT INTO automation_worker_alert_sweep_state (id, last_workspace_id)
 VALUES (1, 0)
