@@ -323,3 +323,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Share worker bearer authentication across GET/POST execution routes and the health probe; compare UTF-8 byte lengths safely before constant-time comparison.
 - [x] Add unit coverage for credential purpose separation, legacy fallback, malformed headers and non-ASCII secret byte lengths.
 - [ ] Configure and verify `AUTOMATION_WORKER_HEALTH_SECRET` in the target environment before connecting an external uptime monitor.
+
+
+## Worker alert-sweep operational readiness (December 2026)
+
+- [x] Persist alert-sweep attempt state, last successful completion, page/transition counters, consecutive failures, bounded error codes and expired-lease history.
+- [x] Renew the five-minute sweep reservation before each workspace; fence renewals and cursor/page completion by the current lease token.
+- [x] Record expired lease takeovers and retry the persisted page without allowing an older lease holder to advance the cursor.
+- [x] Expose bounded platform-wide sweep health/counters in the owner/admin Worker health diagnostics and Automations UI.
+- [x] Add deterministic health-state tests and PostgreSQL integration coverage for concurrent reservations, active-lease skipping, successful page telemetry and expired-lease recovery.
+- [ ] Run the sweep concurrency/lease-expiration drill against an isolated Neon Preview deployment after migrations are applied.
+- [ ] Verify alert freshness under the actual external scheduler cadence before treating workspace alerts as real-time.

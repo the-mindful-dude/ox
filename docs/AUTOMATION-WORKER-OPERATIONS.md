@@ -78,3 +78,11 @@ The header is guidance for an external scheduler, not an in-process retry loop. 
 Set `AUTOMATION_WORKER_HEALTH_SECRET` to a dedicated high-entropy secret for independent uptime monitoring. When this variable is configured, the health endpoint accepts only that credential; it does not accept `AUTOMATION_WORKER_SECRET` or `CRON_SECRET`. The worker execution endpoints continue to accept `AUTOMATION_WORKER_SECRET` or the legacy `CRON_SECRET` fallback. This limits the impact of a monitoring credential disclosure: it can read scheduler health but cannot start worker execution.
 
 For backwards compatibility, when `AUTOMATION_WORKER_HEALTH_SECRET` is not configured, the health endpoint temporarily accepts the existing worker/cron credentials. Configure the dedicated secret before connecting a third-party uptime monitor. Store it only in the monitor's encrypted secret store and the server environment; never expose it to browser code or place it in a URL. Rotate it independently of the worker execution secret.
+
+## Alert-sweep operational state
+
+The Worker health panel now distinguishes scheduler invocation health from alert-sweep health. Sweep states are unobserved, running, healthy, failed, stale and overdue. It also reports the last successful sweep, workspaces checked, alert transitions, failed workspaces, consecutive failures and expired lease totals.
+
+The sweep renews its five-minute lease before each workspace and uses token-fenced renewal/completion. A stale worker cannot continue into the next workspace after losing its reservation. If a page fails for one or more extant workspaces, successful workspace transitions remain committed, the cursor rewinds to just before the earliest failed workspace, a bounded failure is recorded, and the next tick retries that page. Lease-expiration recovery is observable and retries from the persisted cursor.
+
+This telemetry does not change the scheduler cadence. The existing daily Vercel Hobby fallback still means alert evaluation may be delayed by a day unless a separately operated scheduler is configured.
