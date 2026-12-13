@@ -26,6 +26,7 @@ type AutomationRunEvent = { sequence: number; eventType: string; payload: Record
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRun = { id: number; agentRunId: number; version: number; status: string; resultSummary: string | null; errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[] };
 type MonitorCheck = { id: number; checkedAt: string; conditionMet: boolean; statusCode: number | null; latencyMs: number; errorCode: string | null };
+type WorkerHealth = { health: { status: string; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; queues: { dispatch: Record<string, number>; steps: Record<string, number> } };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -49,6 +50,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [workerHealth, setWorkerHealth] = useState<WorkerHealth | null>(null);
   const canOperateQueue = ["owner", "admin"].includes(role);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -126,7 +128,11 @@ export function AutomationsPage({ role }: { role: string }) {
       setDispatches(queuePayload.dispatches ?? []);
       setDispatchCounts(queuePayload.counts ?? {});
     }
-  }, []);
+    if (canOperateQueue) {
+      const healthResponse = await fetch("/api/automations/worker-health", { cache: "no-store" });
+      if (healthResponse.ok) setWorkerHealth(await healthResponse.json() as WorkerHealth);
+    }
+  }, [canOperateQueue]);
 
   useEffect(() => {
     let alive = true;
@@ -427,6 +433,32 @@ export function AutomationsPage({ role }: { role: string }) {
         </Button>}
       </CardContent>
     </Card>
+
+    {canOperateQueue && <Card className="automation-dispatch-card">
+      <CardHeader className="section-card-header">
+        <div><CardTitle>Worker health</CardTitle><CardDescription>Scheduler invocation history, execution-stage outcomes and durable queue lag.</CardDescription></div>
+        <Badge variant={workerHealth?.health.status === "healthy" ? "success" : workerHealth?.health.status === "running" ? "outline" : "warning"}>{workerHealth?.health.status ?? "unavailable"}</Badge>
+      </CardHeader>
+      <CardContent>
+        {!workerHealth ? <p className="connection-muted">Worker diagnostics are not available yet.</p> : <>
+          <div className="automation-dispatch-metrics">
+            <div><span>Dispatch due</span><strong>{workerHealth.queues.dispatch.due ?? 0}</strong></div>
+            <div><span>Stale dispatch claims</span><strong>{workerHealth.queues.dispatch.stale_claims ?? 0}</strong></div>
+            <div><span>Pending steps</span><strong>{workerHealth.queues.steps.pending ?? 0}</strong></div>
+            <div><span>Expired step leases</span><strong>{workerHealth.queues.steps.stale_leases ?? 0}</strong></div>
+            <div><span>Dead-lettered</span><strong>{workerHealth.queues.dispatch.dead_lettered ?? 0}</strong></div>
+            <div><span>Failed steps</span><strong>{workerHealth.queues.steps.failed ?? 0}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Last invocation</strong><span>{workerHealth.health.latestRun ? workerHealth.health.latestRun.invokedBy.replaceAll("_", " ") + " · " + new Date(workerHealth.health.latestRun.startedAt).toLocaleString() : "No worker invocation has been recorded."}</span></div><Badge variant={workerHealth.health.latestRun?.status === "succeeded" ? "success" : workerHealth.health.latestRun?.status === "partial_failure" || workerHealth.health.latestRun?.status === "failed" ? "destructive" : "outline"}>{workerHealth.health.latestRun?.status ?? "unobserved"}</Badge></div>
+            <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Queue age</strong><span>Oldest due dispatch: {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · oldest pending step: {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s</span></div><span className="automation-dispatch-attempts">Expected interval {Math.round(workerHealth.health.expectedIntervalSeconds / 60)} min</span></div>
+          </div>
+          {workerHealth.health.latestRun?.stages.length ? <div className="automation-dispatch-list">{workerHealth.health.latestRun.stages.map((stage) => <div className="automation-dispatch-row" key={stage.name}><div className="automation-dispatch-main"><strong>{stage.name.replaceAll("_", " ")}</strong><span>{stage.durationMs}ms</span></div><Badge variant={stage.status === "succeeded" ? "success" : "destructive"}>{stage.status}</Badge></div>)}</div> : null}
+          {workerHealth.health.latestRun?.failedStages.length ? <p className="connection-error">Failed worker stages: {workerHealth.health.latestRun.failedStages.join(", ")}</p> : null}
+          <p className="automation-dispatch-footnote">Last successful completion: {workerHealth.health.lastSuccessfulAt ? new Date(workerHealth.health.lastSuccessfulAt).toLocaleString() : "none recorded"}. Invocation health is platform-wide; queue metrics are scoped to this workspace. The expected interval defaults to 24 hours for the daily Vercel Hobby cron. Set AUTOMATION_WORKER_EXPECTED_INTERVAL_SECONDS to the actual configured cadence when using an external scheduler.</p>
+        </>}
+      </CardContent>
+    </Card>}
 
     <Card className="automation-dispatch-card">
       <CardHeader className="section-card-header">

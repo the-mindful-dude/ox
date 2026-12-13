@@ -294,3 +294,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a workspace-scoped dispatch queue read model that marks queued and still-claimed rows as held while background execution is paused, with a held-count overlay that clears on resume without mutating dispatch history.
 - [ ] Verify these migration and execution paths against a migrated Neon environment before production enablement.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
+
+## Worker health and queue diagnostics (December 2026)
+
+- [x] Persist authenticated worker invocations with durable running/succeeded/partial-failure/failed states and bounded stage summaries; stale running rows expose interrupted invocations.
+- [x] Add an owner/admin-only workspace diagnostics API with expected-cadence overdue detection, dispatch queue age, due backlog, stale dispatch claims, pending workflow steps, expired step leases and dead-letter counts; add partial workspace/status/lease indexes for diagnostic access paths.
+- [x] Add a worker health and queue-lag panel to the Automations workspace UI.
+- [x] Bound and document expected invocation cadence configuration; the default remains the daily Hobby cron and does not imply an external scheduler is provisioned.
+- [ ] Add alert delivery for overdue invocations and sustained queue-age thresholds after notification routing and deduplication policies are defined.
+- [ ] Add retention/archival policy for invocation history before enabling high-frequency scheduling at scale.
+- [ ] Verify worker health and queue diagnostics against migrated Neon Preview and Production databases before release.
