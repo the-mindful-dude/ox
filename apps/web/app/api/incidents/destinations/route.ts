@@ -11,7 +11,13 @@ import { validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const EVENT_TYPES = ["monitor.incident.opened","monitor.incident.acknowledgement_overdue","monitor.incident.escalated","monitor.incident.resolved"] as const;
+const DEFAULT_EVENT_TYPES = ["monitor.incident.opened","monitor.incident.acknowledgement_overdue","monitor.incident.escalated","monitor.incident.resolved"] as const;
+const EVENT_TYPES = [
+  ...DEFAULT_EVENT_TYPES,
+  "monitor.slo.budget_warning", "monitor.slo.budget_critical", "monitor.slo.budget_exhausted", "monitor.slo.budget_recovered",
+  "monitor.slo.fast_burn_started", "monitor.slo.fast_burn_recovered", "monitor.slo.slow_burn_started", "monitor.slo.slow_burn_recovered",
+  "automation.worker.alert.opened", "automation.worker.alert.recovered",
+] as const;
 type Provider = "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms";
 type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string; apiKey?: string; to?: string; from?: string; accountSid?: string; authToken?: string };
 async function authorize() {
@@ -73,8 +79,8 @@ export async function POST(request: Request) {
   const name = typeof body.name === "string" ? body.name.trim().slice(0,80) : "";
   const provider = body.provider as Provider;
   const urlInput = typeof body.url === "string" ? body.url.trim() : "";
-  const eventTypes = Array.isArray(body.eventTypes) ? body.eventTypes : [...EVENT_TYPES];
-  if (name.length < 2 || !["webhook","slack","discord","custom_http","email","sms"].includes(provider) || eventTypes.length < 1 || eventTypes.length > EVENT_TYPES.length || eventTypes.some((event) => !EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) {
+  const eventTypes = Array.isArray(body.eventTypes) ? body.eventTypes : [...DEFAULT_EVENT_TYPES];
+  if (name.length < 2 || !["webhook","slack","discord","custom_http","email","sms"].includes(provider) || eventTypes.length < 1 || eventTypes.length > EVENT_TYPES.length || new Set(eventTypes).size !== eventTypes.length || eventTypes.some((event) => !EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) {
     return NextResponse.json({ error: "Provide a valid name, provider and at least one supported incident event." }, { status: 400 });
   }
   let url: URL;
@@ -138,7 +144,7 @@ export async function PATCH(request: Request) {
     set.name = body.name.trim();
   }
   if (body.eventTypes !== undefined) {
-    if (!Array.isArray(body.eventTypes) || body.eventTypes.length < 1 || body.eventTypes.length > EVENT_TYPES.length || !body.eventTypes.every((event) => EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) return NextResponse.json({ error: "Invalid destination event filter." }, { status: 400 });
+    if (!Array.isArray(body.eventTypes) || body.eventTypes.length < 1 || body.eventTypes.length > EVENT_TYPES.length || new Set(body.eventTypes).size !== body.eventTypes.length || !body.eventTypes.every((event) => EVENT_TYPES.includes(event as typeof EVENT_TYPES[number]))) return NextResponse.json({ error: "Invalid destination event filter." }, { status: 400 });
     set.eventTypes = body.eventTypes;
   }
   const updateResult = await getDb().transaction(async (tx) => {
