@@ -50,6 +50,8 @@ const INCIDENT_EVENTS = [
   { value: "monitor.slo.fast_burn_recovered", label: "SLO fast burn recovered" },
   { value: "monitor.slo.slow_burn_started", label: "SLO slow burn" },
   { value: "monitor.slo.slow_burn_recovered", label: "SLO slow burn recovered" },
+  { value: "automation.worker.alert.opened", label: "Automation worker alert opened" },
+  { value: "automation.worker.alert.recovered", label: "Automation worker alert recovered" },
 ] as const;
 type Payload = { incidents: Incident[]; counts: { open: number; acknowledged: number; resolved: number }; members: Member[]; policy: Policy; escalationSteps: EscalationStep[] };
 
