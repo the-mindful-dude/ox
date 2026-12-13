@@ -1,6 +1,6 @@
 import { and, eq, lte, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { automationWorkerRuns } from "@/lib/db/schema";
+import { getDb } from "../db";
+import { automationWorkerRuns } from "../db/schema";
 import type { AutomationWorkerPipelineReport } from "./automation-worker-pipeline";
 
 export async function startAutomationWorkerRun(invokedBy: "vercel_cron" | "external_scheduler") {
