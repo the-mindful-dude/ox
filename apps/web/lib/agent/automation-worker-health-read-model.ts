@@ -20,7 +20,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
     }).from(automationWorkerRuns).orderBy(desc(automationWorkerRuns.startedAt)).limit(1);
     const [latestCompletedRun] = await tx.select({
       status: automationWorkerRuns.status, startedAt: automationWorkerRuns.startedAt, completedAt: automationWorkerRuns.completedAt,
-    }).from(automationWorkerRuns).where(sql`${automationWorkerRuns.status} <> 'running')
+    }).from(automationWorkerRuns).where(sql`${automationWorkerRuns.status} <> 'running'`)
       .orderBy(desc(automationWorkerRuns.startedAt)).limit(1);
     const [lastSuccessfulRun] = await tx.select({
       startedAt: automationWorkerRuns.startedAt, completedAt: automationWorkerRuns.completedAt, status: automationWorkerRuns.status,
