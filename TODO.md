@@ -304,3 +304,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Add alert delivery for overdue invocations and sustained queue-age thresholds after notification routing and deduplication policies are defined.
 - [ ] Add retention/archival policy for invocation history before enabling high-frequency scheduling at scale.
 - [ ] Verify worker health and queue diagnostics against migrated Neon Preview and Production databases before release.
+
+
+## Scheduler liveness and recovery verification (December 2026)
+
+- [x] Add an independently callable, bearer-authenticated scheduler health probe that reports the latest durable worker invocation, expected cadence, grace window and explicit healthy/running/degraded/stale/overdue/unobserved states without mutating queue state.
+- [x] Add bounded scheduler cadence/grace configuration parsing and deterministic state-transition tests for missing, healthy, failed, active, stale and overdue invocations.
+- [x] Return a bounded `Retry-After` hint on partially failed worker ticks, with validated configuration and deterministic policy tests; successful ticks omit the header.
+- [ ] Verify an external scheduler honors the retry hint with a capped attempt budget and safe full-tick replay behavior.
+- [ ] Configure an independent uptime monitor to call the health probe; do not rely on the worker scheduler to monitor its own absence.
+- [ ] Verify concurrent invocation, process interruption, stale completion fencing, queue lease recovery and scheduler outage/recovery against an isolated Neon Preview database.
+- [ ] Validate higher-frequency scheduling against database connection limits, worker duration, query load and retry/concurrency controls before enabling it.
