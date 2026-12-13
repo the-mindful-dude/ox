@@ -103,3 +103,15 @@ export function deriveAutomationWorkerAlertSignals(input: {
   });
   return signals;
 }
+
+export function planAutomationWorkerAlertTransition(
+  currentStatus: "active" | "resolved" | null,
+  conditionActive: boolean,
+): "open" | "reopen" | "update" | "recover" | "unchanged" {
+  if (conditionActive) {
+    if (currentStatus === null) return "open";
+    if (currentStatus === "resolved") return "reopen";
+    return "update";
+  }
+  return currentStatus === "active" ? "recover" : "unchanged";
+}
