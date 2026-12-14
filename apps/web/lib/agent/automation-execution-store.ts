@@ -11,6 +11,7 @@ import {
   workspaceAutomationRuns,
   workspaceAutomationStepApprovals,
   workspaceAutomationStepCheckpoints,
+  workspaceAutomationStepEffects,
   workspaceAutomationSteps,
   workspaceMembers,
   workspaces,
@@ -600,11 +601,43 @@ export async function completeAutomationStep(input: {
       };
     }
 
-    if (step.status !== "running" || step.claimToken !== input.claimToken
-      || !step.leaseExpiresAt || step.leaseExpiresAt <= now) {
+    const [committedEffect] = await tx.select({
+      actionId: workspaceAutomationStepEffects.actionId,
+      actionVersion: workspaceAutomationStepEffects.actionVersion,
+      inputHash: workspaceAutomationStepEffects.inputHash,
+      idempotencyKey: workspaceAutomationStepEffects.idempotencyKey,
+      claimToken: workspaceAutomationStepEffects.claimToken,
+      leaseExpiresAt: workspaceAutomationStepEffects.leaseExpiresAt,
+      output: workspaceAutomationStepEffects.output,
+      createdAt: workspaceAutomationStepEffects.createdAt,
+    }).from(workspaceAutomationStepEffects).where(and(
+      eq(workspaceAutomationStepEffects.workspaceId, input.workspaceId),
+      eq(workspaceAutomationStepEffects.automationRunId, input.automationRunId),
+      eq(workspaceAutomationStepEffects.stepId, input.stepId),
+    )).limit(1);
+
+    const expectedEffectKey = `ox-automation-step:${input.workspaceId}:${input.automationRunId}:${step.stepId}:${step.inputHash}`;
+    const effectCommittedUnderValidLease = Boolean(committedEffect
+      && committedEffect.actionId === step.actionId
+      && committedEffect.actionVersion === step.actionVersion
+      && committedEffect.inputHash === step.inputHash
+      && committedEffect.idempotencyKey === expectedEffectKey
+      && committedEffect.createdAt <= committedEffect.leaseExpiresAt
+      && hashAutomationStepInput(committedEffect.output) === hashAutomationStepInput(output));
+    if (committedEffect && !effectCommittedUnderValidLease) {
+      throw new Error("automation_step_effect_binding_conflict");
+    }
+
+    if (step.status !== "running" || step.claimToken !== input.claimToken) {
       throw new Error("automation_step_lease_lost");
     }
-    if (lockedRun.status === "cancelled" || lockedRun.cancelRequestedAt) {
+    const currentLeaseValid = Boolean(step.leaseExpiresAt && step.leaseExpiresAt > now);
+    const originalEffectClaimCanFinish = Boolean(effectCommittedUnderValidLease
+      && committedEffect?.claimToken === input.claimToken);
+    if (!currentLeaseValid && !originalEffectClaimCanFinish) {
+      throw new Error("automation_step_lease_lost");
+    }
+    if ((lockedRun.status === "cancelled" || lockedRun.cancelRequestedAt) && !effectCommittedUnderValidLease) {
       throw new Error("automation_step_run_cancelled");
     }
 
@@ -755,13 +788,13 @@ export async function executeAutomationStep(input: {
       actionVersion: claim.actionVersion,
       inputHash: claim.inputHash,
       idempotencyKey: claim.idempotencyKey,
+      leaseToken: claim.claimToken,
       input: claim.input,
       signal: controller.signal,
     });
-    if (await isAutomationRunCancellationRequested(input)) {
-      await markAutomationStepCancelled({ ...input, claimToken: claim.claimToken });
-      return { status: "cancelled" as const, reason: "run_cancelled" as const };
-    }
+    // Completion rechecks cancellation under the parent-run lock. A committed
+    // idempotent workspace effect is finalized even when cancellation arrives
+    // after the write transaction; read-only adapters still lose to cancellation.
     return await completeAutomationStep({
       ...input,
       claimToken: claim.claimToken,

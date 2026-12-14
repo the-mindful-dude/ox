@@ -4,6 +4,7 @@ import {
   escapeAutomationSearchLikePattern,
   getAutomationStepAdapter,
   parseAutomationSearchInput,
+  parseAutomationCreateBriefInput,
 } from "./automation-step-adapters";
 
 describe("saved-evidence automation adapter contract", () => {
@@ -24,6 +25,31 @@ describe("saved-evidence automation adapter contract", () => {
       .toThrow("automation_research_search_input_invalid");
   });
 
+  it("normalizes research brief input and rejects unsupported or unbounded fields", () => {
+    expect(parseAutomationCreateBriefInput({
+      title: "  Findings  ",
+      researchQuestion: "  What changed?  ",
+      summary: "  Summary  ",
+      evidenceItemIds: [3, 5],
+    })).toEqual({
+      title: "Findings",
+      researchQuestion: "What changed?",
+      summary: "Summary",
+      evidenceItemIds: [3, 5],
+    });
+    expect(() => parseAutomationCreateBriefInput({ title: "A", researchQuestion: "valid?" }))
+      .toThrow("automation_research_brief_input_invalid");
+    expect(() => parseAutomationCreateBriefInput({
+      title: "Brief", researchQuestion: "A valid question", evidenceItemIds: [1, 1],
+    })).toThrow("automation_research_brief_input_invalid");
+    expect(() => parseAutomationCreateBriefInput({
+      title: "Brief", researchQuestion: "A valid question", evidenceItemIds: Array.from({ length: 11 }, (_, i) => i + 1),
+    })).toThrow("automation_research_brief_input_invalid");
+    expect(() => parseAutomationCreateBriefInput({
+      title: "Brief", researchQuestion: "A valid question", unexpected: true,
+    })).toThrow("automation_research_brief_input_invalid");
+  });
+
   it("registers only the reviewed read-only action and exact version", () => {
     const action = getAutomationAction("research.search_saved_evidence")!;
     expect(action.runtimeReady).toBe(true);
@@ -31,7 +57,14 @@ describe("saved-evidence automation adapter contract", () => {
     expect(getAutomationStepAdapter({ ...action, version: 2 })).toBeNull();
 
     const writeAction = getAutomationAction("research.create_brief")!;
-    expect(writeAction.runtimeReady).toBe(false);
-    expect(getAutomationStepAdapter(writeAction)).toBeNull();
+    expect(writeAction.runtimeReady).toBe(true);
+    expect(writeAction.approvalRequired).toBe(true);
+    expect(writeAction.actionClass).toBe("workspace_write");
+    expect(getAutomationStepAdapter(writeAction)?.actionId).toBe(writeAction.id);
+    expect(getAutomationStepAdapter({ ...writeAction, version: 2 })).toBeNull();
+
+    const draftAction = getAutomationAction("content.create_draft")!;
+    expect(draftAction.runtimeReady).toBe(false);
+    expect(getAutomationStepAdapter(draftAction)).toBeNull();
   });
 });

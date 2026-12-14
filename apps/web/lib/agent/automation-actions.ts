@@ -31,7 +31,7 @@ const ACTIONS: readonly AutomationActionDefinition[] = [
     id: "research.create_brief", version: 1, title: "Create research brief",
     description: "Create an internal research brief for review. Never publishes or sends it.",
     actionClass: "workspace_write", allowedAutonomy: ["prepare"], approvalRequired: true,
-    timeoutMs: 15_000, runtimeTool: "research_create_brief", runtimeReady: false, status: "available",
+    timeoutMs: 15_000, runtimeTool: "research_create_brief", runtimeReady: true, status: "available",
     inputSchema: { type: "object", additionalProperties: false, required: ["title", "researchQuestion"], properties: {
       title: { type: "string", minLength: 2, maxLength: 160 },
       researchQuestion: { type: "string", minLength: 5, maxLength: 2000 },
