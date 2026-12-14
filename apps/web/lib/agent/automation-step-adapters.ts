@@ -278,8 +278,11 @@ const createResearchBriefAdapter: AutomationStepAdapter = {
         return structuredClone(existingEffect.output);
       }
 
-      if (agentRun.status === "cancelled" || agentRun.cancelRequestedAt || agentRun.status !== "running") {
+      if (agentRun.status === "cancelled" || agentRun.cancelRequestedAt) {
         throw new Error("automation_step_run_cancelled");
+      }
+      if (!["queued", "running", "waiting_for_approval"].includes(agentRun.status)) {
+        throw new Error("automation_step_run_inactive");
       }
 
       const [membership] = await tx.select({ role: workspaceMembers.role })

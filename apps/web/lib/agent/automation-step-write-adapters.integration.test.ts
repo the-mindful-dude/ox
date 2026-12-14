@@ -27,7 +27,12 @@ type Fixture = {
   context: AutomationStepAdapterContext;
 };
 
-async function createFixture(label: string, input: Record<string, unknown>, decision: "approved" | "rejected" = "approved"): Promise<Fixture> {
+async function createFixture(
+  label: string,
+  inputOrFactory: Record<string, unknown> | ((identity: Pick<Fixture, "workspaceId" | "sourceId">) => Promise<Record<string, unknown>>),
+  decision: "approved" | "rejected" = "approved",
+  approvalActor: "requester" | "approver" = "approver",
+): Promise<Fixture> {
   const userId = `brief_it_${randomUUID().replaceAll("-", "")}`;
   const approverId = `brief_approver_${randomUUID().replaceAll("-", "")}`;
   await pool.query(
@@ -51,6 +56,9 @@ async function createFixture(label: string, input: Record<string, unknown>, deci
     [workspaceId, `${label} source`, userId],
   );
   const sourceId = Number(source.rows[0].id);
+  const input = typeof inputOrFactory === "function"
+    ? await inputOrFactory({ workspaceId, sourceId })
+    : inputOrFactory;
   const automationResult = await pool.query(
     `INSERT INTO workspace_automations
       (workspace_id, created_by, name, status, trigger_type, trigger_config, autonomy, allowed_action_ids, current_version)
@@ -107,7 +115,7 @@ async function createFixture(label: string, input: Record<string, unknown>, deci
       (workspace_id, automation_run_id, step_id, automation_id, automation_version, definition_digest,
        action_id, action_version, input_hash, correlation_id, decision, actor_user_id, comment, expires_at)
      VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, $9, 'reviewed test approval', now() + interval '1 day')`,
-    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, decision, approverId],
+    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, decision, approvalActor === "requester" ? userId : approverId],
   );
   await pool.query(
     `UPDATE workspace_automation_steps
@@ -139,7 +147,7 @@ async function createFixture(label: string, input: Record<string, unknown>, deci
   return { userId, approverId, workspaceId, sourceId, automationId, agentRunId, automationRunId, stepId, claimToken, context };
 }
 
-async function insertEvidence(fixture: Fixture, externalId: string) {
+async function insertEvidence(fixture: Pick<Fixture, "workspaceId" | "sourceId">, externalId: string) {
   const result = await pool.query(
     `INSERT INTO research_items
       (workspace_id, source_id, external_id, title, url, summary, description, fetched_at)
@@ -184,22 +192,18 @@ integration("approved research brief automation write adapter PostgreSQL integra
   afterAll(async () => { await pool.end(); });
 
   it("creates a draft, links only workspace evidence and records one immutable effect", async () => {
-    const fixture = await createFixture("Research brief write", {
-      title: "Evidence brief", researchQuestion: "What do the sources show?", evidenceItemIds: [],
+    const fixture = await createFixture("Research brief write", async (identity) => {
+      const evidenceItemId = await insertEvidence(identity, "approved-evidence");
+      return {
+        title: "Evidence brief",
+        researchQuestion: "What do the sources show?",
+        summary: "Bounded summary",
+        evidenceItemIds: [evidenceItemId],
+      };
     });
     fixtures.push(fixture);
-    const evidenceId = await insertEvidence(fixture, "approved-evidence");
-    const input = { title: "Evidence brief", researchQuestion: "What do the sources show?", summary: "Bounded summary", evidenceItemIds: [evidenceId] };
-    const contextual = await createFixture("Research brief with evidence", input);
-    fixtures.push(contextual);
-    const contextualEvidenceId = await insertEvidence(contextual, "linked-evidence");
-    const linkedInput = { ...input, evidenceItemIds: [contextualEvidenceId] };
-    // Recreate a step bound to the exact immutable evidence input.
-    await pool.query("DELETE FROM workspace_automation_runs WHERE id = $1", [contextual.automationRunId]);
-    const bound = await createFixture("Research brief linked", linkedInput);
-    fixtures.push(bound);
 
-    const result = await adapter.execute(bound.context);
+    const result = await adapter.execute(fixture.context);
     expect(result).toMatchObject({ title: "Evidence brief", status: "draft", linkedEvidenceCount: 1 });
     expect(Number(result.briefId)).toBeGreaterThan(0);
     const counts = await pool.query(
@@ -208,7 +212,7 @@ integration("approved research brief automation write adapter PostgreSQL integra
         (SELECT count(*)::int FROM research_brief_items WHERE workspace_id = $1) AS links,
         (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects,
         (SELECT count(*)::int FROM activity_events WHERE workspace_id = $1 AND event_type = 'research.brief_created') AS audits`,
-      [bound.workspaceId],
+      [fixture.workspaceId],
     );
     expect(counts.rows[0]).toEqual({ briefs: 1, links: 1, effects: 1, audits: 1 });
     expect(result).not.toHaveProperty("researchQuestion");
@@ -285,20 +289,13 @@ integration("approved research brief automation write adapter PostgreSQL integra
     fixtures.push(rejected);
     await expect(adapter.execute(rejected.context)).rejects.toThrow("automation_step_approval_required");
 
-    const selfApproved = await createFixture("Research brief self approval", {
-      title: "Self approved", researchQuestion: "Can the requester approve themselves?",
-    });
-    fixtures.push(selfApproved);
-    await pool.query(
-      `UPDATE workspace_automation_step_approvals SET actor_user_id = $4
-       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
-      [selfApproved.workspaceId, selfApproved.automationRunId, selfApproved.stepId, selfApproved.userId],
-    ).catch(() => undefined); // The database intentionally makes approval rows immutable.
-    // Direct adapter verification remains independent from the trigger: remove the valid approval.
-    await pool.query(
-      "DELETE FROM workspace_automation_step_approvals WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3",
-      [selfApproved.workspaceId, selfApproved.automationRunId, selfApproved.stepId],
+    const selfApproved = await createFixture(
+      "Research brief self approval",
+      { title: "Self approved", researchQuestion: "Can the requester approve themselves?" },
+      "approved",
+      "requester",
     );
+    fixtures.push(selfApproved);
     await expect(adapter.execute(selfApproved.context)).rejects.toThrow("automation_step_approval_required");
   });
 
