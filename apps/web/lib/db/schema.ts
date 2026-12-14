@@ -389,6 +389,7 @@ export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
 }, (table) => [
   uniqueIndex("workspace_agent_run_events_sequence_unique").on(table.runId, table.sequence),
   index("workspace_agent_run_events_timeline_idx").on(table.workspaceId, table.runId, table.sequence),
+  index("workspace_agent_run_events_workspace_cursor_idx").on(table.workspaceId, table.id),
 ]);
 
 export const workspaceAgentCheckpoints = pgTable("workspace_agent_checkpoints", {
