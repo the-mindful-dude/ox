@@ -1218,6 +1218,27 @@ export const workspaceAutomationStepCheckpoints = pgTable("workspace_automation_
 
 
 
+export const workspaceAutomationStepEffects = pgTable("workspace_automation_step_effects", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationRunId: bigint("automation_run_id", { mode: "number" }).notNull(),
+  stepId: text("step_id").notNull(),
+  actionId: text("action_id").notNull(),
+  actionVersion: integer("action_version").notNull(),
+  inputHash: text("input_hash").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  claimToken: uuid("claim_token").notNull(),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }).notNull(),
+  output: jsonb("output").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_automation_step_effects_step_unique").on(table.workspaceId, table.automationRunId, table.stepId),
+  uniqueIndex("workspace_automation_step_effects_key_unique").on(table.workspaceId, table.idempotencyKey),
+  index("workspace_automation_step_effects_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.automationRunId, table.stepId], foreignColumns: [workspaceAutomationSteps.workspaceId, workspaceAutomationSteps.automationRunId, workspaceAutomationSteps.stepId], name: "workspace_automation_step_effects_step_workspace_fk" }).onDelete("cascade"),
+]);
+
+
 export const workspaceAutomationScheduleCursors = pgTable("workspace_automation_schedule_cursors", {
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),

@@ -99,6 +99,7 @@ function adapterContext(
     actionVersion: 1,
     inputHash: "b".repeat(64),
     idempotencyKey: `adapter-it:${randomUUID()}`,
+    leaseToken: randomUUID(),
     input,
     signal,
   };

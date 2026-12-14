@@ -1,7 +1,20 @@
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { AutomationActionDefinition } from "./automation-actions";
+import { hashAutomationStepInput } from "./automation-execution";
 import { getDb } from "../db";
-import { researchItems, researchSources, workspaceMembers } from "../db/schema";
+import {
+  activityEvents,
+  researchBriefItems,
+  researchBriefs,
+  researchItems,
+  researchSources,
+  workspaceAgentRuns,
+  workspaceAutomationRuns,
+  workspaceAutomationStepApprovals,
+  workspaceAutomationStepEffects,
+  workspaceAutomationSteps,
+  workspaceMembers,
+} from "../db/schema";
 
 export interface AutomationStepAdapterContext {
   workspaceId: number;
@@ -18,6 +31,8 @@ export interface AutomationStepAdapterContext {
   actionVersion: number;
   inputHash: string;
   idempotencyKey: string;
+  /** Current fenced claim; write adapters must verify it inside their transaction. */
+  leaseToken: string;
   input: Record<string, unknown>;
   signal: AbortSignal;
 }
@@ -118,8 +133,290 @@ const searchSavedEvidenceAdapter: AutomationStepAdapter = {
   },
 };
 
+export function parseAutomationCreateBriefInput(input: Record<string, unknown>) {
+  const allowed = new Set(["title", "researchQuestion", "summary", "evidenceItemIds"]);
+  if (Object.keys(input).some((key) => !allowed.has(key))) {
+    throw new Error("automation_research_brief_input_invalid");
+  }
+
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  const researchQuestion = typeof input.researchQuestion === "string" ? input.researchQuestion.trim() : "";
+  const summary = input.summary === undefined
+    ? ""
+    : typeof input.summary === "string" ? input.summary.trim() : null;
+  const evidenceItemIds = input.evidenceItemIds === undefined ? [] : input.evidenceItemIds;
+
+  if (title.length < 2 || title.length > 160
+    || researchQuestion.length < 5 || researchQuestion.length > 2_000
+    || summary === null || summary.length > 12_000
+    || !Array.isArray(evidenceItemIds) || evidenceItemIds.length > 10
+    || evidenceItemIds.some((id) => typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+    || new Set(evidenceItemIds).size !== evidenceItemIds.length) {
+    throw new Error("automation_research_brief_input_invalid");
+  }
+
+  return { title, researchQuestion, summary, evidenceItemIds: evidenceItemIds as number[] };
+}
+
+const createResearchBriefAdapter: AutomationStepAdapter = {
+  actionId: "research.create_brief",
+  actionVersion: 1,
+  async execute(context) {
+    abortIfRequested(context.signal);
+    const input = parseAutomationCreateBriefInput(context.input);
+    const expectedInputHash = hashAutomationStepInput({
+      workspaceId: context.workspaceId,
+      automationRunId: context.automationRunId,
+      automationId: context.automationId,
+      automationVersion: context.automationVersion,
+      definitionDigest: context.definitionDigest,
+      stepId: context.stepId,
+      actionId: context.actionId,
+      actionVersion: context.actionVersion,
+      actionClass: "workspace_write",
+      input: context.input,
+    });
+    const expectedIdempotencyKey = `ox-automation-step:${context.workspaceId}:${context.automationRunId}:${context.stepId}:${context.inputHash}`;
+    if (expectedInputHash !== context.inputHash || context.idempotencyKey !== expectedIdempotencyKey
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(context.leaseToken)) {
+      throw new Error("automation_research_brief_binding_invalid");
+    }
+
+    return getDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL statement_timeout = '8000ms'`);
+
+      const [run] = await tx.select({
+        agentRunId: workspaceAutomationRuns.agentRunId,
+        automationId: workspaceAutomationRuns.automationId,
+        version: workspaceAutomationRuns.version,
+        requestedBy: workspaceAutomationRuns.requestedBy,
+      }).from(workspaceAutomationRuns).where(and(
+        eq(workspaceAutomationRuns.workspaceId, context.workspaceId),
+        eq(workspaceAutomationRuns.id, context.automationRunId),
+      )).limit(1);
+      if (!run || run.automationId !== context.automationId || run.version !== context.automationVersion) {
+        throw new Error("automation_step_run_binding_invalid");
+      }
+
+      // Serialize the write against cancellation and checkpoint completion for this parent run.
+      await tx.execute(sql`select pg_advisory_xact_lock(${run.agentRunId}::bigint)`);
+      abortIfRequested(context.signal);
+
+      const [agentRun] = await tx.select({
+        status: workspaceAgentRuns.status,
+        cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.workspaceId, context.workspaceId),
+        eq(workspaceAgentRuns.id, run.agentRunId),
+      )).for("update").limit(1);
+      if (!agentRun) throw new Error("automation_step_agent_run_missing");
+
+      const [step] = await tx.select({
+        automationId: workspaceAutomationSteps.automationId,
+        automationVersion: workspaceAutomationSteps.automationVersion,
+        definitionDigest: workspaceAutomationSteps.definitionDigest,
+        correlationId: workspaceAutomationSteps.correlationId,
+        causationId: workspaceAutomationSteps.causationId,
+        stepId: workspaceAutomationSteps.stepId,
+        actionId: workspaceAutomationSteps.actionId,
+        actionVersion: workspaceAutomationSteps.actionVersion,
+        actionClass: workspaceAutomationSteps.actionClass,
+        inputHash: workspaceAutomationSteps.inputHash,
+        inputSnapshot: workspaceAutomationSteps.inputSnapshot,
+        approvalRequired: workspaceAutomationSteps.approvalRequired,
+        status: workspaceAutomationSteps.status,
+        claimToken: workspaceAutomationSteps.claimToken,
+        leaseExpiresAt: workspaceAutomationSteps.leaseExpiresAt,
+      }).from(workspaceAutomationSteps).where(and(
+        eq(workspaceAutomationSteps.workspaceId, context.workspaceId),
+        eq(workspaceAutomationSteps.automationRunId, context.automationRunId),
+        eq(workspaceAutomationSteps.stepId, context.stepId),
+      )).for("update").limit(1);
+
+      const now = new Date();
+      if (!step || step.status !== "running" || step.claimToken !== context.leaseToken
+        || !step.leaseExpiresAt || step.leaseExpiresAt <= now
+        || step.automationId !== context.automationId
+        || step.automationVersion !== context.automationVersion
+        || step.definitionDigest !== context.definitionDigest
+        || step.correlationId !== context.correlationId
+        || step.causationId !== context.causationId
+        || step.actionId !== "research.create_brief" || step.actionVersion !== 1
+        || step.actionClass !== "workspace_write" || !step.approvalRequired
+        || step.inputHash !== context.inputHash
+        || hashAutomationStepInput(step.inputSnapshot) !== hashAutomationStepInput(context.input)
+        || run.requestedBy !== context.actorUserId) {
+        throw new Error("automation_step_lease_or_binding_lost");
+      }
+
+      const [existingEffect] = await tx.select({
+        actionId: workspaceAutomationStepEffects.actionId,
+        actionVersion: workspaceAutomationStepEffects.actionVersion,
+        inputHash: workspaceAutomationStepEffects.inputHash,
+        idempotencyKey: workspaceAutomationStepEffects.idempotencyKey,
+        claimToken: workspaceAutomationStepEffects.claimToken,
+        leaseExpiresAt: workspaceAutomationStepEffects.leaseExpiresAt,
+        output: workspaceAutomationStepEffects.output,
+        createdAt: workspaceAutomationStepEffects.createdAt,
+      }).from(workspaceAutomationStepEffects).where(and(
+        eq(workspaceAutomationStepEffects.workspaceId, context.workspaceId),
+        eq(workspaceAutomationStepEffects.automationRunId, context.automationRunId),
+        eq(workspaceAutomationStepEffects.stepId, context.stepId),
+      )).for("update").limit(1);
+
+      if (existingEffect) {
+        if (existingEffect.actionId !== context.actionId || existingEffect.actionVersion !== context.actionVersion
+          || existingEffect.inputHash !== context.inputHash
+          || existingEffect.idempotencyKey !== context.idempotencyKey
+          || existingEffect.createdAt > existingEffect.leaseExpiresAt
+          || !existingEffect.output || !Number.isSafeInteger(existingEffect.output.briefId)
+          || Number(existingEffect.output.briefId) <= 0) {
+          throw new Error("automation_step_effect_binding_conflict");
+        }
+        // The effect is already committed. Replaying its bounded result is safe even if
+        // the original approval has since expired or the requester's membership changed.
+        return structuredClone(existingEffect.output);
+      }
+
+      if (agentRun.status === "cancelled" || agentRun.cancelRequestedAt) {
+        throw new Error("automation_step_run_cancelled");
+      }
+      if (!["queued", "running", "waiting_for_approval"].includes(agentRun.status)) {
+        throw new Error("automation_step_run_inactive");
+      }
+
+      const [membership] = await tx.select({ role: workspaceMembers.role })
+        .from(workspaceMembers).where(and(
+          eq(workspaceMembers.workspaceId, context.workspaceId),
+          eq(workspaceMembers.userId, context.actorUserId),
+        )).for("share").limit(1);
+      if (!membership || membership.role !== context.actorRole) {
+        throw new Error("automation_step_principal_membership_changed");
+      }
+      if (!["owner", "admin", "editor"].includes(membership.role)) {
+        throw new Error("automation_step_principal_not_authorized");
+      }
+
+      const [approval] = await tx.select({
+        automationId: workspaceAutomationStepApprovals.automationId,
+        automationVersion: workspaceAutomationStepApprovals.automationVersion,
+        definitionDigest: workspaceAutomationStepApprovals.definitionDigest,
+        actionId: workspaceAutomationStepApprovals.actionId,
+        actionVersion: workspaceAutomationStepApprovals.actionVersion,
+        inputHash: workspaceAutomationStepApprovals.inputHash,
+        correlationId: workspaceAutomationStepApprovals.correlationId,
+        causationId: workspaceAutomationStepApprovals.causationId,
+        decision: workspaceAutomationStepApprovals.decision,
+        actorUserId: workspaceAutomationStepApprovals.actorUserId,
+        expiresAt: workspaceAutomationStepApprovals.expiresAt,
+      }).from(workspaceAutomationStepApprovals).where(and(
+        eq(workspaceAutomationStepApprovals.workspaceId, context.workspaceId),
+        eq(workspaceAutomationStepApprovals.automationRunId, context.automationRunId),
+        eq(workspaceAutomationStepApprovals.stepId, context.stepId),
+      )).for("share").limit(1);
+      if (!approval || approval.decision !== "approved" || approval.actorUserId === context.actorUserId
+        || approval.automationId !== context.automationId
+        || approval.automationVersion !== context.automationVersion
+        || approval.definitionDigest !== context.definitionDigest
+        || approval.actionId !== context.actionId || approval.actionVersion !== context.actionVersion
+        || approval.inputHash !== context.inputHash
+        || approval.correlationId !== context.correlationId || approval.causationId !== context.causationId
+        || (approval.expiresAt && approval.expiresAt <= now)) {
+        throw new Error("automation_step_approval_required");
+      }
+
+      abortIfRequested(context.signal);
+      if (input.evidenceItemIds.length) {
+        const evidence = await tx.select({ id: researchItems.id }).from(researchItems).innerJoin(
+          researchSources,
+          and(
+            eq(researchSources.id, researchItems.sourceId),
+            eq(researchSources.workspaceId, context.workspaceId),
+          ),
+        ).where(and(
+          eq(researchItems.workspaceId, context.workspaceId),
+          inArray(researchItems.id, input.evidenceItemIds),
+        ));
+        if (evidence.length !== input.evidenceItemIds.length) {
+          throw new Error("automation_research_brief_evidence_not_found");
+        }
+      }
+
+      abortIfRequested(context.signal);
+      const [brief] = await tx.insert(researchBriefs).values({
+        workspaceId: context.workspaceId,
+        title: input.title,
+        researchQuestion: input.researchQuestion,
+        summary: input.summary,
+        status: "draft",
+        createdBy: context.actorUserId,
+        updatedBy: context.actorUserId,
+      }).returning({
+        id: researchBriefs.id,
+        title: researchBriefs.title,
+        status: researchBriefs.status,
+      });
+      if (!brief) throw new Error("automation_research_brief_insert_failed");
+
+      if (input.evidenceItemIds.length) {
+        await tx.insert(researchBriefItems).values(input.evidenceItemIds.map((researchItemId) => ({
+          workspaceId: context.workspaceId,
+          briefId: brief.id,
+          researchItemId,
+          addedBy: context.actorUserId,
+        })));
+      }
+
+      await tx.insert(activityEvents).values({
+        workspaceId: context.workspaceId,
+        actorUserId: context.actorUserId,
+        eventType: "research.brief_created",
+        entityType: "research_brief",
+        entityId: String(brief.id),
+        summary: "Research brief created by automation",
+        metadata: {
+          automationId: context.automationId,
+          automationVersion: context.automationVersion,
+          automationRunId: context.automationRunId,
+          stepId: context.stepId,
+          inputHash: context.inputHash,
+          correlationId: context.correlationId,
+          causationId: context.causationId,
+          evidenceCount: input.evidenceItemIds.length,
+        },
+      });
+
+      abortIfRequested(context.signal);
+      const effectCreatedAt = new Date();
+      if (!step.leaseExpiresAt || step.leaseExpiresAt <= effectCreatedAt) {
+        throw new Error("automation_step_lease_lost");
+      }
+      const output = {
+        briefId: brief.id,
+        title: brief.title.slice(0, 160),
+        status: brief.status,
+        linkedEvidenceCount: input.evidenceItemIds.length,
+      };
+      await tx.insert(workspaceAutomationStepEffects).values({
+        workspaceId: context.workspaceId,
+        automationRunId: context.automationRunId,
+        stepId: context.stepId,
+        actionId: context.actionId,
+        actionVersion: context.actionVersion,
+        inputHash: context.inputHash,
+        idempotencyKey: context.idempotencyKey,
+        claimToken: context.leaseToken,
+        leaseExpiresAt: step.leaseExpiresAt,
+        output,
+        createdAt: effectCreatedAt,
+      });
+      return output;
+    });
+  },
+};
+
 /** Only deterministic, workspace-scoped and bounded adapters belong here. */
-const ADAPTERS: readonly AutomationStepAdapter[] = [searchSavedEvidenceAdapter];
+const ADAPTERS: readonly AutomationStepAdapter[] = [searchSavedEvidenceAdapter, createResearchBriefAdapter];
 
 export function getAutomationStepAdapter(
   action: AutomationActionDefinition,

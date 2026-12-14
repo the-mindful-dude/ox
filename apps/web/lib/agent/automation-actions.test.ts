@@ -14,7 +14,7 @@ describe("automation action catalogue", () => {
     const actions = listAutomationActions();
     expect(actions.find((action) => action.id === "research.search_saved_evidence")?.actionClass).toBe("read");
     expect(actions.find((action) => action.id === "research.create_brief")).toMatchObject({
-      actionClass: "workspace_write", approvalRequired: true, runtimeReady: false,
+      actionClass: "workspace_write", approvalRequired: true, runtimeReady: true,
     });
     expect(actions.find((action) => action.id === "publishing.publish_content")).toMatchObject({
       actionClass: "external_write", status: "reserved", runtimeReady: false,
@@ -44,14 +44,24 @@ describe("automation action catalogue", () => {
       .toMatchObject({ valid: false, reason: "invalid_workflow_shape" });
   });
 
-  it("does not mistake a valid definition for executable runtime capability", () => {
-    const workflow = validateAutomationWorkflow({ version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release" })] }, "observe");
+  it("uses registered runtime adapters while keeping content draft writes disabled", () => {
+    const workflow = validateAutomationWorkflow({
+      version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release" })],
+    }, "observe");
     expect(workflow.valid).toBe(true);
     if (workflow.valid) expect(areAutomationWorkflowActionsExecutable(workflow.value)).toBe(true);
-    const writeWorkflow = validateAutomationWorkflow({
+
+    const briefWorkflow = validateAutomationWorkflow({
       version: 1, steps: [step("brief", "research.create_brief", { title: "Brief", researchQuestion: "What changed?" })],
     }, "prepare");
-    if (writeWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(writeWorkflow.value)).toBe(false);
+    expect(briefWorkflow.valid).toBe(true);
+    if (briefWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(briefWorkflow.value)).toBe(true);
+
+    const contentDraftWorkflow = validateAutomationWorkflow({
+      version: 1, steps: [step("draft", "content.create_draft", { platform: "x", body: "Needs review" })],
+    }, "prepare");
+    expect(contentDraftWorkflow.valid).toBe(true);
+    if (contentDraftWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(contentDraftWorkflow.value)).toBe(false);
   });
 
   it("keeps the catalogue versioned and deterministic", () => {

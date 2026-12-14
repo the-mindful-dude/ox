@@ -162,7 +162,7 @@ async function createAutomationStepFixture(
   options: {
     status?: "pending" | "awaiting_approval" | "running";
     approvalRequired?: boolean;
-    actionId?: "research.create_brief" | "research.search_saved_evidence";
+    actionId?: "research.create_brief" | "research.search_saved_evidence" | "content.create_draft";
     separateAgentRun?: boolean;
   } = {},
 ) {
@@ -179,7 +179,9 @@ async function createAutomationStepFixture(
   const approvalRequired = options.approvalRequired ?? actionId === "research.create_brief";
   const inputSnapshot = actionId === "research.search_saved_evidence"
     ? { query: "service reliability", limit: 2 }
-    : { title: "Integration brief", researchQuestion: "What changed in the service?" };
+    : actionId === "content.create_draft"
+      ? { platform: "x", body: "Draft remains disabled until separately reviewed." }
+      : { title: "Integration brief", researchQuestion: "What changed in the service?" };
   const actionTimeoutMs = actionId === "research.search_saved_evidence" ? 10_000 : 15_000;
   const workflow = {
     version: 1,
@@ -1296,7 +1298,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
   it("blocks runtime-disabled actions before creating an approval request", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
-    const step = await createAutomationStepFixture(fixture);
+    const step = await createAutomationStepFixture(fixture, { actionId: "content.create_draft" });
     const result = await claimAutomationStep({
       workspaceId: fixture.workspaceId,
       automationRunId: step.automationRunId,
