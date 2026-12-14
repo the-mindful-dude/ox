@@ -360,4 +360,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add chronological timeline entries for planned/started/terminal workflow steps, approval decisions and checkpoint outcomes alongside signal, dispatch and agent events.
 - [x] Expose step status, attempt count, action version/class, shortened input hash and approval/checkpoint state without returning raw step inputs, outputs, claim tokens or lease tokens.
 - [x] Add deterministic timeline composition tests for ordering, metadata bounds and malformed timestamps.
-- [ ] Verify run-history rendering against migrated Neon Preview data before production enablement.
+- [x] Stream new run events to an open run-history view with tenant-scoped resumable cursors, bounded connection lifetime and automatic client reconnection.
+- [x] Refresh the existing read model on streamed event notifications; keep raw event payloads out of the streaming channel.
+- [x] Add a workspace/cursor index for incremental event polling and unit tests for cursor parsing and SSE framing.
+- [ ] Verify run-history rendering and stream reconnect behavior against migrated Neon Preview data before production enablement.

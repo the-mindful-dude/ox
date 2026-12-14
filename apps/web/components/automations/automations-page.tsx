@@ -96,6 +96,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [webhookBusy, setWebhookBusy] = useState(false);
   const [historyByAutomation, setHistoryByAutomation] = useState<Record<string, AutomationRun[]>>({});
+  const [historyStreamStatus, setHistoryStreamStatus] = useState<"disconnected" | "connecting" | "live" | "reconnecting">("disconnected");
   const [selectedTemplateId, setSelectedTemplateId] = useState("blank");
   const [workflowSteps, setWorkflowSteps] = useState<AutomationWorkflowStep[]>([]);
   const [name, setName] = useState("");
@@ -167,6 +168,45 @@ export function AutomationsPage({ role }: { role: string }) {
     }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [refresh]);
+
+  useEffect(() => {
+    const automationId = historyOpenId;
+    if (!automationId) {
+      setHistoryStreamStatus("disconnected");
+      return;
+    }
+    setHistoryStreamStatus("connecting");
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshing = false;
+    let refreshQueued = false;
+    const refreshHistory = async () => {
+      if (refreshing) { refreshQueued = true; return; }
+      refreshing = true;
+      try {
+        const response = await fetch(`/api/automations/${automationId}/runs`, { cache: "no-store" });
+        const payload = await response.json() as { runs?: AutomationRun[]; error?: string };
+        if (response.ok) setHistoryByAutomation((current) => ({ ...current, [automationId]: payload.runs ?? [] }));
+      } catch {
+        // EventSource reconnects independently; retain the last successful snapshot.
+      } finally {
+        refreshing = false;
+        if (refreshQueued) { refreshQueued = false; void refreshHistory(); }
+      }
+    };
+    const scheduleRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => { void refreshHistory(); }, 250);
+    };
+    const stream = new EventSource(`/api/automations/${automationId}/runs/stream`);
+    stream.addEventListener("ready", () => { setHistoryStreamStatus("live"); scheduleRefresh(); });
+    stream.addEventListener("run_event", scheduleRefresh);
+    stream.onopen = () => setHistoryStreamStatus("live");
+    stream.onerror = () => setHistoryStreamStatus("reconnecting");
+    return () => {
+      stream.close();
+      if (refreshTimer) clearTimeout(refreshTimer);
+    };
+  }, [historyOpenId]);
 
   const visible = useMemo(() => items.filter((item) => filter === "all" || item.status === filter), [items, filter]);
   const activeCount = items.filter((item) => item.status === "active").length;
@@ -591,6 +631,12 @@ export function AutomationsPage({ role }: { role: string }) {
                 </div>)}
               </div>}
               {historyOpenId === item.id && <div className="automation-history">
+                <div className="flex items-center justify-between gap-2">
+                  <small className="text-muted-foreground">Run history · live event updates</small>
+                  <Badge variant={historyStreamStatus === "live" ? "success" : "outline"}>
+                    {historyStreamStatus === "live" ? "Live" : historyStreamStatus === "reconnecting" ? "Reconnecting" : "Connecting"}
+                  </Badge>
+                </div>
                 {(historyByAutomation[item.id] ?? []).length === 0
                   ? <span>No runs recorded yet.</span>
                   : (historyByAutomation[item.id] ?? []).map((run) => <div key={run.id}>
