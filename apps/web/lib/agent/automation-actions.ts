@@ -42,8 +42,8 @@ const ACTIONS: readonly AutomationActionDefinition[] = [
   {
     id: "content.create_draft", version: 1, title: "Create content draft",
     description: "Create a content draft in needs-review state. Does not approve, schedule or publish.",
-    actionClass: "workspace_write", allowedAutonomy: ["prepare"], approvalRequired: false,
-    timeoutMs: 15_000, runtimeTool: "content_create_draft", runtimeReady: false, status: "available",
+    actionClass: "workspace_write", allowedAutonomy: ["prepare"], approvalRequired: true,
+    timeoutMs: 15_000, runtimeTool: "content_create_draft", runtimeReady: true, status: "available",
     inputSchema: { type: "object", additionalProperties: false, required: ["platform", "body"], properties: {
       platform: { type: "string", enum: ["x", "linkedin", "facebook_page", "daily_dev"] },
       body: { type: "string", minLength: 1, maxLength: 20000 },
