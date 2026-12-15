@@ -110,7 +110,6 @@ function validateActionInput(actionId: string, input: Record<string, unknown>): 
     if (keys.some((key) => !["platform", "body"].includes(key))) return "unsupported_input";
     if (!["x", "linkedin", "facebook_page", "daily_dev"].includes(String(input.platform))) return "invalid_platform";
     if (typeof input.body !== "string" || input.body.trim().length < 1 || input.body.length > 20000) return "invalid_body";
-    if (input.evidenceItemIds !== undefined && (!validEvidenceIds(input.evidenceItemIds))) return "invalid_evidence_ids";
     return null;
   }
   return "action_not_available";
