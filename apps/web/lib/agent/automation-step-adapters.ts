@@ -612,7 +612,8 @@ const createContentDraftAdapter: AutomationStepAdapter = {
       await recordTrustedInternalEvent(tx, {
         workspaceId: context.workspaceId, producer: "content.lifecycle", eventType: "content.created",
         sourceId: String(draft.id), deduplicationKey: `content.created:${draft.id}:${draft.revision}`,
-        correlationId: context.correlationId, causationId: context.causationId ?? undefined,
+        correlationId: context.correlationId,
+        ...(context.causationId ? { causationId: context.causationId } : {}),
         payload: { draftId: draft.id, platform: draft.platform, revision: draft.revision, status: draft.status },
       });
 
