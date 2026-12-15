@@ -44,7 +44,7 @@ describe("automation action catalogue", () => {
       .toMatchObject({ valid: false, reason: "invalid_workflow_shape" });
   });
 
-  it("uses registered runtime adapters while keeping content draft writes disabled", () => {
+  it("uses registered runtime adapters for approved internal writes", () => {
     const workflow = validateAutomationWorkflow({
       version: 1, steps: [step("search", "research.search_saved_evidence", { query: "release" })],
     }, "observe");
@@ -61,7 +61,7 @@ describe("automation action catalogue", () => {
       version: 1, steps: [step("draft", "content.create_draft", { platform: "x", body: "Needs review" })],
     }, "prepare");
     expect(contentDraftWorkflow.valid).toBe(true);
-    if (contentDraftWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(contentDraftWorkflow.value)).toBe(false);
+    if (contentDraftWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(contentDraftWorkflow.value)).toBe(true);
   });
 
   it("keeps the catalogue versioned and deterministic", () => {
