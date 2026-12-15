@@ -596,8 +596,6 @@ const createContentDraftAdapter: AutomationStepAdapter = {
       }
 
       abortIfRequested(context.signal);
-
-      abortIfRequested(context.signal);
       const [draft] = await tx.insert(contentDrafts).values({
         workspaceId: context.workspaceId, platform: input.platform, body: input.body,
         status: "needs_review", createdBy: context.actorUserId,
@@ -618,15 +616,6 @@ const createContentDraftAdapter: AutomationStepAdapter = {
         payload: { draftId: draft.id, platform: draft.platform, revision: draft.revision, status: draft.status },
       });
 
-      if (input.evidenceItemIds.length) {
-        await tx.insert(researchDraftItems).values(input.evidenceItemIds.map((researchItemId) => ({
-          workspaceId: context.workspaceId,
-          draftId: draft.id,
-          researchItemId,
-          addedBy: context.actorUserId,
-        })));
-      }
-
       await tx.insert(activityEvents).values({
         workspaceId: context.workspaceId, actorUserId: context.actorUserId,
         eventType: "content.created", entityType: "content_draft", entityId: String(draft.id),
@@ -637,7 +626,7 @@ const createContentDraftAdapter: AutomationStepAdapter = {
           inputHash: context.inputHash, correlationId: context.correlationId,
           causationId: context.causationId, platform: draft.platform, revision: draft.revision,
         },
-      });;
+      });
 
       abortIfRequested(context.signal);
       const effectCreatedAt = new Date();

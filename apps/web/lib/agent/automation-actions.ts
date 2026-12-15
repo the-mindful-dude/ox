@@ -36,7 +36,6 @@ const ACTIONS: readonly AutomationActionDefinition[] = [
       title: { type: "string", minLength: 2, maxLength: 160 },
       researchQuestion: { type: "string", minLength: 5, maxLength: 2000 },
       summary: { type: "string", maxLength: 12000 },
-      evidenceItemIds: { type: "array", maxItems: 10, uniqueItems: true, items: { type: "integer", minimum: 1 } },
     } },
   },
   {
