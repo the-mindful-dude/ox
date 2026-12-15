@@ -104,11 +104,10 @@ function validateActionInput(actionId: string, input: Record<string, unknown>): 
     if (typeof input.title !== "string" || input.title.trim().length < 2 || input.title.length > 160) return "invalid_title";
     if (typeof input.researchQuestion !== "string" || input.researchQuestion.trim().length < 5 || input.researchQuestion.length > 2000) return "invalid_research_question";
     if (input.summary !== undefined && (typeof input.summary !== "string" || input.summary.length > 12000)) return "invalid_summary";
-    if (input.evidenceItemIds !== undefined && (!validEvidenceIds(input.evidenceItemIds))) return "invalid_evidence_ids";
     return null;
   }
   if (actionId === "content.create_draft") {
-    if (keys.some((key) => !["platform", "body", "evidenceItemIds"].includes(key))) return "unsupported_input";
+    if (keys.some((key) => !["platform", "body"].includes(key))) return "unsupported_input";
     if (!["x", "linkedin", "facebook_page", "daily_dev"].includes(String(input.platform))) return "invalid_platform";
     if (typeof input.body !== "string" || input.body.trim().length < 1 || input.body.length > 20000) return "invalid_body";
     if (input.evidenceItemIds !== undefined && (!validEvidenceIds(input.evidenceItemIds))) return "invalid_evidence_ids";
