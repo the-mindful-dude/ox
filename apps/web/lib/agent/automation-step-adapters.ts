@@ -4,6 +4,8 @@ import { hashAutomationStepInput } from "./automation-execution";
 import { getDb } from "../db";
 import {
   activityEvents,
+  contentDrafts,
+  contentRevisions,
   researchBriefItems,
   researchBriefs,
   researchItems,
@@ -15,6 +17,8 @@ import {
   workspaceAutomationSteps,
   workspaceMembers,
 } from "../db/schema";
+import { validateDraftContent } from "../content/platform-constraints";
+import { recordTrustedInternalEvent } from "./trusted-internal-events";
 
 export interface AutomationStepAdapterContext {
   workspaceId: number;
@@ -156,6 +160,15 @@ export function parseAutomationCreateBriefInput(input: Record<string, unknown>) 
   }
 
   return { title, researchQuestion, summary, evidenceItemIds: evidenceItemIds as number[] };
+}
+
+export function parseAutomationCreateContentDraftInput(input: Record<string, unknown>) {
+  if (Object.keys(input).some((key) => !["platform", "body"].includes(key))) throw new Error("automation_content_draft_input_invalid");
+  const platform = typeof input.platform === "string" ? input.platform : "";
+  const body = typeof input.body === "string" ? input.body.trim() : "";
+  const validation = validateDraftContent(platform, body);
+  if (!validation.ok || body.length > 20_000) throw new Error("automation_content_draft_input_invalid");
+  return { platform, body, characterCount: validation.count };
 }
 
 const createResearchBriefAdapter: AutomationStepAdapter = {
@@ -415,8 +428,236 @@ const createResearchBriefAdapter: AutomationStepAdapter = {
   },
 };
 
+const createContentDraftAdapter: AutomationStepAdapter = {
+  actionId: "content.create_draft",
+  actionVersion: 1,
+  async execute(context) {
+    abortIfRequested(context.signal);
+    const input = parseAutomationCreateContentDraftInput(context.input);
+    const expectedInputHash = hashAutomationStepInput({
+      workspaceId: context.workspaceId,
+      automationRunId: context.automationRunId,
+      automationId: context.automationId,
+      automationVersion: context.automationVersion,
+      definitionDigest: context.definitionDigest,
+      stepId: context.stepId,
+      actionId: context.actionId,
+      actionVersion: context.actionVersion,
+      actionClass: "workspace_write",
+      input: context.input,
+    });
+    const expectedIdempotencyKey = `ox-automation-step:${context.workspaceId}:${context.automationRunId}:${context.stepId}:${context.inputHash}`;
+    if (expectedInputHash !== context.inputHash || context.idempotencyKey !== expectedIdempotencyKey
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(context.leaseToken)) {
+      throw new Error("automation_content_draft_binding_invalid");
+    }
+
+    return getDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL statement_timeout = '8000ms'`);
+
+      const [run] = await tx.select({
+        agentRunId: workspaceAutomationRuns.agentRunId,
+        automationId: workspaceAutomationRuns.automationId,
+        version: workspaceAutomationRuns.version,
+        requestedBy: workspaceAutomationRuns.requestedBy,
+      }).from(workspaceAutomationRuns).where(and(
+        eq(workspaceAutomationRuns.workspaceId, context.workspaceId),
+        eq(workspaceAutomationRuns.id, context.automationRunId),
+      )).limit(1);
+      if (!run || run.automationId !== context.automationId || run.version !== context.automationVersion) {
+        throw new Error("automation_step_run_binding_invalid");
+      }
+
+      // Serialize the write against cancellation and checkpoint completion for this parent run.
+      await tx.execute(sql`select pg_advisory_xact_lock(${run.agentRunId}::bigint)`);
+      abortIfRequested(context.signal);
+
+      const [agentRun] = await tx.select({
+        status: workspaceAgentRuns.status,
+        cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.workspaceId, context.workspaceId),
+        eq(workspaceAgentRuns.id, run.agentRunId),
+      )).for("update").limit(1);
+      if (!agentRun) throw new Error("automation_step_agent_run_missing");
+
+      const [step] = await tx.select({
+        automationId: workspaceAutomationSteps.automationId,
+        automationVersion: workspaceAutomationSteps.automationVersion,
+        definitionDigest: workspaceAutomationSteps.definitionDigest,
+        correlationId: workspaceAutomationSteps.correlationId,
+        causationId: workspaceAutomationSteps.causationId,
+        stepId: workspaceAutomationSteps.stepId,
+        actionId: workspaceAutomationSteps.actionId,
+        actionVersion: workspaceAutomationSteps.actionVersion,
+        actionClass: workspaceAutomationSteps.actionClass,
+        inputHash: workspaceAutomationSteps.inputHash,
+        inputSnapshot: workspaceAutomationSteps.inputSnapshot,
+        approvalRequired: workspaceAutomationSteps.approvalRequired,
+        status: workspaceAutomationSteps.status,
+        claimToken: workspaceAutomationSteps.claimToken,
+        leaseExpiresAt: workspaceAutomationSteps.leaseExpiresAt,
+      }).from(workspaceAutomationSteps).where(and(
+        eq(workspaceAutomationSteps.workspaceId, context.workspaceId),
+        eq(workspaceAutomationSteps.automationRunId, context.automationRunId),
+        eq(workspaceAutomationSteps.stepId, context.stepId),
+      )).for("update").limit(1);
+
+      const now = new Date();
+      if (!step || step.status !== "running" || step.claimToken !== context.leaseToken
+        || !step.leaseExpiresAt || step.leaseExpiresAt <= now
+        || step.automationId !== context.automationId
+        || step.automationVersion !== context.automationVersion
+        || step.definitionDigest !== context.definitionDigest
+        || step.correlationId !== context.correlationId
+        || step.causationId !== context.causationId
+        || step.actionId !== "content.create_draft" || step.actionVersion !== 1
+        || step.actionClass !== "workspace_write" || !step.approvalRequired
+        || step.inputHash !== context.inputHash
+        || hashAutomationStepInput(step.inputSnapshot) !== hashAutomationStepInput(context.input)
+        || run.requestedBy !== context.actorUserId) {
+        throw new Error("automation_step_lease_or_binding_lost");
+      }
+
+      const [existingEffect] = await tx.select({
+        actionId: workspaceAutomationStepEffects.actionId,
+        actionVersion: workspaceAutomationStepEffects.actionVersion,
+        inputHash: workspaceAutomationStepEffects.inputHash,
+        idempotencyKey: workspaceAutomationStepEffects.idempotencyKey,
+        claimToken: workspaceAutomationStepEffects.claimToken,
+        leaseExpiresAt: workspaceAutomationStepEffects.leaseExpiresAt,
+        output: workspaceAutomationStepEffects.output,
+        createdAt: workspaceAutomationStepEffects.createdAt,
+      }).from(workspaceAutomationStepEffects).where(and(
+        eq(workspaceAutomationStepEffects.workspaceId, context.workspaceId),
+        eq(workspaceAutomationStepEffects.automationRunId, context.automationRunId),
+        eq(workspaceAutomationStepEffects.stepId, context.stepId),
+      )).for("update").limit(1);
+
+      if (existingEffect) {
+        if (existingEffect.actionId !== context.actionId || existingEffect.actionVersion !== context.actionVersion
+          || existingEffect.inputHash !== context.inputHash
+          || existingEffect.idempotencyKey !== context.idempotencyKey
+          || existingEffect.createdAt > existingEffect.leaseExpiresAt
+          || !existingEffect.output || !Number.isSafeInteger(existingEffect.output.draftId)
+          || Number(existingEffect.output.draftId) <= 0) {
+          throw new Error("automation_step_effect_binding_conflict");
+        }
+        // The effect is already committed. Replaying its bounded result is safe even if
+        // the original approval has since expired or the requester's membership changed.
+        return structuredClone(existingEffect.output);
+      }
+
+      if (agentRun.status === "cancelled" || agentRun.cancelRequestedAt) {
+        throw new Error("automation_step_run_cancelled");
+      }
+      if (!["queued", "running", "waiting_for_approval"].includes(agentRun.status)) {
+        throw new Error("automation_step_run_inactive");
+      }
+
+      const [membership] = await tx.select({ role: workspaceMembers.role })
+        .from(workspaceMembers).where(and(
+          eq(workspaceMembers.workspaceId, context.workspaceId),
+          eq(workspaceMembers.userId, context.actorUserId),
+        )).for("share").limit(1);
+      if (!membership || membership.role !== context.actorRole) {
+        throw new Error("automation_step_principal_membership_changed");
+      }
+      if (!["owner", "admin", "editor"].includes(membership.role)) {
+        throw new Error("automation_step_principal_not_authorized");
+      }
+
+      const [approval] = await tx.select({
+        automationId: workspaceAutomationStepApprovals.automationId,
+        automationVersion: workspaceAutomationStepApprovals.automationVersion,
+        definitionDigest: workspaceAutomationStepApprovals.definitionDigest,
+        actionId: workspaceAutomationStepApprovals.actionId,
+        actionVersion: workspaceAutomationStepApprovals.actionVersion,
+        inputHash: workspaceAutomationStepApprovals.inputHash,
+        correlationId: workspaceAutomationStepApprovals.correlationId,
+        causationId: workspaceAutomationStepApprovals.causationId,
+        decision: workspaceAutomationStepApprovals.decision,
+        actorUserId: workspaceAutomationStepApprovals.actorUserId,
+        expiresAt: workspaceAutomationStepApprovals.expiresAt,
+      }).from(workspaceAutomationStepApprovals).where(and(
+        eq(workspaceAutomationStepApprovals.workspaceId, context.workspaceId),
+        eq(workspaceAutomationStepApprovals.automationRunId, context.automationRunId),
+        eq(workspaceAutomationStepApprovals.stepId, context.stepId),
+      )).for("share").limit(1);
+      if (!approval || approval.decision !== "approved" || approval.actorUserId === context.actorUserId
+        || approval.automationId !== context.automationId
+        || approval.automationVersion !== context.automationVersion
+        || approval.definitionDigest !== context.definitionDigest
+        || approval.actionId !== context.actionId || approval.actionVersion !== context.actionVersion
+        || approval.inputHash !== context.inputHash
+        || approval.correlationId !== context.correlationId || approval.causationId !== context.causationId
+        || (approval.expiresAt && approval.expiresAt <= now)) {
+        throw new Error("automation_step_approval_required");
+      }
+
+      abortIfRequested(context.signal);
+      const [draft] = await tx.insert(contentDrafts).values({
+        workspaceId: context.workspaceId, platform: input.platform, body: input.body,
+        status: "needs_review", createdBy: context.actorUserId,
+      }).returning({
+        id: contentDrafts.id, platform: contentDrafts.platform, body: contentDrafts.body,
+        status: contentDrafts.status, revision: contentDrafts.revision,
+      });
+      if (!draft) throw new Error("automation_content_draft_insert_failed");
+      await tx.insert(contentRevisions).values({
+        workspaceId: context.workspaceId, draftId: draft.id, revision: draft.revision,
+        platform: draft.platform, body: draft.body,
+        changeSummary: "Initial draft created by automation", createdBy: context.actorUserId,
+      });
+      await recordTrustedInternalEvent(tx, {
+        workspaceId: context.workspaceId, producer: "content.lifecycle", eventType: "content.created",
+        sourceId: String(draft.id), deduplicationKey: `content.created:${draft.id}:${draft.revision}`,
+        correlationId: context.correlationId,
+        ...(context.causationId ? { causationId: context.causationId } : {}),
+        payload: { draftId: draft.id, platform: draft.platform, revision: draft.revision, status: draft.status },
+      });
+
+      await tx.insert(activityEvents).values({
+        workspaceId: context.workspaceId, actorUserId: context.actorUserId,
+        eventType: "content.created", entityType: "content_draft", entityId: String(draft.id),
+        summary: "Content draft created by automation",
+        metadata: {
+          automationId: context.automationId, automationVersion: context.automationVersion,
+          automationRunId: context.automationRunId, stepId: context.stepId,
+          inputHash: context.inputHash, correlationId: context.correlationId,
+          causationId: context.causationId, platform: draft.platform, revision: draft.revision,
+        },
+      });
+
+      abortIfRequested(context.signal);
+      const effectCreatedAt = new Date();
+      if (!step.leaseExpiresAt || step.leaseExpiresAt <= effectCreatedAt) {
+        throw new Error("automation_step_lease_lost");
+      }
+      const output = {
+        draftId: draft.id, platform: draft.platform, status: draft.status,
+        revision: draft.revision, characterCount: input.characterCount,
+      };
+      await tx.insert(workspaceAutomationStepEffects).values({
+        workspaceId: context.workspaceId,
+        automationRunId: context.automationRunId,
+        stepId: context.stepId,
+        actionId: context.actionId,
+        actionVersion: context.actionVersion,
+        inputHash: context.inputHash,
+        idempotencyKey: context.idempotencyKey,
+        claimToken: context.leaseToken,
+        leaseExpiresAt: step.leaseExpiresAt,
+        output,
+        createdAt: effectCreatedAt,
+      });
+      return output;
+    });
+  },
+};
+
 /** Only deterministic, workspace-scoped and bounded adapters belong here. */
-const ADAPTERS: readonly AutomationStepAdapter[] = [searchSavedEvidenceAdapter, createResearchBriefAdapter];
+const ADAPTERS: readonly AutomationStepAdapter[] = [searchSavedEvidenceAdapter, createResearchBriefAdapter, createContentDraftAdapter];
 
 export function getAutomationStepAdapter(
   action: AutomationActionDefinition,

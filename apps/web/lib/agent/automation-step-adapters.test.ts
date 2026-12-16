@@ -5,6 +5,7 @@ import {
   getAutomationStepAdapter,
   parseAutomationSearchInput,
   parseAutomationCreateBriefInput,
+  parseAutomationCreateContentDraftInput,
 } from "./automation-step-adapters";
 
 describe("saved-evidence automation adapter contract", () => {
@@ -50,6 +51,14 @@ describe("saved-evidence automation adapter contract", () => {
     })).toThrow("automation_research_brief_input_invalid");
   });
 
+  it("normalizes content drafts and enforces platform limits", () => {
+    expect(parseAutomationCreateContentDraftInput({ platform: "x", body: "  concise post  " }))
+      .toMatchObject({ platform: "x", body: "concise post", characterCount: 12 });
+    expect(() => parseAutomationCreateContentDraftInput({ platform: "x", body: " " })).toThrow("automation_content_draft_input_invalid");
+    expect(() => parseAutomationCreateContentDraftInput({ platform: "x", body: "x".repeat(281) })).toThrow("automation_content_draft_input_invalid");
+    expect(() => parseAutomationCreateContentDraftInput({ platform: "linkedin", body: "Hello", publishNow: true })).toThrow("automation_content_draft_input_invalid");
+  });
+
   it("registers only the reviewed read-only action and exact version", () => {
     const action = getAutomationAction("research.search_saved_evidence")!;
     expect(action.runtimeReady).toBe(true);
@@ -64,7 +73,9 @@ describe("saved-evidence automation adapter contract", () => {
     expect(getAutomationStepAdapter({ ...writeAction, version: 2 })).toBeNull();
 
     const draftAction = getAutomationAction("content.create_draft")!;
-    expect(draftAction.runtimeReady).toBe(false);
-    expect(getAutomationStepAdapter(draftAction)).toBeNull();
+    expect(draftAction.runtimeReady).toBe(true);
+    expect(draftAction.approvalRequired).toBe(true);
+    expect(getAutomationStepAdapter(draftAction)?.actionId).toBe(draftAction.id);
+    expect(getAutomationStepAdapter({ ...draftAction, version: 2 })).toBeNull();
   });
 });

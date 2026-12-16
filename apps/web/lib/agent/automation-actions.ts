@@ -42,12 +42,11 @@ const ACTIONS: readonly AutomationActionDefinition[] = [
   {
     id: "content.create_draft", version: 1, title: "Create content draft",
     description: "Create a content draft in needs-review state. Does not approve, schedule or publish.",
-    actionClass: "workspace_write", allowedAutonomy: ["prepare"], approvalRequired: false,
-    timeoutMs: 15_000, runtimeTool: "content_create_draft", runtimeReady: false, status: "available",
+    actionClass: "workspace_write", allowedAutonomy: ["prepare"], approvalRequired: true,
+    timeoutMs: 15_000, runtimeTool: "content_create_draft", runtimeReady: true, status: "available",
     inputSchema: { type: "object", additionalProperties: false, required: ["platform", "body"], properties: {
       platform: { type: "string", enum: ["x", "linkedin", "facebook_page", "daily_dev"] },
       body: { type: "string", minLength: 1, maxLength: 20000 },
-      evidenceItemIds: { type: "array", maxItems: 10, uniqueItems: true, items: { type: "integer", minimum: 1 } },
     } },
   },
   {
@@ -105,14 +104,12 @@ function validateActionInput(actionId: string, input: Record<string, unknown>): 
     if (typeof input.title !== "string" || input.title.trim().length < 2 || input.title.length > 160) return "invalid_title";
     if (typeof input.researchQuestion !== "string" || input.researchQuestion.trim().length < 5 || input.researchQuestion.length > 2000) return "invalid_research_question";
     if (input.summary !== undefined && (typeof input.summary !== "string" || input.summary.length > 12000)) return "invalid_summary";
-    if (input.evidenceItemIds !== undefined && (!validEvidenceIds(input.evidenceItemIds))) return "invalid_evidence_ids";
     return null;
   }
   if (actionId === "content.create_draft") {
-    if (keys.some((key) => !["platform", "body", "evidenceItemIds"].includes(key))) return "unsupported_input";
+    if (keys.some((key) => !["platform", "body"].includes(key))) return "unsupported_input";
     if (!["x", "linkedin", "facebook_page", "daily_dev"].includes(String(input.platform))) return "invalid_platform";
     if (typeof input.body !== "string" || input.body.trim().length < 1 || input.body.length > 20000) return "invalid_body";
-    if (input.evidenceItemIds !== undefined && (!validEvidenceIds(input.evidenceItemIds))) return "invalid_evidence_ids";
     return null;
   }
   return "action_not_available";
