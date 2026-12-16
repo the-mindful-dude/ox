@@ -196,4 +196,43 @@ integration("approved content draft automation PostgreSQL integration", () => {
     expect(counts.rows[0]).toEqual({ drafts: 0, revisions: 0, effects: 0, audits: 0, signals: 0 });
   });
 
+
+  it("rejects an expired approval without committing draft-side effects", async () => {
+    const fixture = await createFixture(); fixtures.push(fixture);
+    await pool.query(
+      `UPDATE workspace_automation_step_approvals
+       SET expires_at = now() - interval '1 second'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+
+    await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM content_drafts WHERE workspace_id = $1) AS drafts,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $1 AND event_type = 'content.created') AS signals`,
+      [fixture.workspaceId],
+    );
+    expect(counts.rows[0]).toEqual({ drafts: 0, effects: 0, signals: 0 });
+  });
+
+  it("rejects a requester whose workspace membership was revoked before execution", async () => {
+    const fixture = await createFixture(); fixtures.push(fixture);
+    await pool.query(
+      "DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [fixture.workspaceId, fixture.userId],
+    );
+
+    await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_principal_membership_changed");
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM content_drafts WHERE workspace_id = $1) AS drafts,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $1 AND event_type = 'content.created') AS signals`,
+      [fixture.workspaceId],
+    );
+    expect(counts.rows[0]).toEqual({ drafts: 0, effects: 0, signals: 0 });
+  });
+
 });
