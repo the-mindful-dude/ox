@@ -15,7 +15,7 @@ jobs:
       DATABASE_URL: postgresql://ox:ox@localhost:5432/ox
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: ox
           POSTGRES_PASSWORD: ox
