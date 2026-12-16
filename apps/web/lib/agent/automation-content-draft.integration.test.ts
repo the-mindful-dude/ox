@@ -14,7 +14,10 @@ type Fixture = {
   stepId: string; context: AutomationStepAdapterContext;
 };
 
-async function createFixture(): Promise<Fixture> {
+async function createFixture(options: {
+  approvalDecision?: "approved" | "rejected";
+  approvalExpiresAt?: Date;
+} = {}): Promise<Fixture> {
   const userId = `content_it_${randomUUID().replaceAll("-", "")}`;
   const approverId = `content_approver_${randomUUID().replaceAll("-", "")}`;
   await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3), ($4, $5, $6)', [
@@ -76,8 +79,12 @@ async function createFixture(): Promise<Fixture> {
     `INSERT INTO workspace_automation_step_approvals
       (workspace_id, automation_run_id, step_id, automation_id, automation_version, definition_digest,
        action_id, action_version, input_hash, correlation_id, decision, actor_user_id, comment, expires_at)
-     VALUES ($1, $2, $3, $4, 1, $5, 'content.create_draft', 1, $6, $7, 'approved', $8, 'approved for review', now() + interval '1 day')`,
-    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, approverId],
+     VALUES ($1, $2, $3, $4, 1, $5, 'content.create_draft', 1, $6, $7, $9, $8, 'content draft approval', $10)`,
+    [
+      workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, approverId,
+      options.approvalDecision ?? "approved",
+      options.approvalExpiresAt ?? new Date(Date.now() + 24 * 60 * 60 * 1000),
+    ],
   );
   await pool.query(
     `UPDATE workspace_automation_steps SET status = 'running', attempt_count = 1,
@@ -150,13 +157,7 @@ integration("approved content draft automation PostgreSQL integration", () => {
   });
 
   it("fails closed when the approval is rejected and commits no draft-side effects", async () => {
-    const fixture = await createFixture(); fixtures.push(fixture);
-    await pool.query(
-      `UPDATE workspace_automation_step_approvals
-       SET decision = 'rejected'
-       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
-      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
-    );
+    const fixture = await createFixture({ approvalDecision: "rejected" }); fixtures.push(fixture);
 
     await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
     const counts = await pool.query(
@@ -198,13 +199,7 @@ integration("approved content draft automation PostgreSQL integration", () => {
 
 
   it("rejects an expired approval without committing draft-side effects", async () => {
-    const fixture = await createFixture(); fixtures.push(fixture);
-    await pool.query(
-      `UPDATE workspace_automation_step_approvals
-       SET expires_at = now() - interval '1 second'
-       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
-      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
-    );
+    const fixture = await createFixture({ approvalExpiresAt: new Date(Date.now() - 1_000) }); fixtures.push(fixture);
 
     await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
     const counts = await pool.query(
