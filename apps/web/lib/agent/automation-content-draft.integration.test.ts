@@ -148,4 +148,52 @@ integration("approved content draft automation PostgreSQL integration", () => {
     );
     expect(counts.rows[0]).toEqual({ drafts: 1, revisions: 1, effects: 1, signals: 1 });
   });
+
+  it("fails closed when the approval is rejected and commits no draft-side effects", async () => {
+    const fixture = await createFixture(); fixtures.push(fixture);
+    await pool.query(
+      `UPDATE workspace_automation_step_approvals
+       SET decision = 'rejected'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+
+    await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM content_drafts WHERE workspace_id = $1) AS drafts,
+        (SELECT count(*)::int FROM content_revisions WHERE workspace_id = $1) AS revisions,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects,
+        (SELECT count(*)::int FROM activity_events WHERE workspace_id = $1 AND event_type = 'content.created') AS audits,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $1 AND event_type = 'content.created') AS signals`,
+      [fixture.workspaceId],
+    );
+    expect(counts.rows[0]).toEqual({ drafts: 0, revisions: 0, effects: 0, audits: 0, signals: 0 });
+  });
+
+  it("does not commit a draft when the parent agent run is cancelled", async () => {
+    const fixture = await createFixture(); fixtures.push(fixture);
+    await pool.query(
+      `UPDATE workspace_agent_runs
+       SET cancel_requested_at = now()
+       WHERE id = (
+         SELECT agent_run_id FROM workspace_automation_runs
+         WHERE id = $1 AND workspace_id = $2
+       )`,
+      [fixture.automationRunId, fixture.workspaceId],
+    );
+
+    await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_run_cancelled");
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM content_drafts WHERE workspace_id = $1) AS drafts,
+        (SELECT count(*)::int FROM content_revisions WHERE workspace_id = $1) AS revisions,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects,
+        (SELECT count(*)::int FROM activity_events WHERE workspace_id = $1 AND event_type = 'content.created') AS audits,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $1 AND event_type = 'content.created') AS signals`,
+      [fixture.workspaceId],
+    );
+    expect(counts.rows[0]).toEqual({ drafts: 0, revisions: 0, effects: 0, audits: 0, signals: 0 });
+  });
+
 });
