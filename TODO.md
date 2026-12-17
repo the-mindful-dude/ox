@@ -164,7 +164,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
 - [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
-- [ ] Add internal domain-event triggers with causation tracking, recursion depth limits and loop detection.
+- [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
 - [x] Add owner/admin-only workspace background-execution pause/resume with durable audit events, advisory-lock serialization, dispatch/manual-run/step-claim enforcement, and retained queued work. This is a pause gate, not a force-cancellation mechanism for in-flight workflows.
@@ -174,7 +174,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Signed generic webhooks, GitHub repository webhooks, trusted internal events, schedules and keyword/HTTP monitor signal adapters now feed the durable dispatch path; provider-native GitHub App subscription management and a higher-frequency external scheduler remain outstanding.
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; manual, scheduled, signed webhook, GitHub repository webhook, trusted internal-event and keyword/HTTP monitor intake paths now create durable signals/dispatches, but the full cross-trigger editor and operator timeline remain incomplete.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Complete the remaining tenant-isolation, concurrent manual-trigger deduplication, trigger replay, event-loop, lease recovery and approval-bypass integration tests. Signed webhook/internal-event duplicate and out-of-order tests now cover concurrent retries, and webhook tests also cover secret revocation/rotation and tenant identity substitution.
+- [x] Add PostgreSQL integration coverage for concurrent manual-trigger idempotency, workspace/automation key isolation and atomic rollback; signed webhook/internal-event duplicate and out-of-order tests cover concurrent retries, and webhook tests cover secret revocation/rotation and tenant identity substitution. Lifecycle tests cover causation/correlation propagation and recursion-boundary suppression.
+- [ ] Complete remaining trigger replay, lease recovery and approval-bypass integration tests; extend tenant-isolation coverage to the remaining domain operations.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
