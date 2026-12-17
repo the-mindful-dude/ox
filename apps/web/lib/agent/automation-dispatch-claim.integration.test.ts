@@ -98,7 +98,6 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     const automationId = await createAutomation(fixture);
     const expired = await createDispatch(fixture, automationId, {
       status: "claimed",
-      expiredLease: true,
     });
     if (!expired.oldToken) throw new Error("integration_old_claim_token_missing");
 
