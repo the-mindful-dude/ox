@@ -334,7 +334,7 @@ integration("approved research brief automation write adapter PostgreSQL integra
       status: "blocked",
       error_code: "approval_invalid_or_expired",
       attempt_count: 1,
-      claim_token: fixture.claimToken,
+      claim_token: null,
     });
     const effects = await pool.query(
       `SELECT
