@@ -1,0 +1,186 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+
+type IncidentFixture = {
+  userId: string;
+  workspaceId: number;
+  automationId: string;
+  incidentId: string;
+  runbookId: string;
+};
+
+async function createFixture(label: string): Promise<IncidentFixture> {
+  const userId = `incident_tenant_it_${randomUUID().replaceAll("-", "")}`;
+  await pool.query(
+    'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+    [userId, `Incident Tenant ${label}`, `${userId}@example.test`],
+  );
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    [`Incident Tenant ${label}`, `incident-tenant-${randomUUID()}`, userId],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
+  const automation = await pool.query(
+    `INSERT INTO workspace_automations
+      (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
+     VALUES ($1, $2, $3, 'Incident tenant fixture', 'active', 'monitor_condition', 'observe', 1)
+     RETURNING id`,
+    [workspaceId, userId, `Incident monitor ${label}`],
+  );
+  const automationId = String(automation.rows[0].id);
+  const runbook = await pool.query(
+    `INSERT INTO workspace_monitor_runbooks
+      (workspace_id, automation_id, title, body_markdown, created_by)
+     VALUES ($1, $2, $3, 'Check the monitored service and restore availability.', $4)
+     RETURNING id`,
+    [workspaceId, automationId, `Runbook ${label}`, userId],
+  );
+  const incident = await pool.query(
+    `INSERT INTO workspace_monitor_incidents
+      (workspace_id, automation_id, fingerprint, title, correlation_key, runbook_id, runbook_snapshot)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+     RETURNING id`,
+    [workspaceId, automationId, `fingerprint:${randomUUID()}`, `Incident ${label}`,
+      `title:incident-${randomUUID()}`, runbook.rows[0].id,
+      JSON.stringify({ title: `Runbook ${label}`, body: "Pinned snapshot" })],
+  );
+  return {
+    userId,
+    workspaceId,
+    automationId,
+    incidentId: String(incident.rows[0].id),
+    runbookId: String(runbook.rows[0].id),
+  };
+}
+
+async function destroyFixture(fixture: IncidentFixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+integration("incident operations tenant-boundary PostgreSQL integration", () => {
+  const fixtures: IncidentFixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("rejects an incident that combines one workspace with another workspace's automation", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_incidents
+        (workspace_id, automation_id, fingerprint, title)
+       VALUES ($1, $2, $3, 'Cross-workspace incident')`,
+      [first.workspaceId, second.automationId, `cross:${randomUUID()}`],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const incidents = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_incidents WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(incidents.rows[0].count).toBe(1);
+  });
+
+  it("rejects an incident timeline event whose workspace does not own the incident", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_incident_events
+        (workspace_id, incident_id, event_type, summary)
+       VALUES ($1, $2, 'acknowledged', 'Forged cross-workspace timeline event')`,
+      [first.workspaceId, second.incidentId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const events = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_incident_events WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(events.rows[0].count).toBe(0);
+  });
+
+  it("rejects replacing an incident runbook with a runbook from another workspace", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      "UPDATE workspace_monitor_incidents SET runbook_id = $1 WHERE workspace_id = $2 AND id = $3",
+      [second.runbookId, first.workspaceId, first.incidentId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const incident = await pool.query(
+      "SELECT runbook_id FROM workspace_monitor_incidents WHERE workspace_id = $1 AND id = $2",
+      [first.workspaceId, first.incidentId],
+    );
+    expect(incident.rows[0].runbook_id).toBe(first.runbookId);
+  });
+
+  it("rejects a maintenance window tied to another workspace's automation", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_maintenance_windows
+        (workspace_id, automation_id, name, starts_at, ends_at, created_by)
+       VALUES ($1, $2, 'Foreign maintenance window', now(), now() + interval '1 hour', $3)`,
+      [first.workspaceId, second.automationId, first.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const windows = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_maintenance_windows WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(windows.rows[0].count).toBe(0);
+  });
+
+  it("rejects an on-call rotation member who is not a member of the rotation workspace", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+    const rotation = await pool.query(
+      `INSERT INTO workspace_monitor_on_call_rotations
+        (workspace_id, name, rotation_interval_minutes, created_by)
+       VALUES ($1, 'Primary rotation', 60, $2) RETURNING id`,
+      [first.workspaceId, first.userId],
+    );
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_on_call_rotation_members
+        (workspace_id, rotation_id, user_id, position)
+       VALUES ($1, $2, $3, 1)`,
+      [first.workspaceId, rotation.rows[0].id, second.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const members = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_on_call_rotation_members WHERE workspace_id = $1 AND rotation_id = $2",
+      [first.workspaceId, rotation.rows[0].id],
+    );
+    expect(members.rows[0].count).toBe(0);
+  });
+});
