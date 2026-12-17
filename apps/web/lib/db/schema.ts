@@ -1078,6 +1078,8 @@ export const workspaceMonitorEscalationSteps = pgTable("workspace_monitor_escala
   uniqueIndex("workspace_monitor_escalation_steps_workspace_order_unique").on(table.workspaceId, table.stepOrder),
   index("workspace_monitor_escalation_steps_workspace_idx").on(table.workspaceId, table.stepOrder),
   foreignKey({ columns: [table.workspaceId, table.recipientRotationId], foreignColumns: [workspaceMonitorOnCallRotations.workspaceId, workspaceMonitorOnCallRotations.id], name: "workspace_monitor_escalation_steps_rotation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.recipientUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_escalation_steps_member_fk" }).onDelete("cascade"),
+  index("workspace_monitor_escalation_steps_member_idx").on(table.workspaceId, table.recipientUserId),
 ]);
 
 export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor_incident_escalation_runs", {
