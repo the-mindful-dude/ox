@@ -355,6 +355,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Connect and verify an independent uptime monitor with the dedicated health-only credential.
 
 
+- [x] Add PostgreSQL integration coverage for expired dispatch lease takeover, stale claim-token fencing, first-slot-per-workspace fairness, paused-workspace exclusion and retry backoff eligibility.
+
 ## Automation execution timeline (December 2026)
 
 - [x] Merge workflow-step lifecycle, approval-decision and immutable-checkpoint metadata into the workspace-scoped automation run read model.
