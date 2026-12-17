@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, count, eq, gte, sql } from "drizzle-orm";
 import { start } from "workflow/api";
-import { getDb } from "@/lib/db";
+import { getDb } from "../db";
 import {
   activityEvents,
   workspaceAgentBudgets,
@@ -18,8 +18,8 @@ import {
   workspaceAutomationVersions,
   workspaceAutomations,
   workspaces,
-} from "@/lib/db/schema";
-import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
+} from "../db/schema";
+import { agentRunWorkflow } from "./agent-workflow";
 import { planAutomationDispatchRetry } from "../../../../packages/agent-runtime/src/automation-dispatch";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { buildAutomationStepRecords } from "./automation-execution";
@@ -362,8 +362,8 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
   ));
 }
 
-export async function processAutomationDispatchQueue() {
-  const claimed = await claimAutomationDispatchBatch();
+export async function processAutomationDispatchQueue(workspaceIds?: readonly number[]) {
+  const claimed = await claimAutomationDispatchBatch(undefined, workspaceIds);
   let dispatched = 0;
   let retried = 0;
   let deadLettered = 0;

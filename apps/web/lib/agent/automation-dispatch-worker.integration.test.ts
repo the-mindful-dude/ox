@@ -1,0 +1,180 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Pool } from "pg";
+
+const workflowMock = vi.hoisted(() => ({ start: vi.fn() }));
+vi.mock("workflow/api", () => ({ start: workflowMock.start }));
+vi.mock("server-only", () => ({}));
+vi.mock("./agent-workflow", () => ({ agentRunWorkflow: vi.fn() }));
+
+import { processAutomationDispatchQueue } from "./automation-dispatch-worker";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+
+type Fixture = {
+  userId: string;
+  workspaceId: number;
+  dispatchId: number;
+  agentRunId: number;
+};
+
+async function createFixture(input: {
+  agentRunStatus?: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  workflowRunId?: string | null;
+} = {}): Promise<Fixture> {
+  const userId = `dispatch_replay_${randomUUID().replaceAll("-", "")}`;
+  await pool.query(
+    'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+    [userId, "Dispatch Replay Integration", `${userId}@example.test`],
+  );
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    ["Dispatch replay integration", `dispatch-replay-${randomUUID()}`, userId],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  const automation = await pool.query(
+    `INSERT INTO workspace_automations
+      (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
+     VALUES ($1, $2, 'Dispatch replay integration', '', 'active', 'manual', 'observe', 1)
+     RETURNING id`,
+    [workspaceId, userId],
+  );
+  const automationId = String(automation.rows[0].id);
+  const snapshot = {
+    id: automationId,
+    workspaceId,
+    version: 1,
+    name: "Dispatch replay integration",
+    description: "",
+    trigger: { type: "manual" },
+    autonomy: "observe",
+    workflow: { version: 1, steps: [] },
+    allowedActionIds: [],
+  };
+  await pool.query(
+    `INSERT INTO workspace_automation_versions
+      (workspace_id, automation_id, version, snapshot, created_by)
+     VALUES ($1, $2, 1, $3::jsonb, $4)`,
+    [workspaceId, automationId, JSON.stringify(snapshot), userId],
+  );
+  const signal = await pool.query(
+    `INSERT INTO workspace_automation_signals
+      (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+       occurred_at, deduplication_key, provenance, payload, status)
+     VALUES ($1, $2, $3, 'manual', 'automation.manual_requested', $4,
+       now(), $5, 'internal', '{}'::jsonb, 'matched')
+     RETURNING id`,
+    [workspaceId, automationId, automationId, `user:${userId}`, `signal:${randomUUID()}`],
+  );
+  const conversation = await pool.query(
+    `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+     VALUES ($1, $2, 'Dispatch replay integration') RETURNING id`,
+    [workspaceId, userId],
+  );
+  const agentRun = await pool.query(
+    `INSERT INTO workspace_agent_runs
+      (workspace_id, conversation_id, requested_by, idempotency_key, status, input_snapshot, workflow_run_id)
+     VALUES ($1, $2, $3, $4, $5, '{}'::jsonb, $6)
+     RETURNING id`,
+    [
+      workspaceId,
+      conversation.rows[0].id,
+      userId,
+      `automation:${automationId}:${randomUUID()}`,
+      input.agentRunStatus ?? "queued",
+      input.workflowRunId ?? null,
+    ],
+  );
+  const agentRunId = Number(agentRun.rows[0].id);
+  const idempotencyKey = `dispatch-replay:${randomUUID()}`;
+  await pool.query(
+    `INSERT INTO workspace_automation_runs
+      (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+     VALUES ($1, $2, $3, $4, 1, $5, $6::jsonb, $7)`,
+    [workspaceId, automationId, signal.rows[0].id, agentRunId, idempotencyKey, JSON.stringify(snapshot), userId],
+  );
+  const oldClaimToken = randomUUID();
+  const dispatch = await pool.query(
+    `INSERT INTO workspace_automation_dispatches
+      (workspace_id, signal_id, automation_id, automation_version, idempotency_key,
+       definition_snapshot, status, available_at, claimed_at, claim_token, attempt_count)
+     VALUES ($1, $2, $3, 1, $4, $5::jsonb, 'claimed',
+       now() - interval '1 minute', now() - interval '10 minutes', $6, 1)
+     RETURNING id`,
+    [workspaceId, signal.rows[0].id, automationId, idempotencyKey, JSON.stringify(snapshot), oldClaimToken],
+  );
+  return { userId, workspaceId, dispatchId: Number(dispatch.rows[0].id), agentRunId };
+}
+
+async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+integration("automation dispatch worker replay PostgreSQL integration", () => {
+  const fixtures: Fixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+  });
+
+  beforeEach(() => {
+    workflowMock.start.mockReset();
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("marks an already-enqueued workflow dispatch complete without starting a duplicate workflow", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: "workflow-already-started" });
+    fixtures.push(fixture);
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
+    expect(workflowMock.start).not.toHaveBeenCalled();
+    const persisted = await pool.query(
+      `SELECT dispatch.status, dispatch.claim_token, run.workflow_run_id
+       FROM workspace_automation_dispatches dispatch
+       INNER JOIN workspace_automation_runs automation_run
+         ON automation_run.workspace_id = dispatch.workspace_id
+        AND automation_run.automation_id = dispatch.automation_id
+        AND automation_run.idempotency_key = dispatch.idempotency_key
+       INNER JOIN workspace_agent_runs run
+         ON run.workspace_id = automation_run.workspace_id
+        AND run.id = automation_run.agent_run_id
+       WHERE dispatch.id = $1`,
+      [fixture.dispatchId],
+    );
+    expect(persisted.rows[0]).toEqual({
+      status: "dispatched",
+      claim_token: null,
+      workflow_run_id: "workflow-already-started",
+    });
+  });
+
+  it("does not restart an agent workflow when replay finds a terminal agent run", async () => {
+    const fixture = await createFixture({ agentRunStatus: "succeeded", workflowRunId: null });
+    fixtures.push(fixture);
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
+    expect(workflowMock.start).not.toHaveBeenCalled();
+    const persisted = await pool.query(
+      "SELECT status, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    expect(persisted.rows[0]).toEqual({ status: "dispatched", claim_token: null });
+  });
+});

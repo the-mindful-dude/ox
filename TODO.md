@@ -296,6 +296,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Verify these migration and execution paths against a migrated Neon environment before production enablement.
 - [ ] Verify templates, run timelines, approval handling and worker recovery against a migrated Neon environment before production enablement.
 
+- [x] Add PostgreSQL integration coverage proving dispatch recovery finalizes previously enqueued workflows without starting duplicates and terminal agent runs are not restarted; support optional workspace-scoped dispatch processing for isolated recovery.
+
 ## Worker health and queue diagnostics (December 2026)
 
 - [x] Persist authenticated worker invocations with durable running/succeeded/partial-failure/failed states and bounded stage summaries; stale running rows expose interrupted invocations.
