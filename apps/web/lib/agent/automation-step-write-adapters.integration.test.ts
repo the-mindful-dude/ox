@@ -32,6 +32,7 @@ async function createFixture(
   inputOrFactory: Record<string, unknown> | ((identity: Pick<Fixture, "workspaceId" | "sourceId">) => Promise<Record<string, unknown>>),
   decision: "approved" | "rejected" = "approved",
   approvalActor: "requester" | "approver" = "approver",
+  approvalExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000),
 ): Promise<Fixture> {
   const userId = `brief_it_${randomUUID().replaceAll("-", "")}`;
   const approverId = `brief_approver_${randomUUID().replaceAll("-", "")}`;
@@ -114,8 +115,8 @@ async function createFixture(
     `INSERT INTO workspace_automation_step_approvals
       (workspace_id, automation_run_id, step_id, automation_id, automation_version, definition_digest,
        action_id, action_version, input_hash, correlation_id, decision, actor_user_id, comment, expires_at)
-     VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, $9, 'reviewed test approval', now() + interval '1 day')`,
-    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, decision, approvalActor === "requester" ? userId : approverId],
+     VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, $9, 'reviewed test approval', $10)`,
+    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, decision, approvalActor === "requester" ? userId : approverId, approvalExpiresAt],
   );
   await pool.query(
     `UPDATE workspace_automation_steps
@@ -300,16 +301,14 @@ integration("approved research brief automation write adapter PostgreSQL integra
   });
 
   it("blocks a reclaimed step when its approval expired before the retry", async () => {
-    const fixture = await createFixture("Research brief expired approval retry", {
-      title: "Expired approval retry", researchQuestion: "Can a retry reuse an expired approval?",
-    });
-    fixtures.push(fixture);
-    await pool.query(
-      `UPDATE workspace_automation_step_approvals
-       SET expires_at = now() - interval '1 second'
-       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
-      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    const fixture = await createFixture(
+      "Research brief expired approval retry",
+      { title: "Expired approval retry", researchQuestion: "Can a retry reuse an expired approval?" },
+      "approved",
+      "approver",
+      new Date(Date.now() - 1_000),
     );
+    fixtures.push(fixture);
     await pool.query(
       `UPDATE workspace_automation_steps
        SET lease_expires_at = now() - interval '1 second'
@@ -346,16 +345,15 @@ integration("approved research brief automation write adapter PostgreSQL integra
   });
 
   it("rechecks approval expiry inside the write transaction after a worker already claimed the step", async () => {
-    const fixture = await createFixture("Research brief approval expires in handoff", {
-      title: "Approval expires after claim", researchQuestion: "Can expiry race the write?",
-    });
-    fixtures.push(fixture);
-    await pool.query(
-      `UPDATE workspace_automation_step_approvals
-       SET expires_at = now() - interval '1 second'
-       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
-      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    const fixture = await createFixture(
+      "Research brief approval expires in handoff",
+      { title: "Approval expires after claim", researchQuestion: "Can expiry race the write?" },
+      "approved",
+      "approver",
+      new Date(Date.now() + 500),
     );
+    fixtures.push(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 600));
 
     await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
     const effects = await pool.query(
