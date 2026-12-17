@@ -444,4 +444,76 @@ integration("automation signal intake PostgreSQL integration", () => {
     );
     expect(otherWorkspaceDispatches.rowCount).toBe(0);
   });
+  it("rejects a revoked endpoint without persisting a delivery, signal or dispatch", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const webhook = await createWebhookFixture(fixture);
+    const input = signedWebhookInput(webhook, `delivery:revoked:${randomUUID()}`, new Date().toISOString());
+    await pool.query("UPDATE automation_webhook_endpoints SET revoked_at = now() WHERE endpoint_id = $1", [webhook.endpoint.endpointId]);
+
+    const database = drizzle(pool, { schema });
+    const result = await database.transaction((tx) => recordAuthenticatedWebhookDelivery(tx, input));
+    expect(result).toMatchObject({ error: "revoked" });
+
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM automation_webhook_deliveries WHERE endpoint_id = $1) AS deliveries,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $2 AND trigger_id = $1) AS signals,
+        (SELECT count(*)::int FROM workspace_automation_dispatches WHERE workspace_id = $2 AND automation_id = $3) AS dispatches`,
+      [webhook.endpoint.endpointId, fixture.workspaceId, webhook.automationId],
+    );
+    expect(counts.rows[0]).toEqual({ deliveries: 0, signals: 0, dispatches: 0 });
+  });
+
+  it("rejects a delivery authenticated with a secret that was rotated before persistence", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const webhook = await createWebhookFixture(fixture);
+    const input = signedWebhookInput(webhook, `delivery:rotated:${randomUUID()}`, new Date().toISOString());
+    const context = `automation-webhook:${fixture.workspaceId}:${webhook.automationId}:${webhook.endpoint.endpointId}`;
+    const rotated = encryptCredential({ secret: `rotated-secret-${randomUUID()}` }, context, webhook.encryptionKey);
+    await pool.query(
+      "UPDATE automation_webhook_endpoints SET encrypted_secret = $2 WHERE endpoint_id = $1",
+      [webhook.endpoint.endpointId, rotated],
+    );
+
+    const database = drizzle(pool, { schema });
+    const result = await database.transaction((tx) => recordAuthenticatedWebhookDelivery(tx, input));
+    expect(result).toMatchObject({ error: "revoked" });
+
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM automation_webhook_deliveries WHERE endpoint_id = $1) AS deliveries,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $2 AND trigger_id = $1) AS signals,
+        (SELECT count(*)::int FROM workspace_automation_dispatches WHERE workspace_id = $2 AND automation_id = $3) AS dispatches`,
+      [webhook.endpoint.endpointId, fixture.workspaceId, webhook.automationId],
+    );
+    expect(counts.rows[0]).toEqual({ deliveries: 0, signals: 0, dispatches: 0 });
+  });
+
+  it("rejects endpoint identity substituted with another workspace's tenant ID", async () => {
+    const fixture = await createFixture();
+    const unrelated = await createFixture();
+    fixtures.push(fixture, unrelated);
+    const webhook = await createWebhookFixture(fixture);
+    const input = signedWebhookInput(webhook, `delivery:tenant-substitution:${randomUUID()}`, new Date().toISOString());
+    const forgedInput = {
+      ...input,
+      endpoint: { ...input.endpoint, workspaceId: unrelated.workspaceId },
+    };
+
+    const database = drizzle(pool, { schema });
+    const result = await database.transaction((tx) => recordAuthenticatedWebhookDelivery(tx, forgedInput));
+    expect(result).toMatchObject({ error: "revoked" });
+
+    const counts = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM automation_webhook_deliveries WHERE endpoint_id = $1) AS deliveries,
+        (SELECT count(*)::int FROM workspace_automation_signals WHERE trigger_id = $1) AS signals,
+        (SELECT count(*)::int FROM workspace_automation_dispatches WHERE automation_id = $2) AS dispatches`,
+      [webhook.endpoint.endpointId, webhook.automationId],
+    );
+    expect(counts.rows[0]).toEqual({ deliveries: 0, signals: 0, dispatches: 0 });
+  });
+
 });
