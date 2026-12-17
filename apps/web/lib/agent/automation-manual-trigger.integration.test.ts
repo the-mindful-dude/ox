@@ -73,10 +73,10 @@ async function queueManualRun(
       `INSERT INTO workspace_automation_signals
         (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
          occurred_at, deduplication_key, provenance, payload, status)
-       VALUES ($1, $2, $2, 'manual', 'automation.manual_requested', $3,
-         now(), $4, 'internal', $5::jsonb, 'matched')
+       VALUES ($1, $2, $3, 'manual', 'automation.manual_requested', $4,
+         now(), $5, 'internal', $6::jsonb, 'matched')
        RETURNING id`,
-      [fixture.workspaceId, automationId, `user:${fixture.userId}`, requestKey,
+      [fixture.workspaceId, automationId, automationId, `user:${fixture.userId}`, requestKey,
         JSON.stringify({ automationId })],
     );
     const conversation = await client.query(
@@ -201,19 +201,21 @@ integration("manual automation trigger idempotency PostgreSQL integration", () =
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SAVEPOINT before_expected_failure");
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.workspaceId]);
       await client.query(
         `INSERT INTO workspace_automation_signals
           (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
            occurred_at, deduplication_key, provenance, payload, status)
-         VALUES ($1, $2, $2, 'manual', 'automation.manual_requested', $3,
-           now(), $4, 'internal', '{}'::jsonb, 'matched')`,
-        [fixture.workspaceId, fixture.automationIds[0], `user:${fixture.userId}`, requestKey],
+         VALUES ($1, $2, $3, 'manual', 'automation.manual_requested', $4,
+           now(), $5, 'internal', '{}'::jsonb, 'matched')`,
+        [fixture.workspaceId, fixture.automationIds[0], fixture.automationIds[0], `user:${fixture.userId}`, requestKey],
       );
       await expect(client.query(
         "INSERT INTO workspace_automation_runs (workspace_id, automation_id, version, idempotency_key, snapshot) VALUES ($1, $2, 1, $3, '{}'::jsonb)",
         [fixture.workspaceId, fixture.automationIds[0], requestKey],
       )).rejects.toThrow();
+      await client.query("ROLLBACK TO SAVEPOINT before_expected_failure");
       await client.query("ROLLBACK");
     } finally {
       client.release();
