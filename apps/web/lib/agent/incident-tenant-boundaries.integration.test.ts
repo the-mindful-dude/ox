@@ -183,4 +183,78 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     );
     expect(members.rows[0].count).toBe(0);
   });
+  it("rejects escalation steps that name a member from another workspace", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_escalation_steps
+        (workspace_id, step_order, after_minutes, minimum_severity, recipient_type, recipient_user_id)
+       VALUES ($1, 1, 60, 'warning', 'member', $2)`,
+      [first.workspaceId, second.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const steps = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_escalation_steps WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(steps.rows[0].count).toBe(0);
+  });
+
+  it("rejects escalation-run recipients from another workspace", async () => {
+    const first = await createFixture("first");
+    const second = await createFixture("second");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_incident_escalation_runs
+        (workspace_id, incident_id, step_id, recipient_type, recipient_user_id, recipient_user_ids)
+       VALUES ($1, $2, $3, 'member', $4, ARRAY[$4]::text[])`,
+      [first.workspaceId, first.incidentId, randomUUID(), second.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const runs = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_incident_escalation_runs WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(runs.rows[0].count).toBe(0);
+  });
+
+  it("removes a configured member escalation step and clears historical direct recipient IDs when membership is removed", async () => {
+    const fixture = await createFixture("membership-removal");
+    fixtures.push(fixture);
+    const step = await pool.query(
+      `INSERT INTO workspace_monitor_escalation_steps
+        (workspace_id, step_order, after_minutes, minimum_severity, recipient_type, recipient_user_id)
+       VALUES ($1, 1, 60, 'warning', 'member', $2)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.userId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_monitor_incident_escalation_runs
+        (workspace_id, incident_id, step_id, recipient_type, recipient_user_id, recipient_user_ids)
+       VALUES ($1, $2, $3, 'member', $4, ARRAY[$4]::text[])`,
+      [fixture.workspaceId, fixture.incidentId, step.rows[0].id, fixture.userId],
+    );
+
+    await pool.query(
+      "DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [fixture.workspaceId, fixture.userId],
+    );
+
+    const steps = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_escalation_steps WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, step.rows[0].id],
+    );
+    expect(steps.rows[0].count).toBe(0);
+
+    const run = await pool.query(
+      "SELECT recipient_user_id, recipient_user_ids FROM workspace_monitor_incident_escalation_runs WHERE workspace_id = $1 AND incident_id = $2",
+      [fixture.workspaceId, fixture.incidentId],
+    );
+    expect(run.rows[0].recipient_user_id).toBeNull();
+    expect(run.rows[0].recipient_user_ids).toEqual([fixture.userId]);
+  });
+
 });
