@@ -505,12 +505,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     }
   }
 
-  async function updateDraft(draft: Draft, body: string) {
+  async function updateDraft(draft: Draft, body: string, changeSummary = "Edited in content studio") {
     try {
       const response = await fetch("/api/drafts/" + draft.id, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary: "Edited in content studio" }),
+        body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary }),
       });
       if (!response.ok) return false;
       const payload = await response.json() as { draft: { revision: number; body: string; status: string; updatedAt: string } };
@@ -1616,7 +1616,7 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
   );
 }
 
-function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draft, body: string) => Promise<boolean> }) {
+function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draft, body: string, changeSummary?: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState(draft.body);
   const [pending, setPending] = useState(false);
@@ -1624,6 +1624,9 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   const [history, setHistory] = useState<Array<{ id: number; revision: number; body: string; changeSummary: string; createdAt: string }>>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [regenerationInstructions, setRegenerationInstructions] = useState("");
+  const [regenerating, setRegenerating] = useState(false);
+  const [generationSummary, setGenerationSummary] = useState("");
   const platformId = draft.platform === "LinkedIn" ? "linkedin" : draft.platform === "Facebook" ? "facebook_page" : draft.platform === "daily.dev" ? "daily_dev" : "x";
   const policy = getPlatformPolicy(platformId);
   const preflight = validateDraftContent(platformId, body);
@@ -1633,6 +1636,8 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
     setError("");
     setHistory([]);
     setHistoryError("");
+    setRegenerationInstructions("");
+    setGenerationSummary("");
     setOpen(true);
   }
 
@@ -1651,13 +1656,33 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
     }
   }
 
+  async function regenerate() {
+    const instructions = regenerationInstructions.trim();
+    if (!instructions || regenerating) return;
+    setRegenerating(true);
+    setError("");
+    try {
+      const response = await fetch("/api/drafts/" + draft.id + "/regenerate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions }),
+      });
+      const payload = await response.json() as { candidate?: string; provenance?: { gateway: string; provider: string; model: string }; error?: string };
+      if (!response.ok || !payload.candidate || !payload.provenance) throw new Error(payload.error || "The draft could not be regenerated.");
+      setBody(payload.candidate);
+      setGenerationSummary("AI-assisted regeneration · " + payload.provenance.gateway + " / " + payload.provenance.provider + " / " + payload.provenance.model);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to regenerate this draft.");
+    } finally { setRegenerating(false); }
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!preflight.ok) { setError(preflight.error ?? "Review the platform content limits."); return; }
     setPending(true);
     setError("");
     try {
-      const saved = await onSave(draft, body);
+      const saved = await onSave(draft, body, generationSummary || "Edited in content studio");
       if (!saved) { setError("This draft could not be saved. It may have changed in another session; reload and try again."); return; }
       setOpen(false);
     } catch {
@@ -1676,6 +1701,17 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
           <DialogDescription>Saving creates a new immutable revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
         </DialogHeader>
         <form className="auth-form" onSubmit={submit}>
+          <div className="auth-field">
+            <Label htmlFor={"regenerate-instructions-" + draft.id}>AI regeneration instructions</Label>
+            <Textarea id={"regenerate-instructions-" + draft.id} value={regenerationInstructions} onChange={(event) => setRegenerationInstructions(event.target.value)} placeholder="E.g. make the opening more specific and reduce promotional language." maxLength={2000} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => void regenerate()} disabled={regenerating || !regenerationInstructions.trim()}>
+                <WandSparkles size={14} /> {regenerating ? "Regenerating…" : "Generate candidate"}
+              </Button>
+              <small>Uses the workspace model. A candidate is not saved until you choose Save new revision.</small>
+            </div>
+            {generationSummary && <small role="status">Revision provenance: {generationSummary.replace("AI-assisted regeneration · ", "")}</small>}
+          </div>
           <div className="auth-field">
             <div className="draft-title-line"><Label htmlFor={"edit-draft-" + draft.id}>Content</Label><Badge variant={policy?.publishSupported ? "success" : "outline"}>{policy?.publishSupported ? "Publisher available" : "Draft only"}</Badge></div>
             <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => { setBody(event.target.value); setError(""); }} maxLength={20000} required />
@@ -1701,7 +1737,7 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   );
 }
 
-function ContentPage({ drafts, allDrafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; allDrafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
+function ContentPage({ drafts, allDrafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; allDrafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string, changeSummary?: string) => Promise<boolean> }) {
   const reviewCount = allDrafts.filter((draft) => draft.status === "Needs review").length;
   const approvedCount = allDrafts.filter((draft) => draft.status === "Approved").length;
   const scheduledCount = allDrafts.filter((draft) => draft.status === "Scheduled").length;
