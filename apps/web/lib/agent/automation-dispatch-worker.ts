@@ -368,6 +368,32 @@ async function startOrRecoverAgentWorkflow(input: {
   }
 }
 
+async function persistAgentWorkflowRunId(input: {
+  workspaceId: number;
+  agentRunId: number;
+  workflowRunId: string;
+}) {
+  const db = getDb();
+  const [persisted] = await db.update(workspaceAgentRuns).set({
+    workflowRunId: input.workflowRunId,
+    updatedAt: new Date(),
+  }).where(and(
+    eq(workspaceAgentRuns.id, input.agentRunId),
+    eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+    sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${input.workflowRunId}`,
+  )).returning({ workflowRunId: workspaceAgentRuns.workflowRunId });
+  if (persisted) return;
+
+  const [current] = await db.select({ workflowRunId: workspaceAgentRuns.workflowRunId })
+    .from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.id, input.agentRunId),
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+    )).limit(1);
+  if (!current || current.workflowRunId !== input.workflowRunId) {
+    throw new Error("workflow_run_id_conflict");
+  }
+}
+
 async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
   const code = error instanceof Error && /^[a-z0-9_]{1,80}$/.test(error.message)
     ? error.message
@@ -425,24 +451,22 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
           workspaceId: dispatch.workspaceId,
           userId: owner.ownerUserId,
         });
-        await getDb().update(workspaceAgentRuns).set({ workflowRunId, updatedAt: new Date() })
-          .where(and(
-            eq(workspaceAgentRuns.id, result.existing.agentRunId),
-            eq(workspaceAgentRuns.workspaceId, dispatch.workspaceId),
-            sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${workflowRunId}`,
-          ));
+        await persistAgentWorkflowRunId({
+          agentRunId: result.existing.agentRunId,
+          workspaceId: dispatch.workspaceId,
+          workflowRunId,
+        });
       } else {
         const workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.created.agentRunId,
           workspaceId: dispatch.workspaceId,
           userId: result.created.userId,
         });
-        await getDb().update(workspaceAgentRuns).set({ workflowRunId, updatedAt: new Date() })
-          .where(and(
-            eq(workspaceAgentRuns.id, result.created.agentRunId),
-            eq(workspaceAgentRuns.workspaceId, dispatch.workspaceId),
-            sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${workflowRunId}`,
-          ));
+        await persistAgentWorkflowRunId({
+          agentRunId: result.created.agentRunId,
+          workspaceId: dispatch.workspaceId,
+          workflowRunId,
+        });
       }
 
       const [completed] = await getDb().update(workspaceAutomationDispatches).set({
