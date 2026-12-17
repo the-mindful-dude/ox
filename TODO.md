@@ -396,3 +396,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Reject escalation-run direct recipients that do not belong to the incident workspace.
 - [x] Clear the normalized direct recipient on membership removal while preserving the historical recipient ID snapshot.
 - [x] Add PostgreSQL integration coverage for cross-workspace recipient substitution and membership-removal behavior.
+
+
+## Escalation rotation tenant ownership (December 2026)
+
+- [x] Enforce workspace ownership for configured escalation-step rotation references.
+- [x] Enforce workspace ownership for persisted escalation-run rotation references.
+- [x] Clear the normalized rotation reference when a rotation is deleted while preserving the resolved recipient ID snapshot.
+- [x] Add PostgreSQL integration coverage for cross-workspace rotation substitution and deletion behavior.
