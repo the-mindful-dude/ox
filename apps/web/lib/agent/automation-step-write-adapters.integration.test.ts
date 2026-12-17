@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { completeAutomationStep, } from "./automation-execution-store";
+import { claimAutomationStep, completeAutomationStep } from "./automation-execution-store";
 import { hashAutomationStepInput } from "./automation-execution";
+import { canonicalizeAutomationSnapshot } from "./automation-dispatch-snapshot";
 import { getAutomationAction } from "./automation-actions";
 import {
   getAutomationStepAdapter,
@@ -32,6 +33,7 @@ async function createFixture(
   inputOrFactory: Record<string, unknown> | ((identity: Pick<Fixture, "workspaceId" | "sourceId">) => Promise<Record<string, unknown>>),
   decision: "approved" | "rejected" = "approved",
   approvalActor: "requester" | "approver" = "approver",
+  approvalExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000),
 ): Promise<Fixture> {
   const userId = `brief_it_${randomUUID().replaceAll("-", "")}`;
   const approverId = `brief_approver_${randomUUID().replaceAll("-", "")}`;
@@ -78,15 +80,28 @@ async function createFixture(
     [workspaceId, conversationId, userId, `brief-run:${randomUUID()}`],
   );
   const agentRunId = Number(agentRunResult.rows[0].id);
+  const definitionSnapshot = {
+    id: automationId,
+    workspaceId,
+    version: 1,
+    name: `${label} automation`,
+    description: "",
+    trigger: { type: "manual" },
+    autonomy: "prepare",
+    workflow: { version: 1, steps: [] },
+    allowedActionIds: [],
+  };
+  const canonicalSnapshot = canonicalizeAutomationSnapshot(definitionSnapshot);
+  if (!canonicalSnapshot) throw new Error("test_automation_snapshot_invalid");
   const automationRunResult = await pool.query(
     `INSERT INTO workspace_automation_runs
       (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
-     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5) RETURNING id`,
-    [workspaceId, automationId, agentRunId, `brief-automation-run:${randomUUID()}`, userId],
+     VALUES ($1, $2, $3, 1, $4, $5::jsonb, $6) RETURNING id`,
+    [workspaceId, automationId, agentRunId, `brief-automation-run:${randomUUID()}`, JSON.stringify(definitionSnapshot), userId],
   );
   const automationRunId = Number(automationRunResult.rows[0].id);
   const stepId = "create-research-brief";
-  const definitionDigest = "a".repeat(64);
+  const definitionDigest = createHash("sha256").update(canonicalSnapshot).digest("hex");
   const correlationId = randomUUID();
   const claimToken = randomUUID();
   const inputHash = hashAutomationStepInput({
@@ -114,8 +129,8 @@ async function createFixture(
     `INSERT INTO workspace_automation_step_approvals
       (workspace_id, automation_run_id, step_id, automation_id, automation_version, definition_digest,
        action_id, action_version, input_hash, correlation_id, decision, actor_user_id, comment, expires_at)
-     VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, $9, 'reviewed test approval', now() + interval '1 day')`,
-    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, decision, approvalActor === "requester" ? userId : approverId],
+     VALUES ($1, $2, $3, $4, 1, $5, 'research.create_brief', 1, $6, $7, $8, $9, 'reviewed test approval', $10)`,
+    [workspaceId, automationRunId, stepId, automationId, definitionDigest, inputHash, correlationId, decision, approvalActor === "requester" ? userId : approverId, approvalExpiresAt],
   );
   await pool.query(
     `UPDATE workspace_automation_steps
@@ -297,6 +312,71 @@ integration("approved research brief automation write adapter PostgreSQL integra
     );
     fixtures.push(selfApproved);
     await expect(adapter.execute(selfApproved.context)).rejects.toThrow("automation_step_approval_required");
+  });
+
+  it("blocks a reclaimed step when its approval expired before the retry", async () => {
+    const fixture = await createFixture(
+      "Research brief expired approval retry",
+      { title: "Expired approval retry", researchQuestion: "Can a retry reuse an expired approval?" },
+      "approved",
+      "approver",
+      new Date(Date.now() - 1_000),
+    );
+    fixtures.push(fixture);
+    await pool.query(
+      `UPDATE workspace_automation_steps
+       SET lease_expires_at = now() - interval '1 second'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+
+    const result = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: fixture.automationRunId,
+      stepId: fixture.stepId,
+    });
+
+    expect(result).toMatchObject({ status: "blocked", reason: "approval_invalid_or_expired" });
+    const persisted = await pool.query(
+      `SELECT status, error_code, attempt_count, claim_token
+       FROM workspace_automation_steps
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+    expect(persisted.rows[0]).toMatchObject({
+      status: "blocked",
+      error_code: "approval_invalid_or_expired",
+      attempt_count: 1,
+      claim_token: null,
+    });
+    const effects = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM research_briefs WHERE workspace_id = $1) AS briefs,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects`,
+      [fixture.workspaceId],
+    );
+    expect(effects.rows[0]).toEqual({ briefs: 0, effects: 0 });
+  });
+
+  it("rechecks approval expiry inside the write transaction after a worker already claimed the step", async () => {
+    const fixture = await createFixture(
+      "Research brief approval expires in handoff",
+      { title: "Approval expires after claim", researchQuestion: "Can expiry race the write?" },
+      "approved",
+      "approver",
+      new Date(Date.now() + 500),
+    );
+    fixtures.push(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
+    const effects = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM research_briefs WHERE workspace_id = $1) AS briefs,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects`,
+      [fixture.workspaceId],
+    );
+    expect(effects.rows[0]).toEqual({ briefs: 0, effects: 0 });
   });
 
   it("rechecks membership, current lease token and lease expiry before writing", async () => {

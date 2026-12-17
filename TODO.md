@@ -176,7 +176,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; manual, scheduled, signed webhook, GitHub repository webhook, trusted internal-event and keyword/HTTP monitor intake paths now create durable signals/dispatches, but the full cross-trigger editor and operator timeline remain incomplete.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
 - [x] Add PostgreSQL integration coverage for concurrent manual-trigger idempotency, workspace/automation key isolation and atomic rollback; signed webhook/internal-event duplicate and out-of-order tests cover concurrent retries, and webhook tests cover secret revocation/rotation and tenant identity substitution. Lifecycle tests cover causation/correlation propagation and recursion-boundary suppression.
-- [ ] Add approval-bypass integration tests across retries and replay; extend tenant-isolation coverage to the remaining domain operations. Trigger replay and dispatch lease recovery now have PostgreSQL coverage, including atomic Workflow start deduplication.
+- [x] Add PostgreSQL approval-bypass integration coverage for rejected/self-approved decisions, expired approvals on lease retry, and approval expiry between worker claim and write execution; verify no write effect is committed and stale lease ownership is cleared.
+- [ ] Extend tenant-isolation coverage to the remaining domain operations. Trigger replay and dispatch lease recovery have PostgreSQL coverage, including atomic Workflow start deduplication.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates

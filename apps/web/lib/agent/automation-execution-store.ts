@@ -459,6 +459,9 @@ export async function claimAutomationStep(input: {
         await tx.update(workspaceAutomationSteps).set({
           status,
           errorCode: status === "blocked" ? reason : null,
+          claimToken: null,
+          claimedAt: null,
+          leaseExpiresAt: null,
           updatedAt: now,
         }).where(eq(workspaceAutomationSteps.id, step.id));
         return { status, reason };
