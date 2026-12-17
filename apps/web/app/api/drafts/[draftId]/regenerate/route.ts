@@ -5,6 +5,7 @@ import { contentDrafts, workspaceAgentPreferences } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { validateDraftContent } from "@/lib/content/platform-constraints";
 import { generateChatCompletion, ModelGatewayError, type ModelSelection } from "@/lib/agent/model-gateways";
 import {
   buildRegenerationChangeSummary,
@@ -16,7 +17,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
 
 export async function POST(request: Request, context: { params: Promise<{ draftId: string }> }) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
@@ -69,6 +69,9 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
   }
 
 
+  const sourceValidation = validateDraftContent(draft.platform, draft.body);
+  if (!sourceValidation.ok) return NextResponse.json({ error: sourceValidation.error }, { status: 400 });
+
   try {
     const result = await generateChatCompletion({
       selection,
@@ -101,7 +104,7 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
       candidate,
       changeSummary,
       baseRevision: draft.revision,
-      validation: { count: candidateValidation.count, remaining: candidateValidation.remaining },
+      validation: { count: candidateResult.validation.count, remaining: candidateResult.validation.remaining },
       provenance: {
         gateway: selection.gatewayId,
         provider: selection.providerId,
