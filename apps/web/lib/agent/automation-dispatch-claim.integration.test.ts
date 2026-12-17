@@ -36,7 +36,7 @@ async function createAutomation(fixture: Fixture) {
 async function createDispatch(
   fixture: Fixture,
   automationId: string,
-  options: { status?: "queued" | "claimed"; availableInMs?: number; expiredLease?: boolean } = {},
+  options: { status?: "queued" | "claimed"; availableInMs?: number } = {},
 ) {
   const signal = await pool.query(
     `INSERT INTO workspace_automation_signals
