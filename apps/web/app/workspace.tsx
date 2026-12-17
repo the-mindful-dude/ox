@@ -1005,34 +1005,6 @@ function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
-  async function regenerate() {
-    const instructions = regenerationInstructions.trim();
-    if (!instructions || regenerating) return;
-    setRegenerating(true);
-    setError("");
-    try {
-      const response = await fetch("/api/drafts/" + draft.id + "/regenerate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instructions }),
-      });
-      const payload = await response.json() as {
-        candidate?: string;
-        provenance?: { gateway: string; provider: string; model: string };
-        error?: string;
-      };
-      if (!response.ok || !payload.candidate || !payload.provenance) {
-        throw new Error(payload.error || "The draft could not be regenerated.");
-      }
-      setBody(payload.candidate);
-      setGenerationSummary("AI-assisted regeneration · " + payload.provenance.gateway + " / " + payload.provenance.provider + " / " + payload.provenance.model);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to regenerate this draft.");
-    } finally {
-      setRegenerating(false);
-    }
-  }
-
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!body.trim() || pending) return;
@@ -1652,6 +1624,9 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   const [history, setHistory] = useState<Array<{ id: number; revision: number; body: string; changeSummary: string; createdAt: string }>>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [regenerationInstructions, setRegenerationInstructions] = useState("");
+  const [regenerating, setRegenerating] = useState(false);
+  const [generationSummary, setGenerationSummary] = useState("");
   const platformId = draft.platform === "LinkedIn" ? "linkedin" : draft.platform === "Facebook" ? "facebook_page" : draft.platform === "daily.dev" ? "daily_dev" : "x";
   const policy = getPlatformPolicy(platformId);
   const preflight = validateDraftContent(platformId, body);
@@ -1679,6 +1654,26 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
     }
   }
 
+  async function regenerate() {
+    const instructions = regenerationInstructions.trim();
+    if (!instructions || regenerating) return;
+    setRegenerating(true);
+    setError("");
+    try {
+      const response = await fetch("/api/drafts/" + draft.id + "/regenerate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions }),
+      });
+      const payload = await response.json() as { candidate?: string; provenance?: { gateway: string; provider: string; model: string }; error?: string };
+      if (!response.ok || !payload.candidate || !payload.provenance) throw new Error(payload.error || "The draft could not be regenerated.");
+      setBody(payload.candidate);
+      setGenerationSummary("AI-assisted regeneration · " + payload.provenance.gateway + " / " + payload.provenance.provider + " / " + payload.provenance.model);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to regenerate this draft.");
+    } finally { setRegenerating(false); }
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!preflight.ok) { setError(preflight.error ?? "Review the platform content limits."); return; }
@@ -1704,6 +1699,17 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
           <DialogDescription>Saving creates a new immutable revision and returns the draft to the approval queue. Current revision: {draft.revision}.</DialogDescription>
         </DialogHeader>
         <form className="auth-form" onSubmit={submit}>
+          <div className="auth-field">
+            <Label htmlFor={"regenerate-instructions-" + draft.id}>AI regeneration instructions</Label>
+            <Textarea id={"regenerate-instructions-" + draft.id} value={regenerationInstructions} onChange={(event) => setRegenerationInstructions(event.target.value)} placeholder="E.g. make the opening more specific and reduce promotional language." maxLength={2000} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => void regenerate()} disabled={regenerating || !regenerationInstructions.trim()}>
+                <WandSparkles size={14} /> {regenerating ? "Regenerating…" : "Generate candidate"}
+              </Button>
+              <small>Uses the workspace model. A candidate is not saved until you choose Save new revision.</small>
+            </div>
+            {generationSummary && <small role="status">Revision provenance: {generationSummary.replace("AI-assisted regeneration · ", "")}</small>}
+          </div>
           <div className="auth-field">
             <div className="draft-title-line"><Label htmlFor={"edit-draft-" + draft.id}>Content</Label><Badge variant={policy?.publishSupported ? "success" : "outline"}>{policy?.publishSupported ? "Publisher available" : "Draft only"}</Badge></div>
             <Textarea id={"edit-draft-" + draft.id} value={body} onChange={(event) => { setBody(event.target.value); setError(""); }} maxLength={20000} required />
