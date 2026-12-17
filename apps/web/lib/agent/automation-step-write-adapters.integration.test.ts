@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { claimAutomationStep, completeAutomationStep } from "./automation-execution-store";
+import { claimAutomationStep, completeAutomationStep, recordAutomationStepApproval } from "./automation-execution-store";
 import { hashAutomationStepInput } from "./automation-execution";
 import { canonicalizeAutomationSnapshot } from "./automation-dispatch-snapshot";
 import { getAutomationAction } from "./automation-actions";
@@ -401,6 +401,46 @@ integration("approved research brief automation write adapter PostgreSQL integra
       [expired.workspaceId, expired.automationRunId, expired.stepId],
     );
     await expect(adapter.execute(expired.context)).rejects.toThrow("automation_step_lease_or_binding_lost");
+  });
+
+  it("rejects cross-workspace approval principals and substituted run identities", async () => {
+    const tenantA = await createFixture("Approval tenant boundary A", {
+      title: "Tenant A brief", researchQuestion: "Can tenant A approve tenant B?",
+    });
+    const tenantB = await createFixture("Approval tenant boundary B", {
+      title: "Tenant B brief", researchQuestion: "Can tenant A approve tenant B?",
+    });
+    fixtures.push(tenantA, tenantB);
+
+    await expect(recordAutomationStepApproval({
+      workspaceId: tenantB.workspaceId,
+      automationRunId: tenantB.automationRunId,
+      automationId: tenantB.automationId,
+      stepId: tenantB.stepId,
+      actorUserId: tenantA.approverId,
+      decision: "approved",
+    })).rejects.toThrow("automation_approval_forbidden");
+
+    await expect(recordAutomationStepApproval({
+      workspaceId: tenantA.workspaceId,
+      automationRunId: tenantB.automationRunId,
+      automationId: tenantB.automationId,
+      stepId: tenantB.stepId,
+      actorUserId: tenantA.approverId,
+      decision: "approved",
+    })).rejects.toThrow("automation_step_not_found");
+
+    const persisted = await pool.query(
+      `SELECT step.status,
+        (SELECT count(*)::int FROM workspace_automation_step_approvals approval
+         WHERE approval.workspace_id = step.workspace_id
+           AND approval.automation_run_id = step.automation_run_id
+           AND approval.step_id = step.step_id) AS approvals
+       FROM workspace_automation_steps step
+       WHERE step.workspace_id = $1 AND step.automation_run_id = $2 AND step.step_id = $3`,
+      [tenantB.workspaceId, tenantB.automationRunId, tenantB.stepId],
+    );
+    expect(persisted.rows[0]).toEqual({ status: "running", approvals: 1 });
   });
 
   it("rejects evidence from another workspace without creating a brief", async () => {
