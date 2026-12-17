@@ -193,9 +193,9 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
         workspaceId: fixture.workspaceId,
       })],
       {
-        hook: {
+        experimental_hook: {
           token: `ox:agent-run:${fixture.workspaceId}:${fixture.agentRunId}`,
-          minRetention: "30 days",
+          experimental_minRetention: "30 days",
         },
       },
     );
