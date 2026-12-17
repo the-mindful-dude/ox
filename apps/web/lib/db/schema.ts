@@ -1096,6 +1096,7 @@ export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor
   foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_escalation_run_incident_fk" }).onDelete("cascade"),
   uniqueIndex("workspace_monitor_escalation_run_once_unique").on(table.workspaceId, table.incidentId, table.stepId),
   index("workspace_monitor_escalation_runs_recent_idx").on(table.workspaceId, table.executedAt),
+  index("workspace_monitor_incident_escalation_runs_rotation_idx").on(table.workspaceId, table.recipientRotationId).where(sql`${table.recipientRotationId} IS NOT NULL`),
   index("workspace_monitor_incident_escalation_runs_member_idx").on(table.workspaceId, table.recipientUserId).where(sql`${table.recipientUserId} IS NOT NULL`),
 ]);
 
