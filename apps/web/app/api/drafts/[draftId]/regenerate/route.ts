@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentPreferences } from "@/lib/db/schema";
+import { contentDrafts, workspaceAgentPreferences } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -39,15 +39,13 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
   }
 
   const [draft] = await getDb().select({
-    id: (await import("@/lib/db/schema")).contentDrafts.id,
-    platform: (await import("@/lib/db/schema")).contentDrafts.platform,
-    body: (await import("@/lib/db/schema")).contentDrafts.body,
-    revision: (await import("@/lib/db/schema")).contentDrafts.revision,
-  }).from((await import("@/lib/db/schema")).contentDrafts)
-    .where((await import("drizzle-orm")).and(
-      (await import("drizzle-orm")).eq((await import("@/lib/db/schema")).contentDrafts.id, draftId),
-      (await import("drizzle-orm")).eq((await import("@/lib/db/schema")).contentDrafts.workspaceId, workspace.id),
-    )).limit(1);
+    id: contentDrafts.id,
+    platform: contentDrafts.platform,
+    body: contentDrafts.body,
+    revision: contentDrafts.revision,
+  }).from(contentDrafts)
+    .where(and(eq(contentDrafts.id, draftId), eq(contentDrafts.workspaceId, workspace.id)))
+    .limit(1);
   if (!draft) return NextResponse.json({ error: "Draft not found." }, { status: 404 });
   if (draft.body.length > MAX_SOURCE_BODY) return NextResponse.json({ error: "The current draft is too large to regenerate." }, { status: 400 });
 
