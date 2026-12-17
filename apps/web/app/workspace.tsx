@@ -505,12 +505,12 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
     }
   }
 
-  async function updateDraft(draft: Draft, body: string) {
+  async function updateDraft(draft: Draft, body: string, changeSummary = "Edited in content studio") {
     try {
       const response = await fetch("/api/drafts/" + draft.id, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary: "Edited in content studio" }),
+        body: JSON.stringify({ body, expectedRevision: draft.revision, changeSummary }),
       });
       if (!response.ok) return false;
       const payload = await response.json() as { draft: { revision: number; body: string; status: string; updatedAt: string } };
@@ -1004,6 +1004,34 @@ function SaveAgentDraftDialog({ content, onCreate }: { content: string; onCreate
   const [body, setBody] = useState(content);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+
+  async function regenerate() {
+    const instructions = regenerationInstructions.trim();
+    if (!instructions || regenerating) return;
+    setRegenerating(true);
+    setError("");
+    try {
+      const response = await fetch("/api/drafts/" + draft.id + "/regenerate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions }),
+      });
+      const payload = await response.json() as {
+        candidate?: string;
+        provenance?: { gateway: string; provider: string; model: string };
+        error?: string;
+      };
+      if (!response.ok || !payload.candidate || !payload.provenance) {
+        throw new Error(payload.error || "The draft could not be regenerated.");
+      }
+      setBody(payload.candidate);
+      setGenerationSummary("AI-assisted regeneration · " + payload.provenance.gateway + " / " + payload.provenance.provider + " / " + payload.provenance.model);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to regenerate this draft.");
+    } finally {
+      setRegenerating(false);
+    }
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1616,7 +1644,7 @@ function NewDraftDialog({ onCreate }: { onCreate: (input: { platform: string; bo
   );
 }
 
-function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draft, body: string) => Promise<boolean> }) {
+function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draft, body: string, changeSummary?: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState(draft.body);
   const [pending, setPending] = useState(false);
@@ -1657,7 +1685,7 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
     setPending(true);
     setError("");
     try {
-      const saved = await onSave(draft, body);
+      const saved = await onSave(draft, body, generationSummary || "Edited in content studio");
       if (!saved) { setError("This draft could not be saved. It may have changed in another session; reload and try again."); return; }
       setOpen(false);
     } catch {
