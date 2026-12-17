@@ -102,6 +102,7 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     if (!expired.oldToken) throw new Error("integration_old_claim_token_missing");
 
     const [replacement] = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
+    if (!replacement) throw new Error("integration_dispatch_reclaim_missing");
     expect(replacement).toMatchObject({
       id: expired.id,
       workspaceId: fixture.workspaceId,
