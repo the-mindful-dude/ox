@@ -355,7 +355,7 @@ async function startOrRecoverAgentWorkflow(input: {
       // Keep the token reserved after fast workflow completion so a worker
       // crash between start() and the PostgreSQL workflowRunId write can
       // still recover the original run when its dispatch lease is reclaimed.
-      hook: { token, minRetention: "30 days" },
+      experimental_hook: { token, experimental_minRetention: "30 days" },
     });
     return workflow.runId;
   } catch (error) {
