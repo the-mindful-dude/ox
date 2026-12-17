@@ -1636,6 +1636,8 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
     setError("");
     setHistory([]);
     setHistoryError("");
+    setRegenerationInstructions("");
+    setGenerationSummary("");
     setOpen(true);
   }
 
@@ -1735,7 +1737,7 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
   );
 }
 
-function ContentPage({ drafts, allDrafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; allDrafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string) => Promise<boolean> }) {
+function ContentPage({ drafts, allDrafts, query, setQuery, filter, setFilter, onApprove, onReject, onCreateDraft, onEditDraft }: { drafts: Draft[]; allDrafts: Draft[]; query: string; setQuery: (value: string) => void; filter: string; setFilter: (value: string) => void; onApprove: (id: number) => void; onReject: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; onEditDraft: (draft: Draft, body: string, changeSummary?: string) => Promise<boolean> }) {
   const reviewCount = allDrafts.filter((draft) => draft.status === "Needs review").length;
   const approvedCount = allDrafts.filter((draft) => draft.status === "Approved").length;
   const scheduledCount = allDrafts.filter((draft) => draft.status === "Scheduled").length;
