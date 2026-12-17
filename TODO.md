@@ -388,3 +388,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Verify maintenance windows cannot reference another workspace's automation.
 - [x] Verify on-call rotations cannot include users who are not members of the rotation workspace.
 - [ ] Continue coverage across escalation, notification, suppression and remaining workspace-owned operations; this focused suite does not complete the broader tenant-isolation requirement.
+
+## Escalation recipient tenant ownership (December 2026)
+
+- [x] Enforce workspace membership for explicitly configured member escalation steps with a composite foreign key; removing membership removes the stale step.
+- [x] Reject escalation-run direct recipients that do not belong to the incident workspace.
+- [x] Clear the normalized direct recipient on membership removal while preserving the historical recipient ID snapshot.
+- [x] Add PostgreSQL integration coverage for cross-workspace recipient substitution and membership-removal behavior.
