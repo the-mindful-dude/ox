@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, count, eq, gte, sql } from "drizzle-orm";
 import { start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
 import { getDb } from "../db";
 import {
   activityEvents,
@@ -334,6 +335,39 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
   });
 }
 
+function getAgentWorkflowStartToken(workspaceId: number, agentRunId: number) {
+  return `ox:agent-run:${workspaceId}:${agentRunId}`;
+}
+
+async function startOrRecoverAgentWorkflow(input: {
+  workspaceId: number;
+  agentRunId: number;
+  userId: string;
+}) {
+  const token = getAgentWorkflowStartToken(input.workspaceId, input.agentRunId);
+  try {
+    const workflow = await start(agentRunWorkflow, [{
+      runId: input.agentRunId,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      role: "owner",
+    }], {
+      // Keep the token reserved after fast workflow completion so a worker
+      // crash between start() and the PostgreSQL workflowRunId write can
+      // still recover the original run when its dispatch lease is reclaimed.
+      hook: { token, minRetention: "30 days" },
+    });
+    return workflow.runId;
+  } catch (error) {
+    if (!HookConflictError.is(error)) throw error;
+    const conflictingRunId = error.conflictingRunId;
+    if (typeof conflictingRunId !== "string" || conflictingRunId.length === 0) {
+      throw new Error("workflow_enqueue_conflict_missing_run_id");
+    }
+    return conflictingRunId;
+  }
+}
+
 async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
   const code = error instanceof Error && /^[a-z0-9_]{1,80}$/.test(error.message)
     ? error.message
@@ -386,23 +420,29 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         const [owner] = await getDb().select({ ownerUserId: workspaces.ownerUserId })
           .from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
         if (!owner) throw new Error("dispatch_workspace_missing");
-        const workflow = await start(agentRunWorkflow, [{
-          runId: result.existing.agentRunId,
+        const workflowRunId = await startOrRecoverAgentWorkflow({
+          agentRunId: result.existing.agentRunId,
           workspaceId: dispatch.workspaceId,
           userId: owner.ownerUserId,
-          role: "owner",
-        }]);
-        await getDb().update(workspaceAgentRuns).set({ workflowRunId: workflow.runId, updatedAt: new Date() })
-          .where(and(eq(workspaceAgentRuns.id, result.existing.agentRunId), eq(workspaceAgentRuns.workspaceId, dispatch.workspaceId)));
+        });
+        await getDb().update(workspaceAgentRuns).set({ workflowRunId, updatedAt: new Date() })
+          .where(and(
+            eq(workspaceAgentRuns.id, result.existing.agentRunId),
+            eq(workspaceAgentRuns.workspaceId, dispatch.workspaceId),
+            sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${workflowRunId}`,
+          ));
       } else {
-        const workflow = await start(agentRunWorkflow, [{
-          runId: result.created.agentRunId,
+        const workflowRunId = await startOrRecoverAgentWorkflow({
+          agentRunId: result.created.agentRunId,
           workspaceId: dispatch.workspaceId,
           userId: result.created.userId,
-          role: "owner",
-        }]);
-        await getDb().update(workspaceAgentRuns).set({ workflowRunId: workflow.runId, updatedAt: new Date() })
-          .where(and(eq(workspaceAgentRuns.id, result.created.agentRunId), eq(workspaceAgentRuns.workspaceId, dispatch.workspaceId)));
+        });
+        await getDb().update(workspaceAgentRuns).set({ workflowRunId, updatedAt: new Date() })
+          .where(and(
+            eq(workspaceAgentRuns.id, result.created.agentRunId),
+            eq(workspaceAgentRuns.workspaceId, dispatch.workspaceId),
+            sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${workflowRunId}`,
+          ));
       }
 
       const [completed] = await getDb().update(workspaceAutomationDispatches).set({
