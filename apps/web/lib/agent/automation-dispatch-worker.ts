@@ -362,8 +362,8 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
   ));
 }
 
-export async function processAutomationDispatchQueue() {
-  const claimed = await claimAutomationDispatchBatch();
+export async function processAutomationDispatchQueue(workspaceIds?: readonly number[]) {
+  const claimed = await claimAutomationDispatchBatch(undefined, workspaceIds);
   let dispatched = 0;
   let retried = 0;
   let deadLettered = 0;
