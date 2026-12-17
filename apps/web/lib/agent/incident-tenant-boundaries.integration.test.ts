@@ -329,4 +329,87 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(deliveries.rows[0].count).toBe(0);
   });
 
+
+  it("rejects escalation steps that name a rotation from another workspace", async () => {
+    const first = await createFixture("rotation-step-owner");
+    const second = await createFixture("rotation-step-foreign");
+    fixtures.push(first, second);
+    const rotation = await pool.query(
+      `INSERT INTO workspace_monitor_on_call_rotations
+        (workspace_id, name, rotation_interval_minutes, created_by)
+       VALUES ($1, 'Foreign rotation', 60, $2)
+       RETURNING id`,
+      [second.workspaceId, second.userId],
+    );
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_escalation_steps
+        (workspace_id, step_order, after_minutes, minimum_severity, recipient_type, recipient_rotation_id)
+       VALUES ($1, 1, 60, 'warning', 'on_call_rotation', $2)`,
+      [first.workspaceId, rotation.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const steps = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_escalation_steps WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(steps.rows[0].count).toBe(0);
+  });
+
+  it("rejects escalation-run records that reference another workspace's rotation", async () => {
+    const first = await createFixture("rotation-run-owner");
+    const second = await createFixture("rotation-run-foreign");
+    fixtures.push(first, second);
+    const rotation = await pool.query(
+      `INSERT INTO workspace_monitor_on_call_rotations
+        (workspace_id, name, rotation_interval_minutes, created_by)
+       VALUES ($1, 'Foreign run rotation', 60, $2)
+       RETURNING id`,
+      [second.workspaceId, second.userId],
+    );
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_incident_escalation_runs
+        (workspace_id, incident_id, step_id, recipient_type, recipient_rotation_id, recipient_user_ids)
+       VALUES ($1, $2, $3, 'on_call_rotation', $4, ARRAY[$5]::text[])`,
+      [first.workspaceId, first.incidentId, randomUUID(), rotation.rows[0].id, first.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const runs = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_incident_escalation_runs WHERE workspace_id = $1 AND incident_id = $2",
+      [first.workspaceId, first.incidentId],
+    );
+    expect(runs.rows[0].count).toBe(0);
+  });
+
+  it("clears a deleted rotation reference from an escalation run while preserving its resolved recipient snapshot", async () => {
+    const fixture = await createFixture("rotation-run-deletion");
+    fixtures.push(fixture);
+    const rotation = await pool.query(
+      `INSERT INTO workspace_monitor_on_call_rotations
+        (workspace_id, name, rotation_interval_minutes, created_by)
+       VALUES ($1, 'Historical rotation', 60, $2)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.userId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_monitor_incident_escalation_runs
+        (workspace_id, incident_id, step_id, recipient_type, recipient_rotation_id, recipient_user_ids)
+       VALUES ($1, $2, $3, 'on_call_rotation', $4, ARRAY[$5]::text[])`,
+      [fixture.workspaceId, fixture.incidentId, randomUUID(), rotation.rows[0].id, fixture.userId],
+    );
+
+    await pool.query(
+      "DELETE FROM workspace_monitor_on_call_rotations WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, rotation.rows[0].id],
+    );
+
+    const run = await pool.query(
+      "SELECT recipient_rotation_id, recipient_user_ids FROM workspace_monitor_incident_escalation_runs WHERE workspace_id = $1 AND incident_id = $2",
+      [fixture.workspaceId, fixture.incidentId],
+    );
+    expect(run.rows[0].recipient_rotation_id).toBeNull();
+    expect(run.rows[0].recipient_user_ids).toEqual([fixture.userId]);
+  });
+
 });
