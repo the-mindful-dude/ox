@@ -351,10 +351,11 @@ integration("approved research brief automation write adapter PostgreSQL integra
       await locker.query("BEGIN");
       await locker.query("SELECT pg_advisory_xact_lock($1::bigint)", [fixture.agentRunId]);
       const execution = adapter.execute({ ...fixture.context, signal: controller.signal });
+      const cancelled = expect(execution).rejects.toThrow("automation_step_cancelled");
       await waitForAdvisoryLockWait();
       controller.abort(new Error("test-cancelled"));
       await locker.query("COMMIT");
-      await expect(execution).rejects.toThrow("automation_step_cancelled");
+      await cancelled;
       const briefs = await pool.query("SELECT count(*)::int AS count FROM research_briefs WHERE workspace_id = $1", [fixture.workspaceId]);
       expect(briefs.rows[0].count).toBe(0);
     } finally {

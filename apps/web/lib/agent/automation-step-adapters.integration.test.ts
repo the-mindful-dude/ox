@@ -220,11 +220,12 @@ integration("saved-evidence automation adapter PostgreSQL integration", () => {
         { query: "cancellation boundary" },
         controller.signal,
       ));
+      const cancelled = expect(read).rejects.toThrow("automation_step_cancelled");
       await waitForWorkspaceMembershipLock();
       controller.abort(new Error("test-cancelled"));
       await locker.query("COMMIT");
 
-      await expect(read).rejects.toThrow("automation_step_cancelled");
+      await cancelled;
     } finally {
       await locker.query("ROLLBACK").catch(() => undefined);
       locker.release();

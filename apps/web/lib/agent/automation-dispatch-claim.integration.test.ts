@@ -1,0 +1,182 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+import { claimAutomationDispatchBatch } from "./automation-dispatch-claim";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+
+type Fixture = { userId: string; workspaceId: number };
+
+async function createWorkspace(label: string): Promise<Fixture> {
+  const userId = `dispatch_claim_${randomUUID().replaceAll("-", "")}`;
+  await pool.query(
+    'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+    [userId, "Dispatch Claim Integration", `${userId}@example.test`],
+  );
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    [label, `dispatch-claim-${randomUUID()}`, userId],
+  );
+  return { userId, workspaceId: Number(workspace.rows[0].id) };
+}
+
+async function createAutomation(fixture: Fixture) {
+  const result = await pool.query(
+    `INSERT INTO workspace_automations
+      (workspace_id, created_by, name, status, trigger_type, autonomy, current_version)
+     VALUES ($1, $2, 'Dispatch claim integration', 'active', 'internal_event', 'observe', 1)
+     RETURNING id`,
+    [fixture.workspaceId, fixture.userId],
+  );
+  return String(result.rows[0].id);
+}
+
+async function createDispatch(
+  fixture: Fixture,
+  automationId: string,
+  options: { status?: "queued" | "claimed"; availableInMs?: number } = {},
+) {
+  const signal = await pool.query(
+    `INSERT INTO workspace_automation_signals
+      (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+       occurred_at, deduplication_key, payload)
+     VALUES ($1, $2, 'integration.test', 'internal_event', 'dispatch.test', $3,
+       now(), $4, '{}'::jsonb)
+     RETURNING id`,
+    [fixture.workspaceId, automationId, randomUUID(), `signal:${randomUUID()}`],
+  );
+  const status = options.status ?? "queued";
+  const availableInMs = options.availableInMs ?? -1_000;
+  const oldToken = status === "claimed" ? randomUUID() : null;
+  const dispatch = await pool.query(
+    `INSERT INTO workspace_automation_dispatches
+      (workspace_id, signal_id, automation_id, automation_version, idempotency_key,
+       definition_snapshot, status, available_at, claimed_at, claim_token, attempt_count)
+     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5,
+       now() + ($6::int * interval '1 millisecond'),
+       CASE WHEN $5 = 'claimed' THEN now() - interval '10 minutes' ELSE NULL END,
+       $7, CASE WHEN $5 = 'claimed' THEN 1 ELSE 0 END)
+     RETURNING id`,
+    [
+      fixture.workspaceId,
+      signal.rows[0].id,
+      automationId,
+      `dispatch:${randomUUID()}`,
+      status,
+      availableInMs,
+      oldToken,
+    ],
+  );
+  return { id: Number(dispatch.rows[0].id), oldToken };
+}
+
+integration("automation dispatch claim PostgreSQL integration", () => {
+  const fixtures: Fixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (!fixture) continue;
+      await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+      await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("reclaims an expired dispatch lease and fences the previous worker token", async () => {
+    const fixture = await createWorkspace("Expired dispatch lease");
+    fixtures.push(fixture);
+    const automationId = await createAutomation(fixture);
+    const expired = await createDispatch(fixture, automationId, {
+      status: "claimed",
+    });
+    if (!expired.oldToken) throw new Error("integration_old_claim_token_missing");
+
+    const [replacement] = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
+    if (!replacement) throw new Error("integration_dispatch_reclaim_missing");
+    expect(replacement).toMatchObject({
+      id: expired.id,
+      workspaceId: fixture.workspaceId,
+      attemptCount: 2,
+    });
+    expect(replacement.claimToken).not.toBe(expired.oldToken);
+
+    const staleCompletion = await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'dispatched', dispatched_at = now()
+       WHERE id = $1 AND status = 'claimed' AND claim_token = $2`,
+      [expired.id, expired.oldToken],
+    );
+    expect(staleCompletion.rowCount).toBe(0);
+
+    const currentCompletion = await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'dispatched', dispatched_at = now(), claim_token = NULL, claimed_at = NULL
+       WHERE id = $1 AND status = 'claimed' AND claim_token = $2`,
+      [expired.id, replacement.claimToken],
+    );
+    expect(currentCompletion.rowCount).toBe(1);
+  });
+
+  it("allocates the first claim slot across workspaces before a second slot to a busy workspace", async () => {
+    const busy = await createWorkspace("Busy dispatch workspace");
+    const quiet = await createWorkspace("Quiet dispatch workspace");
+    fixtures.push(busy, quiet);
+    const busyAutomation = await createAutomation(busy);
+    const quietAutomation = await createAutomation(quiet);
+    await createDispatch(busy, busyAutomation);
+    await createDispatch(busy, busyAutomation);
+    await createDispatch(quiet, quietAutomation);
+
+    const claimed = await claimAutomationDispatchBatch(2);
+    expect(claimed).toHaveLength(2);
+    expect(new Set(claimed.map((item) => item.workspaceId))).toEqual(
+      new Set([busy.workspaceId, quiet.workspaceId]),
+    );
+  });
+
+  it("does not claim dispatches while workspace execution is paused", async () => {
+    const fixture = await createWorkspace("Paused dispatch workspace");
+    fixtures.push(fixture);
+    const automationId = await createAutomation(fixture);
+    const queued = await createDispatch(fixture, automationId);
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = false WHERE id = $1",
+      [fixture.workspaceId],
+    );
+
+    const claimed = await claimAutomationDispatchBatch(10, [fixture.workspaceId]);
+    expect(claimed).toHaveLength(0);
+    const persisted = await pool.query(
+      "SELECT status, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [queued.id],
+    );
+    expect(persisted.rows[0]).toEqual({ status: "queued", claim_token: null });
+  });
+
+  it("does not bypass a queued dispatch retry backoff deadline", async () => {
+    const fixture = await createWorkspace("Dispatch retry backoff");
+    fixtures.push(fixture);
+    const automationId = await createAutomation(fixture);
+    const due = await createDispatch(fixture, automationId, { availableInMs: -1_000 });
+    const delayed = await createDispatch(fixture, automationId, { availableInMs: 60_000 });
+
+    const claimed = await claimAutomationDispatchBatch(10, [fixture.workspaceId]);
+    expect(claimed.map((item) => item.id)).toContain(due.id);
+    expect(claimed.map((item) => item.id)).not.toContain(delayed.id);
+    const persisted = await pool.query(
+      "SELECT status, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [delayed.id],
+    );
+    expect(persisted.rows[0]).toEqual({ status: "queued", claim_token: null });
+  });
+});
