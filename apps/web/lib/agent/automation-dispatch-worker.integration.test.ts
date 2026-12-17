@@ -138,7 +138,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: "workflow-already-started" });
     fixtures.push(fixture);
 
-    const result = await processAutomationDispatchQueue();
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
 
     expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
     expect(workflowMock.start).not.toHaveBeenCalled();
@@ -166,7 +166,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     const fixture = await createFixture({ agentRunStatus: "succeeded", workflowRunId: null });
     fixtures.push(fixture);
 
-    const result = await processAutomationDispatchQueue();
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
 
     expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
     expect(workflowMock.start).not.toHaveBeenCalled();
