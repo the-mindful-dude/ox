@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
+import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 import { generateChatCompletion, ModelGatewayError, type ModelSelection } from "@/lib/agent/model-gateways";
 import {
   buildRegenerationChangeSummary,
@@ -40,6 +41,14 @@ export async function POST(request: Request, context: { params: Promise<{ draftI
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin", "editor"].includes(workspace.role)) {
     return NextResponse.json({ error: "Your workspace role cannot regenerate drafts." }, { status: 403 });
+  }
+
+  const rateLimit = await consumeAgentMessageRateLimit({ userId: session.user.id, request });
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Regeneration request limit reached. Try again after the current minute window.", code: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds), "Cache-Control": "no-store" } },
+    );
   }
 
   const [draft] = await getDb().select({
