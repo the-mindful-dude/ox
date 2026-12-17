@@ -3,11 +3,26 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { Pool } from "pg";
 
 const workflowMock = vi.hoisted(() => ({ start: vi.fn() }));
+const workflowErrorMock = vi.hoisted(() => {
+  class MockHookConflictError extends Error {
+    conflictingRunId: string;
+    constructor(conflictingRunId: string) {
+      super("workflow_hook_conflict");
+      this.conflictingRunId = conflictingRunId;
+    }
+    static is(error: unknown): error is MockHookConflictError {
+      return error instanceof MockHookConflictError;
+    }
+  }
+  return { HookConflictError: MockHookConflictError };
+});
 vi.mock("workflow/api", () => ({ start: workflowMock.start }));
+vi.mock("workflow/errors", () => workflowErrorMock);
 vi.mock("server-only", () => ({}));
 vi.mock("./agent-workflow", () => ({ agentRunWorkflow: vi.fn() }));
 
 import { processAutomationDispatchQueue } from "./automation-dispatch-worker";
+import { HookConflictError } from "workflow/errors";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -160,6 +175,64 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       status: "dispatched",
       claim_token: null,
       workflow_run_id: "workflow-already-started",
+    });
+  });
+
+  it("starts a workflow with a stable retained hook token and persists its run ID", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: null });
+    fixtures.push(fixture);
+    workflowMock.start.mockResolvedValue({ runId: "wrun_automation_handoff_created" });
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
+    expect(workflowMock.start).toHaveBeenCalledWith(
+      expect.anything(),
+      [expect.objectContaining({
+        runId: fixture.agentRunId,
+        workspaceId: fixture.workspaceId,
+      })],
+      {
+        experimental_hook: {
+          token: `ox:agent-run:${fixture.workspaceId}:${fixture.agentRunId}`,
+          experimental_minRetention: "30 days",
+        },
+      },
+    );
+    const persisted = await pool.query(
+      "SELECT workflow_run_id FROM workspace_agent_runs WHERE id = $1",
+      [fixture.agentRunId],
+    );
+    expect(persisted.rows[0].workflow_run_id).toBe("wrun_automation_handoff_created");
+  });
+
+  it("recovers the original workflow ID from an atomic start-hook conflict", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: null });
+    fixtures.push(fixture);
+    const originalRunId = "wrun_automation_handoff_original";
+    workflowMock.start.mockRejectedValue(new HookConflictError(originalRunId));
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
+    expect(workflowMock.start).toHaveBeenCalledTimes(1);
+    const persisted = await pool.query(
+      `SELECT run.workflow_run_id, dispatch.status, dispatch.claim_token
+       FROM workspace_agent_runs run
+       INNER JOIN workspace_automation_runs automation_run
+         ON automation_run.workspace_id = run.workspace_id
+        AND automation_run.agent_run_id = run.id
+       INNER JOIN workspace_automation_dispatches dispatch
+         ON dispatch.workspace_id = automation_run.workspace_id
+        AND dispatch.automation_id = automation_run.automation_id
+        AND dispatch.idempotency_key = automation_run.idempotency_key
+       WHERE run.id = $1`,
+      [fixture.agentRunId],
+    );
+    expect(persisted.rows[0]).toEqual({
+      workflow_run_id: originalRunId,
+      status: "dispatched",
+      claim_token: null,
     });
   });
 
