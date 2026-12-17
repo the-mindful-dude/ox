@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { claimAutomationStep, completeAutomationStep } from "./automation-execution-store";
 import { hashAutomationStepInput } from "./automation-execution";
+import { canonicalizeAutomationSnapshot } from "./automation-dispatch-snapshot";
 import { getAutomationAction } from "./automation-actions";
 import {
   getAutomationStepAdapter,
@@ -79,15 +80,28 @@ async function createFixture(
     [workspaceId, conversationId, userId, `brief-run:${randomUUID()}`],
   );
   const agentRunId = Number(agentRunResult.rows[0].id);
+  const definitionSnapshot = {
+    id: automationId,
+    workspaceId,
+    version: 1,
+    name: `${label} automation`,
+    description: "",
+    trigger: { type: "manual" },
+    autonomy: "prepare",
+    workflow: { version: 1, steps: [] },
+    allowedActionIds: [],
+  };
+  const canonicalSnapshot = canonicalizeAutomationSnapshot(definitionSnapshot);
+  if (!canonicalSnapshot) throw new Error("test_automation_snapshot_invalid");
   const automationRunResult = await pool.query(
     `INSERT INTO workspace_automation_runs
       (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
-     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5) RETURNING id`,
-    [workspaceId, automationId, agentRunId, `brief-automation-run:${randomUUID()}`, userId],
+     VALUES ($1, $2, $3, 1, $4, $5::jsonb, $6) RETURNING id`,
+    [workspaceId, automationId, agentRunId, `brief-automation-run:${randomUUID()}`, JSON.stringify(definitionSnapshot), userId],
   );
   const automationRunId = Number(automationRunResult.rows[0].id);
   const stepId = "create-research-brief";
-  const definitionDigest = "a".repeat(64);
+  const definitionDigest = createHash("sha256").update(canonicalSnapshot).digest("hex");
   const correlationId = randomUUID();
   const claimToken = randomUUID();
   const inputHash = hashAutomationStepInput({
