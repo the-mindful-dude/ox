@@ -379,3 +379,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Verify a user from another workspace cannot be assigned as a service owner, and that removing an owner’s workspace membership clears the service ownership reference.
 - [x] Verify a service update scoped to one workspace cannot mutate a service belonging to another workspace.
 - [ ] Extend equivalent cross-workspace identity-substitution coverage across incident operations and remaining workspace domains; this focused service-catalog suite does not complete the broader tenant-isolation requirement.
+
+## Incident operations tenant isolation (December 2026)
+
+- [x] Add PostgreSQL integration coverage rejecting incidents that combine a workspace with another workspace's automation.
+- [x] Verify incident timeline events cannot be inserted under a different workspace from the incident owner.
+- [x] Verify incident runbooks cannot be substituted across workspace boundaries.
+- [x] Verify maintenance windows cannot reference another workspace's automation.
+- [x] Verify on-call rotations cannot include users who are not members of the rotation workspace.
+- [ ] Continue coverage across escalation, notification, suppression and remaining workspace-owned operations; this focused suite does not complete the broader tenant-isolation requirement.
