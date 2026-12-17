@@ -5,6 +5,7 @@ import { Pool } from "pg";
 const workflowMock = vi.hoisted(() => ({ start: vi.fn() }));
 vi.mock("workflow/api", () => ({ start: workflowMock.start }));
 vi.mock("server-only", () => ({}));
+vi.mock("./agent-workflow", () => ({ agentRunWorkflow: vi.fn() }));
 
 import { processAutomationDispatchQueue } from "./automation-dispatch-worker";
 
