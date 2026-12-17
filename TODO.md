@@ -387,7 +387,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Verify incident runbooks cannot be substituted across workspace boundaries.
 - [x] Verify maintenance windows cannot reference another workspace's automation.
 - [x] Verify on-call rotations cannot include users who are not members of the rotation workspace.
-- [ ] Continue coverage across escalation, notification, suppression and remaining workspace-owned operations; this focused suite does not complete the broader tenant-isolation requirement.
+- [x] Add PostgreSQL integration coverage rejecting cross-workspace notification destinations, incident references on deliveries, and alert-suppression automation references.
+- [ ] Continue tenant-boundary coverage for remaining workspace-owned records and historical actor attribution; this focused suite does not complete the broader tenant-isolation requirement.
 
 ## Escalation recipient tenant ownership (December 2026)
 
