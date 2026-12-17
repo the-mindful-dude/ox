@@ -121,6 +121,24 @@ async function createInternalEventSubscription(fixture: Fixture, eventTypes: str
   return automationId;
 }
 
+async function createAgentRunWithAutomationLineage(fixture: Fixture, depth: number) {
+  const conversation = await pool.query(
+    `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+     VALUES ($1, $2, 'Lifecycle event depth integration') RETURNING id`,
+    [fixture.workspaceId, fixture.userId],
+  );
+  const signalId = randomUUID();
+  const correlationId = randomUUID();
+  const run = await pool.query(
+    `INSERT INTO workspace_agent_runs
+      (workspace_id, conversation_id, requested_by, idempotency_key, input_snapshot)
+     VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING id`,
+    [fixture.workspaceId, conversation.rows[0].id, fixture.userId, `lifecycle-depth:${randomUUID()}`,
+      JSON.stringify({ automationExecution: { signalId, correlationId, depth } })],
+  );
+  return { runId: Number(run.rows[0].id), signalId, correlationId };
+}
+
 function signedWebhookInput(
   webhook: Awaited<ReturnType<typeof createWebhookFixture>>,
   deliveryKey: string,
@@ -444,6 +462,67 @@ integration("automation signal intake PostgreSQL integration", () => {
     );
     expect(otherWorkspaceDispatches.rowCount).toBe(0);
   });
+  it("propagates lifecycle causation and correlation while incrementing event depth", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const parentDepth = MAX_INTERNAL_EVENT_DEPTH - 2;
+    const parent = await createAgentRunWithAutomationLineage(fixture, parentDepth);
+    const database = drizzle(pool, { schema });
+
+    const result = await database.transaction((tx) => recordAgentRunLifecycleEvent(tx, {
+      workspaceId: fixture.workspaceId,
+      runId: parent.runId,
+      eventType: "agent.run.succeeded",
+      payload: { result: "completed" },
+    }));
+
+    expect(result).toMatchObject({ duplicate: false, dispatchesCreated: 0 });
+    const stored = await pool.query(
+      `SELECT causation_id, correlation_id, depth, producer
+       FROM (
+         SELECT causation_id, correlation_id, depth, trigger_id AS producer
+         FROM workspace_automation_signals
+         WHERE workspace_id = $1 AND trigger_id = 'agent.lifecycle'
+           AND source_id = $2 AND event_type = 'agent.run.succeeded'
+       ) lifecycle`,
+      [fixture.workspaceId, String(parent.runId)],
+    );
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0]).toMatchObject({
+      causation_id: parent.signalId,
+      correlation_id: parent.correlationId,
+      depth: MAX_INTERNAL_EVENT_DEPTH - 1,
+      producer: "agent.lifecycle",
+    });
+  });
+
+  it("suppresses lifecycle event emission at the recursion boundary", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const parent = await createAgentRunWithAutomationLineage(fixture, MAX_INTERNAL_EVENT_DEPTH - 1);
+    const database = drizzle(pool, { schema });
+
+    const result = await database.transaction((tx) => recordAgentRunLifecycleEvent(tx, {
+      workspaceId: fixture.workspaceId,
+      runId: parent.runId,
+      eventType: "agent.run.succeeded",
+    }));
+
+    expect(result).toMatchObject({
+      signalId: null,
+      duplicate: false,
+      dispatchesCreated: 0,
+      suppressed: "max_event_depth",
+    });
+    const stored = await pool.query(
+      `SELECT count(*)::int AS count
+       FROM workspace_automation_signals
+       WHERE workspace_id = $1 AND trigger_id = 'agent.lifecycle' AND source_id = $2`,
+      [fixture.workspaceId, String(parent.runId)],
+    );
+    expect(stored.rows[0].count).toBe(0);
+  });
+
   it("rejects a revoked endpoint without persisting a delivery, signal or dispatch", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
