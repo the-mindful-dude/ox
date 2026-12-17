@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { completeAutomationStep, } from "./automation-execution-store";
+import { claimAutomationStep, completeAutomationStep } from "./automation-execution-store";
 import { hashAutomationStepInput } from "./automation-execution";
 import { getAutomationAction } from "./automation-actions";
 import {
@@ -297,6 +297,74 @@ integration("approved research brief automation write adapter PostgreSQL integra
     );
     fixtures.push(selfApproved);
     await expect(adapter.execute(selfApproved.context)).rejects.toThrow("automation_step_approval_required");
+  });
+
+  it("blocks a reclaimed step when its approval expired before the retry", async () => {
+    const fixture = await createFixture("Research brief expired approval retry", {
+      title: "Expired approval retry", researchQuestion: "Can a retry reuse an expired approval?",
+    });
+    fixtures.push(fixture);
+    await pool.query(
+      `UPDATE workspace_automation_step_approvals
+       SET expires_at = now() - interval '1 second'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_steps
+       SET lease_expires_at = now() - interval '1 second'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+
+    const result = await claimAutomationStep({
+      workspaceId: fixture.workspaceId,
+      automationRunId: fixture.automationRunId,
+      stepId: fixture.stepId,
+    });
+
+    expect(result).toMatchObject({ status: "blocked", reason: "approval_invalid_or_expired" });
+    const persisted = await pool.query(
+      `SELECT status, error_code, attempt_count, claim_token
+       FROM workspace_automation_steps
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+    expect(persisted.rows[0]).toMatchObject({
+      status: "blocked",
+      error_code: "approval_invalid_or_expired",
+      attempt_count: 1,
+      claim_token: fixture.claimToken,
+    });
+    const effects = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM research_briefs WHERE workspace_id = $1) AS briefs,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects`,
+      [fixture.workspaceId],
+    );
+    expect(effects.rows[0]).toEqual({ briefs: 0, effects: 0 });
+  });
+
+  it("rechecks approval expiry inside the write transaction after a worker already claimed the step", async () => {
+    const fixture = await createFixture("Research brief approval expires in handoff", {
+      title: "Approval expires after claim", researchQuestion: "Can expiry race the write?",
+    });
+    fixtures.push(fixture);
+    await pool.query(
+      `UPDATE workspace_automation_step_approvals
+       SET expires_at = now() - interval '1 second'
+       WHERE workspace_id = $1 AND automation_run_id = $2 AND step_id = $3`,
+      [fixture.workspaceId, fixture.automationRunId, fixture.stepId],
+    );
+
+    await expect(adapter.execute(fixture.context)).rejects.toThrow("automation_step_approval_required");
+    const effects = await pool.query(
+      `SELECT
+        (SELECT count(*)::int FROM research_briefs WHERE workspace_id = $1) AS briefs,
+        (SELECT count(*)::int FROM workspace_automation_step_effects WHERE workspace_id = $1) AS effects`,
+      [fixture.workspaceId],
+    );
+    expect(effects.rows[0]).toEqual({ briefs: 0, effects: 0 });
   });
 
   it("rechecks membership, current lease token and lease expiry before writing", async () => {
