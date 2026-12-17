@@ -372,3 +372,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Refresh the existing read model on streamed event notifications; keep raw event payloads out of the streaming channel.
 - [x] Add a workspace/cursor index for incremental event polling and unit tests for cursor parsing and SSE framing.
 - [ ] Verify run-history rendering and stream reconnect behavior against migrated Neon Preview data before production enablement.
+
+## Service catalog tenant isolation (December 2026)
+
+- [x] Add PostgreSQL integration coverage proving cross-workspace monitor links and service dependencies are rejected by composite tenant foreign keys.
+- [x] Verify a user from another workspace cannot be assigned as a service owner, and that removing an owner’s workspace membership clears the service ownership reference.
+- [x] Verify a service update scoped to one workspace cannot mutate a service belonging to another workspace.
+- [ ] Extend equivalent cross-workspace identity-substitution coverage across incident operations and remaining workspace domains; this focused service-catalog suite does not complete the broader tenant-isolation requirement.
