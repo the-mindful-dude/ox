@@ -149,7 +149,7 @@ integration("manual automation trigger idempotency PostgreSQL integration", () =
          (SELECT count(*)::int FROM workspace_automation_runs
           WHERE workspace_id = $1 AND automation_id = $2 AND idempotency_key = $3) AS automation_runs,
          (SELECT count(*)::int FROM workspace_agent_runs
-          WHERE workspace_id = $1 AND id = $2) AS agent_runs`,
+          WHERE workspace_id = $1 AND id = $4) AS agent_runs`,
       [fixture.workspaceId, fixture.automationIds[0], requestKey, results[0].agentRunId],
     );
     expect(persisted.rows[0]).toEqual({ signals: 1, automation_runs: 1, agent_runs: 1 });
@@ -190,7 +190,7 @@ integration("manual automation trigger idempotency PostgreSQL integration", () =
       new Set([first.workspaceId, second.workspaceId]),
     );
     expect(new Set(rows.rows.map((row) => row.automation_id))).toEqual(
-      new Set([first.automationIds[0], first.automationIds[1]]),
+      new Set([first.automationIds[0], first.automationIds[1], second.automationIds[0]]),
     );
   });
 
