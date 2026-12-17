@@ -257,4 +257,76 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(run.rows[0].recipient_user_ids).toEqual([fixture.userId]);
   });
 
+
+  it("rejects alert suppressions that reference another workspace's automation", async () => {
+    const first = await createFixture("suppression-owner");
+    const second = await createFixture("suppression-foreign");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_alert_suppressions
+        (workspace_id, automation_id, severity, reason, starts_at, ends_at, created_by)
+       VALUES ($1, $2, 'warning', 'Cross-workspace suppression', now(), now() + interval '1 hour', $3)`,
+      [first.workspaceId, second.automationId, first.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const suppressions = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_monitor_alert_suppressions WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(suppressions.rows[0].count).toBe(0);
+  });
+
+  it("rejects notification deliveries that reference another workspace's destination", async () => {
+    const first = await createFixture("delivery-owner");
+    const second = await createFixture("delivery-foreign-destination");
+    fixtures.push(first, second);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id, name, provider, endpoint_url, encrypted_secret, key_version)
+       VALUES ($1, 'Foreign webhook', 'webhook', 'https://example.test/hook', $2, 'test-v1')
+       RETURNING id`,
+      [second.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+
+    await expect(pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb)`,
+      [first.workspaceId, destination.rows[0].id, `cross-destination:${randomUUID()}`],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const deliveries = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_notification_deliveries WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(deliveries.rows[0].count).toBe(0);
+  });
+
+  it("rejects notification deliveries that combine one workspace with another workspace's incident", async () => {
+    const first = await createFixture("delivery-incident-owner");
+    const second = await createFixture("delivery-foreign-incident");
+    fixtures.push(first, second);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id, name, provider, endpoint_url, encrypted_secret, key_version)
+       VALUES ($1, 'Local webhook', 'webhook', 'https://example.test/local-hook', $2, 'test-v1')
+       RETURNING id`,
+      [first.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+
+    await expect(pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, incident_id, idempotency_key, payload)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, $4, '{}'::jsonb)`,
+      [first.workspaceId, destination.rows[0].id, second.incidentId, `cross-incident:${randomUUID()}`],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const deliveries = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_notification_deliveries WHERE workspace_id = $1",
+      [first.workspaceId],
+    );
+    expect(deliveries.rows[0].count).toBe(0);
+  });
+
 });
