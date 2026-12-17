@@ -161,7 +161,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add server-only transactional internal-event intake with explicit producer/event allowlisting, payload bounds, deduplication, same-workspace resolution and version-pinned dispatch persistence.
 - [x] Restrict internal-event subscription configuration to event types emitted by connected trusted producers.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
-- [ ] Add signed webhook trigger intake with replay protection, payload limits and per-workspace rate controls.
+- [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
 - [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
 - [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
 - [ ] Add internal domain-event triggers with causation tracking, recursion depth limits and loop detection.
@@ -174,7 +174,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Signed generic webhooks, GitHub repository webhooks, trusted internal events, schedules and keyword/HTTP monitor signal adapters now feed the durable dispatch path; provider-native GitHub App subscription management and a higher-frequency external scheduler remain outstanding.
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; manual, scheduled, signed webhook, GitHub repository webhook, trusted internal-event and keyword/HTTP monitor intake paths now create durable signals/dispatches, but the full cross-trigger editor and operator timeline remain incomplete.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
-- [ ] Complete the remaining tenant-isolation, concurrent manual-trigger deduplication, trigger replay, event-loop, lease recovery and approval-bypass integration tests; signed webhook/internal-event duplicate and out-of-order intake coverage is tracked separately below.
+- [ ] Complete the remaining tenant-isolation, concurrent manual-trigger deduplication, trigger replay, event-loop, lease recovery and approval-bypass integration tests. Signed webhook/internal-event duplicate and out-of-order tests now cover concurrent retries, and webhook tests also cover secret revocation/rotation and tenant identity substitution.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
 ## Release gates
