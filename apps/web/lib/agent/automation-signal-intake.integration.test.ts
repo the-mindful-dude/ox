@@ -7,7 +7,8 @@ import {
   recordAuthenticatedWebhookDelivery,
   resolveWebhookOccurredAt,
 } from "./automation-webhook-intake";
-import { recordTrustedInternalEvent } from "./trusted-internal-events";
+import { recordAgentRunLifecycleEvent, recordTrustedInternalEvent } from "./trusted-internal-events";
+import { MAX_INTERNAL_EVENT_DEPTH } from "../../../../packages/agent-runtime/src/automation-resolver";
 import {
   createWebhookSignature,
   isFreshWebhookTimestamp,
