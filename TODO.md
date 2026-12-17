@@ -177,6 +177,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
 - [x] Add PostgreSQL integration coverage for concurrent manual-trigger idempotency, workspace/automation key isolation and atomic rollback; signed webhook/internal-event duplicate and out-of-order tests cover concurrent retries, and webhook tests cover secret revocation/rotation and tenant identity substitution. Lifecycle tests cover causation/correlation propagation and recursion-boundary suppression.
 - [x] Add PostgreSQL approval-bypass integration coverage for rejected/self-approved decisions, expired approvals on lease retry, and approval expiry between worker claim and write execution; verify no write effect is committed and stale lease ownership is cleared.
+- [x] Add PostgreSQL tests for cross-workspace approval principals and workspace/run identity substitution; broader tenant-isolation coverage remains outstanding.
 - [ ] Extend tenant-isolation coverage to the remaining domain operations. Trigger replay and dispatch lease recovery have PostgreSQL coverage, including atomic Workflow start deduplication.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
