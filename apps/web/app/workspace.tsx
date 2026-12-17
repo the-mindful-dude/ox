@@ -1667,10 +1667,10 @@ function EditDraftDialog({ draft, onSave }: { draft: Draft; onSave: (draft: Draf
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instructions }),
       });
-      const payload = await response.json() as { candidate?: string; provenance?: { gateway: string; provider: string; model: string }; error?: string };
-      if (!response.ok || !payload.candidate || !payload.provenance) throw new Error(payload.error || "The draft could not be regenerated.");
+      const payload = await response.json() as { candidate?: string; changeSummary?: string; provenance?: { gateway: string; provider: string; model: string }; error?: string };
+      if (!response.ok || !payload.candidate || !payload.provenance || !payload.changeSummary) throw new Error(payload.error || "The draft could not be regenerated.");
       setBody(payload.candidate);
-      setGenerationSummary("AI-assisted regeneration · " + payload.provenance.gateway + " / " + payload.provenance.provider + " / " + payload.provenance.model);
+      setGenerationSummary(payload.changeSummary);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to regenerate this draft.");
     } finally { setRegenerating(false); }
