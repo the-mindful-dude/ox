@@ -6,7 +6,7 @@ Team workspaces support a controlled membership lifecycle.
 
 - **Owner**: can invite any non-owner role, change member roles, revoke invitations and remove non-owner members.
 - **Admin**: can invite editor, reviewer and member roles, revoke invitations, and remove non-admin members.
-- **Editor, reviewer, member**: can view the workspace member directory. They cannot invite or manage other members. They cannot invite or manage other members.
+- **Editor, reviewer, member**: can view the workspace member directory. They cannot invite or manage other members.
 - **Owner protection**: owner membership cannot be removed or changed through the member API. Ownership transfer is not implemented.
 
 ## Invitation flow
