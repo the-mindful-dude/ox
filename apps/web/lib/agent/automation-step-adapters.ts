@@ -202,7 +202,7 @@ const createResearchBriefAdapter: AutomationStepAdapter = {
         agentRunId: workspaceAutomationRuns.agentRunId,
         automationId: workspaceAutomationRuns.automationId,
         version: workspaceAutomationRuns.version,
-        requestedBy: workspaceAutomationRuns.requestedBy,
+        requestedBy: workspaceAutomationRuns.requestedByUserIdSnapshot,
       }).from(workspaceAutomationRuns).where(and(
         eq(workspaceAutomationRuns.workspaceId, context.workspaceId),
         eq(workspaceAutomationRuns.id, context.automationRunId),
@@ -459,7 +459,7 @@ const createContentDraftAdapter: AutomationStepAdapter = {
         agentRunId: workspaceAutomationRuns.agentRunId,
         automationId: workspaceAutomationRuns.automationId,
         version: workspaceAutomationRuns.version,
-        requestedBy: workspaceAutomationRuns.requestedBy,
+        requestedBy: workspaceAutomationRuns.requestedByUserIdSnapshot,
       }).from(workspaceAutomationRuns).where(and(
         eq(workspaceAutomationRuns.workspaceId, context.workspaceId),
         eq(workspaceAutomationRuns.id, context.automationRunId),

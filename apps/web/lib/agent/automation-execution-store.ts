@@ -79,7 +79,7 @@ export async function recordAutomationStepApproval(input: {
       automationId: workspaceAutomationRuns.automationId,
       version: workspaceAutomationRuns.version,
       snapshot: workspaceAutomationRuns.snapshot,
-      requestedBy: workspaceAutomationRuns.requestedBy,
+      requestedBy: workspaceAutomationRuns.requestedByUserIdSnapshot,
       agentRunId: workspaceAutomationRuns.agentRunId,
     }).from(workspaceAutomationRuns).where(and(
       eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
@@ -100,7 +100,7 @@ export async function recordAutomationStepApproval(input: {
     if (!canApproveAutomationStep({
       role: membership.role,
       actorUserId: input.actorUserId,
-      requesterUserId: run.requestedBy,
+      requesterUserId: run.requestedByUserIdSnapshot,
     })) {
       throw new Error("automation_approval_separation_of_duties_required");
     }
@@ -258,7 +258,7 @@ export async function claimAutomationStep(input: {
       version: workspaceAutomationRuns.version,
       snapshot: workspaceAutomationRuns.snapshot,
       agentRunId: workspaceAutomationRuns.agentRunId,
-      requestedBy: workspaceAutomationRuns.requestedBy,
+      requestedBy: workspaceAutomationRuns.requestedByUserIdSnapshot,
     }).from(workspaceAutomationRuns).where(and(
       eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
       eq(workspaceAutomationRuns.id, input.automationRunId),
@@ -406,11 +406,11 @@ export async function claimAutomationStep(input: {
       return { status: "blocked" as const, reason: "action_unavailable" as const };
     }
 
-    const [principal] = run.requestedBy ? await tx.select({
+    const [principal] = run.requestedByUserIdSnapshot ? await tx.select({
       role: workspaceMembers.role,
     }).from(workspaceMembers).where(and(
       eq(workspaceMembers.workspaceId, input.workspaceId),
-      eq(workspaceMembers.userId, run.requestedBy),
+      eq(workspaceMembers.userId, run.requestedByUserIdSnapshot),
     )).limit(1) : [];
     const canWrite = principal && ["owner", "admin", "editor"].includes(principal.role);
     if (!principal || (step.actionClass === "workspace_write" && !canWrite)
@@ -501,7 +501,7 @@ export async function claimAutomationStep(input: {
       causationId: step.causationId,
       identity: {
         workspaceId: input.workspaceId,
-        actorUserId: run.requestedBy!,
+        actorUserId: run.requestedByUserIdSnapshot!,
         actorRole: principal.role,
         automationRunId: input.automationRunId,
         automationId: step.automationId,
