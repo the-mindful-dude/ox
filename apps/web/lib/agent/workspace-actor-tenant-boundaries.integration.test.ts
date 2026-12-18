@@ -110,6 +110,54 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("rejects cross-workspace research run source links", async () => {
+    const source = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source B') RETURNING id",
+      [workspaceB],
+    );
+    await expect(pool.query(
+      "INSERT INTO research_runs (workspace_id,source_id,status) VALUES ($1,$2,'queued')",
+      [workspaceA,source.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace content revision and approval parent links", async () => {
+    const draft = await pool.query(
+      "INSERT INTO content_drafts (workspace_id,platform,body) VALUES ($1,'x','Workspace B draft') RETURNING id",
+      [workspaceB],
+    );
+    await expect(pool.query(
+      "INSERT INTO content_revisions (workspace_id,draft_id,revision,platform,body) VALUES ($1,$2,1,'x','Wrong workspace')",
+      [workspaceA,draft.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      "INSERT INTO content_approvals (workspace_id,draft_id,revision,reviewer_id,decision) VALUES ($1,$2,1,$3,'approved')",
+      [workspaceA,draft.rows[0].id,userA],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace agent-run conversation links", async () => {
+    const conversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id,title,created_by) VALUES ($1,'Workspace B conversation',$2) RETURNING id",
+      [workspaceB,userB],
+    );
+    await expect(pool.query(
+      "INSERT INTO workspace_agent_runs (workspace_id,conversation_id,idempotency_key) VALUES ($1,$2,$3)",
+      [workspaceA,conversation.rows[0].id,randomUUID()],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace automation version definitions", async () => {
+    const automation = await pool.query(
+      "INSERT INTO workspace_automations (workspace_id,name,trigger_type,created_by) VALUES ($1,'Workspace B automation','manual',$2) RETURNING id",
+      [workspaceB,userB],
+    );
+    await expect(pool.query(
+      "INSERT INTO workspace_automation_versions (workspace_id,automation_id,version,snapshot) VALUES ($1,$2,1,'{}'::jsonb)",
+      [workspaceA,automation.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
   it("clears live actor attribution on member removal without deleting the record", async () => {
     const source = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'manual','custom','Retained source',$2) RETURNING id",

@@ -142,6 +142,7 @@ export const brandProfiles = pgTable("brand_profiles", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("brand_profiles_workspace_idx").on(table.workspaceId),
+  uniqueIndex("brand_profiles_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("brand_profiles_default_workspace_unique").on(table.workspaceId).where(sql`${table.isDefault} = true`),
 ]);
 
@@ -160,7 +161,9 @@ export const researchSources = pgTable("research_sources", {
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("research_sources_workspace_idx").on(table.workspaceId, table.isEnabled),
+}, (table) => [
+  index("research_sources_workspace_idx").on(table.workspaceId, table.isEnabled),
+  uniqueIndex("research_sources_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_sources_created_by_member_fk" }),
 ]);
 
@@ -229,7 +232,12 @@ export const contentDrafts = pgTable("content_drafts", {
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("content_drafts_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt),
+}, (table) => [
+  index("content_drafts_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt),
+  uniqueIndex("content_drafts_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.brandProfileId], foreignColumns: [brandProfiles.workspaceId, brandProfiles.id], name: "content_drafts_brand_profile_workspace_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.targetAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "content_drafts_target_account_workspace_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.researchRunId], foreignColumns: [researchRuns.workspaceId, researchRuns.id], name: "content_drafts_research_run_workspace_fk" }).onDelete("set null"),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "content_drafts_created_by_member_fk" }),
 ]);
 
@@ -247,6 +255,7 @@ export const contentRevisions = pgTable("content_revisions", {
 }, (table) => [
   uniqueIndex("content_revisions_draft_revision_unique").on(table.draftId, table.revision),
   index("content_revisions_workspace_draft_idx").on(table.workspaceId, table.draftId, table.revision),
+  foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "content_revisions_draft_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "content_revisions_created_by_member_fk" }),
 ]);
 
@@ -259,7 +268,10 @@ export const contentApprovals = pgTable("content_approvals", {
   decision: text("decision").notNull(),
   comment: text("comment"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("content_approvals_workspace_draft_idx").on(table.workspaceId, table.draftId, table.revision)]);
+}, (table) => [
+  index("content_approvals_workspace_draft_idx").on(table.workspaceId, table.draftId, table.revision),
+  foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "content_approvals_draft_workspace_fk" }).onDelete("cascade"),
+]);
 
 export const publishingJobs = pgTable("publishing_jobs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -281,7 +293,12 @@ export const publishingJobs = pgTable("publishing_jobs", {
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("publishing_jobs_due_idx").on(table.status, table.scheduledAt)]);
+}, (table) => [
+  index("publishing_jobs_due_idx").on(table.status, table.scheduledAt),
+  foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "publishing_jobs_draft_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.approvalId], foreignColumns: [contentApprovals.workspaceId, contentApprovals.id], name: "publishing_jobs_approval_workspace_fk" }).onDelete("restrict"),
+  foreignKey({ columns: [table.workspaceId, table.targetAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "publishing_jobs_account_workspace_fk" }).onDelete("restrict"),
+]);
 
 export const publishedPosts = pgTable("published_posts", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -293,7 +310,11 @@ export const publishedPosts = pgTable("published_posts", {
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
   lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
   providerMetadata: jsonb("provider_metadata").$type<Record<string, unknown>>().notNull().default({}),
-}, (table) => [uniqueIndex("published_posts_account_provider_unique").on(table.socialAccountId, table.providerPostId)]);
+}, (table) => [
+  uniqueIndex("published_posts_account_provider_unique").on(table.socialAccountId, table.providerPostId),
+  foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "published_posts_draft_workspace_fk" }).onDelete("restrict"),
+  foreignKey({ columns: [table.workspaceId, table.socialAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "published_posts_account_workspace_fk" }).onDelete("restrict"),
+]);
 
 export const activityEvents = pgTable("activity_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -362,6 +383,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
+  foreignKey({ columns: [table.workspaceId, table.conversationId], foreignColumns: [workspaceAgentConversations.workspaceId, workspaceAgentConversations.id], name: "workspace_agent_runs_conversation_workspace_fk" }).onDelete("cascade"),
   uniqueIndex("workspace_agent_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
@@ -485,7 +507,10 @@ export const researchRuns = pgTable("research_runs", {
   errorCode: text("error_code"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
-}, (table) => [index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt),
+}, (table) => [
+  index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt),
+  uniqueIndex("research_runs_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.sourceId], foreignColumns: [researchSources.workspaceId, researchSources.id], name: "research_runs_source_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_runs_requested_by_member_fk" }),
 ]);
 
@@ -528,6 +553,7 @@ export const researchBriefs = pgTable("research_briefs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("research_briefs_workspace_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
+  uniqueIndex("research_briefs_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_briefs_created_by_member_fk" }),
   foreignKey({ columns: [table.workspaceId, table.updatedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_briefs_updated_by_member_fk" }),
 ]);
@@ -565,6 +591,7 @@ export const researchBriefAnalyses = pgTable("research_brief_analyses", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("research_brief_analyses_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
+  foreignKey({ columns: [table.workspaceId, table.briefId], foreignColumns: [researchBriefs.workspaceId, researchBriefs.id], name: "research_brief_analyses_brief_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_brief_analyses_requested_by_member_fk" }),
 ]);
 
@@ -585,6 +612,7 @@ export const researchBriefRankings = pgTable("research_brief_rankings", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("research_brief_rankings_workspace_brief_recent_idx").on(table.workspaceId, table.briefId, sql`${table.createdAt} DESC`),
+  foreignKey({ columns: [table.workspaceId, table.briefId], foreignColumns: [researchBriefs.workspaceId, researchBriefs.id], name: "research_brief_rankings_brief_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_brief_rankings_requested_by_member_fk" }),
 ]);
 
@@ -683,6 +711,7 @@ export const workspaceAutomationVersions = pgTable("workspace_automation_version
 }, (table) => [
   uniqueIndex("workspace_automation_versions_automation_version_unique").on(table.automationId, table.version),
   index("workspace_automation_versions_history_idx").on(table.workspaceId, table.automationId, table.version),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_versions_automation_workspace_fk" }).onDelete("cascade"),
 ]);
 
 export const workspaceAutomationSignals = pgTable("workspace_automation_signals", {
