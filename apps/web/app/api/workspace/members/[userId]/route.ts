@@ -24,7 +24,7 @@ export async function PATCH(request: Request, context: Context) {
   const action = body?.action;
   if (action !== "remove" && action !== "change_role") return NextResponse.json({ error: "Choose a valid member action." }, { status: 400 });
   if (action === "change_role" && !isWorkspaceInvitationRole(body?.role)) return NextResponse.json({ error: "Choose a valid member role." }, { status: 400 });
-  if (action === "remove" && workspace.role !== "owner" && workspace.role !== "admin" && userId !== session.user.id) {
+  if (action === "remove" && workspace.role !== "owner" && workspace.role !== "admin") {
     return NextResponse.json({ error: "Only workspace owners and admins can remove other members." }, { status: 403 });
   }
   const result = await getDb().transaction(async (tx) => {
@@ -47,10 +47,9 @@ export async function PATCH(request: Request, context: Context) {
       });
       return { updated: true, role: nextRole };
     }
-    const isSelfRemoval = userId === session.user.id && userId !== workspace.ownerUserId;
-    if (userId === workspace.ownerUserId || (!isSelfRemoval && !canManageWorkspaceMember({
+    if (userId === workspace.ownerUserId || !canManageWorkspaceMember({
       actorRole: workspace.role as WorkspaceMemberRole, targetRole, action: "remove",
-    }))) return { error: "forbidden" as const };
+    })) return { error: "forbidden" as const };
     await tx.delete(workspaceMembers).where(and(
       eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, userId),
     ));
