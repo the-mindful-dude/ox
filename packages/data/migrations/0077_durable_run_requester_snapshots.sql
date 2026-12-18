@@ -120,7 +120,8 @@ BEGIN
   FROM "user" AS requester
   WHERE run.workspace_id = OLD.workspace_id
     AND run.requested_by = OLD.user_id
-    AND requester.id = OLD.user_id;
+    AND requester.id = OLD.user_id
+    AND (run.requested_by_user_id_snapshot IS NULL OR run.requested_by_name_snapshot IS NULL);
 
   UPDATE workspace_automation_runs AS run
   SET requested_by_user_id_snapshot = COALESCE(run.requested_by_user_id_snapshot, requester.id),
