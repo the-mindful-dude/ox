@@ -25,7 +25,7 @@ describe("GitHub OAuth identity resolution", () => {
     const result = await getGitHubUserInfo("oauth-access-token");
 
     expect(result).toEqual({
-      user: { id: "12345", name: "Octo Cat", email: "primary@example.test", image: "https://avatars.githubusercontent.com/u/12345", emailVerified: true },
+      user: { name: "Octo Cat", email: "primary@example.test", image: "https://avatars.githubusercontent.com/u/12345", emailVerified: true },
       data: { id: 12345, login: "octocat", name: "Octo Cat", avatar_url: "https://avatars.githubusercontent.com/u/12345" },
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);

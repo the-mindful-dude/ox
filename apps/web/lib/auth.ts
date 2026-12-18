@@ -38,6 +38,17 @@ export function getAuth() {
     emailAndPassword: {
       enabled: false,
     },
+    account: {
+      accountLinking: {
+        enabled: true,
+        // GitHub is the only identity provider and its verified primary email is
+        // checked in getGitHubUserInfo. This permits recovery of legacy OX rows
+        // created before GitHub email verification was resolved correctly.
+        // Re-evaluate before enabling any additional sign-in method.
+        requireLocalEmailVerified: false,
+        allowDifferentEmails: false,
+      },
+    },
     socialProviders: {
       github: {
         clientId: process.env.GITHUB_CLIENT_ID ?? "",

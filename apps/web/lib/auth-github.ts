@@ -66,12 +66,13 @@ export async function getGitHubUserInfo(accessToken: string | undefined, fetcher
 
   return {
     user: {
-      id: String(profile.id),
       name: typeof profile.name === "string" && profile.name.trim() ? profile.name : profile.login,
       email: primaryEmail.email,
       image: typeof profile.avatar_url === "string" ? profile.avatar_url : null,
       emailVerified: true,
     },
-    data: profileValue,
+    // Better Auth keeps this provider-specific raw profile type internal.
+    // The validated GitHub /user response is the shape expected by its ID resolver.
+    data: profile as never,
   };
 }

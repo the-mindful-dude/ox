@@ -465,7 +465,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 ## GitHub OAuth identity verification and sign-in recovery (December 2026)
 
 - [x] Resolve GitHub primary verified email through the authenticated /user/emails endpoint instead of trusting a possibly-null or unverified /user profile email.
-- [x] Keep Better Auth normal verified-email account-linking policy; do not mark GitHub as an unconditional trusted provider or allow unverified email-based account linking.
+- [x] Keep Better Auth provider-side email verification and same-email-only linking; do not mark GitHub as an unconditional trusted provider or allow different-email linking. Permit legacy local-row recovery only while GitHub is the sole sign-in method and verified primary email is required.
 - [x] Fail closed when GitHub does not grant email access or does not return a primary verified address.
 - [x] Remove the duplicate generic OAuth error query parameter so Better Auth specific callback error is preserved and rendered.
 - [x] Explain GitHub App Email Addresses: Read-only permission and exact callback URL requirements in the authentication runbook.
