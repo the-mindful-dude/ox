@@ -160,7 +160,8 @@ export const researchSources = pgTable("research_sources", {
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("research_sources_workspace_idx").on(table.workspaceId, table.isEnabled)  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_sources_created_by_member_fk" }),
+}, (table) => [index("research_sources_workspace_idx").on(table.workspaceId, table.isEnabled),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_sources_created_by_member_fk" }),
 ]);
 
 export const socialAccounts = pgTable("social_accounts", {
@@ -228,7 +229,8 @@ export const contentDrafts = pgTable("content_drafts", {
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("content_drafts_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt)  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "content_drafts_created_by_member_fk" }),
+}, (table) => [index("content_drafts_workspace_status_idx").on(table.workspaceId, table.status, table.updatedAt),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "content_drafts_created_by_member_fk" }),
 ]);
 
 
@@ -303,7 +305,8 @@ export const activityEvents = pgTable("activity_events", {
   summary: text("summary").notNull(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt)  foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "activity_events_actor_user_id_member_fk" }),
+}, (table) => [index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "activity_events_actor_user_id_member_fk" }),
 ]);
 
 
@@ -480,7 +483,8 @@ export const researchRuns = pgTable("research_runs", {
   errorCode: text("error_code"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
-}, (table) => [index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt)  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_runs_requested_by_member_fk" }),
+}, (table) => [index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt),
+  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_runs_requested_by_member_fk" }),
 ]);
 
 export const researchItems = pgTable("research_items", {
