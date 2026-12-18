@@ -641,7 +641,6 @@ export const workspaceNotificationPreferences = pgTable("workspace_notification_
 }, (table) => [
   primaryKey({ columns: [table.workspaceId, table.userId] }),
   index("workspace_notification_preferences_user_idx").on(table.userId, table.workspaceId),
-  foreignKey({ columns: [table.workspaceId, table.userId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_notification_preferences_member_fk" }).onDelete("cascade"),
 ]);
 
 export const workspaceNotifications = pgTable("workspace_notifications", {
