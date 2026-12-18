@@ -9,5 +9,5 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) redirect("/sign-in");
   const session = await getCurrentSession();
   if (!session) redirect(`/sign-in?callbackURL=${encodeURIComponent(`/invite/${token}`)}`);
-  return <InviteAcceptance token={token} email={session.user.email} />;
+  return <InviteAcceptance token={token} email={session.user.email} emailVerified={session.user.emailVerified} />;
 }
