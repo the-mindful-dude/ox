@@ -99,6 +99,7 @@ export const workspaceMembers = pgTable("workspace_members", {
 }, (table) => [
   primaryKey({ columns: [table.workspaceId, table.userId] }),
   index("workspace_members_user_idx").on(table.userId),
+  index("workspace_members_workspace_role_idx").on(table.workspaceId, table.role, table.joinedAt),
 ]);
 
 export const workspaceInvitations = pgTable("workspace_invitations", {
