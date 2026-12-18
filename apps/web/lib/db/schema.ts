@@ -872,6 +872,8 @@ export const workspaceMonitorRunbooks = pgTable("workspace_monitor_runbooks", {
 }, (table) => [
   uniqueIndex("workspace_monitor_runbooks_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_runbooks_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_runbooks_created_member_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.updatedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_runbooks_updated_member_fk" }).onDelete("set null"),
   index("workspace_monitor_runbooks_match_idx").on(table.workspaceId, table.enabled, table.severity, table.automationId),
 ]);
 
@@ -892,6 +894,7 @@ export const workspaceMonitorMaintenanceWindows = pgTable("workspace_monitor_mai
 }, (table) => [
   uniqueIndex("workspace_monitor_maintenance_windows_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_maintenance_windows_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_maintenance_windows_created_member_fk" }).onDelete("set null"),
   index("workspace_monitor_maintenance_windows_active_idx").on(table.workspaceId, table.startsAt, table.endsAt).where(sql`${table.enabled} = true`),
 ]);
 
@@ -924,6 +927,7 @@ export const workspaceMonitorMaintenanceSchedules = pgTable("workspace_monitor_m
 }, (table) => [
   uniqueIndex("workspace_monitor_maintenance_schedules_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_maintenance_schedules_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_maintenance_schedules_created_member_fk" }).onDelete("set null"),
   index("workspace_monitor_maintenance_schedules_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
   index("workspace_monitor_maintenance_schedules_materialize_idx").on(table.enabled, table.lastMaterializedAt, table.createdAt),
 ]);
@@ -957,6 +961,7 @@ export const workspaceMonitorAlertSuppressions = pgTable("workspace_monitor_aler
 }, (table) => [
   uniqueIndex("workspace_monitor_alert_suppressions_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_alert_suppressions_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_alert_suppressions_created_member_fk" }).onDelete("set null"),
   index("workspace_monitor_alert_suppressions_active_idx").on(table.workspaceId, table.startsAt, table.endsAt).where(sql`${table.enabled} = true`),
 ]);
 
@@ -1031,6 +1036,7 @@ export const workspaceNotificationDestinations = pgTable("workspace_notification
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_notification_destinations_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_notification_destinations_created_member_fk" }).onDelete("set null"),
   index("workspace_notification_destinations_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
 ]);
 
@@ -1074,6 +1080,7 @@ export const workspaceMonitorOnCallRotations = pgTable("workspace_monitor_on_cal
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_monitor_on_call_rotations_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_on_call_rotations_created_member_fk" }).onDelete("set null"),
   index("workspace_monitor_on_call_rotations_active_idx").on(table.workspaceId, table.enabled, table.createdAt),
 ]);
 
@@ -1123,6 +1130,7 @@ export const workspaceMonitorIncidentEscalationRuns = pgTable("workspace_monitor
   executedAt: timestamp("executed_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_escalation_run_incident_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.recipientUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_incident_escalation_run_recipient_member_fk" }).onDelete("set null"),
   uniqueIndex("workspace_monitor_escalation_run_once_unique").on(table.workspaceId, table.incidentId, table.stepId),
   index("workspace_monitor_escalation_runs_recent_idx").on(table.workspaceId, table.executedAt),
   index("workspace_monitor_incident_escalation_runs_rotation_idx").on(table.workspaceId, table.recipientRotationId).where(sql`${table.recipientRotationId} IS NOT NULL`),
@@ -1140,6 +1148,7 @@ export const workspaceMonitorIncidentEvents = pgTable("workspace_monitor_inciden
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.incidentId], foreignColumns: [workspaceMonitorIncidents.workspaceId, workspaceMonitorIncidents.id], name: "workspace_monitor_incident_event_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_incident_events_actor_member_fk" }).onDelete("set null"),
   index("workspace_monitor_incident_events_timeline_idx").on(table.workspaceId, table.incidentId, table.createdAt),
 ]);
 
