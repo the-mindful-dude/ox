@@ -420,3 +420,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add unit and PostgreSQL integration coverage for token policy, role policy, invitation uniqueness, lifecycle constraints and invalid input.
 - [ ] Apply migration 0064 to Neon Preview/Production and verify invitation creation/acceptance across two authenticated GitHub accounts.
 - [ ] Add transactional email delivery and invitation reminders.
+
+
+## Incident actor attribution tenant isolation (December 2026)
+
+- [x] Enforce same-workspace membership for incident acknowledger, assignee and resolver identities with composite foreign keys.
+- [x] Clear live actor references when workspace membership is removed while preserving incident lifecycle timestamps and state.
+- [x] Enforce same-workspace membership for the actor who last updated workspace monitoring policy.
+- [x] Clean up legacy cross-workspace actor references before adding constraints.
+- [x] Add PostgreSQL integration coverage for cross-workspace actor substitution and membership-removal behavior.
+- [ ] Apply migration 0065 to Neon Preview/Production and verify incident assignment and policy updates against migrated databases.
