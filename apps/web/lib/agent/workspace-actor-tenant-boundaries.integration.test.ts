@@ -48,10 +48,16 @@ integration("workspace actor attribution tenant boundaries", () => {
     ["content_drafts", "platform,body", "'x','Tenant test draft'"],
     ["workspace_agent_conversations", "title", "'Tenant test conversation'"],
     ["workspace_automations", "name,trigger_type", "'Tenant test automation','manual'"],
-    ["activity_events", "event_type,entity_type,entity_id,summary", "'test','workspace','tenant-test','Tenant test event'"],
   ])("rejects cross-workspace actor attribution for %s", async (table, columns, values) => {
     await expect(pool.query(
       `INSERT INTO ${table} (workspace_id,created_by,${columns}) VALUES ($1,$2,${values})`,
+      [workspaceA,userB],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace activity-event actors", async () => {
+    await expect(pool.query(
+      "INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary) VALUES ($1,$2,'test','workspace','tenant-test','Tenant test event')",
       [workspaceA,userB],
     )).rejects.toMatchObject({ code: "23503" });
   });
