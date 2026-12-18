@@ -73,11 +73,6 @@ integration("workspace actor attribution tenant boundaries", () => {
     );
 
     await expect(pool.query(
-      "INSERT INTO workspace_notification_preferences (workspace_id,user_id) VALUES ($1,$2)",
-      [workspaceA,userB],
-    )).rejects.toMatchObject({ code: "23503" });
-
-    await expect(pool.query(
       "INSERT INTO workspace_notifications (workspace_id,user_id,activity_event_id) VALUES ($1,$2,$3)",
       [workspaceA,userB,eventA.rows[0].id],
     )).rejects.toMatchObject({ code: "23503" });
@@ -86,6 +81,34 @@ integration("workspace actor attribution tenant boundaries", () => {
       "INSERT INTO workspace_notifications (workspace_id,user_id,activity_event_id) VALUES ($1,$2,$3)",
       [workspaceA,userA,eventB.rows[0].id],
     )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("preserves notification preferences when a member leaves and rejoins", async () => {
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member')",
+      [workspaceA,userB],
+    );
+    await pool.query(
+      "INSERT INTO workspace_notification_preferences (workspace_id,user_id,content,publishing) VALUES ($1,$2,false,false)",
+      [workspaceA,userB],
+    );
+
+    await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userB]);
+    const afterRemoval = await pool.query(
+      "SELECT content,publishing FROM workspace_notification_preferences WHERE workspace_id=$1 AND user_id=$2",
+      [workspaceA,userB],
+    );
+    expect(afterRemoval.rows).toEqual([{ content: false, publishing: false }]);
+
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member')",
+      [workspaceA,userB],
+    );
+    const afterRejoin = await pool.query(
+      "SELECT content,publishing FROM workspace_notification_preferences WHERE workspace_id=$1 AND user_id=$2",
+      [workspaceA,userB],
+    );
+    expect(afterRejoin.rows).toEqual([{ content: false, publishing: false }]);
   });
 
   it("rejects cross-workspace editor attribution on singleton agent settings", async () => {
