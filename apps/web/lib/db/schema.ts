@@ -413,6 +413,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
 }, (table) => [
   uniqueIndex("workspace_agent_runs_idempotency_unique").on(table.workspaceId, table.conversationId, table.idempotencyKey),
   foreignKey({ columns: [table.workspaceId, table.conversationId], foreignColumns: [workspaceAgentConversations.workspaceId, workspaceAgentConversations.id], name: "workspace_agent_runs_conversation_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_runs_requested_by_member_fk" }),
   uniqueIndex("workspace_agent_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
