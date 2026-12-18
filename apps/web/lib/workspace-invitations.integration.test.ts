@@ -88,4 +88,26 @@ integration("workspace invitation PostgreSQL integration", () => {
       [fixture.workspaceId, hashA],
     )).rejects.toMatchObject({ code: "23514" });
   });
+
+  it("rejects inviter and accepter identities from another workspace", async () => {
+    const first = await createFixture();
+    const second = await createFixture();
+    fixtures.push(first, second);
+    const inviterHash = randomUUID().replaceAll("-", "").padEnd(64, "1").slice(0, 64);
+    const accepterHash = randomUUID().replaceAll("-", "").padEnd(64, "2").slice(0, 64);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_invitations (workspace_id, email, role, token_hash, invited_by, expires_at)
+       VALUES ($1, 'invited@example.test', 'member', $2, $3, now() + interval '7 days')`,
+      [first.workspaceId, inviterHash, second.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    await expect(pool.query(
+      `INSERT INTO workspace_invitations
+        (workspace_id, email, role, token_hash, status, accepted_by, expires_at, accepted_at)
+       VALUES ($1, 'accepted@example.test', 'member', $2, 'accepted', $3, now() + interval '7 days', now())`,
+      [first.workspaceId, accepterHash, second.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
 });
