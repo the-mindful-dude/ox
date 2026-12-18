@@ -10,7 +10,7 @@ export function normalizeInvitationEmail(value: unknown): string | null {
   if (email.length < 3 || email.length > 254 || /[\s<>]/.test(email)) return null;
   const parts = email.split("@");
   if (parts.length !== 2 || !parts[0] || !parts[1] || parts[0]!.length > 64) return null;
-  if (!/^[a-z0-9.!#$%&'*+/=?^`{|}~-]+$/i.test(parts[0]!)) return null;
+  if (!/^[a-z0-9.!#$%&'*+/=?^`{|}~-]+$/i.test(parts[0]!) || parts[0]!.startsWith(".") || parts[0]!.endsWith(".") || parts[0]!.includes("..")) return null;
   if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(parts[1]!)) return null;
   return email;
 }
