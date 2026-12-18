@@ -441,3 +441,17 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Preserve operational records and resolved escalation recipient snapshots when members leave; clear only live member references.
 - [x] Add PostgreSQL integration coverage for foreign actor injection and member-removal history preservation.
 - [ ] Apply migration 0066 to Neon Preview/Production and verify operational workflows.
+
+## Workspace actor and resource ownership (December 2026)
+
+- [x] Enforce workspace membership for research, content, agent-runtime and automation human attribution with composite foreign keys.
+- [x] Preserve immutable automation execution/version snapshots when a member leaves; do not rewrite historical requester/creator identity.
+- [x] Add notification recipient and preference membership constraints, and require inbox notifications to reference activity events from the same workspace.
+- [x] Enforce same-workspace links for research runs and briefs, content drafts/revisions/approvals, publishing jobs/posts, agent runs/conversations, automation versions and integration credentials.
+- [x] Detach invalid optional draft/account/research/credential associations without deleting the underlying content or credentials.
+- [x] Extend tenant integrity to research items, agent messages/checkpoints, automation signal definitions and automation-run signal references.
+- [x] Validate required historical relationships before adding constraints; fail migrations with targeted diagnostics rather than silently deleting or rewriting history.
+- [x] Add PostgreSQL integration tests for cross-workspace research, content, agent, automation and notification relationship injection.
+- [ ] Confirm the complete migration 0066–0070 and integration-test suite is green on the latest `dev` commit.
+- [ ] Apply migrations 0066–0070 to Neon Preview and verify cross-workspace rejection, member-removal behavior and migration duration against representative data before requesting production release approval.
+- [ ] Audit remaining workspace-owned tables for composite parent-child relationships not yet covered by database constraints.
