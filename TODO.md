@@ -414,7 +414,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add owner/admin invitation creation and revocation APIs; raw invitation tokens are returned once and never stored.
 - [x] Require an authenticated GitHub account with a verified, exact-matching email address to accept an invitation.
 - [x] Commit invitation acceptance, membership insertion and activity audit event atomically; switch the active workspace after acceptance.
-- [x] Add workspace member listing, owner-controlled role changes, protected owner membership and authorized member removal/self-leave.
+- [x] Add workspace member listing, owner-controlled role changes, protected owner membership and authorized member removal.
 - [x] Add workspace Settings UI for member directory, invitations, role management, revocation and link copying.
 - [x] Preserve invitation callback paths through GitHub OAuth sign-in.
 - [x] Add unit and PostgreSQL integration coverage for token policy, role policy, invitation uniqueness, lifecycle constraints and invalid input.
