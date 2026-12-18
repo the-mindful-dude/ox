@@ -396,6 +396,25 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("rejects cross-workspace automation-run requester attribution", async () => {
+    const conversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id,title,created_by) VALUES ($1,'Tenant requester conversation',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const agentRun = await pool.query(
+      "INSERT INTO workspace_agent_runs (workspace_id,conversation_id,requested_by,idempotency_key) VALUES ($1,$2,$3,$4) RETURNING id",
+      [workspaceA,conversation.rows[0].id,userA,randomUUID()],
+    );
+    const automation = await pool.query(
+      "INSERT INTO workspace_automations (workspace_id,name,trigger_type,created_by) VALUES ($1,'Tenant requester automation','manual',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    await expect(pool.query(
+      "INSERT INTO workspace_automation_runs (workspace_id,automation_id,agent_run_id,version,idempotency_key,snapshot,requested_by) VALUES ($1,$2,$3,1,$4,'{}'::jsonb,$5)",
+      [workspaceA,automation.rows[0].id,agentRun.rows[0].id,randomUUID(),userB],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
   it("preserves requester identity snapshots for agent and automation runs after membership removal", async () => {
     const source = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'manual','custom','Retained source',$2) RETURNING id",

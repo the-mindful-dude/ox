@@ -24,6 +24,8 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     id: workspaceAgentRuns.id,
     conversationId: workspaceAgentRuns.conversationId,
     status: workspaceAgentRuns.status,
+    requestedByUserId: workspaceAgentRuns.requestedByUserIdSnapshot,
+    requestedByName: workspaceAgentRuns.requestedByNameSnapshot,
     resultSummary: workspaceAgentRuns.resultSummary,
     errorCode: workspaceAgentRuns.errorCode,
     attemptCount: workspaceAgentRuns.attemptCount,
