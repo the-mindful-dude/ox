@@ -11,6 +11,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS brand_profiles_workspace_id_unique
   ON brand_profiles (workspace_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS social_accounts_workspace_id_unique
   ON social_accounts (workspace_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_agent_conversations_workspace_id_unique
+  ON workspace_agent_conversations (workspace_id, id);
+
+-- Replace the legacy single-column cascading FK: a linked credential should be
+-- detached when its account is removed, not cascade-delete the credential row.
+ALTER TABLE integration_credentials
+  DROP CONSTRAINT IF EXISTS integration_credentials_social_account_id_fkey;
 CREATE UNIQUE INDEX IF NOT EXISTS content_drafts_workspace_id_unique
   ON content_drafts (workspace_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS content_approvals_workspace_id_unique

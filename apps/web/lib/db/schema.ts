@@ -183,13 +183,14 @@ export const socialAccounts = pgTable("social_accounts", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("social_accounts_workspace_provider_unique").on(table.workspaceId, table.platform, table.providerAccountId),
+  uniqueIndex("social_accounts_workspace_id_unique").on(table.workspaceId, table.id),
   index("social_accounts_workspace_status_idx").on(table.workspaceId, table.platform, table.status),
 ]);
 
 export const integrationCredentials = pgTable("integration_credentials", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-  socialAccountId: bigint("social_account_id", { mode: "number" }).references(() => socialAccounts.id, { onDelete: "cascade" }),
+  socialAccountId: bigint("social_account_id", { mode: "number" }),
   provider: text("provider").notNull(),
   encryptedPayload: bytea("encrypted_payload").notNull(),
   keyVersion: text("key_version").notNull(),
@@ -366,6 +367,7 @@ export const workspaceAgentConversations = pgTable("workspace_agent_conversation
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("workspace_agent_conversations_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
+  uniqueIndex("workspace_agent_conversations_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_conversations_created_by_member_fk" }),
 ]);
 
