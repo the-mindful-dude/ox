@@ -409,7 +409,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 ## Workspace membership management (December 2026)
 
-- [x] Add workspace-scoped invitation records with SHA-256 token digests, seven-day expiry, role constraints and pending-invitation uniqueness.
+- [x] Add workspace-scoped invitation records with SHA-256 token digests, seven-day expiry, role constraints, pending-invitation uniqueness and composite inviter/accepter membership foreign keys.
 - [x] Limit each team workspace to 25 unexpired pending invitations and serialize invitation creation to enforce the quota under concurrency.
 - [x] Add owner/admin invitation creation and revocation APIs; raw invitation tokens are returned once and never stored.
 - [x] Require an authenticated GitHub account with a verified, exact-matching email address to accept an invitation.
