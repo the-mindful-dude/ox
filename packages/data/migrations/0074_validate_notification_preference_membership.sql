@@ -1,0 +1,2 @@
+ALTER TABLE workspace_notification_preferences
+  VALIDATE CONSTRAINT workspace_notification_preferences_member_fk;
