@@ -175,6 +175,25 @@ integration("workspace actor attribution tenant boundaries", () => {
     }
   });
 
+  it("preserves the activity actor display name after workspace membership removal", async () => {
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING",
+      [workspaceA,userB],
+    );
+    const event = await pool.query(
+      "INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary) VALUES ($1,$2,'test.actor_snapshot','workspace','actor-snapshot','Actor snapshot test') RETURNING actor_name_snapshot",
+      [workspaceA,userB],
+    );
+    expect(event.rows[0].actor_name_snapshot).toBe("Actor B");
+
+    await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userB]);
+    const retained = await pool.query(
+      "SELECT actor_user_id,actor_name_snapshot FROM activity_events WHERE workspace_id=$1 AND entity_id='actor-snapshot'",
+      [workspaceA],
+    );
+    expect(retained.rows).toEqual([{ actor_user_id: null, actor_name_snapshot: "Actor B" }]);
+  });
+
   it("rejects cross-workspace editor attribution on singleton agent settings", async () => {
     await expect(pool.query(
       "INSERT INTO workspace_agent_budgets (workspace_id,updated_by) VALUES ($1,$2)",

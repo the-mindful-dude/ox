@@ -344,6 +344,7 @@ export const activityEvents = pgTable("activity_events", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  actorNameSnapshot: text("actor_name_snapshot"),
   eventType: text("event_type").notNull(),
   entityType: text("entity_type").notNull(),
   entityId: text("entity_id").notNull(),

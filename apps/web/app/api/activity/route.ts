@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, lt } from "drizzle-orm";
+import { and, desc, eq, ilike, lt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, user } from "@/lib/db/schema";
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
     summary: activityEvents.summary,
     metadata: activityEvents.metadata,
     createdAt: activityEvents.createdAt,
-    actorName: user.name,
+    actorName: sql<string | null>`COALESCE(${activityEvents.actorNameSnapshot}, ${user.name})`,
   }).from(activityEvents)
     .leftJoin(user, eq(user.id, activityEvents.actorUserId))
     .where(and(...conditions))

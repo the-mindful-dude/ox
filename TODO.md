@@ -486,3 +486,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Return 403 if membership has already been removed before the preference write obtains its authorization lock.
 - [x] Add a PostgreSQL concurrency integration test that observes the member-removal transaction blocked on the row lock, commits the authorized preference update, and verifies the preference survives after removal.
 - [x] Run CI on pushes to the persistent dev branch as well as main and feature branches, so direct implementation commits are continuously verified when no pull request is open.
+
+ 
+## Immutable activity actor display snapshots (December 2026)
+
+- [x] Snapshot the actor's display name on activity-event insertion, so later profile changes do not rewrite historical attribution.
+- [x] Capture activity actor display names before workspace membership removal clears the live actor foreign key.
+- [x] Render activity history from the immutable snapshot with a live-user fallback for older rows.
+- [x] Backfill snapshots for historical events whose actor reference still exists; actor IDs already nulled by older migrations cannot be reconstructed.
+- [x] Add PostgreSQL integration coverage for actor snapshot insertion and membership-removal retention.
