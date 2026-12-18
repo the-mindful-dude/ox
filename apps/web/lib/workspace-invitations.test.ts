@@ -11,7 +11,7 @@ import {
 describe("workspace invitations", () => {
   it("normalizes valid email addresses and rejects malformed input", () => {
     expect(normalizeInvitationEmail("  PERSON+OX@Example.COM ")).toBe("person+ox@example.com");
-    for (const value of [null, 42, "", "a@", "@example.com", "a b@example.com", "a@example", "a@example..com", "x".repeat(255) + "@example.com"]) {
+    for (const value of [null, 42, "", "a@", "@example.com", "a b@example.com", "a@example", "a@example..com", ".a@example.com", "a..b@example.com", "x".repeat(255) + "@example.com"]) {
       expect(normalizeInvitationEmail(value)).toBeNull();
     }
   });
