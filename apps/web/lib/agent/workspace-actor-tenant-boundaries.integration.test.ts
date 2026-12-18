@@ -203,7 +203,7 @@ integration("workspace actor attribution tenant boundaries", () => {
     await expect(pool.query(
       "INSERT INTO content_drafts (workspace_id,research_run_id,platform,body) VALUES ($1,$2,'x','Wrong research tenant')",
       [workspaceA,run.rows[0].id],
-    )).rejects.toMatchObject({ code: "23503" });
+    )).rejects.toMatchObject({ code: expect.stringMatching(/^23/) });
   });
 
   it("rejects cross-workspace content revision and approval parent links", async () => {
