@@ -20,7 +20,6 @@ export function AuthForm({ githubConfigured, authBaseURL, configurationError, in
 
     try {
       const errorURL = new URL("/sign-in", authBaseURL);
-      errorURL.searchParams.set("error", "github_oauth");
       if (callbackURL !== "/workspace") errorURL.searchParams.set("callbackURL", callbackURL);
       const result = await authClient.signIn.social({
         provider: "github",

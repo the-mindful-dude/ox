@@ -109,6 +109,9 @@ integration("workspace actor attribution tenant boundaries", () => {
       [workspaceA,userB],
     );
     expect(afterRejoin.rows).toEqual([{ content: false, publishing: false }]);
+
+    // Restore the fixture to a nonmember state for the following tenant-boundary tests.
+    await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userB]);
   });
 
   it("rejects cross-workspace editor attribution on singleton agent settings", async () => {

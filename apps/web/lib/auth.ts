@@ -4,6 +4,7 @@ import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { resolveAuthBaseURL, resolveTrustedOrigins } from "@/lib/auth-origin";
+import { getGitHubUserInfo } from "@/lib/auth-github";
 
 export function getAuthBaseURL() {
   return resolveAuthBaseURL(process.env);
@@ -42,6 +43,7 @@ export function getAuth() {
         clientId: process.env.GITHUB_CLIENT_ID ?? "",
         clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
         scope: ["read:user", "user:email"],
+        getUserInfo: async (tokens) => getGitHubUserInfo(tokens.accessToken),
       },
     },
     session: {

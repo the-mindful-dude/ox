@@ -460,3 +460,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Keep notification preferences independent of membership lifetime so member removal/rejoining does not silently reset delivery opt-outs; preference writes remain authorized by application membership checks.
 - [ ] Validate notification constraints in migrations 0072–0074 and measure lock/validation duration on a representative Neon Preview dataset.
 - [ ] Audit remaining workspace-owned tables for composite parent-child relationships not yet covered by database constraints.
+
+
+## GitHub OAuth identity verification and sign-in recovery (December 2026)
+
+- [x] Resolve GitHub primary verified email through the authenticated /user/emails endpoint instead of trusting a possibly-null or unverified /user profile email.
+- [x] Keep Better Auth normal verified-email account-linking policy; do not mark GitHub as an unconditional trusted provider or allow unverified email-based account linking.
+- [x] Fail closed when GitHub does not grant email access or does not return a primary verified address.
+- [x] Remove the duplicate generic OAuth error query parameter so Better Auth specific callback error is preserved and rendered.
+- [x] Explain GitHub App Email Addresses: Read-only permission and exact callback URL requirements in the authentication runbook.
+- [x] Fix PostgreSQL integration-test fixture leakage after the notification-preference member rejoin test so following tenant-boundary assertions run with the intended nonmember state.
+- [ ] Verify sign-in end-to-end against the production GitHub App and Neon database after the code is merged and deployed; no production database or deployment changes were made as part of this implementation.
