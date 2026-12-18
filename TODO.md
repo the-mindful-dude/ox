@@ -430,3 +430,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Clean up legacy cross-workspace actor references before adding constraints.
 - [x] Add PostgreSQL integration coverage for cross-workspace actor substitution and membership-removal behavior.
 - [ ] Apply migration 0065 to Neon Preview/Production and verify incident assignment and policy updates against migrated databases.
+
+
+## Monitoring actor attribution and audit integrity (December 2026)
+
+- [x] Enforce same-workspace membership for runbook creators/editors, maintenance window/schedule creators, alert-suppression creators, notification-destination creators, on-call-rotation creators, incident timeline actors and escalation-run recipient attribution.
+- [x] Repair legacy cross-workspace attribution before applying composite foreign keys.
+- [x] Preserve operational records and resolved escalation recipient snapshots when members leave; clear only live member references.
+- [x] Add PostgreSQL integration coverage for foreign actor injection and member-removal history preservation.
+- [ ] Apply migration 0066 to Neon Preview/Production and verify operational workflows.
