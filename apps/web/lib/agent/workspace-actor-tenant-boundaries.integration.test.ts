@@ -396,14 +396,61 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
-  it("clears live actor attribution on member removal without deleting the record", async () => {
+  it("preserves requester identity snapshots for agent and automation runs after membership removal", async () => {
     const source = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'manual','custom','Retained source',$2) RETURNING id",
       [workspaceA,userA],
     );
+    const conversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id,title,created_by) VALUES ($1,'Requester snapshot conversation',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const agentRun = await pool.query(
+      "INSERT INTO workspace_agent_runs (workspace_id,conversation_id,requested_by,idempotency_key) VALUES ($1,$2,$3,$4) RETURNING id,requested_by_user_id_snapshot,requested_by_name_snapshot",
+      [workspaceA,conversation.rows[0].id,userA,randomUUID()],
+    );
+    expect(agentRun.rows[0]).toMatchObject({
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    });
+
+    const automation = await pool.query(
+      "INSERT INTO workspace_automations (workspace_id,name,trigger_type,created_by) VALUES ($1,'Requester snapshot automation','manual',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const automationRun = await pool.query(
+      "INSERT INTO workspace_automation_runs (workspace_id,automation_id,agent_run_id,version,idempotency_key,snapshot,requested_by) VALUES ($1,$2,$3,1,$4,'{}'::jsonb,$5) RETURNING id,requested_by_user_id_snapshot,requested_by_name_snapshot",
+      [workspaceA,automation.rows[0].id,agentRun.rows[0].id,randomUUID(),userA],
+    );
+    expect(automationRun.rows[0]).toMatchObject({
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    });
+
     await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userA]);
-    const retained = await pool.query("SELECT created_by FROM research_sources WHERE id=$1", [source.rows[0].id]);
-    expect(retained.rowCount).toBe(1);
-    expect(retained.rows[0].created_by).toBeNull();
+
+    const retainedAgentRun = await pool.query(
+      "SELECT requested_by,requested_by_user_id_snapshot,requested_by_name_snapshot FROM workspace_agent_runs WHERE id=$1",
+      [agentRun.rows[0].id],
+    );
+    expect(retainedAgentRun.rows).toEqual([{
+      requested_by: null,
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    }]);
+
+    const retainedAutomationRun = await pool.query(
+      "SELECT requested_by,requested_by_user_id_snapshot,requested_by_name_snapshot FROM workspace_automation_runs WHERE id=$1",
+      [automationRun.rows[0].id],
+    );
+    expect(retainedAutomationRun.rows).toEqual([{
+      requested_by: null,
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    }]);
+
+    const retainedSource = await pool.query("SELECT created_by FROM research_sources WHERE id=$1", [source.rows[0].id]);
+    expect(retainedSource.rowCount).toBe(1);
+    expect(retainedSource.rows[0].created_by).toBeNull();
   });
 });

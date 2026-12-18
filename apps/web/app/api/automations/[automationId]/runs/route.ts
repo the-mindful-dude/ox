@@ -61,6 +61,8 @@ export async function GET(_request: Request, context: RouteContext) {
     agentRunId: workspaceAutomationRuns.agentRunId,
     signalId: workspaceAutomationRuns.signalId,
     version: workspaceAutomationRuns.version,
+    requestedByUserId: workspaceAutomationRuns.requestedByUserIdSnapshot,
+    requestedByName: workspaceAutomationRuns.requestedByNameSnapshot,
     createdAt: workspaceAutomationRuns.createdAt,
     status: workspaceAgentRuns.status,
     resultSummary: workspaceAgentRuns.resultSummary,

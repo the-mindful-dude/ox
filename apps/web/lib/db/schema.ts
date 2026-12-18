@@ -391,6 +391,8 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   conversationId: bigint("conversation_id", { mode: "number" }).notNull().references(() => workspaceAgentConversations.id, { onDelete: "cascade" }),
   requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  requestedByUserIdSnapshot: text("requested_by_user_id_snapshot"),
+  requestedByNameSnapshot: text("requested_by_name_snapshot"),
   idempotencyKey: text("idempotency_key").notNull(),
   status: text("status", { enum: ["queued", "running", "waiting_for_approval", "succeeded", "failed", "cancelled"] }).notNull().default("queued"),
   inputSnapshot: jsonb("input_snapshot").$type<Record<string, unknown>>().notNull().default({}),
@@ -1231,6 +1233,8 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   idempotencyKey: text("idempotency_key").notNull(),
   snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
   requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  requestedByUserIdSnapshot: text("requested_by_user_id_snapshot"),
+  requestedByNameSnapshot: text("requested_by_name_snapshot"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_automation_runs_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),

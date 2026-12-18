@@ -495,3 +495,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Render activity history from the immutable snapshot with a live-user fallback for older rows.
 - [x] Backfill snapshots for historical events whose actor reference still exists; actor IDs already nulled by older migrations cannot be reconstructed.
 - [x] Add PostgreSQL integration coverage for actor snapshot insertion and membership-removal retention.
+
+
+## Immutable requester attribution for durable runs (December 2026)
+
+- [x] Capture requester user ID and display-name snapshots when agent and automation runs are inserted.
+- [x] Backfill requester snapshots for existing runs whose live requester reference remains available.
+- [x] Preserve requester snapshots before workspace membership removal clears the live requester foreign key.
+- [x] Keep automation execution snapshots immutable except for the narrow requester-attribution maintenance transitions required for snapshot capture and FK detachment.
+- [x] Expose immutable requester attribution in active agent-run and automation-run read APIs; snapshots never grant current workspace access or execution authority.
+- [x] Add PostgreSQL integration coverage for insert-time capture and requester identity retention after offboarding.
