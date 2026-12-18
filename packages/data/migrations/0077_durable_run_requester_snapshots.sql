@@ -51,6 +51,28 @@ FROM "user" AS requester
 WHERE run.requested_by = requester.id
   AND (run.requested_by_user_id_snapshot IS NULL OR run.requested_by_name_snapshot IS NULL);
 
+-- Automation runs were missing the same tenant-membership attribution
+-- constraint used by agent runs. Repair stale references, then make live
+-- requester detachment follow the workspace membership lifecycle.
+UPDATE workspace_automation_runs AS run
+SET requested_by = NULL
+WHERE requested_by IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM workspace_members AS member
+    WHERE member.workspace_id = run.workspace_id
+      AND member.user_id = run.requested_by
+  );
+
+ALTER TABLE workspace_automation_runs
+  ADD CONSTRAINT workspace_automation_runs_requested_by_member_fk
+  FOREIGN KEY (workspace_id, requested_by)
+  REFERENCES workspace_members (workspace_id, user_id)
+  ON DELETE SET NULL (requested_by);
+
+CREATE INDEX workspace_automation_runs_requested_by_member_idx
+  ON workspace_automation_runs(workspace_id, requested_by)
+  WHERE requested_by IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION snapshot_agent_run_requester()
 RETURNS trigger AS $$
 BEGIN
