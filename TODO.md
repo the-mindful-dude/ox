@@ -471,3 +471,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Explain GitHub App Email Addresses: Read-only permission and exact callback URL requirements in the authentication runbook.
 - [x] Fix PostgreSQL integration-test fixture leakage after the notification-preference member rejoin test so following tenant-boundary assertions run with the intended nonmember state.
 - [ ] Verify sign-in end-to-end against the production GitHub App and Neon database after the code is merged and deployed; no production database or deployment changes were made as part of this implementation.
+
+ 
+## OAuth release-blocking CI correction (December 2026)
+
+- [x] Omit GitHub avatar image when GitHub returns null; Better Auth OAuth2UserInfo accepts an optional string image, not a nullable image.
+- [x] Add regression coverage for accounts without a GitHub avatar.
+- [ ] Require typecheck, unit/integration tests and production build to pass on the exact merged source revision before further release promotion.

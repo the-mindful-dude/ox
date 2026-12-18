@@ -33,6 +33,16 @@ describe("GitHub OAuth identity resolution", () => {
     for (const [, options] of fetchMock.mock.calls) expect(options.headers.Authorization).toBe("Bearer oauth-access-token");
   });
 
+  it("omits the optional image when GitHub has no avatar URL", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 12345, login: "octocat", avatar_url: null }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => [
+        { email: "primary@example.test", primary: true, verified: true },
+      ] });
+    const result = await getGitHubUserInfo("oauth-access-token");
+    expect(result?.user).not.toHaveProperty("image");
+  });
+
   it("does not fall back to an unverified or non-primary email", async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 12345, login: "octocat" }) })
