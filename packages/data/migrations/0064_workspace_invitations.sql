@@ -16,6 +16,10 @@ CREATE TABLE workspace_invitations (
   revoked_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (workspace_id, invited_by)
+    REFERENCES workspace_members(workspace_id, user_id) ON DELETE SET NULL (invited_by),
+  FOREIGN KEY (workspace_id, accepted_by)
+    REFERENCES workspace_members(workspace_id, user_id) ON DELETE SET NULL (accepted_by),
   CHECK ((status = 'accepted') = (accepted_at IS NOT NULL)),
   CHECK ((status = 'revoked') = (revoked_at IS NOT NULL))
 );
@@ -30,6 +34,12 @@ CREATE INDEX workspace_invitations_workspace_status_idx
 CREATE INDEX workspace_invitations_expiry_idx
   ON workspace_invitations(expires_at, id)
   WHERE status = 'pending';
+CREATE INDEX workspace_invitations_invited_by_idx
+  ON workspace_invitations(workspace_id, invited_by)
+  WHERE invited_by IS NOT NULL;
+CREATE INDEX workspace_invitations_accepted_by_idx
+  ON workspace_invitations(workspace_id, accepted_by)
+  WHERE accepted_by IS NOT NULL;
 
 CREATE INDEX workspace_members_workspace_role_idx
   ON workspace_members(workspace_id, role, joined_at);
