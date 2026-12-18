@@ -47,9 +47,10 @@ export async function PATCH(request: Request, context: Context) {
       });
       return { updated: true, role: nextRole };
     }
-    if (userId === workspace.ownerUserId || !canManageWorkspaceMember({
+    const isSelfRemoval = userId === session.user.id && userId !== workspace.ownerUserId;
+    if (userId === workspace.ownerUserId || (!isSelfRemoval && !canManageWorkspaceMember({
       actorRole: workspace.role as WorkspaceMemberRole, targetRole, action: "remove",
-    })) return { error: "forbidden" as const };
+    }))) return { error: "forbidden" as const };
     await tx.delete(workspaceMembers).where(and(
       eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, userId),
     ));
