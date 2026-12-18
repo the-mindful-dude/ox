@@ -305,7 +305,9 @@ export const activityEvents = pgTable("activity_events", {
   summary: text("summary").notNull(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt),
+}, (table) => [
+  uniqueIndex("activity_events_workspace_id_unique").on(table.workspaceId, table.id),
+  index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt),
   foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "activity_events_actor_user_id_member_fk" }),
 ]);
 

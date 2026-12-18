@@ -62,6 +62,32 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("scopes notification recipients and referenced activity events to the same workspace", async () => {
+    const eventA = await pool.query(
+      "INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary) VALUES ($1,$2,'test','workspace','notification-a','Workspace A event') RETURNING id",
+      [workspaceA,userA],
+    );
+    const eventB = await pool.query(
+      "INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary) VALUES ($1,$2,'test','workspace','notification-b','Workspace B event') RETURNING id",
+      [workspaceB,userB],
+    );
+
+    await expect(pool.query(
+      "INSERT INTO workspace_notification_preferences (workspace_id,user_id) VALUES ($1,$2)",
+      [workspaceA,userB],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    await expect(pool.query(
+      "INSERT INTO workspace_notifications (workspace_id,user_id,activity_event_id) VALUES ($1,$2,$3)",
+      [workspaceA,userB,eventA.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    await expect(pool.query(
+      "INSERT INTO workspace_notifications (workspace_id,user_id,activity_event_id) VALUES ($1,$2,$3)",
+      [workspaceA,userA,eventB.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
   it("rejects cross-workspace editor attribution on singleton agent settings", async () => {
     await expect(pool.query(
       "INSERT INTO workspace_agent_budgets (workspace_id,updated_by) VALUES ($1,$2)",
