@@ -119,8 +119,12 @@ integration("workspace actor attribution tenant boundaries", () => {
       "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source B') RETURNING id",
       [workspaceB],
     );
+    const sourceB2 = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Second source B') RETURNING id",
+      [workspaceB],
+    );
     const runB = await pool.query(
-      "INSERT INTO research_runs (workspace_id,source_id) VALUES ($1,$2) RETURNING id",
+      "INSERT INTO research_runs (workspace_id,source_id,status) VALUES ($1,$2,'running') RETURNING id",
       [workspaceB,sourceB.rows[0].id],
     );
     await expect(pool.query(
@@ -129,7 +133,7 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
     await expect(pool.query(
       "INSERT INTO research_items (workspace_id,source_id,run_id,external_id,title,url) VALUES ($1,$2,$3,'wrong-run-source','Wrong source','https://example.test/b')",
-      [workspaceB,sourceA.rows[0].id,runB.rows[0].id],
+      [workspaceB,sourceB2.rows[0].id,runB.rows[0].id],
     )).rejects.toMatchObject({ code: "23503" });
   });
 
@@ -147,7 +151,7 @@ integration("workspace actor attribution tenant boundaries", () => {
       [workspaceA,conversation.rows[0].id],
     )).rejects.toMatchObject({ code: "23503" });
     await expect(pool.query(
-      "INSERT INTO workspace_agent_checkpoints (workspace_id,run_id,checkpoint_key,checkpoint_type,request_hash) VALUES ($1,$2,'checkpoint-a','tool_result','hash')",
+      "INSERT INTO workspace_agent_checkpoints (workspace_id,run_id,checkpoint_key,checkpoint_type,request_hash) VALUES ($1,$2,'checkpoint-a','tool_result',repeat('a',64))",
       [workspaceA,run.rows[0].id],
     )).rejects.toMatchObject({ code: "23503" });
   });
@@ -169,7 +173,7 @@ integration("workspace actor attribution tenant boundaries", () => {
       [workspaceB],
     );
     await expect(pool.query(
-      "INSERT INTO research_runs (workspace_id,source_id,status) VALUES ($1,$2,'queued')",
+      "INSERT INTO research_runs (workspace_id,source_id,status) VALUES ($1,$2,'running')",
       [workspaceA,source.rows[0].id],
     )).rejects.toMatchObject({ code: "23503" });
   });
@@ -188,7 +192,7 @@ integration("workspace actor attribution tenant boundaries", () => {
       [workspaceB],
     );
     const run = await pool.query(
-      "INSERT INTO research_runs (workspace_id,source_id) VALUES ($1,$2) RETURNING id",
+      "INSERT INTO research_runs (workspace_id,source_id,status) VALUES ($1,$2,'running') RETURNING id",
       [workspaceB,source.rows[0].id],
     );
 
