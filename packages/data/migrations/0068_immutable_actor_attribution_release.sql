@@ -27,19 +27,19 @@ CREATE UNIQUE INDEX activity_events_workspace_id_unique
   ON activity_events (workspace_id, id);
 
 ALTER TABLE workspace_notifications
-  ADD CONSTRAINT workspace_notifications_recipient_member_fk
+  ADD CONSTRAINT workspace_notifications_recipient_member_fk NOT VALID;
   FOREIGN KEY (workspace_id, user_id)
   REFERENCES workspace_members (workspace_id, user_id)
   ON DELETE CASCADE;
 
 ALTER TABLE workspace_notifications
-  ADD CONSTRAINT workspace_notifications_activity_workspace_fk
+  ADD CONSTRAINT workspace_notifications_activity_workspace_fk NOT VALID;
   FOREIGN KEY (workspace_id, activity_event_id)
   REFERENCES activity_events (workspace_id, id)
   ON DELETE CASCADE;
 
 ALTER TABLE workspace_notification_preferences
-  ADD CONSTRAINT workspace_notification_preferences_member_fk
+  ADD CONSTRAINT workspace_notification_preferences_member_fk NOT VALID;
   FOREIGN KEY (workspace_id, user_id)
   REFERENCES workspace_members (workspace_id, user_id)
   ON DELETE CASCADE;
