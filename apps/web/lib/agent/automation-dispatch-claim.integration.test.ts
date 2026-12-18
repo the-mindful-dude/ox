@@ -19,7 +19,12 @@ async function createWorkspace(label: string): Promise<Fixture> {
     "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
     [label, `dispatch-claim-${randomUUID()}`, userId],
   );
-  return { userId, workspaceId: Number(workspace.rows[0].id) };
+  const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
+  return { userId, workspaceId };
 }
 
 async function createAutomation(fixture: Fixture) {

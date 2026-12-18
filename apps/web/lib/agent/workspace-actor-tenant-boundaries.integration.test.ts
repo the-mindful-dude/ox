@@ -44,7 +44,7 @@ integration("workspace actor attribution tenant boundaries", () => {
   });
 
   it.each([
-    ["research_sources", "provider,source_type,label", "'rss','feed','Tenant test'"],
+    ["research_sources", "provider,source_type,label", "'manual','custom','Tenant test'"],
     ["content_drafts", "platform,body", "'x','Tenant test draft'"],
     ["workspace_agent_conversations", "title", "'Tenant test conversation'"],
     ["workspace_automations", "name,trigger_type", "'Tenant test automation','manual'"],
@@ -86,7 +86,7 @@ integration("workspace actor attribution tenant boundaries", () => {
 
   it("clears live actor attribution on member removal without deleting the record", async () => {
     const source = await pool.query(
-      "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'rss','feed','Retained source',$2) RETURNING id",
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'manual','custom','Retained source',$2) RETURNING id",
       [workspaceA,userA],
     );
     await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userA]);
