@@ -9,6 +9,7 @@ import { AutomationsPage } from "@/components/automations/automations-page";
 import { MonitorIncidentPanel } from "@/components/automations/monitor-incident-panel";
 import { MonitorIncidentAnalyticsPanel } from "@/components/automations/monitor-incident-analytics-panel";
 import { ServiceCatalogPanel } from "@/components/automations/service-catalog-panel";
+import { WorkspaceMembersPanel } from "@/components/workspace/workspace-members-panel";
 import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationCategory, type NotificationPreferences } from "@/lib/notifications/notification-preferences";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Bookmark, CheckCheck,
@@ -2399,8 +2400,7 @@ function AgentUsagePanel({ role }: { role: string }) {
 
 function SettingsPage({ workspaceName, role, isPersonal }: { workspaceName: string; role: string; isPersonal: boolean }) {
   const settings = [
-    { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "No accounts" },
-    { title: "Security & access", description: "Manage workspace members, roles, sessions and connected credentials.", icon: ShieldCheck, status: "Not enabled" },
+    { title: "Social accounts", description: "Connect X, LinkedIn, Instagram and supported social platforms.", icon: Users, status: "Manage in Connections" },
     { title: "Workspace data", description: "Review data retention, exports and workspace-level controls.", icon: Layers3, status: "Preview only" },
   ];
   return <div className="page-stack"><PageIntro eyebrow="WORKSPACE / SETTINGS" title={<>Make OX work <span className="title-accent">your way.</span></>} description="Set the context, permissions and operating rules behind your workspace." />
@@ -2408,6 +2408,7 @@ function SettingsPage({ workspaceName, role, isPersonal }: { workspaceName: stri
     <BrandProfileEditor />
     <AgentModelSettings />
     <AgentUsagePanel role={role} />
+    <WorkspaceMembersPanel role={role} isPersonal={isPersonal} />
     <NotificationPreferencesPanel />
     <div className="settings-grid">{settings.map((item) => { const Icon = item.icon; return <Card className="settings-card" key={item.title}><CardContent><div className="settings-card-icon"><Icon size={18} /></div><div className="settings-card-heading"><strong>{item.title}</strong><Badge variant="outline">{item.status}</Badge></div><p>{item.description}</p><Button variant="ghost" size="sm" disabled>Configure <ArrowUpRight size={14} /></Button></CardContent></Card>; })}</div>
   </div>;

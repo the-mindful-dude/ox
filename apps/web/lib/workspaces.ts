@@ -16,6 +16,7 @@ export async function ensurePersonalWorkspace(userId: string) {
     const [selected] = await db
       .select({
         id: workspaces.id,
+        ownerUserId: workspaces.ownerUserId,
         name: workspaces.name,
         slug: workspaces.slug,
         role: workspaceMembers.role,
@@ -32,6 +33,7 @@ export async function ensurePersonalWorkspace(userId: string) {
   const existingMembership = await db
     .select({
       id: workspaces.id,
+      ownerUserId: workspaces.ownerUserId,
       name: workspaces.name,
       slug: workspaces.slug,
       role: workspaceMembers.role,
@@ -68,6 +70,7 @@ export async function ensurePersonalWorkspace(userId: string) {
 
   return {
     id: workspace.id,
+    ownerUserId: workspace.ownerUserId,
     name: workspace.name,
     slug: workspace.slug,
     role: "owner" as const,

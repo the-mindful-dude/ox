@@ -99,6 +99,30 @@ export const workspaceMembers = pgTable("workspace_members", {
 }, (table) => [
   primaryKey({ columns: [table.workspaceId, table.userId] }),
   index("workspace_members_user_idx").on(table.userId),
+  index("workspace_members_workspace_role_idx").on(table.workspaceId, table.role, table.joinedAt),
+]);
+
+export const workspaceInvitations = pgTable("workspace_invitations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role", { enum: ["admin", "editor", "reviewer", "member"] }).notNull(),
+  tokenHash: text("token_hash").notNull(),
+  status: text("status", { enum: ["pending", "accepted", "revoked", "expired"] }).notNull().default("pending"),
+  invitedBy: text("invited_by").references(() => user.id, { onDelete: "set null" }),
+  acceptedBy: text("accepted_by").references(() => user.id, { onDelete: "set null" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("workspace_invitations_token_hash_unique").on(table.tokenHash),
+  uniqueIndex("workspace_invitations_pending_email_unique").on(table.workspaceId, table.email).where(sql`${table.status} = 'pending'`),
+  index("workspace_invitations_workspace_status_idx").on(table.workspaceId, table.status, sql`${table.createdAt} DESC`),
+  index("workspace_invitations_expiry_idx").on(table.expiresAt, table.id).where(sql`${table.status} = 'pending'`),
+  index("workspace_invitations_invited_by_idx").on(table.workspaceId, table.invitedBy).where(sql`${table.invitedBy} IS NOT NULL`),
+  index("workspace_invitations_accepted_by_idx").on(table.workspaceId, table.acceptedBy).where(sql`${table.acceptedBy} IS NOT NULL`),
 ]);
 
 export const brandProfiles = pgTable("brand_profiles", {

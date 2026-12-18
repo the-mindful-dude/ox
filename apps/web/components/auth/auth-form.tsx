@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-export function AuthForm({ githubConfigured, authBaseURL, configurationError, initialError }: { githubConfigured: boolean; authBaseURL: string; configurationError?: string; initialError?: string }) {
+export function AuthForm({ githubConfigured, authBaseURL, configurationError, initialError, callbackURL = "/workspace" }: { githubConfigured: boolean; authBaseURL: string; configurationError?: string; initialError?: string; callbackURL?: string }) {
   const [error, setError] = useState(initialError ?? "");
   const [pending, setPending] = useState(false);
 
@@ -19,10 +19,13 @@ export function AuthForm({ githubConfigured, authBaseURL, configurationError, in
     setPending(true);
 
     try {
+      const errorURL = new URL("/sign-in", authBaseURL);
+      errorURL.searchParams.set("error", "github_oauth");
+      if (callbackURL !== "/workspace") errorURL.searchParams.set("callbackURL", callbackURL);
       const result = await authClient.signIn.social({
         provider: "github",
-        callbackURL: new URL("/workspace", authBaseURL).toString(),
-        errorCallbackURL: new URL("/sign-in?error=github_oauth", authBaseURL).toString(),
+        callbackURL: new URL(callbackURL, authBaseURL).toString(),
+        errorCallbackURL: errorURL.toString(),
         disableRedirect: true,
       });
 

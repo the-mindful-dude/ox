@@ -31,7 +31,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Create additional team/project workspaces with normalized names, unique slugs, owner membership and audit activity.
 - [x] Persist the active workspace in an HttpOnly same-site cookie; resolve it only through the authenticated user membership join and fall back safely to the personal workspace.
 - [x] Add a workspace switcher and create-workspace dialog to the unified application header.
-- [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; invitations and full membership administration remain outstanding.
+- [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; secure invitations, member directory, role administration and member removal are implemented.
 - [x] Enforce workspace scope in source and draft API operations.
 - [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
@@ -203,7 +203,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Verify sign-up, sign-in, sign-out, session expiry and concurrent first-workspace provisioning against Neon.
 - [ ] Add tenant-isolation integration tests against PostgreSQL and test concurrent brand-profile provisioning.
 - [ ] Configure transactional email and enable email verification before public onboarding.
-- [ ] Implement workspace switching, invitations, team membership and complete role administration.
+- [x] Implement workspace switching, shareable token-bound invitations, verified-email acceptance, team membership directory, owner-controlled role changes and member removal.
+- [ ] Add transactional email delivery and reminders for workspace invitations; current links are manually shared.
 - [ ] Add full typed Drizzle models for all legacy research, social, publishing and agent-runtime tables.
 - [ ] Generate and commit pnpm lockfile; switch CI to frozen installs.
 
@@ -404,3 +405,18 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Enforce workspace ownership for persisted escalation-run rotation references.
 - [x] Clear the normalized rotation reference when a rotation is deleted while preserving the resolved recipient ID snapshot.
 - [x] Add PostgreSQL integration coverage for cross-workspace rotation substitution and deletion behavior.
+
+
+## Workspace membership management (December 2026)
+
+- [x] Add workspace-scoped invitation records with SHA-256 token digests, seven-day expiry, role constraints, pending-invitation uniqueness and composite inviter/accepter membership foreign keys.
+- [x] Limit each team workspace to 25 unexpired pending invitations and serialize invitation creation to enforce the quota under concurrency.
+- [x] Add owner/admin invitation creation and revocation APIs; raw invitation tokens are returned once and never stored.
+- [x] Require an authenticated GitHub account with a verified, exact-matching email address to accept an invitation.
+- [x] Commit invitation acceptance, membership insertion and activity audit event atomically; switch the active workspace after acceptance.
+- [x] Add workspace member listing, owner-controlled role changes, protected owner membership and authorized member removal.
+- [x] Add workspace Settings UI for member directory, invitations, role management, revocation and link copying.
+- [x] Preserve invitation callback paths through GitHub OAuth sign-in.
+- [x] Add unit and PostgreSQL integration coverage for token policy, role policy, invitation uniqueness, lifecycle constraints and invalid input.
+- [ ] Apply migration 0064 to Neon Preview/Production and verify invitation creation/acceptance across two authenticated GitHub accounts.
+- [ ] Add transactional email delivery and invitation reminders.
