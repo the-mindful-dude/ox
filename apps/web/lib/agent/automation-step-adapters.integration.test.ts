@@ -162,14 +162,9 @@ integration("saved-evidence automation adapter PostgreSQL integration", () => {
       title: "Release notes mention edge%_target behavior",
     });
 
-    // A malformed cross-tenant source reference must not bypass the source
-    // workspace predicate even when the item row itself carries the caller's
-    // workspace ID. The schema's single-column FK permits this legacy shape.
-    await insertEvidence(first, {
-      externalId: "cross-workspace-source",
-      sourceId: second.sourceId,
-      title: "Release notes mention edge%_target behavior",
-    });
+    // The second workspace has its own matching evidence. Tenant isolation
+    // must keep that row out of the first workspace's result set; the composite
+    // source FK also makes malformed cross-tenant rows impossible to create.
 
     const result = await adapter.execute(adapterContext(first, { query: "edge%_target" }));
     const items = result.items as Array<{ id: number; title: string }>;

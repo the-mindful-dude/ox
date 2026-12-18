@@ -33,6 +33,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add a workspace switcher and create-workspace dialog to the unified application header.
 - [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; secure invitations, member directory, role administration and member removal are implemented.
 - [x] Enforce workspace scope in source and draft API operations.
+- [x] Enforce workspace-member ownership for human attribution across monitoring, research, content, agent runtime and automation records; repair legacy cross-workspace references without deleting operational history.
 - [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
 - [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
@@ -41,6 +42,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add typed Drizzle models for social account registry, publishing jobs and published posts.
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
 - [x] Add workspace-scoped brand profile editing with optimistic version checks.
+- [x] Add PostgreSQL integration coverage for cross-workspace actor injection and member-removal retention across research, content, agent and automation records.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
@@ -430,3 +432,42 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Clean up legacy cross-workspace actor references before adding constraints.
 - [x] Add PostgreSQL integration coverage for cross-workspace actor substitution and membership-removal behavior.
 - [ ] Apply migration 0065 to Neon Preview/Production and verify incident assignment and policy updates against migrated databases.
+
+
+## Monitoring actor attribution and audit integrity (December 2026)
+
+- [x] Enforce same-workspace membership for runbook creators/editors, maintenance window/schedule creators, alert-suppression creators, notification-destination creators, on-call-rotation creators, incident timeline actors and escalation-run recipient attribution.
+- [x] Repair legacy cross-workspace attribution before applying composite foreign keys.
+- [x] Preserve operational records and resolved escalation recipient snapshots when members leave; clear only live member references.
+- [x] Add PostgreSQL integration coverage for foreign actor injection and member-removal history preservation.
+- [ ] Apply migration 0066 to Neon Preview/Production and verify operational workflows.
+
+## Workspace actor and resource ownership (December 2026)
+
+- [x] Enforce workspace membership for research, content, agent-runtime and automation human attribution with composite foreign keys.
+- [x] Preserve immutable automation execution/version snapshots when a member leaves; do not rewrite historical requester/creator identity.
+- [x] Add notification recipient and preference membership constraints, and require inbox notifications to reference activity events from the same workspace.
+- [x] Enforce same-workspace links for research runs and briefs, content drafts/revisions/approvals, publishing jobs/posts, agent runs/conversations, automation versions and integration credentials.
+- [x] Detach invalid optional draft/account/research/credential associations without deleting the underlying content or credentials.
+- [x] Extend tenant integrity to research items, agent messages/checkpoints, automation signal definitions and automation-run signal references.
+- [x] Validate required historical relationships before adding constraints; fail migrations with targeted diagnostics rather than silently deleting or rewriting history.
+- [x] Add PostgreSQL integration tests for cross-workspace research, content, agent, automation and notification relationship injection.
+- [x] Repair the legacy duplicate research-run status check so the durable scheduler can persist the documented `queued` lifecycle state.
+- [ ] Confirm the complete migration 0066–0071 and integration-test suite is green on the latest `dev` commit.
+- [ ] Apply migrations 0066–0070 to Neon Preview and verify cross-workspace rejection, member-removal behavior and migration duration against representative data before requesting production release approval.
+- [x] Preserve immutable content-revision bodies while allowing only the author reference to be detached during membership removal; cover the offboarding path with PostgreSQL integration tests.
+- [x] Add deferred notification foreign-key validation migrations so large inbox tables are not fully scanned while the constraint-creation migration holds its transaction locks.
+- [x] Keep notification preferences independent of membership lifetime so member removal/rejoining does not silently reset delivery opt-outs; preference writes remain authorized by application membership checks.
+- [ ] Validate notification constraints in migrations 0072–0074 and measure lock/validation duration on a representative Neon Preview dataset.
+- [ ] Audit remaining workspace-owned tables for composite parent-child relationships not yet covered by database constraints.
+
+
+## GitHub OAuth identity verification and sign-in recovery (December 2026)
+
+- [x] Resolve GitHub primary verified email through the authenticated /user/emails endpoint instead of trusting a possibly-null or unverified /user profile email.
+- [x] Keep Better Auth provider-side email verification and same-email-only linking; do not mark GitHub as an unconditional trusted provider or allow different-email linking. Permit legacy local-row recovery only while GitHub is the sole sign-in method and verified primary email is required.
+- [x] Fail closed when GitHub does not grant email access or does not return a primary verified address.
+- [x] Remove the duplicate generic OAuth error query parameter so Better Auth specific callback error is preserved and rendered.
+- [x] Explain GitHub App Email Addresses: Read-only permission and exact callback URL requirements in the authentication runbook.
+- [x] Fix PostgreSQL integration-test fixture leakage after the notification-preference member rejoin test so following tenant-boundary assertions run with the intended nonmember state.
+- [ ] Verify sign-in end-to-end against the production GitHub App and Neon database after the code is merged and deployed; no production database or deployment changes were made as part of this implementation.

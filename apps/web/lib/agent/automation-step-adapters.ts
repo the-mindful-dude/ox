@@ -224,6 +224,18 @@ const createResearchBriefAdapter: AutomationStepAdapter = {
       )).for("update").limit(1);
       if (!agentRun) throw new Error("automation_step_agent_run_missing");
 
+      const [membership] = await tx.select({ role: workspaceMembers.role })
+        .from(workspaceMembers).where(and(
+          eq(workspaceMembers.workspaceId, context.workspaceId),
+          eq(workspaceMembers.userId, context.actorUserId),
+        )).for("share").limit(1);
+      if (!membership || membership.role !== context.actorRole) {
+        throw new Error("automation_step_principal_membership_changed");
+      }
+      if (!["owner", "admin", "editor"].includes(membership.role)) {
+        throw new Error("automation_step_principal_not_authorized");
+      }
+
       const [step] = await tx.select({
         automationId: workspaceAutomationSteps.automationId,
         automationVersion: workspaceAutomationSteps.automationVersion,
@@ -296,18 +308,6 @@ const createResearchBriefAdapter: AutomationStepAdapter = {
       }
       if (!["queued", "running", "waiting_for_approval"].includes(agentRun.status)) {
         throw new Error("automation_step_run_inactive");
-      }
-
-      const [membership] = await tx.select({ role: workspaceMembers.role })
-        .from(workspaceMembers).where(and(
-          eq(workspaceMembers.workspaceId, context.workspaceId),
-          eq(workspaceMembers.userId, context.actorUserId),
-        )).for("share").limit(1);
-      if (!membership || membership.role !== context.actorRole) {
-        throw new Error("automation_step_principal_membership_changed");
-      }
-      if (!["owner", "admin", "editor"].includes(membership.role)) {
-        throw new Error("automation_step_principal_not_authorized");
       }
 
       const [approval] = await tx.select({

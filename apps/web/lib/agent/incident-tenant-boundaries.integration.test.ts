@@ -470,4 +470,60 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("rejects cross-workspace actor attribution across monitoring resources", async () => {
+    const first = await createFixture("actor-resource-owner");
+    const second = await createFixture("actor-resource-foreign");
+    fixtures.push(first, second);
+    const starts = new Date(Date.now() + 60_000);
+    const ends = new Date(Date.now() + 3_600_000);
+    const attempts = [
+      pool.query(`INSERT INTO workspace_monitor_runbooks (workspace_id,title,body_markdown,created_by,updated_by) VALUES ($1,'Foreign runbook','Runbook',$2,$2)`, [first.workspaceId, second.userId]),
+      pool.query(`INSERT INTO workspace_monitor_maintenance_windows (workspace_id,name,starts_at,ends_at,created_by) VALUES ($1,'Foreign window',$3,$4,$2)`, [first.workspaceId, second.userId, starts, ends]),
+      pool.query(`INSERT INTO workspace_monitor_maintenance_schedules (workspace_id,name,timezone,recurrence,local_start_time,duration_minutes,starts_on,created_by) VALUES ($1,'Foreign schedule','UTC','daily','03:00',60,CURRENT_DATE,$2)`, [first.workspaceId, second.userId]),
+      pool.query(`INSERT INTO workspace_monitor_alert_suppressions (workspace_id,reason,starts_at,ends_at,created_by) VALUES ($1,'Foreign suppression',$3,$4,$2)`, [first.workspaceId, second.userId, starts, ends]),
+      pool.query(`INSERT INTO workspace_notification_destinations (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version,created_by) VALUES ($1,'Foreign destination','webhook','https://example.test/hook',$3,'test-v1',$2)`, [first.workspaceId, second.userId, Buffer.from("test-secret")]),
+      pool.query(`INSERT INTO workspace_monitor_on_call_rotations (workspace_id,name,rotation_interval_minutes,created_by) VALUES ($1,'Foreign rotation',60,$2)`, [first.workspaceId, second.userId]),
+      pool.query(`INSERT INTO workspace_monitor_incident_events (workspace_id,incident_id,event_type,actor_user_id,summary) VALUES ($1,$2,'acknowledged',$3,'Foreign event')`, [first.workspaceId, first.incidentId, second.userId]),
+      pool.query(`INSERT INTO workspace_monitor_incident_escalation_runs (workspace_id,incident_id,step_id,recipient_type,recipient_user_id) VALUES ($1,$2,$3,'member',$4)`, [first.workspaceId, first.incidentId, randomUUID(), second.userId]),
+    ];
+    const results = await Promise.allSettled(attempts);
+    expect(results.every((result) => result.status === "rejected" && (result.reason as { code?: string }).code === "23503")).toBe(true);
+  });
+
+  it("preserves operational records and recipient snapshots when an attributed member leaves", async () => {
+    const fixture = await createFixture("actor-removal");
+    fixtures.push(fixture);
+    const memberId = `monitor_actor_member_${randomUUID().replaceAll("-", "")}`;
+    await pool.query('INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3)', [memberId, "Monitoring actor", `${memberId}@example.test`]);
+    await pool.query("INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member')", [fixture.workspaceId, memberId]);
+    const starts = new Date(Date.now() + 60_000), ends = new Date(Date.now() + 3_600_000);
+    const ids = await Promise.all([
+      pool.query(`INSERT INTO workspace_monitor_runbooks (workspace_id,title,body_markdown,created_by,updated_by) VALUES ($1,'Member runbook','Body',$2,$2) RETURNING id`, [fixture.workspaceId, memberId]),
+      pool.query(`INSERT INTO workspace_monitor_maintenance_windows (workspace_id,name,starts_at,ends_at,created_by) VALUES ($1,'Member window',$3,$4,$2) RETURNING id`, [fixture.workspaceId, memberId, starts, ends]),
+      pool.query(`INSERT INTO workspace_monitor_maintenance_schedules (workspace_id,name,timezone,recurrence,local_start_time,duration_minutes,starts_on,created_by) VALUES ($1,'Member schedule','UTC','daily','03:00',60,CURRENT_DATE,$2) RETURNING id`, [fixture.workspaceId, memberId]),
+      pool.query(`INSERT INTO workspace_monitor_alert_suppressions (workspace_id,reason,starts_at,ends_at,created_by) VALUES ($1,'Member suppression',$3,$4,$2) RETURNING id`, [fixture.workspaceId, memberId, starts, ends]),
+      pool.query(`INSERT INTO workspace_notification_destinations (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version,created_by) VALUES ($1,'Member destination','webhook','https://example.test/hook',$3,'test-v1',$2) RETURNING id`, [fixture.workspaceId, memberId, Buffer.from("test-secret")]),
+      pool.query(`INSERT INTO workspace_monitor_on_call_rotations (workspace_id,name,rotation_interval_minutes,created_by) VALUES ($1,'Member rotation',60,$2) RETURNING id`, [fixture.workspaceId, memberId]),
+      pool.query(`INSERT INTO workspace_monitor_incident_events (workspace_id,incident_id,event_type,actor_user_id,summary) VALUES ($1,$2,'acknowledged',$3,'Member event') RETURNING id`, [fixture.workspaceId, fixture.incidentId, memberId]),
+      pool.query(`INSERT INTO workspace_monitor_incident_escalation_runs (workspace_id,incident_id,step_id,recipient_type,recipient_user_id,recipient_user_ids) VALUES ($1,$2,$3,'member',$4,ARRAY[$4]::text[]) RETURNING id`, [fixture.workspaceId, fixture.incidentId, randomUUID(), memberId]),
+    ]);
+    await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [fixture.workspaceId, memberId]);
+    const checks = await Promise.all([
+      pool.query("SELECT created_by,updated_by FROM workspace_monitor_runbooks WHERE id=$1", [ids[0].rows[0].id]),
+      pool.query("SELECT created_by FROM workspace_monitor_maintenance_windows WHERE id=$1", [ids[1].rows[0].id]),
+      pool.query("SELECT created_by FROM workspace_monitor_maintenance_schedules WHERE id=$1", [ids[2].rows[0].id]),
+      pool.query("SELECT created_by FROM workspace_monitor_alert_suppressions WHERE id=$1", [ids[3].rows[0].id]),
+      pool.query("SELECT created_by FROM workspace_notification_destinations WHERE id=$1", [ids[4].rows[0].id]),
+      pool.query("SELECT created_by FROM workspace_monitor_on_call_rotations WHERE id=$1", [ids[5].rows[0].id]),
+      pool.query("SELECT actor_user_id FROM workspace_monitor_incident_events WHERE id=$1", [ids[6].rows[0].id]),
+      pool.query("SELECT recipient_user_id,recipient_user_ids FROM workspace_monitor_incident_escalation_runs WHERE id=$1", [ids[7].rows[0].id]),
+    ]);
+    expect(checks.map((result) => result.rows[0])).toEqual([
+      { created_by: null, updated_by: null }, { created_by: null }, { created_by: null },
+      { created_by: null }, { created_by: null }, { created_by: null },
+      { actor_user_id: null }, { recipient_user_id: null, recipient_user_ids: [memberId] },
+    ]);
+    await pool.query('DELETE FROM "user" WHERE id=$1', [memberId]);
+  });
+
 });

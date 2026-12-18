@@ -49,6 +49,10 @@ async function createFixture(input: {
     ["Dispatch replay integration", `dispatch-replay-${randomUUID()}`, userId],
   );
   const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
   const automation = await pool.query(
     `INSERT INTO workspace_automations
       (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)

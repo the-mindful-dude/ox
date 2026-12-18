@@ -24,6 +24,10 @@ async function createFixture() {
     ["Worker Alert Integration", `worker-alert-it-${randomUUID()}`, userId],
   );
   const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
   const destinationId = randomUUID();
   await pool.query(
     `INSERT INTO workspace_notification_destinations

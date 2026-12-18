@@ -9,6 +9,7 @@ Create an OAuth App in [GitHub Developer Settings](https://github.com/settings/d
 - Application name: `OX`
 - Homepage URL: the canonical OX production URL
 - Scopes requested by OX: `read:user`, `user:email`
+- For a GitHub App, grant **Account permissions → Email addresses → Read-only** and ensure the app installation/authorization includes that permission. For a classic OAuth App, grant the `user:email` scope.
 
 Register the exact callback URLs used by each environment:
 
@@ -17,6 +18,8 @@ Register the exact callback URLs used by each environment:
 | Production | `https://YOUR_PRODUCTION_DOMAIN/api/auth/callback/github` |
 | Preview | `https://YOUR_STABLE_BRANCH_DOMAIN.vercel.app/api/auth/callback/github` |
 | Local development | `http://localhost:3000/api/auth/callback/github` |
+
+OX resolves the GitHub identity by requesting `/user` and `/user/emails` with the OAuth access token and requires GitHub to return a primary, verified email. It does not trust an arbitrary profile email. Better Auth account linking is restricted to matching emails, and different-email linking remains disabled. A compatibility setting permits a verified GitHub identity to recover legacy local user rows created before this verified-email resolver existed; this is acceptable only while GitHub remains the sole sign-in provider and email/password auth remains disabled. Re-evaluate that setting before adding another identity provider or credential-based sign-in. If the verified primary email is unavailable, sign-in fails closed rather than attaching the GitHub identity to an unrelated OX user.
 
 For Preview, OX requires Vercel's stable `VERCEL_BRANCH_URL`. It deliberately does not fall back to `BETTER_AUTH_URL` or the per-deployment `VERCEL_URL`; a missing branch alias fails closed rather than sending an OAuth callback to another environment. Register the exact stable branch callback domain with the GitHub OAuth App. Do not use wildcard callback matching.
 
