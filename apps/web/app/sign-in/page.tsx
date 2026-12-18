@@ -34,12 +34,15 @@ export default async function SignInPage({
     if (requestOrigin !== authBaseURL) {
       const canonicalSignIn = new URL("/sign-in", authBaseURL);
       if (error === "github_oauth") canonicalSignIn.searchParams.set("error", error);
+      if (requestedCallbackURL && /^\/invite\/[A-Za-z0-9_-]{43}$/.test(requestedCallbackURL)) {
+        canonicalSignIn.searchParams.set("callbackURL", requestedCallbackURL);
+      }
       redirect(canonicalSignIn.toString());
     }
   }
 
   let callbackURL = "/workspace";
-  if (requestedCallbackURL && requestedCallbackURL.startsWith("/") && !requestedCallbackURL.startsWith("//") && !requestedCallbackURL.includes("\\\\")) {
+  if (requestedCallbackURL && requestedCallbackURL.startsWith("/") && !requestedCallbackURL.startsWith("//") && !requestedCallbackURL.includes("\\")) {
     try {
       const candidate = new URL(requestedCallbackURL, authBaseURL || "https://ox.invalid");
       if (candidate.origin === (authBaseURL || "https://ox.invalid")) callbackURL = candidate.pathname + candidate.search + candidate.hash;
