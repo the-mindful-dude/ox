@@ -29,7 +29,7 @@ Only one pending invitation per workspace/email is allowed. A workspace may have
 - `PATCH /api/workspace/members/:userId`: change a role or remove a member.
 - `POST /api/workspace/invitations/accept`: accept a token-bound invitation.
 
-All mutations require same-origin requests and a current authenticated session. Workspace identity is derived from the authenticated membership and active workspace cookie; client-supplied workspace IDs are not trusted.
+All mutations require same-origin requests, bounded JSON request bodies and a current authenticated session. Workspace identity is derived from the authenticated membership and active workspace cookie; client-supplied workspace IDs are not trusted.
 
 ## Operational limits
 
