@@ -121,6 +121,8 @@ export const workspaceInvitations = pgTable("workspace_invitations", {
   uniqueIndex("workspace_invitations_pending_email_unique").on(table.workspaceId, table.email).where(sql`${table.status} = 'pending'`),
   index("workspace_invitations_workspace_status_idx").on(table.workspaceId, table.status, sql`${table.createdAt} DESC`),
   index("workspace_invitations_expiry_idx").on(table.expiresAt, table.id).where(sql`${table.status} = 'pending'`),
+  index("workspace_invitations_invited_by_idx").on(table.workspaceId, table.invitedBy).where(sql`${table.invitedBy} IS NOT NULL`),
+  index("workspace_invitations_accepted_by_idx").on(table.workspaceId, table.acceptedBy).where(sql`${table.acceptedBy} IS NOT NULL`),
 ]);
 
 export const brandProfiles = pgTable("brand_profiles", {
