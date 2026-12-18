@@ -6,7 +6,7 @@ import { ArrowRight, LoaderCircle, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-export function InviteAcceptance({ token, email }: { token: string; email: string }) {
+export function InviteAcceptance({ token, email, emailVerified }: { token: string; email: string; emailVerified: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -39,8 +39,9 @@ export function InviteAcceptance({ token, email }: { token: string; email: strin
         <CardContent>
           <div className="auth-form">
             <p className="invite-identity">{email}</p>
+            {!emailVerified && <div className="auth-error" role="status">This GitHub account email is not verified. Verify it with GitHub before accepting this invitation.</div>}
             {error && <div className="auth-error" role="alert">{error}</div>}
-            <Button className="auth-submit" onClick={() => void accept()} disabled={pending}>
+            <Button className="auth-submit" onClick={() => void accept()} disabled={pending || !emailVerified}>
               {pending ? <LoaderCircle className="auth-spinner" size={16} /> : <ArrowRight size={16} />}
               {pending ? "Accepting invitation…" : "Accept invitation"}
             </Button>
