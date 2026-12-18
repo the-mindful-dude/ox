@@ -1,0 +1,68 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+
+integration("workspace actor attribution tenant boundaries", () => {
+  let pool: Pool;
+  let workspaceA: number;
+  let workspaceB: number;
+  let userA: string;
+  let userB: string;
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: databaseUrl, max: 4 });
+    const suffix = randomUUID().replaceAll("-", "");
+    userA = `actor_tenant_a_${suffix}`;
+    userB = `actor_tenant_b_${suffix}`;
+    await pool.query('INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3),($4,$5,$6)', [
+      userA, "Actor A", `${userA}@example.test`, userB, "Actor B", `${userB}@example.test`,
+    ]);
+    const a = await pool.query(
+      "INSERT INTO workspaces (name,slug,owner_user_id) VALUES ('Actor A','actor-a-'||$1,$2) RETURNING id",
+      [suffix, userA],
+    );
+    const b = await pool.query(
+      "INSERT INTO workspaces (name,slug,owner_user_id) VALUES ('Actor B','actor-b-'||$1,$2) RETURNING id",
+      [suffix, userB],
+    );
+    workspaceA = Number(a.rows[0].id);
+    workspaceB = Number(b.rows[0].id);
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'owner'),($3,$4,'owner')",
+      [workspaceA,userA,workspaceB,userB],
+    );
+  });
+
+  afterAll(async () => {
+    if (!pool) return;
+    await pool.query("DELETE FROM workspaces WHERE id = ANY($1::bigint[])", [[workspaceA,workspaceB].filter(Boolean)]);
+    await pool.query('DELETE FROM "user" WHERE id = ANY($1::text[])', [[userA,userB].filter(Boolean)]);
+    await pool.end();
+  });
+
+  it.each([
+    ["research_sources", "provider,source_type,label", "'rss','feed','Tenant test'"],
+    ["content_drafts", "platform,body", "'x','Tenant test draft'"],
+    ["workspace_agent_conversations", "title", "'Tenant test conversation'"],
+    ["workspace_automations", "name,trigger_type", "'Tenant test automation','manual'"],
+  ])("rejects cross-workspace actor attribution for %s", async (table, columns, values) => {
+    await expect(pool.query(
+      `INSERT INTO ${table} (workspace_id,created_by,${columns}) VALUES ($1,$2,${values})`,
+      [workspaceA,userB],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("clears live actor attribution on member removal without deleting the record", async () => {
+    const source = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'rss','feed','Retained source',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userA]);
+    const retained = await pool.query("SELECT created_by FROM research_sources WHERE id=$1", [source.rows[0].id]);
+    expect(retained.rowCount).toBe(1);
+    expect(retained.rows[0].created_by).toBeNull();
+  });
+});

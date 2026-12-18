@@ -33,6 +33,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add a workspace switcher and create-workspace dialog to the unified application header.
 - [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; secure invitations, member directory, role administration and member removal are implemented.
 - [x] Enforce workspace scope in source and draft API operations.
+- [x] Enforce workspace-member ownership for human attribution across monitoring, research, content, agent runtime and automation records; repair legacy cross-workspace references without deleting operational history.
 - [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
 - [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
@@ -41,6 +42,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add typed Drizzle models for social account registry, publishing jobs and published posts.
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
 - [x] Add workspace-scoped brand profile editing with optimistic version checks.
+- [x] Add PostgreSQL integration coverage for cross-workspace actor injection and member-removal retention across research, content, agent and automation records.
 - [ ] Add tenant-isolation and authorization tests before onboarding real users.
 
 ## Phase 2 — Brand and social account registry
