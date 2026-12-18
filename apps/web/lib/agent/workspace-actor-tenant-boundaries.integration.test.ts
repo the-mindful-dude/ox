@@ -48,10 +48,33 @@ integration("workspace actor attribution tenant boundaries", () => {
     ["content_drafts", "platform,body", "'x','Tenant test draft'"],
     ["workspace_agent_conversations", "title", "'Tenant test conversation'"],
     ["workspace_automations", "name,trigger_type", "'Tenant test automation','manual'"],
+    ["activity_events", "event_type,entity_type,entity_id,summary", "'test','workspace','tenant-test','Tenant test event'"],
   ])("rejects cross-workspace actor attribution for %s", async (table, columns, values) => {
     await expect(pool.query(
       `INSERT INTO ${table} (workspace_id,created_by,${columns}) VALUES ($1,$2,${values})`,
       [workspaceA,userB],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace editor attribution on singleton agent settings", async () => {
+    await expect(pool.query(
+      "INSERT INTO workspace_agent_budgets (workspace_id,updated_by) VALUES ($1,$2)",
+      [workspaceA,userB],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      "INSERT INTO workspace_agent_preferences (workspace_id,updated_by) VALUES ($1,$2)",
+      [workspaceA,userB],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace attribution on content revision history", async () => {
+    const draft = await pool.query(
+      "INSERT INTO content_drafts (workspace_id,platform,body,created_by) VALUES ($1,'x','Parent draft',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    await expect(pool.query(
+      "INSERT INTO content_revisions (workspace_id,draft_id,revision,platform,body,created_by) VALUES ($1,$2,1,'x','Cross-tenant revision',$3)",
+      [workspaceA,draft.rows[0].id,userB],
     )).rejects.toMatchObject({ code: "23503" });
   });
 
