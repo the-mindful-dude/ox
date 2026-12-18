@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Check, Copy, MailPlus, Shield, Trash2, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,10 +56,10 @@ export function WorkspaceMembersPanel({ role, isPersonal }: { role: string; isPe
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  async function createInvitation(event: React.FormEvent<HTMLFormElement>) {
+  async function createInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !email.trim()) return;
-    setBusy(true); setError(""); setNotice(""); setInviteLink("");
+    setBusy(true); setError(""); setNotice(""); setInviteLink(""); setCopied(false);
     try {
       const response = await fetch("/api/workspace/invitations", {
         method: "POST", headers: { "Content-Type": "application/json" },
