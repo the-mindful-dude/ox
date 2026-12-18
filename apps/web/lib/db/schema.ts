@@ -198,7 +198,10 @@ export const integrationCredentials = pgTable("integration_credentials", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("integration_credentials_workspace_idx").on(table.workspaceId, table.provider)]);
+}, (table) => [
+  index("integration_credentials_workspace_idx").on(table.workspaceId, table.provider),
+  foreignKey({ columns: [table.workspaceId, table.socialAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "integration_credentials_social_account_workspace_fk" }).onDelete("set null"),
+]);
 
 export const integrationOAuthStates = pgTable("integration_oauth_states", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -213,6 +216,24 @@ export const integrationOAuthStates = pgTable("integration_oauth_states", {
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("integration_oauth_states_expiry_idx").on(table.expiresAt)]);
+
+export const researchRuns = pgTable("research_runs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  status: text("status", { enum: ["queued", "running", "succeeded", "failed", "cancelled"] }).notNull().default("queued"),
+  workflowRunId: text("workflow_run_id").unique(),
+  itemsFound: integer("items_found").notNull().default(0),
+  errorCode: text("error_code"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (table) => [
+  index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt),
+  uniqueIndex("research_runs_workspace_id_unique").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.sourceId], foreignColumns: [researchSources.workspaceId, researchSources.id], name: "research_runs_source_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_runs_requested_by_member_fk" }),
+]);
 
 export const contentDrafts = pgTable("content_drafts", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -269,6 +290,7 @@ export const contentApprovals = pgTable("content_approvals", {
   comment: text("comment"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
+  uniqueIndex("content_approvals_workspace_id_unique").on(table.workspaceId, table.id),
   index("content_approvals_workspace_draft_idx").on(table.workspaceId, table.draftId, table.revision),
   foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "content_approvals_draft_workspace_fk" }).onDelete("cascade"),
 ]);
@@ -495,24 +517,6 @@ export const workspaceAgentOutbox = pgTable("workspace_agent_outbox", {
   index("workspace_agent_outbox_due_idx").on(table.availableAt, table.id).where(sql`completed_at IS NULL`),
 ]);
 
-
-export const researchRuns = pgTable("research_runs", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-  sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
-  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
-  status: text("status", { enum: ["queued", "running", "succeeded", "failed", "cancelled"] }).notNull().default("queued"),
-  workflowRunId: text("workflow_run_id").unique(),
-  itemsFound: integer("items_found").notNull().default(0),
-  errorCode: text("error_code"),
-  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-  finishedAt: timestamp("finished_at", { withTimezone: true }),
-}, (table) => [
-  index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt),
-  uniqueIndex("research_runs_workspace_id_unique").on(table.workspaceId, table.id),
-  foreignKey({ columns: [table.workspaceId, table.sourceId], foreignColumns: [researchSources.workspaceId, researchSources.id], name: "research_runs_source_workspace_fk" }).onDelete("cascade"),
-  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_runs_requested_by_member_fk" }),
-]);
 
 export const researchItems = pgTable("research_items", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
