@@ -9,6 +9,23 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- Content revisions remain immutable except for detaching a departed member's
+-- live attribution. The same exception also lets the migration repair stale
+-- cross-workspace actor references before installing the membership foreign key.
+CREATE OR REPLACE FUNCTION prevent_content_audit_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF TG_TABLE_NAME = 'content_revisions'
+     AND OLD.created_by IS NOT NULL
+     AND NEW.created_by IS NULL
+     AND (to_jsonb(NEW) - 'created_by') = (to_jsonb(OLD) - 'created_by') THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'content audit records are immutable' USING ERRCODE = '55000';
+END;
+$;
+
 -- Enforce workspace membership for human attribution across research, content,
 -- agent runtime and automation records. Repair legacy references without deleting history.
 UPDATE research_sources AS target SET created_by=NULL WHERE created_by IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspace_members member WHERE member.workspace_id=target.workspace_id AND member.user_id=target.created_by);
