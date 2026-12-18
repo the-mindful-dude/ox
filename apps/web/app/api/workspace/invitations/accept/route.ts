@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { activityEvents, workspaceInvitations, workspaceMembers } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
-import { hashWorkspaceInvitationToken, isWorkspaceInvitationToken } from "@/lib/workspace-invitations";
+import { hashWorkspaceInvitationToken, isWorkspaceInvitationToken, normalizeInvitationEmail } from "@/lib/workspace-invitations";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +20,9 @@ export async function POST(request: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => null) as { token?: unknown } | null;
   if (!isWorkspaceInvitationToken(body?.token)) return NextResponse.json({ error: "Invitation link is invalid or expired." }, { status: 400 });
+  if (!session.user.emailVerified) return NextResponse.json({ error: "Verify the email address on your GitHub account before accepting a workspace invitation." }, { status: 403 });
+  const accountEmail = normalizeInvitationEmail(session.user.email);
+  if (!accountEmail) return NextResponse.json({ error: "Your GitHub account does not have a usable email address." }, { status: 403 });
   const tokenHash = hashWorkspaceInvitationToken(body.token);
   const result = await getDb().transaction(async (tx) => {
     const selected = await tx.execute(sql`
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
         .where(eq(workspaceInvitations.id, invite.id));
       return { error: "expired" as const };
     }
-    if (invite.email !== session.user.email.trim().toLowerCase()) return { error: "email_mismatch" as const };
+    if (invite.email !== accountEmail) return { error: "email_mismatch" as const };
     await tx.insert(workspaceMembers).values({
       workspaceId: Number(invite.workspace_id), userId: session.user.id, role: invite.role,
     }).onConflictDoNothing();
