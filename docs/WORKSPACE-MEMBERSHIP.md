@@ -15,7 +15,7 @@ Team workspaces support a controlled membership lifecycle.
 2. OX generates a 256-bit random URL-safe token and stores only its SHA-256 digest.
 3. The invitation is bound to one workspace, one email address and one non-owner role. It expires after seven days.
 4. The creator copies and shares the link manually. OX does not send invitation emails yet.
-5. The invitee signs in with GitHub, then accepts only if the GitHub account email is verified and exactly matches the invitation email.
+5. The invitee signs in with GitHub, then accepts only if the GitHub account email is verified and exactly matches the invitation email. The acceptance page explains and disables the action for an unverified account.
 6. Acceptance, membership creation and the workspace activity event are committed in one database transaction. The active workspace cookie is switched to the joined workspace.
 
 Only one pending invitation per workspace/email is allowed. A workspace may have at most 25 unexpired pending invitations. Invitation creation is serialized per workspace so concurrent requests cannot exceed that cap. Revocation invalidates the token immediately.
