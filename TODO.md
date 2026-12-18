@@ -455,4 +455,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Repair the legacy duplicate research-run status check so the durable scheduler can persist the documented `queued` lifecycle state.
 - [ ] Confirm the complete migration 0066–0071 and integration-test suite is green on the latest `dev` commit.
 - [ ] Apply migrations 0066–0070 to Neon Preview and verify cross-workspace rejection, member-removal behavior and migration duration against representative data before requesting production release approval.
+- [x] Preserve immutable content-revision bodies while allowing only the author reference to be detached during membership removal; cover the offboarding path with PostgreSQL integration tests.
+- [x] Add deferred notification foreign-key validation migrations so large inbox tables are not fully scanned while the constraint-creation migration holds its transaction locks.
+- [ ] Validate notification constraints in migrations 0072–0074 and measure lock/validation duration on a representative Neon Preview dataset.
 - [ ] Audit remaining workspace-owned tables for composite parent-child relationships not yet covered by database constraints.
