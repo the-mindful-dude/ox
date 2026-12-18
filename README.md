@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/assets/readme/operating-model.svg" alt="OX connects operational signals to policy-governed agent execution, then exposes evidence, decisions and run history for human oversight." width="100%">
-</p>
-
 <h1 align="center">OX</h1>
 
 <p align="center">
@@ -18,6 +14,10 @@
   <a href="docs/ARCHITECTURE.md"><img src="docs/assets/readme/buttons/architecture.svg" alt="Architecture" width="220"></a>
   <a href="docs/AUTOMATION-MODEL.md"><img src="docs/assets/readme/buttons/automations.svg" alt="Automation model" width="220"></a>
   <a href="docs/SECURITY.md"><img src="docs/assets/readme/buttons/security.svg" alt="Security and control" width="220"></a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/readme/operating-model.svg" alt="OX connects operational signals to policy-governed agent execution, then exposes evidence, decisions and run history for human oversight." width="100%">
 </p>
 
 ## What OX is
