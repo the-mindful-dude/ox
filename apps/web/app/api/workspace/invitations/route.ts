@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   const role = body?.role;
   if (!email || !isWorkspaceInvitationRole(role)) return NextResponse.json({ error: "Provide a valid email address and workspace role." }, { status: 400 });
   if (role === "admin" && auth.workspace.role !== "owner") return NextResponse.json({ error: "Only the workspace owner can invite administrators." }, { status: 403 });
-  if (email === auth.session.user.email.toLowerCase()) return NextResponse.json({ error: "You are already a member of this workspace." }, { status: 409 });
+  if (email === auth.session.user.email.trim().toLowerCase()) return NextResponse.json({ error: "You are already a member of this workspace." }, { status: 409 });
 
   const token = createWorkspaceInvitationToken();
   const tokenHash = hashWorkspaceInvitationToken(token);
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
   const inviteId = randomUUID();
   try {
     const result = await getDb().transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":" + email}, 0))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"workspace-invitations:" + auth.workspace.id}, 0))`);
       const membership = await tx.execute(sql`
         SELECT 1 FROM workspace_members member
         JOIN "user" account ON account.id = member.user_id
