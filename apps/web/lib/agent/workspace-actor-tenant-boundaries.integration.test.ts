@@ -167,6 +167,18 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("retains the queued default state for durable research runs", async () => {
+    const source = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Queued lifecycle source') RETURNING id",
+      [workspaceA],
+    );
+    const run = await pool.query(
+      "INSERT INTO research_runs (workspace_id,source_id) VALUES ($1,$2) RETURNING status",
+      [workspaceA,source.rows[0].id],
+    );
+    expect(run.rows[0].status).toBe("queued");
+  });
+
   it("rejects cross-workspace research run source links", async () => {
     const source = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source B') RETURNING id",
