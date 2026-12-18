@@ -765,3 +765,44 @@
   .workspace-tab-label { font-size:7px; letter-spacing:.1em; }
   .workspace-tab { padding-right:7px; padding-left:7px; font-size:8px; }
 }
+
+
+/* Workspace membership and invitation management */
+.workspace-members-card > .ui-card-header { padding-bottom: 12px; }
+.workspace-members-heading { display:flex; align-items:center; gap:11px; }
+.workspace-members-heading > div:nth-child(2) { flex:1; min-width:0; }
+.workspace-members-heading .ui-card-title { font-size:13px; }
+.workspace-members-heading .ui-card-description { margin-top:4px; font-size:10px; }
+.workspace-members-icon { display:grid; width:34px; height:34px; place-items:center; border:1px solid var(--ox-border); border-radius:9px; color:var(--ox-accent); background:var(--ox-surface-raised); }
+.workspace-members-content { display:flex; flex-direction:column; gap:15px; }
+.workspace-invite-form { display:flex; flex-direction:column; gap:9px; padding:13px; border:1px solid var(--ox-border); border-radius:9px; background:var(--ox-surface); }
+.workspace-invite-fields { display:grid; grid-template-columns:minmax(0,1fr) 150px auto; align-items:end; gap:9px; }
+.workspace-invite-email,.workspace-invite-role { display:flex; min-width:0; flex-direction:column; gap:6px; }
+.workspace-invite-fields .ui-button { min-height:34px; white-space:nowrap; }
+.workspace-invite-note { margin:0; color:var(--ox-muted); font-size:9px; line-height:1.55; }
+.workspace-invite-link { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--ox-border); border-radius:8px; background:var(--ox-surface-raised); }
+.workspace-invite-link > div { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.workspace-invite-link strong,.workspace-members-section-heading strong { font-size:10px; }
+.workspace-invite-link span { overflow-wrap:anywhere; color:var(--ox-muted); font-size:9px; }
+.workspace-members-message { margin:0; color:var(--ox-success,#6aa58b); font-size:10px; }
+.workspace-members-message.is-error { color:var(--ox-danger,#d87878); }
+.workspace-members-section { display:flex; flex-direction:column; gap:0; }
+.workspace-members-section-heading { display:flex; align-items:center; justify-content:space-between; padding:3px 0 8px; }
+.workspace-members-section-heading span { color:var(--ox-muted); font-size:9px; font-variant-numeric:tabular-nums; }
+.workspace-member-row,.workspace-invitation-row { display:flex; align-items:center; gap:10px; min-width:0; padding:10px 0; border-top:1px solid var(--ox-border); }
+.workspace-member-avatar { display:grid; flex:0 0 30px; width:30px; height:30px; place-items:center; border:1px solid var(--ox-border); border-radius:50%; color:var(--ox-fg); background:var(--ox-surface-raised); font-size:9px; font-weight:650; }
+.workspace-member-identity { display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; }
+.workspace-member-identity strong,.workspace-invitation-row strong { overflow:hidden; color:var(--ox-fg); font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-member-identity span,.workspace-invitation-row span,.workspace-member-identity small { overflow:hidden; color:var(--ox-muted); font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-member-role { width:112px; min-height:29px; font-size:9px; }
+.workspace-member-row > .ui-badge { display:flex; align-items:center; gap:4px; }
+.workspace-invitation-row > div { display:flex; min-width:0; flex:1; flex-direction:column; gap:4px; }
+.workspace-members-empty { margin:0; padding:12px; border:1px dashed var(--ox-border); border-radius:8px; color:var(--ox-muted); font-size:10px; line-height:1.6; }
+.invite-identity { margin:0; padding:10px 12px; border:1px solid var(--ox-border); border-radius:8px; color:var(--ox-fg); font-size:12px; text-align:center; }
+@media (max-width:700px) {
+  .workspace-invite-fields { grid-template-columns:minmax(0,1fr); }
+  .workspace-invite-fields .ui-button { width:100%; }
+  .workspace-invite-link { align-items:flex-start; flex-direction:column; }
+  .workspace-member-row { flex-wrap:wrap; }
+  .workspace-member-role { width:100px; }
+}
