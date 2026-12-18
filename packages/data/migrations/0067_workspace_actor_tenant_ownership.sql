@@ -1,3 +1,26 @@
+-- Preserve immutable snapshots while allowing only their live actor pointer to be cleared.
+CREATE OR REPLACE FUNCTION prevent_automation_run_update() RETURNS trigger AS $$
+BEGIN
+  IF OLD.requested_by IS NOT NULL
+     AND NEW.requested_by IS NULL
+     AND (to_jsonb(NEW) - 'requested_by') = (to_jsonb(OLD) - 'requested_by') THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'automation execution snapshots are immutable';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_automation_version_update() RETURNS trigger AS $$
+BEGIN
+  IF OLD.created_by IS NOT NULL
+     AND NEW.created_by IS NULL
+     AND (to_jsonb(NEW) - 'created_by') = (to_jsonb(OLD) - 'created_by') THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'automation version snapshots are immutable';
+END;
+$$ LANGUAGE plpgsql;
+
 -- Enforce workspace membership for human attribution across research, content,
 -- agent runtime and automation records. Repair legacy references without deleting history.
 UPDATE research_sources AS target SET created_by=NULL WHERE created_by IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspace_members member WHERE member.workspace_id=target.workspace_id AND member.user_id=target.created_by);
