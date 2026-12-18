@@ -129,7 +129,8 @@ BEGIN
   FROM "user" AS requester
   WHERE run.workspace_id = OLD.workspace_id
     AND run.requested_by = OLD.user_id
-    AND requester.id = OLD.user_id;
+    AND requester.id = OLD.user_id
+    AND (run.requested_by_user_id_snapshot IS NULL OR run.requested_by_name_snapshot IS NULL);
 
   RETURN OLD;
 END;
