@@ -110,6 +110,59 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("rejects cross-workspace research item sources and mismatched run sources", async () => {
+    const sourceA = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source A') RETURNING id",
+      [workspaceA],
+    );
+    const sourceB = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source B') RETURNING id",
+      [workspaceB],
+    );
+    const runB = await pool.query(
+      "INSERT INTO research_runs (workspace_id,source_id) VALUES ($1,$2) RETURNING id",
+      [workspaceB,sourceB.rows[0].id],
+    );
+    await expect(pool.query(
+      "INSERT INTO research_items (workspace_id,source_id,external_id,title,url) VALUES ($1,$2,'cross-source','Cross tenant','https://example.test/a')",
+      [workspaceA,sourceB.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      "INSERT INTO research_items (workspace_id,source_id,run_id,external_id,title,url) VALUES ($1,$2,$3,'wrong-run-source','Wrong source','https://example.test/b')",
+      [workspaceB,sourceA.rows[0].id,runB.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace agent conversation messages and run checkpoints", async () => {
+    const conversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id,title) VALUES ($1,'Workspace B conversation') RETURNING id",
+      [workspaceB],
+    );
+    const run = await pool.query(
+      "INSERT INTO workspace_agent_runs (workspace_id,conversation_id,idempotency_key) VALUES ($1,$2,$3) RETURNING id",
+      [workspaceB,conversation.rows[0].id,randomUUID()],
+    );
+    await expect(pool.query(
+      "INSERT INTO workspace_agent_messages (workspace_id,conversation_id,role,content) VALUES ($1,$2,'user','Wrong workspace')",
+      [workspaceA,conversation.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      "INSERT INTO workspace_agent_checkpoints (workspace_id,run_id,checkpoint_key,checkpoint_type,request_hash) VALUES ($1,$2,'checkpoint-a','tool_result','hash')",
+      [workspaceA,run.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("rejects cross-workspace automation signal definitions", async () => {
+    const automation = await pool.query(
+      "INSERT INTO workspace_automations (workspace_id,name,trigger_type) VALUES ($1,'Workspace B automation','manual') RETURNING id",
+      [workspaceB],
+    );
+    await expect(pool.query(
+      "INSERT INTO workspace_automation_signals (workspace_id,automation_id,trigger_id,trigger_type,event_type,source_id,occurred_at,deduplication_key) VALUES ($1,$2,'trigger-a','manual','test.event','test-source',now(),'dedupe-a')",
+      [workspaceA,automation.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
   it("rejects cross-workspace research run source links", async () => {
     const source = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source B') RETURNING id",
