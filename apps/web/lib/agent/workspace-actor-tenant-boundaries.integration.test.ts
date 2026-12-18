@@ -110,6 +110,37 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("preserves immutable revision content when its author leaves the workspace", async () => {
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'editor')",
+      [workspaceA,userB],
+    );
+    const draft = await pool.query(
+      "INSERT INTO content_drafts (workspace_id,platform,body,created_by) VALUES ($1,'x','Current draft',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const revision = await pool.query(
+      "INSERT INTO content_revisions (workspace_id,draft_id,revision,platform,body,created_by) VALUES ($1,$2,1,'x','Immutable historical body',$3) RETURNING id",
+      [workspaceA,draft.rows[0].id,userB],
+    );
+
+    await pool.query(
+      "DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
+      [workspaceA,userB],
+    );
+
+    const retained = await pool.query(
+      "SELECT created_by,body FROM content_revisions WHERE id=$1",
+      [revision.rows[0].id],
+    );
+    expect(retained.rowCount).toBe(1);
+    expect(retained.rows[0]).toEqual({ created_by: null, body: "Immutable historical body" });
+    await expect(pool.query(
+      "UPDATE content_revisions SET body='Tampered historical body' WHERE id=$1",
+      [revision.rows[0].id],
+    )).rejects.toMatchObject({ code: "55000" });
+  });
+
   it("rejects cross-workspace research item sources and mismatched run sources", async () => {
     const sourceA = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Source A') RETURNING id",
