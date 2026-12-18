@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceMembers } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
+import { readBoundedJson } from "@/lib/read-bounded-json";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { canManageWorkspaceMember, isWorkspaceInvitationRole, type WorkspaceMemberRole } from "@/lib/workspace-invitations";
@@ -20,7 +21,10 @@ export async function PATCH(request: Request, context: Context) {
   if (workspace.isPersonal) return NextResponse.json({ error: "Team workspace required." }, { status: 409 });
   const { userId } = await context.params;
   if (!userId || userId.length > 128) return NextResponse.json({ error: "Invalid member identifier." }, { status: 400 });
-  const body = await request.json().catch(() => null) as { action?: unknown; role?: unknown } | null;
+  const parsedBody = await readBoundedJson(request, 512);
+  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.reason === "too_large" ? "Member request is too large." : "Request body must be valid JSON." }, { status: parsedBody.reason === "too_large" ? 413 : 400 });
+  const body = parsedBody.value && typeof parsedBody.value === "object" && !Array.isArray(parsedBody.value)
+    ? parsedBody.value as { action?: unknown; role?: unknown } : null;
   const action = body?.action;
   if (action !== "remove" && action !== "change_role") return NextResponse.json({ error: "Choose a valid member action." }, { status: 400 });
   if (action === "change_role" && !isWorkspaceInvitationRole(body?.role)) return NextResponse.json({ error: "Choose a valid member role." }, { status: 400 });
