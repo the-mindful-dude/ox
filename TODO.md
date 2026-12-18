@@ -452,6 +452,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend tenant integrity to research items, agent messages/checkpoints, automation signal definitions and automation-run signal references.
 - [x] Validate required historical relationships before adding constraints; fail migrations with targeted diagnostics rather than silently deleting or rewriting history.
 - [x] Add PostgreSQL integration tests for cross-workspace research, content, agent, automation and notification relationship injection.
-- [ ] Confirm the complete migration 0066–0070 and integration-test suite is green on the latest `dev` commit.
+- [x] Repair the legacy duplicate research-run status check so the durable scheduler can persist the documented `queued` lifecycle state.
+- [ ] Confirm the complete migration 0066–0071 and integration-test suite is green on the latest `dev` commit.
 - [ ] Apply migrations 0066–0070 to Neon Preview and verify cross-workspace rejection, member-removal behavior and migration duration against representative data before requesting production release approval.
 - [ ] Audit remaining workspace-owned tables for composite parent-child relationships not yet covered by database constraints.
