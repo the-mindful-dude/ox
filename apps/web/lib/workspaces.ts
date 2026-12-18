@@ -33,6 +33,7 @@ export async function ensurePersonalWorkspace(userId: string) {
   const existingMembership = await db
     .select({
       id: workspaces.id,
+      ownerUserId: workspaces.ownerUserId,
       name: workspaces.name,
       slug: workspaces.slug,
       role: workspaceMembers.role,
