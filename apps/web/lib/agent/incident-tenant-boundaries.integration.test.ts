@@ -412,4 +412,62 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(run.rows[0].recipient_user_ids).toEqual([fixture.userId]);
   });
 
+  it("rejects incident actor identities from another workspace and clears actor attribution when membership is removed", async () => {
+    const first = await createFixture("actor-owner");
+    const second = await createFixture("actor-foreign");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `UPDATE workspace_monitor_incidents
+       SET acknowledged_by = $1, assigned_to = $1, resolved_by = $1
+       WHERE workspace_id = $2 AND id = $3`,
+      [second.userId, first.workspaceId, first.incidentId],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const localMemberId = `incident_actor_member_${randomUUID().replaceAll("-", "")}`;
+    await pool.query(
+      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+      [localMemberId, "Incident actor member", `${localMemberId}@example.test`],
+    );
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [first.workspaceId, localMemberId],
+    );
+    await pool.query(
+      `UPDATE workspace_monitor_incidents
+       SET acknowledged_by = $1, assigned_to = $1, resolved_by = $1
+       WHERE workspace_id = $2 AND id = $3`,
+      [localMemberId, first.workspaceId, first.incidentId],
+    );
+
+    await pool.query(
+      "DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [first.workspaceId, localMemberId],
+    );
+
+    const incident = await pool.query(
+      `SELECT acknowledged_by, assigned_to, resolved_by
+       FROM workspace_monitor_incidents WHERE workspace_id = $1 AND id = $2`,
+      [first.workspaceId, first.incidentId],
+    );
+    expect(incident.rows[0]).toEqual({
+      acknowledged_by: null,
+      assigned_to: null,
+      resolved_by: null,
+    });
+    await pool.query('DELETE FROM "user" WHERE id = $1', [localMemberId]);
+  });
+
+  it("rejects workspace policy updates attributed to a user outside that workspace", async () => {
+    const first = await createFixture("policy-owner");
+    const second = await createFixture("policy-foreign");
+    fixtures.push(first, second);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_monitor_policies (workspace_id, updated_by)
+       VALUES ($1, $2)`,
+      [first.workspaceId, second.userId],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
 });
