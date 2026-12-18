@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   const result = await getDb().transaction(async (tx) => {
     const selected = await tx.execute(sql`
       SELECT invitation.id, invitation.workspace_id, invitation.email, invitation.role,
-        invitation.status, invitation.expires_at, invitation.accepted_by,
+        invitation.status, invitation.expires_at, invitation.expires_at > now() AS is_unexpired, invitation.accepted_by,
         workspace.slug, workspace.name
       FROM workspace_invitations invitation
       JOIN workspaces workspace ON workspace.id = invitation.workspace_id
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     `);
     const invite = selected.rows[0] as {
       id: string; workspace_id: number; email: string; role: "admin" | "editor" | "reviewer" | "member";
-      status: "pending" | "accepted" | "revoked" | "expired"; expires_at: Date | string;
+      status: "pending" | "accepted" | "revoked" | "expired"; expires_at: Date | string; is_unexpired: boolean;
       accepted_by: string | null; slug: string; name: string;
     } | undefined;
     if (!invite) return { error: "not_found" as const };
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       return { accepted: true, slug: invite.slug, workspaceName: invite.name, alreadyAccepted: true };
     }
     if (invite.status !== "pending") return { error: invite.status as "accepted" | "revoked" | "expired" };
-    if (new Date(invite.expires_at).getTime() <= Date.now()) {
+    if (!invite.is_unexpired) {
       await tx.update(workspaceInvitations).set({ status: "expired", updatedAt: new Date() })
         .where(eq(workspaceInvitations.id, invite.id));
       return { error: "expired" as const };
