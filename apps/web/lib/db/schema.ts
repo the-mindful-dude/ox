@@ -991,6 +991,9 @@ export const workspaceMonitorIncidents = pgTable("workspace_monitor_incidents", 
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_monitor_incident_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.acknowledgedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_incident_acknowledged_member_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.assignedTo], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_incident_assigned_member_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.resolvedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_incident_resolved_member_fk" }).onDelete("set null"),
   uniqueIndex("workspace_monitor_incident_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.runbookId], foreignColumns: [workspaceMonitorRunbooks.workspaceId, workspaceMonitorRunbooks.id], name: "workspace_monitor_incident_runbook_fk" }).onDelete("set null"),
   index("workspace_monitor_incidents_correlation_idx").on(table.workspaceId, table.correlationKey, table.firstSeenAt).where(sql`${table.status} IN ('open','acknowledged')`),
@@ -1007,7 +1010,9 @@ export const workspaceMonitorPolicies = pgTable("workspace_monitor_policies", {
   escalationEnabled: boolean("escalation_enabled").notNull().default(true),
   updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  foreignKey({ columns: [table.workspaceId, table.updatedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_monitor_policies_updated_member_fk" }).onDelete("set null"),
+]);
 
 export const workspaceNotificationDestinations = pgTable("workspace_notification_destinations", {
   id: uuid("id").primaryKey().defaultRandom(),
