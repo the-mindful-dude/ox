@@ -79,7 +79,7 @@ export async function recordAutomationStepApproval(input: {
       automationId: workspaceAutomationRuns.automationId,
       version: workspaceAutomationRuns.version,
       snapshot: workspaceAutomationRuns.snapshot,
-      requestedBy: workspaceAutomationRuns.requestedByUserIdSnapshot,
+      requestedByUserIdSnapshot: workspaceAutomationRuns.requestedByUserIdSnapshot,
       agentRunId: workspaceAutomationRuns.agentRunId,
     }).from(workspaceAutomationRuns).where(and(
       eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
@@ -258,7 +258,7 @@ export async function claimAutomationStep(input: {
       version: workspaceAutomationRuns.version,
       snapshot: workspaceAutomationRuns.snapshot,
       agentRunId: workspaceAutomationRuns.agentRunId,
-      requestedBy: workspaceAutomationRuns.requestedByUserIdSnapshot,
+      requestedByUserIdSnapshot: workspaceAutomationRuns.requestedByUserIdSnapshot,
     }).from(workspaceAutomationRuns).where(and(
       eq(workspaceAutomationRuns.workspaceId, input.workspaceId),
       eq(workspaceAutomationRuns.id, input.automationRunId),
