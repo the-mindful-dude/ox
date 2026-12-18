@@ -478,3 +478,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Omit GitHub avatar image when GitHub returns null; Better Auth OAuth2UserInfo accepts an optional string image, not a nullable image.
 - [x] Add regression coverage for accounts without a GitHub avatar.
 - [ ] Require typecheck, unit/integration tests and production build to pass on the exact merged source revision before further release promotion.
+
+ 
+## Notification preference membership race and branch CI (December 2026)
+
+- [x] Serialize preference updates with workspace membership removal using a PostgreSQL key-share row lock held through the preference upsert.
+- [x] Return 403 if membership has already been removed before the preference write obtains its authorization lock.
+- [x] Add a PostgreSQL concurrency integration test that observes the member-removal transaction blocked on the row lock, commits the authorized preference update, and verifies the preference survives after removal.
+- [x] Run CI on pushes to the persistent dev branch as well as main and feature branches, so direct implementation commits are continuously verified when no pull request is open.

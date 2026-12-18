@@ -114,6 +114,67 @@ integration("workspace actor attribution tenant boundaries", () => {
     await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userB]);
   });
 
+  it("serializes preference writes against concurrent workspace-member removal", async () => {
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING",
+      [workspaceA,userB],
+    );
+
+    const preferenceWriter = await pool.connect();
+    const memberRemover = await pool.connect();
+    let transactionOpen = false;
+    let deletion: ReturnType<typeof memberRemover.query> | undefined;
+
+    try {
+      await preferenceWriter.query("BEGIN");
+      transactionOpen = true;
+      const locked = await preferenceWriter.query(
+        "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 FOR KEY SHARE",
+        [workspaceA,userB],
+      );
+      expect(locked.rowCount).toBe(1);
+
+      const removerPid = Number((await memberRemover.query("SELECT pg_backend_pid() AS pid")).rows[0].pid);
+      deletion = memberRemover.query(
+        "DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
+        [workspaceA,userB],
+      );
+
+      let waitingOnMembershipLock = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const activity = await pool.query(
+          "SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1",
+          [removerPid],
+        );
+        if (activity.rows[0]?.wait_event_type === "Lock") {
+          waitingOnMembershipLock = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waitingOnMembershipLock).toBe(true);
+
+      await preferenceWriter.query(
+        "INSERT INTO workspace_notification_preferences (workspace_id,user_id,content) VALUES ($1,$2,false) ON CONFLICT (workspace_id,user_id) DO UPDATE SET content=false",
+        [workspaceA,userB],
+      );
+      await preferenceWriter.query("COMMIT");
+      transactionOpen = false;
+      await deletion;
+
+      const state = await pool.query(
+        "SELECT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2) AS is_member, content FROM workspace_notification_preferences WHERE workspace_id=$1 AND user_id=$2",
+        [workspaceA,userB],
+      );
+      expect(state.rows).toEqual([{ is_member: false, content: false }]);
+    } finally {
+      if (transactionOpen) await preferenceWriter.query("ROLLBACK");
+      if (deletion) await deletion.catch(() => undefined);
+      preferenceWriter.release();
+      memberRemover.release();
+    }
+  });
+
   it("rejects cross-workspace editor attribution on singleton agent settings", async () => {
     await expect(pool.query(
       "INSERT INTO workspace_agent_budgets (workspace_id,updated_by) VALUES ($1,$2)",

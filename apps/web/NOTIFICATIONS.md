@@ -10,7 +10,7 @@ OX records workspace changes in the append-only activity stream. Personal notifi
 - `research`: research ingestion and brief activity
 - `system`: other workspace events
 
-All categories default to enabled. Preferences are scoped by both workspace and user. The API is authenticated, same-origin protected for mutations, and accepts one strict category/boolean update at a time.
+All categories default to enabled. Preferences are scoped by both workspace and user. The API is authenticated, same-origin protected for mutations, and accepts one strict category/boolean update at a time. Preference writes take a PostgreSQL `FOR KEY SHARE` lock on the current membership row in the same transaction as the upsert. This preserves durable preferences without allowing a write to race past member removal.
 
 Migration `0019_workspace_notification_preferences.sql` adds the preference table and a database-level `BEFORE INSERT` guard on `workspace_notifications`. This keeps enforcement below the application fan-out trigger, so opted-out categories do not accumulate inbox rows. The activity audit stream remains unaffected.
 

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { workspaceNotificationPreferences } from "@/lib/db/schema";
@@ -55,13 +55,32 @@ export async function PATCH(request: Request) {
     : parsed.category === "system" ? { system: parsed.enabled, updatedAt }
     : { monitoring: parsed.enabled, updatedAt };
 
-  await getDb().insert(workspaceNotificationPreferences).values({
-    workspaceId: workspace.id,
-    userId: session.user.id,
-  }).onConflictDoUpdate({
-    target: [workspaceNotificationPreferences.workspaceId, workspaceNotificationPreferences.userId],
-    set,
+  // Membership is no longer a cascading FK because preferences must survive
+  // offboarding. Lock the membership row in the same transaction as the
+  // upsert so a concurrent removal cannot race an authorized write.
+  const updated = await getDb().transaction(async (tx) => {
+    const membership = await tx.execute(sql`
+      SELECT 1
+      FROM workspace_members
+      WHERE workspace_id = ${workspace.id}
+        AND user_id = ${session.user.id}
+      FOR KEY SHARE
+    `);
+    if (membership.rows.length === 0) return false;
+
+    await tx.insert(workspaceNotificationPreferences).values({
+      workspaceId: workspace.id,
+      userId: session.user.id,
+    }).onConflictDoUpdate({
+      target: [workspaceNotificationPreferences.workspaceId, workspaceNotificationPreferences.userId],
+      set,
+    });
+    return true;
   });
+
+  if (!updated) {
+    return NextResponse.json({ error: "You are no longer a member of this workspace." }, { status: 403 });
+  }
 
   return NextResponse.json({ category: parsed.category, enabled: parsed.enabled });
 }
