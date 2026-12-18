@@ -13,7 +13,7 @@ $$ LANGUAGE plpgsql;
 -- live attribution. The same exception also lets the migration repair stale
 -- cross-workspace actor references before installing the membership foreign key.
 CREATE OR REPLACE FUNCTION prevent_content_audit_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger AS $revision_guard$
 BEGIN
   IF TG_TABLE_NAME = 'content_revisions'
      AND OLD.created_by IS NOT NULL
@@ -24,7 +24,7 @@ BEGIN
 
   RAISE EXCEPTION 'content audit records are immutable' USING ERRCODE = '55000';
 END;
-$;
+$revision_guard$ LANGUAGE plpgsql;
 
 -- Enforce workspace membership for human attribution across research, content,
 -- agent runtime and automation records. Repair legacy references without deleting history.
