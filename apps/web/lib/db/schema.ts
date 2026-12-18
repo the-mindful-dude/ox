@@ -418,7 +418,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
-  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_runs_requested_by_member_fk" }),
+  index("workspace_agent_runs_requester_snapshot_idx").on(table.workspaceId, table.requestedByUserIdSnapshot, sql`${table.createdAt} DESC`).where(sql`${table.requestedByUserIdSnapshot} IS NOT NULL`),
 ]);
 
 export const workspaceAgentBudgets = pgTable("workspace_agent_budgets", {
@@ -1243,6 +1243,7 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   uniqueIndex("workspace_automation_runs_agent_run_unique").on(table.agentRunId),
   index("workspace_automation_runs_recent_idx").on(table.workspaceId, table.automationId, table.createdAt),
   index("workspace_automation_runs_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_automation_runs_requester_snapshot_idx").on(table.workspaceId, table.requestedByUserIdSnapshot, sql`${table.createdAt} DESC`).where(sql`${table.requestedByUserIdSnapshot} IS NOT NULL`),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_runs_automation_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "workspace_automation_runs_signal_workspace_fk" }),
