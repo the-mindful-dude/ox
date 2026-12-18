@@ -121,6 +121,38 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("rejects cross-workspace optional content-draft associations", async () => {
+    const profile = await pool.query(
+      "INSERT INTO brand_profiles (workspace_id,name) VALUES ($1,'Workspace B profile') RETURNING id",
+      [workspaceB],
+    );
+    const account = await pool.query(
+      "INSERT INTO social_accounts (workspace_id,platform,provider_account_id,handle) VALUES ($1,'x',$2,'tenant-b') RETURNING id",
+      [workspaceB,randomUUID()],
+    );
+    const source = await pool.query(
+      "INSERT INTO research_sources (workspace_id,provider,source_type,label) VALUES ($1,'manual','custom','Workspace B source') RETURNING id",
+      [workspaceB],
+    );
+    const run = await pool.query(
+      "INSERT INTO research_runs (workspace_id,source_id) VALUES ($1,$2) RETURNING id",
+      [workspaceB,source.rows[0].id],
+    );
+
+    await expect(pool.query(
+      "INSERT INTO content_drafts (workspace_id,brand_profile_id,platform,body) VALUES ($1,$2,'x','Wrong profile tenant')",
+      [workspaceA,profile.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      "INSERT INTO content_drafts (workspace_id,target_account_id,platform,body) VALUES ($1,$2,'x','Wrong account tenant')",
+      [workspaceA,account.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      "INSERT INTO content_drafts (workspace_id,research_run_id,platform,body) VALUES ($1,$2,'x','Wrong research tenant')",
+      [workspaceA,run.rows[0].id],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
   it("rejects cross-workspace content revision and approval parent links", async () => {
     const draft = await pool.query(
       "INSERT INTO content_drafts (workspace_id,platform,body) VALUES ($1,'x','Workspace B draft') RETURNING id",
