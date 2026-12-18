@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { activityEvents, user, workspaceInvitations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
+import { readBoundedJson } from "@/lib/read-bounded-json";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
 import {
@@ -56,9 +57,10 @@ export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const auth = await authorize();
   if ("response" in auth) return auth.response;
-  const length = Number(request.headers.get("content-length") ?? 0);
-  if (length > 2048) return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
-  const body = await request.json().catch(() => null) as { email?: unknown; role?: unknown } | null;
+  const parsedBody = await readBoundedJson(request, 2048);
+  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.reason === "too_large" ? "Request body is too large." : "Request body must be valid JSON." }, { status: parsedBody.reason === "too_large" ? 413 : 400 });
+  const body = parsedBody.value && typeof parsedBody.value === "object" && !Array.isArray(parsedBody.value)
+    ? parsedBody.value as { email?: unknown; role?: unknown } : null;
   const email = normalizeInvitationEmail(body?.email);
   const role = body?.role;
   if (!email || !isWorkspaceInvitationRole(role)) return NextResponse.json({ error: "Provide a valid email address and workspace role." }, { status: 400 });
