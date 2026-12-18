@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1100 540" role="img" aria-labelledby="t d">
+<title id="t">Governed autonomy and human approval</title><desc id="d">OX separates read-only observation and internal preparation from consequential external actions. A human approval is bound to a specific revision and is revalidated by the server at execution time.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#251f30"/><stop offset="1" stop-color="#171c29"/></linearGradient><style>text{font-family:Inter,ui-sans-serif,system-ui,sans-serif}.ey{font-size:13px;letter-spacing:1.8px;font-weight:700;fill:#b5a9d1}.h{font-size:22px;font-weight:650;fill:#f3eff9}.p{font-size:16px;fill:#c1bbce}.sm{font-size:13px;fill:#9a94aa}.ring{fill:none;stroke:#b5a2ec;stroke-width:2;stroke-dasharray:5 8;animation:spin 22s linear infinite}@keyframes spin{to{stroke-dashoffset:-130}}@media(prefers-reduced-motion:reduce){.ring{animation:none}}</style></defs>
+<rect width="1100" height="540" rx="26" fill="url(#bg)"/><rect x="1" y="1" width="1098" height="538" rx="25" fill="none" stroke="#615372"/>
+<text x="42" y="48" class="ey">OX / POLICY + APPROVAL</text><text x="42" y="91" class="h" font-size="34">Autonomy is a permission boundary, not a personality setting.</text><text x="42" y="121" class="p">The model may propose. Server policy decides what can actually happen.</text>
+<rect x="42" y="176" width="292" height="288" rx="16" fill="#202d37" stroke="#63818c"/><text x="68" y="215" class="ey">AGENT CAPABILITIES</text>
+<rect x="68" y="242" width="240" height="54" rx="9" fill="#23443f" stroke="#579f88"/><circle cx="91" cy="269" r="7" fill="#7bd6b1"/><text x="112" y="275" class="p">Read authorized context</text>
+<rect x="68" y="310" width="240" height="54" rx="9" fill="#2e2a45" stroke="#8e7ac9"/><circle cx="91" cy="337" r="7" fill="#c2b1f2"/><text x="112" y="343" class="p">Prepare internal drafts</text>
+<rect x="68" y="378" width="240" height="54" rx="9" fill="#3d3030" stroke="#bd7777"/><circle cx="91" cy="405" r="7" fill="#e79a92"/><text x="112" y="411" class="p">External side effects</text>
+<rect x="402" y="176" width="294" height="288" rx="16" fill="#242337" stroke="#8a79bc"/><text x="428" y="215" class="ey">HUMAN DECISION</text>
+<circle cx="549" cy="314" r="79" fill="#302a45" stroke="#8f7ec4" stroke-width="1.6"/><circle cx="549" cy="314" r="96" class="ring"/><path d="M518 314l21 21 43-48" fill="none" stroke="#d4c5ff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><text x="549" y="435" text-anchor="middle" class="h">Approve exact revision</text>
+<rect x="764" y="176" width="294" height="288" rx="16" fill="#1c3335" stroke="#538b7d"/><text x="790" y="215" class="ey">SERVER ENFORCEMENT</text>
+<rect x="790" y="242" width="242" height="64" rx="9" fill="#25413f"/><text x="812" y="270" class="p">Recheck workspace + role</text><text x="812" y="291" class="sm">Approval and artifact hash</text>
+<rect x="790" y="320" width="242" height="64" rx="9" fill="#25413f"/><text x="812" y="348" class="p">Check provider capability</text><text x="812" y="369" class="sm">Permission + idempotency</text>
+<rect x="790" y="398" width="242" height="34" rx="8" fill="#315a4b"/><text x="911" y="421" text-anchor="middle" class="p">Execute only if valid</text>
+<path d="M334 337H402M696 337H764" stroke="#b5a2ec" stroke-width="2.4" stroke-dasharray="6 10" fill="none"/>
+<text x="550" y="505" text-anchor="middle" class="sm">Approval is immutable, revision-bound and checked again at the point of action.</text></svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1100 570" role="img" aria-labelledby="t d">
+<title id="t">Monitoring and incident response</title><desc id="d">HTTP and DNS monitors observe a service topology. A threshold breach is rechecked, recorded as an incident, routed to an on-call owner and followed until recovery is verified.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#10252b"/><stop offset="1" stop-color="#15202e"/></linearGradient><style>text{font-family:Inter,ui-sans-serif,system-ui,sans-serif}.ey{font-size:13px;letter-spacing:1.8px;font-weight:700;fill:#9db9b8}.h{font-size:23px;font-weight:650;fill:#eef7f5}.p{font-size:16px;fill:#b0c3c5}.sm{font-size:13px;fill:#829c9f}.pulse{animation:pulse 2.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.pulse{animation:none}}</style></defs>
+<rect width="1100" height="570" rx="26" fill="url(#bg)"/><rect x="1" y="1" width="1098" height="568" rx="25" fill="none" stroke="#45676a"/>
+<text x="42" y="48" class="ey">OX / OPERATIONS</text><text x="42" y="91" class="h" font-size="34">Notice the exception. Keep the recovery visible.</text><text x="42" y="121" class="p">Monitors watch configured conditions, not every ordinary poll.</text>
+<rect x="42" y="168" width="310" height="338" rx="16" fill="#183238" stroke="#4e7d7c"/><text x="68" y="207" class="ey">SERVICE LANDSCAPE</text>
+<rect x="70" y="237" width="254" height="65" rx="10" fill="#1f4245" stroke="#559c90"/><circle cx="94" cy="270" r="8" fill="#78d9b5"/><text x="116" y="266" class="h">Public API</text><text x="116" y="288" class="sm">HTTP availability + latency</text>
+<rect x="70" y="326" width="112" height="72" rx="10" fill="#243d48" stroke="#648ea1"/><text x="126" y="357" text-anchor="middle" class="p">DNS / TLS</text><text x="126" y="379" text-anchor="middle" class="sm">Certificate</text>
+<rect x="198" y="326" width="126" height="72" rx="10" fill="#243d48" stroke="#648ea1"/><text x="261" y="357" text-anchor="middle" class="p">Service SLO</text><text x="261" y="379" text-anchor="middle" class="sm">Availability</text>
+<path d="M197 302V326M197 302L126 326M197 302L261 326" stroke="#7eb3aa" stroke-width="2" fill="none"/>
+<text x="70" y="448" class="sm">Checks · thresholds · baselines</text><text x="70" y="472" class="sm">Maintenance windows + ownership</text>
+<rect x="396" y="168" width="662" height="338" rx="16" fill="#1a202d" stroke="#515d73"/><text x="424" y="207" class="ey">INCIDENT LIFECYCLE</text>
+<path d="M462 299H985" stroke="#66778a" stroke-width="3" stroke-linecap="round"/>
+<g>
+ <circle cx="480" cy="299" r="26" fill="#4a3336" stroke="#d37f82" stroke-width="2"/><path d="M480 284V300M480 309V311" stroke="#ffd2cb" stroke-width="3" stroke-linecap="round"/><text x="480" y="354" text-anchor="middle" class="h">Detect</text><text x="480" y="379" text-anchor="middle" class="sm">Threshold crossed</text>
+ <circle cx="650" cy="299" r="26" fill="#44372b" stroke="#d6a66c" stroke-width="2"/><path d="M639 299h22M650 288v22" stroke="#ffe0a8" stroke-width="2.5"/><text x="650" y="354" text-anchor="middle" class="h">Recheck</text><text x="650" y="379" text-anchor="middle" class="sm">Reduce false alarms</text>
+ <circle cx="820" cy="299" r="26" fill="#302c47" stroke="#9b8bd5" stroke-width="2"/><path d="M808 299h24M820 287v24" stroke="#d6caff" stroke-width="2.5"/><text x="820" y="354" text-anchor="middle" class="h">Escalate</text><text x="820" y="379" text-anchor="middle" class="sm">Owner + notification</text>
+ <circle cx="985" cy="299" r="26" fill="#214139" stroke="#67b69a" stroke-width="2"/><path d="M973 299l8 8 16-18" stroke="#baf0d8" stroke-width="3" fill="none" stroke-linecap="round"/><text x="985" y="354" text-anchor="middle" class="h">Verify</text><text x="985" y="379" text-anchor="middle" class="sm">Recovery confirmed</text>
+</g>
+<circle cx="480" cy="299" r="36" fill="none" stroke="#e48b88" stroke-opacity=".7" stroke-width="2" class="pulse"/>
+<rect x="424" y="426" width="606" height="52" rx="9" fill="#222a38"/><text x="450" y="458" class="p">Incident record preserves evidence, ownership and timeline.</text>
+<text x="550" y="540" text-anchor="middle" class="sm">Response remains bounded by the configured runbook and operator permissions.</text></svg>
