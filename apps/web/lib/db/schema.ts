@@ -600,6 +600,7 @@ export const workspaceNotificationPreferences = pgTable("workspace_notification_
 }, (table) => [
   primaryKey({ columns: [table.workspaceId, table.userId] }),
   index("workspace_notification_preferences_user_idx").on(table.userId, table.workspaceId),
+  foreignKey({ columns: [table.workspaceId, table.userId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_notification_preferences_member_fk" }).onDelete("cascade"),
 ]);
 
 export const workspaceNotifications = pgTable("workspace_notifications", {
@@ -612,6 +613,8 @@ export const workspaceNotifications = pgTable("workspace_notifications", {
 }, (table) => [
   uniqueIndex("workspace_notifications_user_event_unique").on(table.userId, table.activityEventId),
   index("workspace_notifications_inbox_idx").on(table.workspaceId, table.userId, table.readAt, sql`${table.createdAt} DESC`),
+  foreignKey({ columns: [table.workspaceId, table.userId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_notifications_recipient_member_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.activityEventId], foreignColumns: [activityEvents.workspaceId, activityEvents.id], name: "workspace_notifications_activity_workspace_fk" }).onDelete("cascade"),
 ]);
 
  
@@ -678,7 +681,6 @@ export const workspaceAutomationVersions = pgTable("workspace_automation_version
 }, (table) => [
   uniqueIndex("workspace_automation_versions_automation_version_unique").on(table.automationId, table.version),
   index("workspace_automation_versions_history_idx").on(table.workspaceId, table.automationId, table.version),
-  foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_automation_versions_created_by_member_fk" }),
 ]);
 
 export const workspaceAutomationSignals = pgTable("workspace_automation_signals", {
@@ -1195,7 +1197,6 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   index("workspace_automation_runs_workspace_recent_idx").on(table.workspaceId, table.createdAt),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_runs_automation_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),
-  foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_automation_runs_requested_by_member_fk" }),
 ]);
 
 
