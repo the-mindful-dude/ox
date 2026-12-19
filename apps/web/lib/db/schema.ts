@@ -593,7 +593,7 @@ export const researchBriefItems = pgTable("research_brief_items", {
   index("research_brief_items_item_idx").on(table.workspaceId, table.researchItemId),
   foreignKey({ columns: [table.workspaceId, table.briefId], foreignColumns: [researchBriefs.workspaceId, researchBriefs.id], name: "research_brief_items_brief_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.researchItemId], foreignColumns: [researchItems.workspaceId, researchItems.id], name: "research_brief_items_item_workspace_fk" }).onDelete("cascade"),
-  foreignKey({ columns: [table.workspaceId, table.addedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_brief_items_added_by_member_fk" }).onDelete("set null", [table.addedBy]),
+  foreignKey({ columns: [table.workspaceId, table.addedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_brief_items_added_by_member_fk" }).onDelete("set null"),
 ]);
 
 
