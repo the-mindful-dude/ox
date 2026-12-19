@@ -57,7 +57,7 @@ async function createFixture(label: string): Promise<Fixture> {
      VALUES ($1, $2, $3, 'Tenant fixture', 'active', 'webhook', 'observe', 1) RETURNING id`,
     [workspaceId, userId, `Automation ${label}`],
   );
-  const endpointId = `wh_${randomUUID().replaceAll("-", "")}`;
+  const endpointId = randomUUID().replaceAll("-", "").repeat(2);
   await pool.query(
     `INSERT INTO automation_webhook_endpoints
       (workspace_id, automation_id, endpoint_id, encrypted_secret, key_version)
