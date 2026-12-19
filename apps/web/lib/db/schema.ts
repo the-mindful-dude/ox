@@ -700,8 +700,8 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
   index("workspace_agent_trace_spans_trace_idx").on(table.workspaceId, table.traceId, table.startedAt),
   index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
   index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt).where(sql`publishing_job_id IS NOT NULL`),
-  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_trace_spans_run_workspace_fk" }).onDelete("set null", [table.runId]),
-  foreignKey({ columns: [table.workspaceId, table.publishingJobId], foreignColumns: [publishingJobs.workspaceId, publishingJobs.id], name: "workspace_agent_trace_spans_publishing_job_workspace_fk" }).onDelete("set null", [table.publishingJobId]),
+  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_trace_spans_run_workspace_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.publishingJobId], foreignColumns: [publishingJobs.workspaceId, publishingJobs.id], name: "workspace_agent_trace_spans_publishing_job_workspace_fk" }).onDelete("set null"),
 ]);
 
 
@@ -1411,7 +1411,7 @@ export const automationWebhookDeliveries = pgTable("automation_webhook_deliverie
   uniqueIndex("automation_webhook_delivery_replay_unique").on(table.endpointId, table.deliveryKey),
   index("automation_webhook_delivery_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
   foreignKey({ columns: [table.workspaceId, table.endpointId], foreignColumns: [automationWebhookEndpoints.workspaceId, automationWebhookEndpoints.endpointId], name: "automation_webhook_deliveries_endpoint_workspace_fk" }).onDelete("cascade"),
-  foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "automation_webhook_deliveries_signal_workspace_fk" }).onDelete("set null", [table.signalId]),
+  foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "automation_webhook_deliveries_signal_workspace_fk" }).onDelete("set null"),
 ]);
 
 export const automationWorkerRuns = pgTable("automation_worker_runs", {
