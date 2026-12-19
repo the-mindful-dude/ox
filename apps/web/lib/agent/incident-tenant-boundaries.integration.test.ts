@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { settleIncidentNotificationDelivery } from "./incident-notifications";
+import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
