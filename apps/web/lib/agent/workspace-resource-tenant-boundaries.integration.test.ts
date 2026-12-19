@@ -14,6 +14,7 @@ type Fixture = {
   researchItemId: string;
   endpointId: string;
   signalId: string;
+  publishingJobId: string;
 };
 
 async function createFixture(label: string): Promise<Fixture> {
@@ -70,9 +71,31 @@ async function createFixture(label: string): Promise<Fixture> {
      RETURNING id`,
     [workspaceId, `signal-${randomUUID()}`],
   );
+  const account = await pool.query(
+    `INSERT INTO social_accounts (workspace_id, platform, provider_account_id, handle)
+     VALUES ($1, 'x', $2, $3) RETURNING id`,
+    [workspaceId, `provider-${randomUUID()}`, `@tenant-${label}`],
+  );
+  const draft = await pool.query(
+    `INSERT INTO content_drafts (workspace_id, platform, body, created_by)
+     VALUES ($1, 'x', 'Tenant trace fixture', $2) RETURNING id`,
+    [workspaceId, userId],
+  );
+  const approval = await pool.query(
+    `INSERT INTO content_approvals (workspace_id, draft_id, revision, reviewer_id, decision)
+     VALUES ($1, $2, 1, $3, 'approved') RETURNING id`,
+    [workspaceId, draft.rows[0].id, userId],
+  );
+  const publishingJob = await pool.query(
+    `INSERT INTO publishing_jobs
+      (workspace_id, draft_id, approval_id, target_account_id, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [workspaceId, draft.rows[0].id, approval.rows[0].id, account.rows[0].id, `publish-${randomUUID()}`],
+  );
   return {
     userId, workspaceId, runId: String(run.rows[0].id), briefId: String(brief.rows[0].id),
     researchItemId: String(item.rows[0].id), endpointId, signalId: String(signal.rows[0].id),
+    publishingJobId: String(publishingJob.rows[0].id),
   };
 }
 
@@ -152,6 +175,12 @@ integration("workspace resource relationship tenant-boundary PostgreSQL integrat
         (workspace_id, trace_id, run_id, span_name, span_kind)
        VALUES ($1, $2, $3, 'model.request', 'model')`,
       [first.workspaceId, randomUUID(), second.runId],
+    )).rejects.toMatchObject({ code: "23503" });
+    await expect(pool.query(
+      `INSERT INTO workspace_agent_trace_spans
+        (workspace_id, trace_id, publishing_job_id, span_name, span_kind)
+       VALUES ($1, $2, $3, 'publishing.request', 'workflow')`,
+      [first.workspaceId, randomUUID(), second.publishingJobId],
     )).rejects.toMatchObject({ code: "23503" });
   });
 
