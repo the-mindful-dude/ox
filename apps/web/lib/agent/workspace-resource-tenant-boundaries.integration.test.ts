@@ -44,7 +44,7 @@ async function createFixture(label: string): Promise<Fixture> {
     [workspaceId, `Brief ${label}`, "Does the evidence support the question?"],
   );
   const source = await pool.query(
-    "INSERT INTO research_sources (workspace_id, provider, source_type, label) VALUES ($1, 'test', 'feed', $2) RETURNING id",
+    "INSERT INTO research_sources (workspace_id, provider, source_type, label) VALUES ($1, 'test', 'rss', $2) RETURNING id",
     [workspaceId, `Source ${label}`],
   );
   const item = await pool.query(
