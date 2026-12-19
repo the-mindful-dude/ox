@@ -511,4 +511,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Fence delivery settlement and destination health updates with the current claim token in one database statement; stale workers cannot overwrite a newer attempt's destination status.
 - [x] Clear claim timestamps and tokens on terminal/retry settlement so queue state is explicit and stale leases are easier to inspect.
 - [x] Classify permanent destination/security failures separately from retryable network and HTTP failures; retry 408, 425, 429 and 5xx responses.
+- [x] Make delivery replay eligibility, state transition and audit event one transaction; lock the destination during replay so disable/replay races serialize.
 - [ ] Add delivery-worker concurrency integration coverage and verify recovery after lease expiry against a deployed scheduler.
