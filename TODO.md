@@ -513,3 +513,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Classify permanent destination/security failures separately from retryable network and HTTP failures; retry 408, 425, 429 and 5xx responses.
 - [x] Make delivery replay eligibility, state transition and audit event one transaction; lock the destination during replay so disable/replay races serialize.
 - [ ] Add delivery-worker concurrency integration coverage and verify recovery after lease expiry against a deployed scheduler.
+
+
+## Remaining workspace resource relationship integrity (December 2026)
+
+- [x] Enforce composite workspace/run foreign keys for agent usage, model attempts, run events and transactional outbox records.
+- [x] Enforce same-workspace brief, research-item and contributor membership links for research brief items.
+- [x] Enforce same-workspace run and publishing-job links for distributed trace spans; detach invalid optional correlations without deleting trace history.
+- [x] Enforce same-workspace webhook endpoint and signal links for inbound webhook delivery records; detach invalid optional signal references.
+- [x] Add PostgreSQL integration coverage for cross-workspace relationship injection and valid same-workspace writes across these resource families.
+- [ ] Apply migration 0078 to Neon Preview and verify migration duration and relationship constraints against representative data before production release approval.

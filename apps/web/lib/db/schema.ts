@@ -447,6 +447,7 @@ export const workspaceAgentUsage = pgTable("workspace_agent_usage", {
 }, (table) => [
   uniqueIndex("workspace_agent_usage_round_unique").on(table.runId, table.modelRound),
   index("workspace_agent_usage_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_usage_run_workspace_fk" }).onDelete("cascade"),
 ]);
 
 export const workspaceAgentModelAttempts = pgTable("workspace_agent_model_attempts", {
@@ -465,6 +466,7 @@ export const workspaceAgentModelAttempts = pgTable("workspace_agent_model_attemp
 }, (table) => [
   index("workspace_agent_model_attempts_workspace_recent_idx").on(table.workspaceId, table.startedAt),
   index("workspace_agent_model_attempts_run_round_idx").on(table.runId, table.modelRound, table.startedAt),
+  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_model_attempts_run_workspace_fk" }).onDelete("cascade"),
 ]);
 
 export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
@@ -479,6 +481,7 @@ export const workspaceAgentRunEvents = pgTable("workspace_agent_run_events", {
   uniqueIndex("workspace_agent_run_events_sequence_unique").on(table.runId, table.sequence),
   index("workspace_agent_run_events_timeline_idx").on(table.workspaceId, table.runId, table.sequence),
   index("workspace_agent_run_events_workspace_cursor_idx").on(table.workspaceId, table.id),
+  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_run_events_run_workspace_fk" }).onDelete("cascade"),
 ]);
 
 export const workspaceAgentCheckpoints = pgTable("workspace_agent_checkpoints", {
@@ -524,6 +527,7 @@ export const workspaceAgentOutbox = pgTable("workspace_agent_outbox", {
 }, (table) => [
   uniqueIndex("workspace_agent_outbox_run_event_unique").on(table.runId, table.eventType),
   index("workspace_agent_outbox_due_idx").on(table.availableAt, table.id).where(sql`completed_at IS NULL`),
+  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_outbox_run_workspace_fk" }).onDelete("cascade"),
 ]);
 
 
@@ -585,6 +589,9 @@ export const researchBriefItems = pgTable("research_brief_items", {
   uniqueIndex("research_brief_items_brief_item_unique").on(table.briefId, table.researchItemId),
   index("research_brief_items_workspace_brief_idx").on(table.workspaceId, table.briefId, table.createdAt),
   index("research_brief_items_item_idx").on(table.workspaceId, table.researchItemId),
+  foreignKey({ columns: [table.workspaceId, table.briefId], foreignColumns: [researchBriefs.workspaceId, researchBriefs.id], name: "research_brief_items_brief_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.researchItemId], foreignColumns: [researchItems.workspaceId, researchItems.id], name: "research_brief_items_item_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.addedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_brief_items_added_by_member_fk" }).onDelete("set null"),
 ]);
 
 
@@ -691,6 +698,8 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
   index("workspace_agent_trace_spans_trace_idx").on(table.workspaceId, table.traceId, table.startedAt),
   index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
   index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt).where(sql`publishing_job_id IS NOT NULL`),
+  foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_trace_spans_run_workspace_fk" }).onDelete("set null", [table.runId]),
+  foreignKey({ columns: [table.workspaceId, table.publishingJobId], foreignColumns: [publishingJobs.workspaceId, publishingJobs.id], name: "workspace_agent_trace_spans_publishing_job_workspace_fk" }).onDelete("set null", [table.publishingJobId]),
 ]);
 
 
@@ -1384,6 +1393,7 @@ export const automationWebhookEndpoints = pgTable("automation_webhook_endpoints"
 }, (table) => [
   uniqueIndex("automation_webhook_endpoint_workspace_automation_unique").on(table.workspaceId, table.automationId),
   index("automation_webhook_endpoint_workspace_idx").on(table.workspaceId, table.createdAt),
+  uniqueIndex("automation_webhook_endpoints_workspace_endpoint_unique").on(table.workspaceId, table.endpointId),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "automation_webhook_endpoint_automation_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "automation_webhook_endpoints_created_by_member_fk" }),
 ]);
@@ -1398,6 +1408,8 @@ export const automationWebhookDeliveries = pgTable("automation_webhook_deliverie
 }, (table) => [
   uniqueIndex("automation_webhook_delivery_replay_unique").on(table.endpointId, table.deliveryKey),
   index("automation_webhook_delivery_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
+  foreignKey({ columns: [table.workspaceId, table.endpointId], foreignColumns: [automationWebhookEndpoints.workspaceId, automationWebhookEndpoints.endpointId], name: "automation_webhook_deliveries_endpoint_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "automation_webhook_deliveries_signal_workspace_fk" }).onDelete("set null", [table.signalId]),
 ]);
 
 export const automationWorkerRuns = pgTable("automation_worker_runs", {
