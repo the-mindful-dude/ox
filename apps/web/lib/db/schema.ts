@@ -319,6 +319,7 @@ export const publishingJobs = pgTable("publishing_jobs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("publishing_jobs_due_idx").on(table.status, table.scheduledAt),
+  uniqueIndex("publishing_jobs_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "publishing_jobs_draft_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.approvalId], foreignColumns: [contentApprovals.workspaceId, contentApprovals.id], name: "publishing_jobs_approval_workspace_fk" }).onDelete("restrict"),
   foreignKey({ columns: [table.workspaceId, table.targetAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "publishing_jobs_account_workspace_fk" }).onDelete("restrict"),
@@ -551,6 +552,7 @@ export const researchItems = pgTable("research_items", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("research_items_source_external_unique").on(table.workspaceId, table.sourceId, table.externalId),
+  uniqueIndex("research_items_workspace_id_unique").on(table.workspaceId, table.id),
   index("research_items_workspace_recent_idx").on(table.workspaceId, table.publishedAt, table.fetchedAt),
   index("research_items_source_idx").on(table.workspaceId, table.sourceId, table.fetchedAt),
   index("research_items_workspace_canonical_idx").on(table.workspaceId, table.canonicalUrl),
