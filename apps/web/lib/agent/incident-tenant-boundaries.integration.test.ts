@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { settleIncidentNotificationDelivery } from "./incident-notifications";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -488,6 +489,72 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     ];
     const results = await Promise.allSettled(attempts);
     expect(results.every((result) => result.status === "rejected" && (result.reason as { code?: string }).code === "23503")).toBe(true);
+  });
+
+  it("prevents stale delivery workers from overwriting the current attempt's destination status", async () => {
+    const fixture = await createFixture("delivery-claim-fencing");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version)
+       VALUES ($1,'Fenced destination','webhook','https://example.test/hook',$2,'test-v1')
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const oldClaim = randomUUID();
+    const currentClaim = randomUUID();
+    const delivery = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,claim_token,claimed_at)
+       VALUES ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'claimed',2,$4,now())
+       RETURNING id`,
+      [fixture.workspaceId,destination.rows[0].id,randomUUID(),currentClaim],
+    );
+    const deliveryId = Number(delivery.rows[0].id);
+
+    const staleSettlement = await settleIncidentNotificationDelivery({
+      id: deliveryId, claimToken: oldClaim, status: "dead_lettered",
+      availableAt: null, statusCode: 403, errorCode: "remote_rejected", responseExcerpt: "stale worker",
+    });
+    expect(staleSettlement).toBe(false);
+
+    const afterStale = await pool.query(
+      `SELECT d.status,d.claim_token,n.last_delivery_status
+       FROM workspace_notification_deliveries d
+       JOIN workspace_notification_destinations n
+         ON n.workspace_id=d.workspace_id AND n.id=d.destination_id
+       WHERE d.id=$1`,
+      [deliveryId],
+    );
+    expect(afterStale.rows[0]).toEqual({
+      status: "claimed", claim_token: currentClaim, last_delivery_status: null,
+    });
+
+    const currentSettlement = await settleIncidentNotificationDelivery({
+      id: deliveryId, claimToken: currentClaim, status: "succeeded",
+      availableAt: null, statusCode: 204, errorCode: null, responseExcerpt: "accepted",
+    });
+    expect(currentSettlement).toBe(true);
+
+    const staleAfterSuccess = await settleIncidentNotificationDelivery({
+      id: deliveryId, claimToken: oldClaim, status: "dead_lettered",
+      availableAt: null, statusCode: 403, errorCode: "remote_rejected", responseExcerpt: "late stale worker",
+    });
+    expect(staleAfterSuccess).toBe(false);
+
+    const finalState = await pool.query(
+      `SELECT d.status,d.claim_token,d.claimed_at,d.last_status_code,d.response_excerpt,
+              n.last_delivery_status
+       FROM workspace_notification_deliveries d
+       JOIN workspace_notification_destinations n
+         ON n.workspace_id=d.workspace_id AND n.id=d.destination_id
+       WHERE d.id=$1`,
+      [deliveryId],
+    );
+    expect(finalState.rows[0]).toEqual({
+      status: "succeeded", claim_token: null, claimed_at: null,
+      last_status_code: 204, response_excerpt: "accepted", last_delivery_status: "succeeded",
+    });
   });
 
   it("preserves operational records and recipient snapshots when an attributed member leaves", async () => {
