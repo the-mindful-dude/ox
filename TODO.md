@@ -519,7 +519,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Enforce composite workspace/run foreign keys for agent usage, model attempts, run events and transactional outbox records.
 - [x] Enforce same-workspace brief, research-item and contributor membership links for research brief items.
-- [x] Enforce same-workspace run and publishing-job links for distributed trace spans; detach invalid optional correlations without deleting trace history.
+- [x] Enforce same-workspace run, publishing-job and parent-span links for distributed trace spans; detach invalid optional correlations without deleting trace history.
 - [x] Enforce same-workspace webhook endpoint and signal links for inbound webhook delivery records; detach invalid optional signal references.
-- [x] Add PostgreSQL integration coverage for cross-workspace relationship injection and valid same-workspace writes across these resource families.
+- [x] Add PostgreSQL integration coverage for cross-workspace relationship injection and valid same-workspace writes across these resource families, including trace parent spans.
 - [ ] Apply migration 0078 to Neon Preview and verify migration duration and relationship constraints against representative data before production release approval.

@@ -182,6 +182,18 @@ integration("workspace resource relationship tenant-boundary PostgreSQL integrat
        VALUES ($1, $2, $3, 'publishing.request', 'workflow')`,
       [first.workspaceId, randomUUID(), second.publishingJobId],
     )).rejects.toMatchObject({ code: "23503" });
+    const foreignParent = await pool.query(
+      `INSERT INTO workspace_agent_trace_spans
+        (workspace_id, trace_id, span_name, span_kind)
+       VALUES ($1, $2, 'foreign.parent', 'run') RETURNING span_id`,
+      [second.workspaceId, randomUUID()],
+    );
+    await expect(pool.query(
+      `INSERT INTO workspace_agent_trace_spans
+        (workspace_id, trace_id, parent_span_id, span_name, span_kind)
+       VALUES ($1, $2, $3, 'foreign.child', 'tool')`,
+      [first.workspaceId, randomUUID(), foreignParent.rows[0].span_id],
+    )).rejects.toMatchObject({ code: "23503" });
   });
 
   it("allows correctly scoped relationships across all newly constrained resource families", async () => {
@@ -200,9 +212,13 @@ integration("workspace resource relationship tenant-boundary PostgreSQL integrat
       "INSERT INTO automation_webhook_deliveries (workspace_id, endpoint_id, delivery_key, signal_id) VALUES ($1, $2, $3, $4)",
       [fixture.workspaceId, fixture.endpointId, `valid-${randomUUID()}`, fixture.signalId],
     );
+    const parentSpan = await pool.query(
+      "INSERT INTO workspace_agent_trace_spans (workspace_id, trace_id, span_name, span_kind) VALUES ($1, $2, 'agent.run', 'run') RETURNING span_id",
+      [fixture.workspaceId, randomUUID()],
+    );
     await pool.query(
-      "INSERT INTO workspace_agent_trace_spans (workspace_id, trace_id, run_id, span_name, span_kind) VALUES ($1, $2, $3, 'agent.run', 'run')",
-      [fixture.workspaceId, randomUUID(), fixture.runId],
+      "INSERT INTO workspace_agent_trace_spans (workspace_id, trace_id, run_id, parent_span_id, span_name, span_kind) VALUES ($1, $2, $3, $4, 'agent.model', 'model')",
+      [fixture.workspaceId, randomUUID(), fixture.runId, parentSpan.rows[0].span_id],
     );
   });
 });

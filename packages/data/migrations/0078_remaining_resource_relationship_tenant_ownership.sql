@@ -9,6 +9,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS publishing_jobs_workspace_id_unique
   ON publishing_jobs (workspace_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS automation_webhook_endpoints_workspace_endpoint_unique
   ON automation_webhook_endpoints (workspace_id, endpoint_id);
+CREATE UNIQUE INDEX IF NOT EXISTS workspace_agent_trace_spans_workspace_span_unique
+  ON workspace_agent_trace_spans (workspace_id, span_id);
 
 DO $$
 BEGIN
@@ -86,6 +88,11 @@ WHERE publishing_job_id IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM publishing_jobs parent
   WHERE parent.workspace_id = child.workspace_id AND parent.id = child.publishing_job_id
 );
+UPDATE workspace_agent_trace_spans AS child SET parent_span_id = NULL
+WHERE parent_span_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM workspace_agent_trace_spans parent
+  WHERE parent.workspace_id = child.workspace_id AND parent.span_id = child.parent_span_id
+);
 
 ALTER TABLE workspace_agent_usage
   DROP CONSTRAINT IF EXISTS workspace_agent_usage_run_id_fkey,
@@ -130,7 +137,10 @@ ALTER TABLE workspace_agent_trace_spans
     REFERENCES workspace_agent_runs (workspace_id, id) ON DELETE SET NULL (run_id),
   ADD CONSTRAINT workspace_agent_trace_spans_publishing_job_workspace_fk
     FOREIGN KEY (workspace_id, publishing_job_id)
-    REFERENCES publishing_jobs (workspace_id, id) ON DELETE SET NULL (publishing_job_id);
+    REFERENCES publishing_jobs (workspace_id, id) ON DELETE SET NULL (publishing_job_id),
+  ADD CONSTRAINT workspace_agent_trace_spans_parent_workspace_fk
+    FOREIGN KEY (workspace_id, parent_span_id)
+    REFERENCES workspace_agent_trace_spans (workspace_id, span_id) ON DELETE SET NULL (parent_span_id);
 
 ALTER TABLE automation_webhook_deliveries
   DROP CONSTRAINT IF EXISTS automation_webhook_deliveries_endpoint_id_fkey,
@@ -158,6 +168,8 @@ CREATE INDEX IF NOT EXISTS workspace_agent_trace_spans_run_workspace_fk_idx
   ON workspace_agent_trace_spans (workspace_id, run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS workspace_agent_trace_spans_publishing_job_workspace_fk_idx
   ON workspace_agent_trace_spans (workspace_id, publishing_job_id) WHERE publishing_job_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workspace_agent_trace_spans_parent_workspace_fk_idx
+  ON workspace_agent_trace_spans (workspace_id, parent_span_id) WHERE parent_span_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS automation_webhook_deliveries_endpoint_workspace_fk_idx
   ON automation_webhook_deliveries (workspace_id, endpoint_id);
 CREATE INDEX IF NOT EXISTS automation_webhook_deliveries_signal_workspace_fk_idx

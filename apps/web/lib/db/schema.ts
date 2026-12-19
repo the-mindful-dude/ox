@@ -697,11 +697,13 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
   durationMs: bigint("duration_ms", { mode: "number" }),
   attributes: jsonb("attributes").$type<Record<string, unknown>>().notNull().default({}),
 }, (table) => [
+  uniqueIndex("workspace_agent_trace_spans_workspace_span_unique").on(table.workspaceId, table.spanId),
   index("workspace_agent_trace_spans_trace_idx").on(table.workspaceId, table.traceId, table.startedAt),
   index("workspace_agent_trace_spans_run_idx").on(table.workspaceId, table.runId, table.startedAt),
   index("workspace_agent_trace_spans_publishing_idx").on(table.workspaceId, table.publishingJobId, table.startedAt).where(sql`publishing_job_id IS NOT NULL`),
   foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_trace_spans_run_workspace_fk" }).onDelete("set null"),
   foreignKey({ columns: [table.workspaceId, table.publishingJobId], foreignColumns: [publishingJobs.workspaceId, publishingJobs.id], name: "workspace_agent_trace_spans_publishing_job_workspace_fk" }).onDelete("set null"),
+  foreignKey({ columns: [table.workspaceId, table.parentSpanId], foreignColumns: [table.workspaceId, table.spanId], name: "workspace_agent_trace_spans_parent_workspace_fk" }).onDelete("set null"),
 ]);
 
 
