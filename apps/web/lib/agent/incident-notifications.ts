@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
-import { createIncidentWebhookSignature, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
+import { createIncidentWebhookSignature, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
 import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -113,6 +113,45 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   });
 }
 
+async function settleIncidentNotificationDelivery(input: {
+  id: number;
+  claimToken: string;
+  status: "succeeded" | "retrying" | "dead_lettered";
+  availableAt: Date | null;
+  statusCode: number | null;
+  errorCode: string | null;
+  responseExcerpt: string;
+}) {
+  const db = getDb();
+  const result = await db.execute(sql`
+    WITH settled AS (
+      UPDATE workspace_notification_deliveries
+      SET status=${input.status},
+          delivered_at=CASE WHEN ${input.status} = 'succeeded' THEN now() ELSE delivered_at END,
+          available_at=COALESCE(${input.availableAt}::timestamptz, available_at),
+          last_status_code=${input.statusCode},
+          last_error_code=${input.errorCode},
+          response_excerpt=${input.responseExcerpt.slice(0, 512)},
+          claim_token=NULL,
+          claimed_at=NULL,
+          updated_at=now()
+      WHERE id=${input.id}
+        AND claim_token=${input.claimToken}::uuid
+        AND status='claimed'
+      RETURNING workspace_id, destination_id
+    )
+    UPDATE workspace_notification_destinations destination
+    SET last_delivery_at=now(),
+        last_delivery_status=${input.status === "succeeded" ? "succeeded" : "failed"},
+        updated_at=now()
+    FROM settled
+    WHERE destination.workspace_id=settled.workspace_id
+      AND destination.id=settled.destination_id
+    RETURNING destination.id
+  `);
+  return result.rows.length > 0;
+}
+
 export async function processIncidentNotificationDeliveries(limit = 4) {
   const db = getDb();
   const bounded = Math.max(1, Math.min(limit, 8));
@@ -148,6 +187,7 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
       await db.execute(sql`UPDATE workspace_notification_deliveries SET status='cancelled', claim_token=NULL, updated_at=now() WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'`);
       continue;
     }
+    let result: SendResult;
     try {
       const config = decryptCredential<DestinationConfig>(row.encrypted_secret as Buffer, `incident-notification:${workspaceId}:${destinationId}`);
       const payload = {
@@ -155,39 +195,26 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
         workspaceId, occurredAt: new Date(String(row.created_at)).toISOString(),
         data: row.payload as Record<string, unknown>,
       };
-      const result = await postPinned(config.url, provider, config, payload);
-      if (result.ok) {
-        await db.execute(sql`
-          UPDATE workspace_notification_deliveries SET status='succeeded', delivered_at=now(),
-            last_status_code=${result.statusCode}, last_error_code=NULL, response_excerpt=${result.responseExcerpt},
-            claim_token=NULL, updated_at=now()
-          WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
-        `);
-        await db.execute(sql`UPDATE workspace_notification_destinations SET last_delivery_at=now(), last_delivery_status='succeeded', updated_at=now() WHERE workspace_id=${workspaceId} AND id=${destinationId}::uuid`);
-        succeeded++;
-      } else {
-        const retryable = result.statusCode === null || result.statusCode === 429 || (result.statusCode >= 500);
-        const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, retryable);
-        await db.execute(sql`
-          UPDATE workspace_notification_deliveries SET status=${plan.status},
-            available_at=COALESCE(${plan.availableAt ?? null}::timestamptz, available_at),
-            last_status_code=${result.statusCode}, last_error_code=${result.errorCode},
-            response_excerpt=${result.responseExcerpt}, claim_token=NULL, updated_at=now()
-          WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
-        `);
-        await db.execute(sql`UPDATE workspace_notification_destinations SET last_delivery_at=now(), last_delivery_status='failed', updated_at=now() WHERE workspace_id=${workspaceId} AND id=${destinationId}::uuid`);
+      result = await postPinned(config.url, provider, config, payload);
+    } catch {
+      result = { ok: false, statusCode: null, errorCode: "delivery_configuration_invalid", responseExcerpt: "" };
+    }
+
+    if (result.ok) {
+      const settled = await settleIncidentNotificationDelivery({
+        id, claimToken, status: "succeeded", availableAt: null,
+        statusCode: result.statusCode, errorCode: null, responseExcerpt: result.responseExcerpt,
+      });
+      if (settled) succeeded++;
+    } else {
+      const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, isIncidentDeliveryRetryable(result));
+      const settled = await settleIncidentNotificationDelivery({
+        id, claimToken, status: plan.status, availableAt: plan.availableAt,
+        statusCode: result.statusCode, errorCode: result.errorCode, responseExcerpt: result.responseExcerpt,
+      });
+      if (settled) {
         if (plan.status === "retrying") retrying++; else deadLettered++;
       }
-    } catch {
-      const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, true);
-      await db.execute(sql`
-        UPDATE workspace_notification_deliveries SET status=${plan.status},
-          available_at=COALESCE(${plan.availableAt ?? null}::timestamptz, available_at),
-          last_error_code='delivery_configuration_invalid', claim_token=NULL, updated_at=now()
-        WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'
-      `);
-      await db.execute(sql`UPDATE workspace_notification_destinations SET last_delivery_at=now(), last_delivery_status='failed', updated_at=now() WHERE workspace_id=${workspaceId} AND id=${destinationId}::uuid`);
-      if (plan.status === "retrying") retrying++; else deadLettered++;
     }
   }
   return { claimed: rows.length, succeeded, retrying, deadLettered };

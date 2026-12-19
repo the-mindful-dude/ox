@@ -505,3 +505,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Keep automation execution snapshots immutable except for the narrow requester-attribution maintenance transitions required for snapshot capture and FK detachment.
 - [x] Expose immutable requester attribution in active agent-run and automation-run read APIs; snapshots never grant current workspace access or execution authority.
 - [x] Add PostgreSQL integration coverage for insert-time capture and requester identity retention after offboarding.
+
+## Incident notification delivery reliability (December 2026)
+
+- [x] Fence delivery settlement and destination health updates with the current claim token in one database statement; stale workers cannot overwrite a newer attempt's destination status.
+- [x] Clear claim timestamps and tokens on terminal/retry settlement so queue state is explicit and stale leases are easier to inspect.
+- [x] Classify permanent destination/security failures separately from retryable network and HTTP failures; retry 408, 425, 429 and 5xx responses.
+- [ ] Add delivery-worker concurrency integration coverage and verify recovery after lease expiry against a deployed scheduler.
