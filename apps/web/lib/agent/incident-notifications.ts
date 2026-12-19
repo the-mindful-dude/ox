@@ -113,7 +113,7 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   });
 }
 
-async function settleIncidentNotificationDelivery(input: {
+export async function settleIncidentNotificationDelivery(input: {
   id: number;
   claimToken: string;
   status: "succeeded" | "retrying" | "dead_lettered";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createIncidentWebhookSignature, planIncidentDeliveryRetry } from "./incident-notification-policy";
+import { createIncidentWebhookSignature, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "./incident-notification-policy";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 
 describe("incident notification delivery retry policy", () => {
@@ -22,6 +22,23 @@ describe("incident notification delivery retry policy", () => {
 
   it("dead-letters when the configured attempt budget is exhausted", () => {
     expect(planIncidentDeliveryRetry(8, 8, true, now)).toEqual({ status: "dead_lettered", availableAt: null });
+  });
+
+  it("retries transient network failures but not permanent destination/security failures", () => {
+    expect(isIncidentDeliveryRetryable({ statusCode: null, errorCode: "dns_failed" })).toBe(true);
+    expect(isIncidentDeliveryRetryable({ statusCode: null, errorCode: "timeout" })).toBe(true);
+    expect(isIncidentDeliveryRetryable({ statusCode: null, errorCode: "invalid_target" })).toBe(false);
+    expect(isIncidentDeliveryRetryable({ statusCode: null, errorCode: "blocked_address" })).toBe(false);
+    expect(isIncidentDeliveryRetryable({ statusCode: null, errorCode: "delivery_configuration_invalid" })).toBe(false);
+  });
+
+  it("retries standard transient HTTP responses and rejects permanent HTTP responses", () => {
+    for (const statusCode of [408, 425, 429, 500, 502, 503, 599]) {
+      expect(isIncidentDeliveryRetryable({ statusCode, errorCode: null })).toBe(true);
+    }
+    for (const statusCode of [400, 401, 403, 404, 422]) {
+      expect(isIncidentDeliveryRetryable({ statusCode, errorCode: null })).toBe(false);
+    }
   });
 
   it("rejects invalid retry state", () => {
