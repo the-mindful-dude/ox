@@ -550,3 +550,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose workspace-scoped notification delivery health metrics (queue states, due backlog, expired claims, retry schedule) and actionable diagnostics in the destination API.
 
 - [x] Clear both claim token and claim timestamp when an operator cancels a queued/retrying notification delivery; keep already-claimed in-flight requests untouched and cover the lease invariant in PostgreSQL integration tests.
+- [x] Add an owner/admin retry-now action for retrying deliveries; serialize against worker claims, require an enabled destination, preserve the attempt budget and stable idempotency key, and audit the operator request.
