@@ -13,8 +13,12 @@ The worker evaluates workspace-scoped operational signals on each authenticated 
 | Stale dispatch claims | Any | Critical |
 | Expired workflow-step leases | Any | Critical |
 | Dead-lettered dispatches | 1 or more | Critical |
+| Oldest due notification delivery/retry age | 900 seconds | Warning; critical at 4× |
+| Expired notification claims | Any claim older than five minutes | Critical |
+| Dead-lettered notification deliveries | 1 or more | Critical |
+| Notification attempts exhausted by worker lease expiry | Any | Critical |
 
-Queue-age checks require due dispatches or pending steps respectively; an old non-due dispatch does not trigger a queue-delay alert. Configure thresholds with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS`, `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`, and `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Queue-age thresholds accept 60 seconds through 7 days; invalid values fall back to defaults.
+Queue-age checks require due dispatches or pending steps respectively; an old non-due dispatch does not trigger a queue-delay alert. Notification queue-age checks include due queued deliveries and due retries; future-scheduled retries do not trigger an age alert. Configure automation thresholds with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS`, `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`, and `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Configure notification thresholds with `INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS` and `INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD`. Both age thresholds default to 900 seconds and accept 60 seconds through 7 days; dead-letter thresholds default to one. Invalid values fall back to defaults.
 
 ## Notification routing
 
