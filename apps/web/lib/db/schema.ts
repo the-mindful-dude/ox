@@ -1470,4 +1470,7 @@ export const automationWorkerRuns = pgTable("automation_worker_runs", {
 }, (table) => [
   index("automation_worker_runs_recent_idx").on(table.startedAt),
   index("automation_worker_runs_status_started_idx").on(table.status, table.startedAt),
+  index("automation_worker_runs_completed_retention_idx")
+    .on(table.startedAt, table.id)
+    .where(sql`${table.status} <> 'running'`),
 ]);
