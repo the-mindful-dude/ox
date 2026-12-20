@@ -1,7 +1,7 @@
 import {
   isIncidentDeliveryRetryable,
   planIncidentDeliveryRetry,
-} from "@/lib/agent/incident-notification-policy";
+} from "./incident-notification-policy";
 import {
   type IncidentNotificationDestinationConfig,
   type IncidentNotificationPayload,
