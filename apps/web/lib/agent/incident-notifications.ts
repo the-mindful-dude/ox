@@ -104,7 +104,7 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
       });
       response.on("end", () => {
         const statusCode = response.statusCode ?? 0;
-        finish({ ok: statusCode >= 200 && statusCode < 300, statusCode, errorCode: statusCode >= 200 && statusCode < 300 ? null : statusCode === 429 ? "rate_limited" : statusCode >= 500 ? "remote_server_error" : "remote_rejected", responseExcerpt: responseText.replace(/[\r\n\t]+/g, " ").slice(0, 512) });
+        finish({ ok: statusCode >= 200 && statusCode < 300, statusCode, errorCode: statusCode >= 200 && statusCode < 300 ? null : statusCode === 429 ? "rate_limited" : statusCode >= 500 ? "remote_server_error" : "remote_rejected", responseExcerpt: responseText.replace(/[\r\n\t]+/g, " ").slice(0, 512) , retryAfterMs: getIncidentRetryAfterDelayMs(response.headers["retry-after"]) });
       });
       response.on("error", () => finish({ ok: false, statusCode: response.statusCode ?? null, errorCode: "response_failed", responseExcerpt: "" }));
     });

@@ -525,3 +525,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Apply migration 0078 to Neon Preview and verify migration duration and relationship constraints against representative data before production release approval.
 
 - [x] Make notification-destination disablement atomic with pending-delivery cancellation and its audit event; preserve in-flight claims for fenced settlement and verify worker-claim serialization in PostgreSQL integration coverage.
+- [x] Honor HTTP Retry-After delta-seconds/date guidance for transient incident notification failures, with a bounded six-hour delay and exponential-backoff floor.

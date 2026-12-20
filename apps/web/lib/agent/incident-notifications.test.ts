@@ -18,8 +18,8 @@ describe("incident notification delivery retry policy", () => {
 
   it("parses Retry-After delta-seconds and HTTP-date values with a six-hour cap", () => {
     expect(getIncidentRetryAfterDelayMs("120", now)).toBe(120_000);
-    expect(getIncidentRetryAfterDelayMs("Wed, 04 Dec 2026 12:05:00 GMT", now)).toBe(300_000);
-    expect(getIncidentRetryAfterDelayMs("Wed, 04 Dec 2026 11:00:00 GMT", now)).toBe(0);
+    expect(getIncidentRetryAfterDelayMs("Fri, 04 Dec 2026 12:05:00 GMT", now)).toBe(300_000);
+    expect(getIncidentRetryAfterDelayMs("Fri, 04 Dec 2026 11:00:00 GMT", now)).toBe(0);
     expect(getIncidentRetryAfterDelayMs("86400", now)).toBe(6 * 60 * 60 * 1000);
     expect(getIncidentRetryAfterDelayMs("not-a-date", now)).toBeNull();
     expect(getIncidentRetryAfterDelayMs(undefined, now)).toBeNull();
