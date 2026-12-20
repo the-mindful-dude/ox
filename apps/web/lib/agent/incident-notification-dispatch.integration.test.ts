@@ -195,10 +195,9 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     });
     expect(Number(reclaimed.rows[0].id)).toBe(deliveryId);
 
-    const currentAttemptId = Number(reclaimed.rows[0].attempt_id);
-    expect(currentAttemptId).toBeGreaterThan(0);
+    expect(Number(reclaimed.rows[0].attempt_id)).toBeGreaterThan(0);
     await expect(settleIncidentNotificationDelivery({
-      id: deliveryId, attemptId: currentAttemptId, claimToken: oldToken, status: "succeeded", availableAt: null,
+      id: deliveryId, claimToken: oldToken, status: "succeeded", availableAt: null,
       statusCode: 204, errorCode: null, responseExcerpt: "late former worker",
     })).resolves.toBe(false);
 
@@ -256,7 +255,6 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(initial.rows).toHaveLength(1);
     await settleIncidentNotificationDelivery({
       id: deliveryId,
-      attemptId: Number(initial.rows[0].attempt_id),
       claimToken: String(initial.rows[0].claim_token),
       status: "dead_lettered",
       availableAt: null,
