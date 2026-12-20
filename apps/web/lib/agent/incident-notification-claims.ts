@@ -12,13 +12,12 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
     throw new Error("incident_notification_workspace_id_invalid");
   }
   return db.execute(sql`
-    WITH candidates AS (
-      SELECT q.id, q.status AS previous_status, destination.enabled AS destination_enabled,
-        CASE
-          WHEN destination.enabled = false THEN 'cancelled'
-          WHEN q.status = 'claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
-          ELSE 'claimed'
-        END AS recovery_status
+    WITH ranked AS (
+      SELECT q.id,
+        ROW_NUMBER() OVER (
+          PARTITION BY q.workspace_id
+          ORDER BY q.available_at ASC, q.id ASC
+        ) AS workspace_position
       FROM workspace_notification_deliveries q
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
@@ -27,7 +26,18 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
       )
         AND (${workspaceId ?? null}::bigint IS NULL OR q.workspace_id = ${workspaceId ?? null})
-      ORDER BY q.available_at ASC, q.id ASC
+    ), candidates AS (
+      SELECT q.id, q.status AS previous_status, destination.enabled AS destination_enabled,
+        CASE
+          WHEN destination.enabled = false THEN 'cancelled'
+          WHEN q.status = 'claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
+          ELSE 'claimed'
+        END AS recovery_status
+      FROM ranked
+      JOIN workspace_notification_deliveries q ON q.id = ranked.id
+      JOIN workspace_notification_destinations destination
+        ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
+      ORDER BY ranked.workspace_position ASC, q.available_at ASC, q.id ASC
       LIMIT ${bounded}
       FOR UPDATE OF q, destination SKIP LOCKED
     ), updated AS (
