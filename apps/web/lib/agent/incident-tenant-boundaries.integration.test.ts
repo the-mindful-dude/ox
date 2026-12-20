@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
+import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -1066,39 +1067,8 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     const disabledId = idByToken.get(disabledToken)!;
     const ids = [exhaustedId,recoverableId,disabledId];
 
-    await pool.query(
-      `WITH candidates AS (
-        SELECT q.id,q.status AS previous_status,destination.enabled AS destination_enabled,
-          CASE
-            WHEN destination.enabled=false THEN 'cancelled'
-            WHEN q.status='claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
-            ELSE 'claimed'
-          END AS recovery_status
-        FROM workspace_notification_deliveries q
-        JOIN workspace_notification_destinations destination
-          ON destination.workspace_id=q.workspace_id AND destination.id=q.destination_id
-        WHERE q.workspace_id=$1 AND q.status='claimed' AND q.claimed_at < now() - interval '5 minutes'
-        ORDER BY q.available_at ASC,q.id ASC
-        LIMIT 10
-        FOR UPDATE OF q,destination SKIP LOCKED
-      ), updated AS (
-        UPDATE workspace_notification_deliveries d
-        SET status=c.recovery_status,
-            claimed_at=CASE WHEN c.recovery_status='claimed' THEN now() ELSE NULL END,
-            claim_token=CASE WHEN c.recovery_status='claimed' THEN gen_random_uuid() ELSE NULL END,
-            attempt_count=CASE WHEN c.recovery_status='claimed' THEN d.attempt_count+1 ELSE d.attempt_count END,
-            last_error_code=CASE
-              WHEN c.recovery_status='cancelled' THEN 'destination_disabled'
-              WHEN c.recovery_status='dead_lettered' THEN 'worker_lease_expired_attempts_exhausted'
-              ELSE d.last_error_code
-            END,
-            updated_at=now()
-        FROM candidates c WHERE d.id=c.id
-        RETURNING d.id
-      )
-      SELECT count(*)::int AS recovered FROM updated`,
-      [fixture.workspaceId],
-    );
+    const recovered = await claimIncidentNotificationDeliveries(10, fixture.workspaceId);
+    expect(recovered.rows).toHaveLength(3);
 
     const states = await pool.query(
       `SELECT id,status,attempt_count,claim_token,claimed_at,last_error_code
