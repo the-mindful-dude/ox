@@ -72,6 +72,19 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         max(updated_at) FILTER (WHERE status = 'dead_lettered') AS last_dead_lettered_at
       FROM workspace_notification_deliveries WHERE workspace_id = ${workspaceId}
     `) as unknown as { rows: Array<Record<string, unknown>> };
+    const abandonedAttemptResult = await tx.execute(sql`
+      SELECT
+        count(*) FILTER (WHERE completed_at >= now() - interval '1 hour')::int AS abandoned_last_hour,
+        count(*) FILTER (WHERE completed_at >= now() - interval '24 hours')::int AS abandoned_last_24_hours,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(completed_at) FILTER (
+          WHERE completed_at >= now() - interval '24 hours'
+        )))::int, 0) AS oldest_abandoned_age_seconds,
+        max(completed_at) AS last_abandoned_at
+      FROM workspace_notification_delivery_attempts
+      WHERE workspace_id = ${workspaceId}
+        AND status = 'abandoned'
+        AND completed_at >= now() - interval '24 hours'
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const staleRunningCount = Number(staleRunsResult.rows[0]?.count ?? 0);
     const alertHealth = deriveAutomationWorkerHealth({
       latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
@@ -132,7 +145,11 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         alertStatus: alertHealth.status,
         activeAlerts: alertsResult.rows ?? [],
       },
-      queues: { dispatch: dispatchResult.rows[0] ?? {}, steps: stepResult.rows[0] ?? {}, notifications: notificationResult.rows[0] ?? {} },
+      queues: {
+        dispatch: dispatchResult.rows[0] ?? {},
+        steps: stepResult.rows[0] ?? {},
+        notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}) },
+      },
     };
   });
 }
