@@ -600,3 +600,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 
 - [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
+
+
+## Notification attempt-history integrity (December 2026)
+
+- [x] Reconcile active notification delivery claims against durable started-attempt rows using the same workspace, delivery ID and fencing token.
+- [x] Detect both claimed deliveries missing a matching started attempt and started attempts that no longer own an active claim.
+- [x] Add a workspace-scoped partial index for started-attempt integrity lookups and align the Drizzle schema.
+- [x] Raise a critical workspace alert for attempt-history mismatches, route open/recovery transitions through the transactional notification outbox, and cover policy plus PostgreSQL recovery behavior.
+- [ ] Investigate and repair any historical inconsistencies found in a connected Neon Preview environment before production enablement.
