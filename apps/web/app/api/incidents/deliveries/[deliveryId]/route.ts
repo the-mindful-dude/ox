@@ -43,7 +43,7 @@ export async function PATCH(request: Request, context: Context) {
     const updated = await tx.update(workspaceNotificationDeliveries).set(action === "replay" ? {
       status: "queued", attemptCount: 0, availableAt: new Date(), claimedAt: null, claimToken: null,
       lastStatusCode: null, lastErrorCode: null, responseExcerpt: null, updatedAt: new Date(),
-    } : { status: "cancelled", claimToken: null, updatedAt: new Date() })
+    } : { status: "cancelled", claimToken: null, claimedAt: null, updatedAt: new Date() })
       .where(and(eq(workspaceNotificationDeliveries.id, id), eq(workspaceNotificationDeliveries.workspaceId, workspace.id), inArray(workspaceNotificationDeliveries.status, allowed)))
       .returning({ id: workspaceNotificationDeliveries.id, destinationId: workspaceNotificationDeliveries.destinationId });
     if (!updated.length) return { kind: "ineligible" as const };
