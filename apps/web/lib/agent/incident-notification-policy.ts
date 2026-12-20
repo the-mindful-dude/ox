@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 export function createIncidentWebhookSignature(secret: string, timestamp: string, rawBody: string) {
   return "sha256=" + createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex");
@@ -10,16 +10,23 @@ export function createIncidentWebhookSignature(secret: string, timestamp: string
  * after worker restarts or ambiguous network outcomes. Providers without a
  * documented idempotency contract intentionally receive no such header.
  */
-export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string) {
+export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string, destinationId: string) {
   if (!["webhook", "custom_http", "email"].includes(provider)) return {};
-  if (!/^[\x21-\x7E]{1,256}$/.test(idempotencyKey)) {
+  if (!/^[\x21-\x7E]{1,256}$/.test(idempotencyKey) || !/^[\x21-\x7E]{1,128}$/.test(destinationId)) {
     throw new Error("incident_delivery_idempotency_key_invalid");
   }
   if (provider === "webhook" || provider === "custom_http") {
     return { "x-ox-idempotency-key": idempotencyKey };
   }
-  // Resend accepts Idempotency-Key for safe retries of email creation.
-  return { "idempotency-key": idempotencyKey };
+  // Resend scopes keys to an API account, which may be shared by multiple
+  // destinations. Include the destination identity to prevent cross-recipient
+  // collisions while keeping every retry for this destination stable.
+  const providerKey = createHash("sha256")
+    .update(destinationId)
+    .update("\\0")
+    .update(idempotencyKey)
+    .digest("hex");
+  return { "idempotency-key": providerKey };
 }
 
 export function isIncidentDeliveryRetryable(result: { statusCode: number | null; errorCode: string | null }) {
