@@ -813,6 +813,12 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(reclaimed.rows[0].attempt_count).toBe(2);
     expect(reclaimed.rows[0].idempotency_key).toBe(stableIdempotencyKey);
     const currentToken = String(reclaimed.rows[0].claim_token);
+    await pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status)
+       VALUES ($1, $2, 2, 2, $3::uuid, 'started')`,
+      [fixture.workspaceId, deliveryId, currentToken],
+    );
 
     const abandonedSettlement = await settleIncidentNotificationDelivery({
       id: deliveryId, claimToken: abandonedToken, status: "succeeded",
