@@ -197,6 +197,17 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     return () => { alive = false; };
   }, [refresh, refreshDestinations, refreshRotations, refreshOperations, canManage]);
 
+  useEffect(() => {
+    if (!canManage) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void refreshDestinations().catch((cause) => {
+        setError(cause instanceof Error ? cause.message : "Unable to refresh notification delivery health.");
+      });
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [canManage, refreshDestinations]);
+
   async function operate(incident: Incident, action: "acknowledge" | "resolve" | "assign", assignedTo?: string | null) {
     setBusyId(incident.id); setError("");
     try {
