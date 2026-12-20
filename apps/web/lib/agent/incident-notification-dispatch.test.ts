@@ -183,4 +183,5 @@ describe("claimed notification dispatch", () => {
       id: 41, status: "retrying", errorCode: "request_failed",
     });
   });
-\n});\n
+
+});
