@@ -122,12 +122,17 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
   const bounded = Math.max(1, Math.min(limit, 8));
   const claimed = await db.execute(sql`
     WITH candidates AS (
-      SELECT q.id, q.status AS previous_status
+      SELECT q.id, q.status AS previous_status, destination.enabled AS destination_enabled,
+        CASE
+          WHEN destination.enabled = false THEN 'cancelled'
+          WHEN q.status = 'claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
+          ELSE 'claimed'
+        END AS recovery_status
       FROM workspace_notification_deliveries q
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
       WHERE (
-        (q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled = true)
+        (q.status IN ('queued','retrying') AND (q.available_at <= now() OR destination.enabled = false))
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
       )
       ORDER BY q.available_at ASC, q.id ASC
@@ -135,30 +140,37 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
       FOR UPDATE OF q, destination SKIP LOCKED
     ), updated AS (
       UPDATE workspace_notification_deliveries d
-      SET status = 'claimed', claimed_at = now(), claim_token = gen_random_uuid(),
-          attempt_count = d.attempt_count + 1, updated_at = now()
-      FROM candidates c WHERE d.id = c.id
-      RETURNING d.*, c.previous_status
+      SET status = c.recovery_status,
+          claimed_at = CASE WHEN c.recovery_status = 'claimed' THEN now() ELSE NULL END,
+          claim_token = CASE WHEN c.recovery_status = 'claimed' THEN gen_random_uuid() ELSE NULL END,
+          attempt_count = CASE WHEN c.recovery_status = 'claimed' THEN d.attempt_count + 1 ELSE d.attempt_count END,
+          last_error_code = CASE
+            WHEN c.recovery_status = 'cancelled' THEN 'destination_disabled'
+            WHEN c.recovery_status = 'dead_lettered' THEN 'worker_lease_expired_attempts_exhausted'
+            ELSE d.last_error_code
+          END,
+          updated_at = now()
+      FROM candidates c
+      WHERE d.id = c.id
+      RETURNING d.*, c.previous_status, c.recovery_status
     )
-    SELECT u.*, d.provider, d.endpoint_url, d.encrypted_secret, d.key_version, d.enabled AS destination_enabled
+    SELECT u.*, destination.provider, destination.endpoint_url, destination.encrypted_secret,
+      destination.key_version, destination.enabled AS destination_enabled
     FROM updated u
-    JOIN workspace_notification_destinations d
-      ON d.workspace_id = u.workspace_id AND d.id = u.destination_id
+    JOIN workspace_notification_destinations destination
+      ON destination.workspace_id = u.workspace_id AND destination.id = u.destination_id
   `);
   const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
   let succeeded = 0, retrying = 0, deadLettered = 0, reclaimed = 0, cancelled = 0;
   for (const row of rows) {
+    if (row.recovery_status === "cancelled") { cancelled++; continue; }
+    if (row.recovery_status === "dead_lettered") { deadLettered++; continue; }
     if (row.previous_status === "claimed") reclaimed++;
-  }
-  for (const row of rows) {
+    if (row.status !== "claimed") continue;
+
     const id = Number(row.id), workspaceId = Number(row.workspace_id);
     const destinationId = String(row.destination_id), claimToken = String(row.claim_token);
     const provider = String(row.provider), attemptCount = Number(row.attempt_count), maxAttempts = Number(row.max_attempts);
-    if (row.destination_enabled !== true) {
-      const cancelledResult = await db.execute(sql`UPDATE workspace_notification_deliveries SET status='cancelled', claim_token=NULL, claimed_at=NULL, updated_at=now() WHERE id=${id} AND claim_token=${claimToken} AND status='claimed' RETURNING id`);
-      if (cancelledResult.rows.length > 0) cancelled++;
-      continue;
-    }
     let result: SendResult;
     try {
       const config = decryptCredential<DestinationConfig>(row.encrypted_secret as Buffer, `incident-notification:${workspaceId}:${destinationId}`);
