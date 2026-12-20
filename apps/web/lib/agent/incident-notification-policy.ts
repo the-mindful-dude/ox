@@ -12,20 +12,20 @@ export function createIncidentWebhookSignature(secret: string, timestamp: string
  */
 export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string, destinationId: string): Record<string, string> {
   if (!["webhook", "custom_http", "email"].includes(provider)) return {};
-  if (!/^[\x21-\x7E]{1,256}$/.test(idempotencyKey) || !/^[\x21-\x7E]{1,128}$/.test(destinationId)) {
+  if (!idempotencyKey || idempotencyKey.length > 4096 || !destinationId || destinationId.length > 128) {
     throw new Error("incident_delivery_idempotency_key_invalid");
   }
-  if (provider === "webhook" || provider === "custom_http") {
-    return { "x-ox-idempotency-key": idempotencyKey };
-  }
-  // Resend scopes keys to an API account, which may be shared by multiple
-  // destinations. Include the destination identity to prevent cross-recipient
-  // collisions while keeping every retry for this destination stable.
+  // Hash the persisted key together with destination identity. This both
+  // prevents header injection and avoids collisions when destinations share
+  // a provider account (notably Resend's account-scoped idempotency cache).
   const providerKey = createHash("sha256")
     .update(destinationId)
     .update("\0")
     .update(idempotencyKey)
     .digest("hex");
+  if (provider === "webhook" || provider === "custom_http") {
+    return { "x-ox-idempotency-key": providerKey };
+  }
   return { "idempotency-key": providerKey };
 }
 
