@@ -4,6 +4,7 @@ import { automationWorkerRuns } from "../db/schema";
 import { deriveAutomationWorkerHealth } from "./automation-worker-health";
 import { deriveAutomationWorkerAlertSweepHealth } from "./automation-worker-alert-sweep-health";
 import { getAutomationWorkerSchedulerPolicy } from "./automation-worker-scheduler-health";
+import { getAutomationWorkerRetentionPolicy } from "./automation-worker-retention-policy";
 
 export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
   if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0) throw new Error("automation_worker_workspace_id_invalid");
@@ -118,6 +119,24 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
       staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
     });
+    const retentionPolicy = getAutomationWorkerRetentionPolicy();
+    const retentionResult = await tx.execute(sql`
+      SELECT
+        count(*) FILTER (
+          WHERE status <> 'running'
+            AND started_at < now() - (${retentionPolicy.retentionDays} * interval '1 day')
+        )::int AS expired_completed_count,
+        min(started_at) FILTER (
+          WHERE status <> 'running'
+            AND started_at < now() - (${retentionPolicy.retentionDays} * interval '1 day')
+        ) AS oldest_expired_completed_at,
+        count(*) FILTER (
+          WHERE status = 'running'
+            AND started_at < now() - (${retentionPolicy.retentionDays} * interval '1 day')
+        )::int AS old_running_count
+      FROM automation_worker_runs
+    `) as unknown as { rows: Array<Record<string, unknown>> };
+    const retentionRow = retentionResult.rows[0] ?? {};
     const sweepResult = await tx.execute(sql`
       SELECT now() AS database_now, last_sweep_status, last_started_at, last_finished_at,
         last_success_at, lease_expires_at, last_lease_expired_at, last_error_code,
@@ -160,6 +179,13 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
     });
     return {
+      retention: {
+        retentionDays: retentionPolicy.retentionDays,
+        batchSize: retentionPolicy.batchSize,
+        expiredCompletedCount: Number(retentionRow.expired_completed_count ?? 0),
+        oldestExpiredCompletedAt: retentionRow.oldest_expired_completed_at ?? null,
+        oldRunningCount: Number(retentionRow.old_running_count ?? 0),
+      },
       alertSweep,
       health: {
         ...health,
