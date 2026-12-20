@@ -3,7 +3,6 @@ import { getDb } from "../db";
 
 export async function settleIncidentNotificationDelivery(input: {
   id: number;
-  attemptId: number;
   claimToken: string;
   status: "succeeded" | "retrying" | "dead_lettered";
   availableAt: Date | null;
@@ -30,8 +29,7 @@ export async function settleIncidentNotificationDelivery(input: {
         AND EXISTS (
           SELECT 1
           FROM workspace_notification_delivery_attempts attempt
-          WHERE attempt.id=${input.attemptId}
-            AND attempt.workspace_id=delivery.workspace_id
+          WHERE attempt.workspace_id=delivery.workspace_id
             AND attempt.delivery_id=delivery.id
             AND attempt.claim_token=${input.claimToken}::uuid
             AND attempt.status='started'
@@ -45,8 +43,7 @@ export async function settleIncidentNotificationDelivery(input: {
           status_code=${input.statusCode},
           error_code=${input.errorCode}
       FROM settled
-      WHERE attempt.id=${input.attemptId}
-        AND attempt.workspace_id=settled.workspace_id
+      WHERE attempt.workspace_id=settled.workspace_id
         AND attempt.delivery_id=settled.id
         AND attempt.claim_token=${input.claimToken}::uuid
         AND attempt.status='started'
