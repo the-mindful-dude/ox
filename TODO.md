@@ -535,3 +535,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Clear both claim token and claim timestamp when a worker cancels a delivery for a disabled destination.
 - [x] Add PostgreSQL integration coverage proving concurrent workers claim distinct deliveries, an expired claim is reclaimed with a rotated fencing token, the attempt budget advances, the abandoned worker cannot settle, and the current worker can complete the delivery.
 - [ ] Run concurrent multi-worker and worker-kill/restart recovery drills against the connected Neon environment and verify scheduler cadence before production enablement.
+
+
+## Notification delivery idempotency propagation (December 2026)
+
+- [x] Propagate the persisted delivery idempotency key to generic webhook and custom HTTP destinations using the documented OX-specific header.
+- [x] Pass the stable key to the Resend email API through its idempotency header so retries within the provider's supported retention window can be deduplicated.
+- [x] Keep provider behavior explicit: do not imply Slack, Discord or Twilio provide idempotency guarantees where the adapter does not have a documented provider contract.
+- [x] Validate outbound idempotency header values against visible ASCII and a 256-character bound to prevent header injection.
+- [x] Verify unit policy behavior and PostgreSQL lease-recovery coverage that the persisted key does not rotate when a delivery claim is reclaimed.
+- [ ] Validate duplicate suppression against a controlled webhook receiver and Resend test account; provider-side deduplication is best-effort and does not turn OX's at-least-once delivery into exactly-once delivery.
