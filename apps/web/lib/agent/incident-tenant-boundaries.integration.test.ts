@@ -857,17 +857,15 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [fixture.workspaceId,destination.rows[0].id,randomUUID(),currentClaim],
     );
     const deliveryId = Number(delivery.rows[0].id);
-    const attempt = await pool.query(
+    await pool.query(
       `INSERT INTO workspace_notification_delivery_attempts
         (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status)
-       VALUES ($1, $2, 2, 2, $3::uuid, 'started')
-       RETURNING id`,
+       VALUES ($1, $2, 2, 2, $3::uuid, 'started')`,
       [fixture.workspaceId, deliveryId, currentClaim],
     );
-    const attemptId = Number(attempt.rows[0].id);
 
     const staleSettlement = await settleIncidentNotificationDelivery({
-      id: deliveryId, attemptId, claimToken: oldClaim, status: "dead_lettered",
+      id: deliveryId, claimToken: oldClaim, status: "dead_lettered",
       availableAt: null, statusCode: 403, errorCode: "remote_rejected", responseExcerpt: "stale worker",
     });
     expect(staleSettlement).toBe(false);
@@ -885,13 +883,13 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     });
 
     const currentSettlement = await settleIncidentNotificationDelivery({
-      id: deliveryId, attemptId, claimToken: currentClaim, status: "succeeded",
+      id: deliveryId, claimToken: currentClaim, status: "succeeded",
       availableAt: null, statusCode: 204, errorCode: null, responseExcerpt: "accepted",
     });
     expect(currentSettlement).toBe(true);
 
     const staleAfterSuccess = await settleIncidentNotificationDelivery({
-      id: deliveryId, attemptId, claimToken: oldClaim, status: "dead_lettered",
+      id: deliveryId, claimToken: oldClaim, status: "dead_lettered",
       availableAt: null, statusCode: 403, errorCode: "remote_rejected", responseExcerpt: "late stale worker",
     });
     expect(staleAfterSuccess).toBe(false);
