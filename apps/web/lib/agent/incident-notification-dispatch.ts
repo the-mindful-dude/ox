@@ -52,22 +52,24 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
     const maxAttempts = Number(row.max_attempts);
 
     let result: IncidentNotificationSendResult;
-    let config: IncidentNotificationDestinationConfig;
+    let config: IncidentNotificationDestinationConfig | null = null;
     try {
       config = dependencies.decrypt(
         row.encrypted_secret as Buffer,
         `incident-notification:${workspaceId}:${destinationId}`,
       );
     } catch {
+      // Invalid or undecryptable destination credentials are permanent failures.
+    }
+
+    if (config === null) {
       result = {
         ok: false,
         statusCode: null,
         errorCode: "delivery_configuration_invalid",
         responseExcerpt: "",
       };
-    }
-
-    if (!result!) {
+    } else {
       // A transport rejection is not evidence of invalid credentials. Treat an
       // unexpected request failure as retryable, matching the pinned transport's
       // normal timeout/socket-error result contract.
@@ -82,7 +84,7 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
           occurredAt: new Date(String(row.created_at)).toISOString(),
           data: row.payload as Record<string, unknown>,
         };
-        result = await dependencies.send(config!, provider, payload);
+        result = await dependencies.send(config, provider, payload);
       } catch {
         result = {
           ok: false,
