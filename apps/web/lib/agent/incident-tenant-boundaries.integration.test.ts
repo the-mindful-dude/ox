@@ -579,6 +579,75 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(results.every((result) => result.status === "rejected" && (result.reason as { code?: string }).code === "23503")).toBe(true);
   });
 
+  it("lets concurrent notification workers claim distinct deliveries without waiting on each other", async () => {
+    const fixture = await createFixture("delivery-parallel-claims");
+    fixtures.push(fixture);
+    const destinations = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version)
+       VALUES
+        ($1,'Parallel destination one','webhook','https://example.test/one',$2,'test-v1'),
+        ($1,'Parallel destination two','webhook','https://example.test/two',$2,'test-v1')
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status)
+       VALUES
+        ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'queued'),
+        ($1,$4,'monitor.incident.opened',$5,'{}'::jsonb,'queued')`,
+      [fixture.workspaceId,destinations.rows[0].id,randomUUID(),destinations.rows[1].id,randomUUID()],
+    );
+
+    const firstWorker = await pool.connect();
+    const secondWorker = await pool.connect();
+    const claimSql = `WITH candidates AS (
+      SELECT q.id
+      FROM workspace_notification_deliveries q
+      JOIN workspace_notification_destinations destination
+        ON destination.workspace_id=q.workspace_id AND destination.id=q.destination_id
+      WHERE q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled=true
+      ORDER BY q.available_at ASC,q.id ASC
+      LIMIT 1
+      FOR UPDATE OF q,destination SKIP LOCKED
+    ), updated AS (
+      UPDATE workspace_notification_deliveries d
+      SET status='claimed',claimed_at=now(),claim_token=gen_random_uuid(),
+          attempt_count=d.attempt_count+1,updated_at=now()
+      FROM candidates c WHERE d.id=c.id
+      RETURNING d.id,d.claim_token
+    )
+    SELECT * FROM updated`;
+    try {
+      await firstWorker.query("BEGIN");
+      await secondWorker.query("BEGIN");
+      const firstClaim = await firstWorker.query(claimSql);
+      const secondClaim = await secondWorker.query(claimSql);
+      expect(firstClaim.rows).toHaveLength(1);
+      expect(secondClaim.rows).toHaveLength(1);
+      expect(secondClaim.rows[0].id).not.toBe(firstClaim.rows[0].id);
+      expect(secondClaim.rows[0].claim_token).not.toBe(firstClaim.rows[0].claim_token);
+      await firstWorker.query("COMMIT");
+      await secondWorker.query("COMMIT");
+    } catch (error) {
+      await firstWorker.query("ROLLBACK");
+      await secondWorker.query("ROLLBACK");
+      throw error;
+    } finally {
+      firstWorker.release();
+      secondWorker.release();
+    }
+
+    const claimed = await pool.query(
+      `SELECT status,claim_token FROM workspace_notification_deliveries
+       WHERE workspace_id=$1 ORDER BY id`,
+      [fixture.workspaceId],
+    );
+    expect(claimed.rows).toHaveLength(2);
+    expect(claimed.rows.every((row) => row.status === "claimed" && row.claim_token)).toBe(true);
+  });
+
   it("reclaims an expired notification lease with a new fencing token and rejects the abandoned worker", async () => {
     const fixture = await createFixture("delivery-lease-recovery");
     fixtures.push(fixture);
