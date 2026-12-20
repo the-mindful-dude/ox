@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { pruneAutomationWorkerRuns } from "./automation-worker-retention";
+import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
 let pool: Pool;
 const runIds: string[] = [];
+const workspaceIds: number[] = [];
+const userIds: string[] = [];
 
 async function insertRetentionFixtures() {
   const expired = await pool.query(
@@ -48,6 +52,12 @@ integration("automation worker invocation retention PostgreSQL integration", () 
   });
 
   afterEach(async () => {
+    if (workspaceIds.length) {
+      await pool.query("DELETE FROM workspaces WHERE id = ANY($1::bigint[])", [workspaceIds.splice(0)]);
+    }
+    if (userIds.length) {
+      await pool.query('DELETE FROM "user" WHERE id = ANY($1::text[])', [userIds.splice(0)]);
+    }
     if (runIds.length) {
       await pool.query("DELETE FROM automation_worker_runs WHERE id = ANY($1::uuid[])", [runIds.splice(0)]);
     }
@@ -55,6 +65,47 @@ integration("automation worker invocation retention PostgreSQL integration", () 
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("exposes the completed-history backlog and active-row exclusions in the owner health snapshot", async () => {
+    const fixtures = await insertRetentionFixtures();
+    const userId = `worker_retention_health_${randomUUID().replaceAll("-", "")}`;
+    userIds.push(userId);
+    await pool.query(
+      'INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)',
+      [userId, "Worker Retention Health", `${userId}@example.test`],
+    );
+    const workspace = await pool.query(
+      "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+      ["Worker Retention Health", `worker-retention-health-${randomUUID()}`, userId],
+    );
+    const workspaceId = Number(workspace.rows[0].id);
+    workspaceIds.push(workspaceId);
+
+    const before = await getAutomationWorkerHealthSnapshot(workspaceId);
+    expect(before.retention).toMatchObject({
+      retentionDays: 90,
+      batchSize: 500,
+      expiredCompletedCount: 503,
+      oldRunningCount: 1,
+    });
+    expect(before.retention.oldestExpiredCompletedAt).not.toBeNull();
+
+    await pruneAutomationWorkerRuns();
+    const afterFirstBatch = await getAutomationWorkerHealthSnapshot(workspaceId);
+    expect(afterFirstBatch.retention).toMatchObject({
+      expiredCompletedCount: 3,
+      oldRunningCount: 1,
+    });
+
+    await pruneAutomationWorkerRuns();
+    const afterDrain = await getAutomationWorkerHealthSnapshot(workspaceId);
+    expect(afterDrain.retention).toMatchObject({
+      expiredCompletedCount: 0,
+      oldestExpiredCompletedAt: null,
+      oldRunningCount: 1,
+    });
+    expect(fixtures.runningId).toBeTruthy();
   });
 
   it("prunes bounded batches, skips rows locked by another worker, and preserves recent or running rows", async () => {
