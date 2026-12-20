@@ -556,4 +556,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Surface queue health, due backlog, retry schedule, active claims, expired-claim warnings and dead-letter counts in the incident operations UI; expose replay, retry-now and cancellation controls with state-aware eligibility and refresh feedback.
 - [x] Refresh notification delivery health automatically every 60 seconds while the operations view is visible, without polling in background tabs.
 - [x] Keep raw provider response excerpts out of the operator-facing destination API; retain bounded error codes and HTTP status diagnostics instead.
+- [x] Extract the production notification claim/recovery transaction into a shared unit so PostgreSQL integration coverage exercises the exact worker SQL rather than a copied approximation; support an explicit workspace scope for isolated tests.
+- [x] Add notification lifecycle metrics to the repeatable-read worker health snapshot: queue states, due retries, stale claims, lease-exhaustion dead letters, queue/claim ages and last success/dead-letter timestamps.
+- [x] Surface notification queue health separately in the Automations Worker health panel and document the read-only, workspace-scoped diagnostics contract.
+- [x] Add PostgreSQL integration coverage for the production claim/recovery transaction and notification health aggregation, including cross-workspace isolation.
 - [x] Add unit coverage for operator action visibility across delivery states and destination enablement.
