@@ -10,7 +10,7 @@ const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
 let pool: Pool;
 
-type Fixture = { userId: string; workspaceId: number; destinationId: number };
+type Fixture = { userId: string; workspaceId: number; destinationId: string };
 
 async function createFixture(label: string): Promise<Fixture> {
   const userId = `notification_dispatch_it_${randomUUID().replaceAll("-", "")}`;
@@ -33,7 +33,7 @@ async function createFixture(label: string): Promise<Fixture> {
      RETURNING id`,
     [workspaceId, `Receiver ${label}`, Buffer.from("integration-encrypted-secret")],
   );
-  return { userId, workspaceId, destinationId: Number(destination.rows[0].id) };
+  return { userId, workspaceId, destinationId: String(destination.rows[0].id) };
 }
 
 async function destroyFixture(fixture: Fixture) {
