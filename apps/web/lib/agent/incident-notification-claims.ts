@@ -13,7 +13,7 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
   }
   return db.execute(sql`
     WITH ranked AS MATERIALIZED (
-      SELECT q.id,
+      SELECT q.id, q.available_at,
         ROW_NUMBER() OVER (
           PARTITION BY q.workspace_id
           ORDER BY q.available_at ASC, q.id ASC
