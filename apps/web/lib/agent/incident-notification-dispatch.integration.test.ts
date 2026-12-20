@@ -282,6 +282,37 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     ]);
   });
 
+  it("rejects attempt-history rows that claim another workspace's delivery", async () => {
+    const owner = await createFixture("attempt-tenant-owner");
+    const foreign = await createFixture("attempt-tenant-foreign");
+    fixtures.push(owner, foreign);
+    const delivery = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [owner.workspaceId, owner.destinationId, `attempt-tenant:${randomUUID()}`],
+    );
+    const claimToken = randomUUID();
+    await expect(pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status)
+       VALUES ($1, $2, 1, 1, $3::uuid, 'started')`,
+      [foreign.workspaceId, Number(delivery.rows[0].id), claimToken],
+    )).rejects.toMatchObject({ code: "23503" });
+
+    const valid = await pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status)
+       VALUES ($1, $2, 1, 1, $3::uuid, 'started')
+       RETURNING workspace_id, delivery_id`,
+      [owner.workspaceId, Number(delivery.rows[0].id), claimToken],
+    );
+    expect(valid.rows[0]).toMatchObject({
+      workspace_id: owner.workspaceId, delivery_id: Number(delivery.rows[0].id),
+    });
+  });
+
   it("allocates notification claim slots across workspaces before taking a second delivery from one tenant", async () => {
     const busy = await createFixture("fairness-busy");
     const quiet = await createFixture("fairness-quiet");
