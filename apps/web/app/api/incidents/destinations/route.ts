@@ -160,12 +160,33 @@ export async function PATCH(request: Request) {
     }
     await tx.update(workspaceNotificationDestinations).set(set)
       .where(and(eq(workspaceNotificationDestinations.id, body.id as string), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)));
-    await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.updated", entityType: "notification_destination", entityId: body.id as string, summary: "Incident notification destination updated", metadata: { enabled: body.enabled ?? null } });
-    return "updated" as const;
+
+    let cancelledPendingDeliveries = 0;
+    if (set.enabled === false) {
+      // PATCH disablement must have the same queue semantics as DELETE. Keep
+      // this in the destination transaction so re-enabling cannot revive stale work.
+      const cancelled = await tx.update(workspaceNotificationDeliveries).set({
+        status: "cancelled", claimToken: null, claimedAt: null, updatedAt: new Date(),
+      }).where(and(
+        eq(workspaceNotificationDeliveries.destinationId, body.id as string),
+        eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id),
+        inArray(workspaceNotificationDeliveries.status, ["queued", "retrying"]),
+      )).returning({ id: workspaceNotificationDeliveries.id });
+      cancelledPendingDeliveries = cancelled.length;
+    }
+    const disabled = set.enabled === false;
+    await tx.insert(activityEvents).values({
+      workspaceId: auth.workspace.id, actorUserId: auth.session.user.id,
+      eventType: disabled ? "monitor.notification_destination.disabled" : "monitor.notification_destination.updated",
+      entityType: "notification_destination", entityId: body.id as string,
+      summary: disabled ? "Incident notification destination disabled" : "Incident notification destination updated",
+      metadata: { enabled: body.enabled ?? null, ...(disabled ? { cancelledPendingDeliveries } : {}) },
+    });
+    return { status: "updated" as const, cancelledPendingDeliveries };
   });
   if (updateResult === "not_found") return NextResponse.json({ error: "Destination not found." }, { status: 404 });
   if (updateResult === "limit") return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
-  return NextResponse.json({ updated: true });
+  return NextResponse.json({ updated: true, ...(updateResult.status === "updated" ? { cancelledPendingDeliveries: updateResult.cancelledPendingDeliveries } : {}) });
 }
 
 export async function DELETE(request: Request) {
