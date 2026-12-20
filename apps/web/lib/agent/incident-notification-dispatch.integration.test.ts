@@ -165,8 +165,9 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     const currentToken = String(reclaimed.rows[0].claim_token);
     expect(currentToken).not.toBe(oldToken);
     expect(reclaimed.rows[0]).toMatchObject({
-      id: deliveryId, status: "claimed", previous_status: "claimed", attempt_count: 2,
+      status: "claimed", previous_status: "claimed", attempt_count: 2,
     });
+    expect(Number(reclaimed.rows[0].id)).toBe(deliveryId);
 
     await expect(settleIncidentNotificationDelivery({
       id: deliveryId, claimToken: oldToken, status: "succeeded", availableAt: null,
