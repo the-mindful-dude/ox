@@ -67,7 +67,7 @@ export async function PATCH(request: Request, context: Context) {
   });
 
   if (outcome.kind === "not_found") return NextResponse.json({ error: "Delivery not found." }, { status: 404 });
-  if (outcome.kind === "destination_disabled") return NextResponse.json({ error: "Enable the destination before replaying this delivery." }, { status: 409 });
+  if (outcome.kind === "destination_disabled") return NextResponse.json({ error: "Enable the destination before retrying or replaying this delivery." }, { status: 409 });
   if (outcome.kind === "ineligible") return NextResponse.json({ error: "Delivery not found or no longer eligible for this action." }, { status: 409 });
   return NextResponse.json({ updated: true, action });
 }
