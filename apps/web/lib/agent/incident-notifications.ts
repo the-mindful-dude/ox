@@ -119,20 +119,23 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
   const bounded = Math.max(1, Math.min(limit, 8));
   const claimed = await db.execute(sql`
     WITH candidates AS (
-      SELECT q.id FROM workspace_notification_deliveries q
+      SELECT q.id, q.status AS previous_status
+      FROM workspace_notification_deliveries q
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
-      WHERE ((q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled = true)
-        OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes'))
+      WHERE (
+        (q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled = true)
+        OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
+      )
       ORDER BY q.available_at ASC, q.id ASC
       LIMIT ${bounded}
-      FOR UPDATE SKIP LOCKED
+      FOR UPDATE OF q, destination SKIP LOCKED
     ), updated AS (
       UPDATE workspace_notification_deliveries d
       SET status = 'claimed', claimed_at = now(), claim_token = gen_random_uuid(),
           attempt_count = d.attempt_count + 1, updated_at = now()
       FROM candidates c WHERE d.id = c.id
-      RETURNING d.*
+      RETURNING d.*, c.previous_status
     )
     SELECT u.*, d.provider, d.endpoint_url, d.encrypted_secret, d.key_version, d.enabled AS destination_enabled
     FROM updated u
@@ -140,13 +143,17 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
       ON d.workspace_id = u.workspace_id AND d.id = u.destination_id
   `);
   const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
-  let succeeded = 0, retrying = 0, deadLettered = 0;
+  let succeeded = 0, retrying = 0, deadLettered = 0, reclaimed = 0, cancelled = 0;
+  for (const row of rows) {
+    if (row.previous_status === "claimed") reclaimed++;
+  }
   for (const row of rows) {
     const id = Number(row.id), workspaceId = Number(row.workspace_id);
     const destinationId = String(row.destination_id), claimToken = String(row.claim_token);
     const provider = String(row.provider), attemptCount = Number(row.attempt_count), maxAttempts = Number(row.max_attempts);
     if (row.destination_enabled !== true) {
-      await db.execute(sql`UPDATE workspace_notification_deliveries SET status='cancelled', claim_token=NULL, updated_at=now() WHERE id=${id} AND claim_token=${claimToken} AND status='claimed'`);
+      const cancelledResult = await db.execute(sql`UPDATE workspace_notification_deliveries SET status='cancelled', claim_token=NULL, claimed_at=NULL, updated_at=now() WHERE id=${id} AND claim_token=${claimToken} AND status='claimed' RETURNING id`);
+      if (cancelledResult.rows.length > 0) cancelled++;
       continue;
     }
     let result: SendResult;
@@ -179,5 +186,5 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
       }
     }
   }
-  return { claimed: rows.length, succeeded, retrying, deadLettered };
+  return { claimed: rows.length, reclaimed, cancelled, succeeded, retrying, deadLettered };
 }
