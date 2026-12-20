@@ -135,6 +135,28 @@ describe("claimed notification dispatch", () => {
       .rejects.toThrow("database unavailable");
   });
 
+  it("waits for sibling deliveries to settle before surfacing a database failure", async () => {
+    const harness = dependencies(async (payload) => {
+      if (payload.deliveryId === "41") {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      return success;
+    });
+    let completed = false;
+    harness.deps.settle = vi.fn(async (input: { id: number }) => {
+      if (input.id === 42) throw new Error("database unavailable");
+      completed = true;
+      return true;
+    });
+
+    await expect(dispatchClaimedIncidentNotificationDeliveries([
+      row({ id: 41 }),
+      row({ id: 42, destination_id: "destination-b", claim_token: "22222222-2222-4222-8222-222222222222" }),
+    ], harness.deps)).rejects.toThrow("database unavailable");
+    expect(completed).toBe(true);
+    expect(harness.sendMock).toHaveBeenCalledTimes(2);
+  });
+
   it("accounts for recovery-only rows without treating them as sends", async () => {
     const harness = dependencies(async () => success);
     const result = await dispatchClaimedIncidentNotificationDeliveries([
