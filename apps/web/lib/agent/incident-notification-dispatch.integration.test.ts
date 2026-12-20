@@ -481,4 +481,164 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(remaining.rows[0].status).toBe("queued");
   });
 
+  it("recovers a claim after the worker process is killed and a replacement process resumes it", async () => {
+    const fixture = await createFixture("process-crash-restart");
+    fixtures.push(fixture);
+    const idempotencyKey = `process-crash:${randomUUID()}`;
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, $4::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, idempotencyKey, JSON.stringify({ title: "Worker restart drill" })],
+    );
+    const deliveryId = Number(inserted.rows[0].id);
+    const workerPath = fileURLToPath(new URL("./incident-notification-crash-worker.ts", import.meta.url));
+    const worker = spawn(
+      process.execPath,
+      ["--import", "tsx", workerPath, String(fixture.workspaceId), "--hold"],
+      { env: process.env, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stderr = "";
+    worker.stderr.setEncoding("utf8");
+    worker.stderr.on("data", (chunk: string) => { stderr += chunk; });
+    const workerExit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+      worker.once("exit", (code, signal) => resolve({ code, signal }));
+    });
+
+    let firstClaim: { deliveryId: number; attemptId: number; claimToken: string };
+    try {
+      firstClaim = await new Promise((resolve, reject) => {
+        let output = "";
+        const timeout = setTimeout(() => {
+          reject(new Error(`notification_crash_worker_claim_timeout:${stderr.slice(0, 500)}`));
+        }, 15_000);
+        worker.stdout.setEncoding("utf8");
+        worker.stdout.on("data", (chunk: string) => {
+          output += chunk;
+          const newline = output.indexOf("\n");
+          if (newline < 0) return;
+          clearTimeout(timeout);
+          try {
+            resolve(JSON.parse(output.slice(0, newline)));
+          } catch (error) {
+            reject(error);
+          }
+        });
+        worker.once("error", (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        });
+        worker.once("exit", (code, signal) => {
+          clearTimeout(timeout);
+          reject(new Error(`notification_crash_worker_exited_before_claim:${code}:${signal}:${stderr.slice(0, 500)}`));
+        });
+      });
+      expect(firstClaim).toMatchObject({ deliveryId, attemptId: expect.any(Number), claimToken: expect.any(String) });
+      expect(worker.exitCode).toBeNull();
+      expect(worker.kill("SIGKILL")).toBe(true);
+      const killed = await workerExit;
+      expect(killed).toMatchObject({ code: null, signal: "SIGKILL" });
+    } finally {
+      if (worker.exitCode === null && worker.signalCode === null) {
+        worker.kill("SIGKILL");
+        await workerExit;
+      }
+    }
+
+    const interrupted = await pool.query(
+      `SELECT delivery.status, delivery.claim_token, delivery.attempt_count,
+              attempt.status AS attempt_status, attempt.claim_token AS attempt_claim_token
+       FROM workspace_notification_deliveries delivery
+       JOIN workspace_notification_delivery_attempts attempt
+         ON attempt.workspace_id = delivery.workspace_id AND attempt.delivery_id = delivery.id
+       WHERE delivery.id = $1 AND attempt.id = $2`,
+      [deliveryId, firstClaim.attemptId],
+    );
+    expect(interrupted.rows[0]).toMatchObject({
+      status: "claimed",
+      claim_token: firstClaim.claimToken,
+      attempt_count: 1,
+      attempt_status: "started",
+      attempt_claim_token: firstClaim.claimToken,
+    });
+
+    // Deterministically advance the persisted lease beyond the production
+    // five-minute expiry instead of sleeping during the integration suite.
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET claimed_at = now() - interval '10 minutes'
+       WHERE id = $1 AND status = 'claimed' AND claim_token = $2::uuid`,
+      [deliveryId, firstClaim.claimToken],
+    );
+
+    // This test process is the replacement worker. It executes the same
+    // production claim SQL after the original worker has died.
+    const replacementClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(replacementClaim.rows).toHaveLength(1);
+    const replacement = replacementClaim.rows[0];
+    const replacementToken = String(replacement.claim_token);
+    expect(replacementToken).not.toBe(firstClaim.claimToken);
+    expect(Number(replacement.attempt_id)).not.toBe(firstClaim.attemptId);
+    expect(replacement).toMatchObject({ previous_status: "claimed", attempt_count: 2 });
+
+    await expect(settleIncidentNotificationDelivery({
+      id: deliveryId,
+      claimToken: firstClaim.claimToken,
+      status: "succeeded",
+      availableAt: null,
+      statusCode: 204,
+      errorCode: null,
+      responseExcerpt: "stale process must not settle",
+    })).resolves.toBe(false);
+
+    const sentKeys: string[] = [];
+    let receiverSideEffects = 0;
+    const dispatchResult = await dispatchClaimedIncidentNotificationDeliveries(
+      replacementClaim.rows,
+      dispatchDependencies(async (input) => {
+        const key = input.headers["x-ox-idempotency-key"];
+        expect(key).toMatch(/^[a-f0-9]{64}$/);
+        sentKeys.push(key);
+        receiverSideEffects++;
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      }),
+    );
+    expect(dispatchResult).toMatchObject({ claimed: 1, reclaimed: 1, succeeded: 1, staleSettlements: 0 });
+    expect(receiverSideEffects).toBe(1);
+    expect(sentKeys).toHaveLength(1);
+
+    const finalDelivery = await pool.query(
+      "SELECT status, attempt_count, idempotency_key, claim_token, claimed_at FROM workspace_notification_deliveries WHERE id = $1",
+      [deliveryId],
+    );
+    expect(finalDelivery.rows[0]).toMatchObject({
+      status: "succeeded",
+      attempt_count: 2,
+      idempotency_key: idempotencyKey,
+      claim_token: null,
+      claimed_at: null,
+    });
+    const history = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, claim_token, status, error_code, status_code FROM workspace_notification_delivery_attempts WHERE delivery_id = $1 ORDER BY attempt_number",
+      [deliveryId],
+    );
+    expect(history.rows).toHaveLength(2);
+    expect(history.rows.map((attempt) => [attempt.attempt_number, attempt.budget_attempt_number, attempt.status])).toEqual([
+      [1, 1, "abandoned"],
+      [2, 2, "succeeded"],
+    ]);
+    expect(history.rows[0]).toMatchObject({
+      claim_token: firstClaim.claimToken,
+      error_code: "worker_lease_expired",
+      status_code: null,
+    });
+    expect(history.rows[1]).toMatchObject({
+      claim_token: replacementToken,
+      error_code: null,
+      status_code: 204,
+    });
+  });
+
+
 });
