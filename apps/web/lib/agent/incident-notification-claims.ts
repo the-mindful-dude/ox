@@ -27,7 +27,11 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
       )
         AND (${workspaceId ?? null}::bigint IS NULL OR q.workspace_id = ${workspaceId ?? null})
     ), candidates AS (
-      SELECT q.id, q.status AS previous_status, destination.enabled AS destination_enabled,
+      SELECT q.id,
+        ROW_NUMBER() OVER (
+          ORDER BY ranked.workspace_position ASC, q.available_at ASC, q.id ASC
+        ) AS claim_order,
+        q.status AS previous_status, destination.enabled AS destination_enabled,
         CASE
           WHEN destination.enabled = false THEN 'cancelled'
           WHEN q.status = 'claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
@@ -54,12 +58,13 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
           updated_at = now()
       FROM candidates c
       WHERE d.id = c.id
-      RETURNING d.*, c.previous_status, c.recovery_status
+      RETURNING d.*, c.previous_status, c.recovery_status, c.claim_order
     )
     SELECT u.*, destination.provider, destination.endpoint_url, destination.encrypted_secret,
       destination.key_version, destination.enabled AS destination_enabled
     FROM updated u
     JOIN workspace_notification_destinations destination
       ON destination.workspace_id = u.workspace_id AND destination.id = u.destination_id
+    ORDER BY u.claim_order ASC
   `);
 }
