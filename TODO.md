@@ -563,3 +563,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend the durable worker alert sweep with delayed notification delivery/retry, expired notification claim, notification dead-letter and worker-lease-exhaustion signals; deduplicate and route opened/recovered transitions through the existing notification outbox.
 - [x] Add bounded notification alert thresholds and unit/PostgreSQL integration coverage for alert severity, activation, recovery and event routing.
 - [x] Add unit coverage for operator action visibility across delivery states and destination enablement.
+
+
+## Notification outbound transport verification (December 2026)
+
+- [x] Extract the production HTTPS send path behind injectable DNS and request-transport boundaries while keeping public-address validation, DNS pinning, TLS verification, bounded response reads and request timeouts in the production implementation.
+- [x] Exercise the production request-preparation path with a controlled idempotent receiver: simulate receiver-side acceptance followed by a lost response, retry the same delivery, and verify one receiver side effect with a stable provider key and body.
+- [x] Verify mixed public/private DNS answers fail closed and never reach the transport.
+- [x] Verify separate notification destinations sharing one Resend account receive distinct provider idempotency keys.
+- [ ] Run a live controlled webhook receiver and Resend test-account verification; deterministic transport tests do not prove third-party provider retention windows or live account behavior.
