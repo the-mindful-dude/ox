@@ -1032,4 +1032,86 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(new Date(state.rows[0].available_at).getTime()).toBeLessThanOrEqual(Date.now() + 5_000);
   });
 
+  it("terminalizes exhausted worker leases and cancels expired claims for disabled destinations", async () => {
+    const fixture = await createFixture("delivery-lease-recovery-bounds");
+    fixtures.push(fixture);
+    const destinations = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version,enabled)
+       VALUES
+        ($1,'Enabled recovery destination','webhook','https://example.test/recovery',$2,'test-v1',true),
+        ($1,'Disabled recovery destination','webhook','https://example.test/disabled',$2,'test-v1',false)
+       RETURNING id,name,enabled`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const enabledId = destinations.rows.find((row) => row.enabled)!.id;
+    const disabledId = destinations.rows.find((row) => !row.enabled)!.id;
+    const exhaustedToken = randomUUID();
+    const recoverableToken = randomUUID();
+    const disabledToken = randomUUID();
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,max_attempts,
+         available_at,claimed_at,claim_token)
+       VALUES
+        ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'claimed',8,8,now() - interval '10 minutes',now() - interval '10 minutes',$4),
+        ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'claimed',7,8,now() - interval '9 minutes',now() - interval '9 minutes',$6),
+        ($1,$7,'monitor.incident.opened',$8,'{}'::jsonb,'claimed',2,8,now() - interval '8 minutes',now() - interval '8 minutes',$9)
+       RETURNING id`,
+      [fixture.workspaceId,enabledId,randomUUID(),exhaustedToken,randomUUID(),recoverableToken,disabledId,randomUUID(),disabledToken],
+    );
+    const ids = inserted.rows.map((row) => Number(row.id));
+
+    await pool.query(
+      `WITH candidates AS (
+        SELECT q.id,q.status AS previous_status,destination.enabled AS destination_enabled,
+          CASE
+            WHEN destination.enabled=false THEN 'cancelled'
+            WHEN q.status='claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
+            ELSE 'claimed'
+          END AS recovery_status
+        FROM workspace_notification_deliveries q
+        JOIN workspace_notification_destinations destination
+          ON destination.workspace_id=q.workspace_id AND destination.id=q.destination_id
+        WHERE q.status='claimed' AND q.claimed_at < now() - interval '5 minutes'
+        ORDER BY q.available_at ASC,q.id ASC
+        LIMIT 10
+        FOR UPDATE OF q,destination SKIP LOCKED
+      ), updated AS (
+        UPDATE workspace_notification_deliveries d
+        SET status=c.recovery_status,
+            claimed_at=CASE WHEN c.recovery_status='claimed' THEN now() ELSE NULL END,
+            claim_token=CASE WHEN c.recovery_status='claimed' THEN gen_random_uuid() ELSE NULL END,
+            attempt_count=CASE WHEN c.recovery_status='claimed' THEN d.attempt_count+1 ELSE d.attempt_count END,
+            last_error_code=CASE
+              WHEN c.recovery_status='cancelled' THEN 'destination_disabled'
+              WHEN c.recovery_status='dead_lettered' THEN 'worker_lease_expired_attempts_exhausted'
+              ELSE d.last_error_code
+            END,
+            updated_at=now()
+        FROM candidates c WHERE d.id=c.id
+        RETURNING d.id
+      )
+      SELECT count(*)::int AS recovered FROM updated`,
+    );
+
+    const states = await pool.query(
+      `SELECT id,status,attempt_count,claim_token,claimed_at,last_error_code
+       FROM workspace_notification_deliveries WHERE id=ANY($1::bigint[])`,
+      [ids],
+    );
+    const byId = new Map(states.rows.map((row) => [Number(row.id),row]));
+    const [exhaustedId,recoverableId,disabledId] = ids;
+    expect(byId.get(exhaustedId)).toMatchObject({
+      status:"dead_lettered",attempt_count:8,claim_token:null,claimed_at:null,
+      last_error_code:"worker_lease_expired_attempts_exhausted",
+    });
+    expect(byId.get(recoverableId)).toMatchObject({ status:"claimed",attempt_count:8 });
+    expect(byId.get(recoverableId)?.claim_token).not.toBe(recoverableToken);
+    expect(byId.get(recoverableId)?.claimed_at).not.toBeNull();
+    expect(byId.get(disabledId)).toMatchObject({
+      status:"cancelled",attempt_count:2,claim_token:null,claimed_at:null,last_error_code:"destination_disabled",
+    });
+  });
+
 });
