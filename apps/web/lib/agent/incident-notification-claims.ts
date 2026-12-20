@@ -12,7 +12,7 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
     throw new Error("incident_notification_workspace_id_invalid");
   }
   return db.execute(sql`
-    WITH ranked AS (
+    WITH ranked AS MATERIALIZED (
       SELECT q.id,
         ROW_NUMBER() OVER (
           PARTITION BY q.workspace_id
