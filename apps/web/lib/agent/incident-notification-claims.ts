@@ -45,6 +45,12 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
       JOIN workspace_notification_deliveries q ON q.id = ranked.id
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
+      -- Recheck eligibility after acquiring the row locks. A delivery may have
+      -- settled after the ranking snapshot was materialized.
+      WHERE (
+        (q.status IN ('queued','retrying') AND (q.available_at <= now() OR destination.enabled = false))
+        OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
+      )
       ORDER BY ranked.workspace_position ASC, q.available_at ASC, q.id ASC
       LIMIT ${bounded}
       FOR UPDATE OF q SKIP LOCKED
