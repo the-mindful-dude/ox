@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BellRing, BookOpen,
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BellRing,
   Check, CheckCircle2, ChevronDown, Clock3, GitBranch, Layers3, LockKeyhole,
   RadioTower, Search, ShieldCheck, Sparkles, Workflow, Zap,
 } from "lucide-react";
