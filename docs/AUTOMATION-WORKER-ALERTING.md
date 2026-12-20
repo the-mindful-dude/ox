@@ -90,3 +90,10 @@ An abandoned attempt means a worker lease expired before settlement. It does not
 The workspace worker-health snapshot also checks the relationship between active delivery claims and durable attempt rows. Every `claimed` delivery must have a matching `started` attempt with the same workspace, delivery ID and fencing token. Conversely, a `started` attempt must still correspond to the delivery's current active claim. A mismatch is a critical `notification_attempt_history_inconsistent` alert and is routed through the existing transactional notification outbox.
 
 This is a reconciliation diagnostic, not an automatic repair. It deliberately does not fabricate attempt history, settle deliveries, or replay external requests. Operators should inspect the delivery and attempt records, then use the existing audited delivery controls only after determining whether a remote side effect may already have occurred. The health query runs inside the existing repeatable-read snapshot and uses partial workspace-scoped indexes over started attempts and active delivery claims.
+
+
+## Worker process interruption drill
+
+The PostgreSQL integration suite includes a process-level crash drill for notification delivery. A child worker claims a delivery through the production claim transaction, writes its claim/attempt identity to the test process, and remains alive without settling. The test sends `SIGKILL` to that worker, confirms the delivery and started-attempt rows remain durable, advances the lease timestamp deterministically, and lets a replacement worker reclaim the delivery through the same production claim SQL.
+
+The drill verifies that recovery marks the original attempt abandoned, creates a new attempt with a different fencing token, rejects settlement from the former worker, and allows the replacement attempt to settle successfully. It uses a controlled transport and does not contact a real receiver. The CI PostgreSQL run proves process interruption and database recovery behavior in the test environment; a separate isolated Neon Preview drill and live receiver verification remain release gates.
