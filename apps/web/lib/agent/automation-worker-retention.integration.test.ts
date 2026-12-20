@@ -69,6 +69,17 @@ integration("automation worker invocation retention PostgreSQL integration", () 
 
   it("exposes the completed-history backlog and active-row exclusions in the owner health snapshot", async () => {
     const fixtures = await insertRetentionFixtures();
+    const executionFixtures = await pool.query(
+      `INSERT INTO automation_worker_runs
+        (invoked_by, status, started_at, completed_at, duration_ms)
+       VALUES
+        ('external_scheduler', 'succeeded', now() - interval '55 minutes', now() - interval '54 minutes', 100),
+        ('external_scheduler', 'succeeded', now() - interval '45 minutes', now() - interval '44 minutes', 200),
+        ('external_scheduler', 'partial_failure', now() - interval '35 minutes', now() - interval '34 minutes', 300),
+        ('external_scheduler', 'failed', now() - interval '25 minutes', now() - interval '24 minutes', 400)
+       RETURNING id`,
+    );
+    runIds.push(...executionFixtures.rows.map((row) => String(row.id)));
     const userId = `worker_retention_health_${randomUUID().replaceAll("-", "")}`;
     userIds.push(userId);
     await pool.query(
@@ -90,6 +101,18 @@ integration("automation worker invocation retention PostgreSQL integration", () 
       oldRunningCount: 1,
     });
     expect(before.retention.oldestExpiredCompletedAt).not.toBeNull();
+    expect(before.execution).toMatchObject({
+      succeeded_last_24_hours: expect.any(Number),
+      partial_failures_last_24_hours: expect.any(Number),
+      failed_last_24_hours: expect.any(Number),
+    });
+    expect(Number(before.execution.succeeded_last_24_hours)).toBeGreaterThanOrEqual(2);
+    expect(Number(before.execution.partial_failures_last_24_hours)).toBeGreaterThanOrEqual(1);
+    expect(Number(before.execution.failed_last_24_hours)).toBeGreaterThanOrEqual(1);
+    expect(Number(before.execution.p50_duration_ms)).toBeGreaterThan(0);
+    expect(Number(before.execution.p95_duration_ms)).toBeGreaterThanOrEqual(Number(before.execution.p50_duration_ms));
+    expect(Number(before.execution.success_rate_percent)).toBeGreaterThanOrEqual(0);
+    expect(Number(before.execution.success_rate_percent)).toBeLessThanOrEqual(100);
 
     await pruneAutomationWorkerRuns();
     const afterFirstBatch = await getAutomationWorkerHealthSnapshot(workspaceId);
