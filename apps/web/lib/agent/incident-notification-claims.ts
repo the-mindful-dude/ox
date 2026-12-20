@@ -5,10 +5,16 @@ import { getDb } from "../db";
  * Claims due notification deliveries and recovers abandoned leases atomically.
  * workspaceId is an optional test/maintenance scope; normal workers claim globally.
  */
-export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId?: number) {
+export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId?: number | number[]) {
   const db = getDb();
   const bounded = Math.max(1, Math.min(limit, 8));
-  if (workspaceId !== undefined && (!Number.isSafeInteger(workspaceId) || workspaceId <= 0)) {
+  const workspaceScope = workspaceId === undefined
+    ? null
+    : Array.isArray(workspaceId) ? workspaceId : [workspaceId];
+  if (workspaceScope !== null && (
+    workspaceScope.length === 0
+    || workspaceScope.some((id) => !Number.isSafeInteger(id) || id <= 0)
+  )) {
     throw new Error("incident_notification_workspace_id_invalid");
   }
   return db.execute(sql`
@@ -42,7 +48,7 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
         (q.status IN ('queued','retrying') AND (q.available_at <= now() OR destination.enabled = false))
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
       )
-        AND (${workspaceId ?? null}::bigint IS NULL OR q.workspace_id = ${workspaceId ?? null})
+        AND (${workspaceScope}::bigint[] IS NULL OR q.workspace_id = ANY(${workspaceScope}::bigint[]))
       ORDER BY workspace_position ASC,
       q.available_at ASC,
       q.id ASC
