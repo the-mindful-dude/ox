@@ -129,7 +129,8 @@ export async function POST(request: Request) {
     return true;
   });
   if (!created) return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
-  return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}), ...(provider === "email" ? { provider: "Resend", credentialNotice: "API key is encrypted and never returned." } : {}), ...(provider === "sms" ? { provider: "Twilio", credentialNotice: "Account credentials are encrypted and never returned." } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(["webhook","custom_http"].includes(provider) ? { idempotencyHeader: "X-OX-Idempotency-Key", idempotencyNotice: "The same persisted key is sent on every retry; receivers may use it to deduplicate side effects." } : {}),
+    ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}), ...(provider === "email" ? { provider: "Resend", credentialNotice: "API key is encrypted and never returned." } : {}), ...(provider === "sms" ? { provider: "Twilio", credentialNotice: "Account credentials are encrypted and never returned." } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
