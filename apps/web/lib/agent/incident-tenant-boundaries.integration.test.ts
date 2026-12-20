@@ -1063,8 +1063,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     const idByToken = new Map(inserted.rows.map((row) => [row.claim_token, Number(row.id)]));
     const exhaustedId = idByToken.get(exhaustedToken)!;
     const recoverableId = idByToken.get(recoverableToken)!;
-    const disabledId = idByToken.get(disabledToken)!;
-    const ids = [exhaustedId,recoverableId,disabledId];
+    const ids = [exhaustedId,recoverableId,Number(destinations.rows.find((row) => row.enabled === false)?.id ?? 0)];
 
     await pool.query(
       `WITH candidates AS (
