@@ -163,7 +163,11 @@ integration("automation worker alerts PostgreSQL integration", () => {
       ]],
     );
     expect(opened.rows).toHaveLength(4);
-    expect(opened.rows.every((row) => row.status === "active" && row.severity === "critical" || row.alert_key === "notification_delivery_queue_age" && row.status === "active")).toBe(true);
+    const openedByKey = new Map(opened.rows.map((row) => [row.alert_key,row]));
+    expect(openedByKey.get("notification_delivery_queue_age")).toMatchObject({ status:"active",severity:"warning" });
+    for (const key of ["notification_expired_claims","notification_dead_lettered","notification_worker_lease_exhaustion"]) {
+      expect(openedByKey.get(key)).toMatchObject({ status:"active",severity:"critical" });
+    }
 
     await pool.query(
       `UPDATE workspace_notification_deliveries
