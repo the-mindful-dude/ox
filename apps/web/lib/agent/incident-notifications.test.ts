@@ -20,10 +20,12 @@ describe("incident notification delivery retry policy", () => {
     expect(getIncidentDeliveryIdempotencyHeaders("discord", stableKey, "destination-one")).toEqual({});
     expect(getIncidentDeliveryIdempotencyHeaders("sms", stableKey, "destination-one")).toEqual({});
     expect(getIncidentDeliveryIdempotencyHeaders("slack", "", "")).toEqual({});
-    expect(getIncidentDeliveryIdempotencyHeaders("webhook", "key\\r\\nInjected: yes", "destination-one")["x-ox-idempotency-key"]).toMatch(/^[a-f0-9]{64}$/);
+    expect(getIncidentDeliveryIdempotencyHeaders("webhook", "key\r\nInjected: yes", "destination-one")["x-ox-idempotency-key"]).toMatch(/^[a-f0-9]{64}$/);
     expect(() => getIncidentDeliveryIdempotencyHeaders("email", "x".repeat(4097), "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
     expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", stableKey, "")).toThrow("incident_delivery_idempotency_key_invalid");
-  });  it("uses bounded exponential retry delays", () => {
+  });
+
+  it("uses bounded exponential retry delays", () => {
     expect(planIncidentDeliveryRetry(1, 8, true, now)).toEqual({
       status: "retrying", availableAt: new Date("2026-12-04T12:00:30.000Z"),
     });
