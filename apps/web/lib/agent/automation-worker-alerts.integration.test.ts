@@ -466,5 +466,86 @@ integration("automation worker alerts PostgreSQL integration", () => {
     );
   });
 
+  it("alerts and recovers when active notification claims and durable attempt history diverge", async () => {
+    if (!fixture) throw new Error("worker_alert_fixture_missing");
+    const claimedToken = randomUUID();
+    const orphanToken = randomUUID();
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status,
+         attempt_count, max_attempts, claimed_at, claim_token)
+       VALUES
+        ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'claimed', 1, 8, now(), $4::uuid),
+        ($1, $2, 'monitor.incident.opened', $5, '{}'::jsonb, 'queued', 1, 8, NULL, NULL)
+       RETURNING id, status`,
+      [fixture.workspaceId, fixture.destinationId, `missing-attempt:${randomUUID()}`, claimedToken, `orphan-attempt:${randomUUID()}`],
+    );
+    const claimedDeliveryId = Number(inserted.rows[0].id);
+    const queuedDeliveryId = Number(inserted.rows[1].id);
+    const orphan = await pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 1, 1, $3::uuid, 'started', now())
+       RETURNING id`,
+      [fixture.workspaceId, queuedDeliveryId, orphanToken],
+    );
+
+    await runSweepForFixture();
+    const active = await pool.query(
+      `SELECT status, severity, observed_value, threshold_value, metadata
+       FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = 'notification_attempt_history_inconsistent'`,
+      [fixture.workspaceId],
+    );
+    expect(active.rows).toHaveLength(1);
+    expect(active.rows[0]).toMatchObject({ status: "active", severity: "critical" });
+    expect(Number(active.rows[0].observed_value)).toBe(2);
+    expect(Number(active.rows[0].threshold_value)).toBe(0);
+    expect(active.rows[0].metadata).toMatchObject({
+      claimedWithoutStartedAttempt: 1,
+      startedAttemptsWithoutActiveClaim: 1,
+    });
+    const openedEvent = await pool.query(
+      `SELECT count(*)::int AS count
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.opened'
+         AND payload->>'alertKey' = 'notification_attempt_history_inconsistent'`,
+      [fixture.workspaceId],
+    );
+    expect(openedEvent.rows[0].count).toBe(1);
+
+    await pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 1, 1, $3::uuid, 'started', now())`,
+      [fixture.workspaceId, claimedDeliveryId, claimedToken],
+    );
+    await pool.query(
+      `UPDATE workspace_notification_delivery_attempts
+       SET status = 'abandoned', completed_at = now(), duration_ms = 0, error_code = 'integration_repaired'
+       WHERE id = $1 AND status = 'started'`,
+      [orphan.rows[0].id],
+    );
+
+    await runSweepForFixture();
+    const recovered = await pool.query(
+      `SELECT status, resolved_at
+       FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = 'notification_attempt_history_inconsistent'`,
+      [fixture.workspaceId],
+    );
+    expect(recovered.rows[0]).toMatchObject({ status: "resolved" });
+    expect(recovered.rows[0].resolved_at).not.toBeNull();
+    const recoveryEvent = await pool.query(
+      `SELECT count(*)::int AS count
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.recovered'
+         AND payload->>'alertKey' = 'notification_attempt_history_inconsistent'`,
+      [fixture.workspaceId],
+    );
+    expect(recoveryEvent.rows[0].count).toBe(1);
+  });
+
+
 
 });
