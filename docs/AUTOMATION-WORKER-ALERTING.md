@@ -106,3 +106,16 @@ The worker pipeline prunes completed invocation metadata after the configured re
 Rows still in `running` state are never eligible, regardless of age. The active invocation is therefore preserved when the retention stage runs inside its own worker tick. Repeated ticks drain old history in bounded batches rather than issuing one large delete. A partial index over completed invocation rows supports the retention scan without indexing active worker rows.
 
 Retention applies only to `automation_worker_runs` invocation summaries. It does not delete automation signals, dispatches, agent runs, workflow steps, approvals, checkpoints, audit events, notification deliveries or notification attempt history; those records have separate lifecycle and retention requirements.
+
+
+## Invocation retention observability
+
+The owner/admin worker-health response includes a `retention` snapshot alongside queue and alert-sweep health:
+
+- `retentionDays`: effective configured retention window (90 days by default).
+- `batchSize`: maximum completed invocation summaries removed by one pass (500).
+- `expiredCompletedCount`: completed invocation summaries older than the retention window that remain eligible for cleanup.
+- `oldestExpiredCompletedAt`: oldest eligible completed invocation timestamp, or null when the backlog is empty.
+- `oldRunningCount`: old invocations still marked running. These are deliberately excluded from cleanup and surfaced separately so an abandoned invocation is not silently hidden by retention.
+
+The read model uses the same retention policy as cleanup and is evaluated in the health snapshot's repeatable-read transaction. The count is diagnostic, not a reservation: another worker may prune rows immediately after the snapshot. A nonzero expired count means cleanup has not yet drained the backlog; it does not by itself mean the cleanup stage is failing. The bounded worker pass drains at most 500 rows per invocation.
