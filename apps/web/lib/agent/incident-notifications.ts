@@ -45,11 +45,29 @@ export async function enqueueIncidentNotification(
 }
 
 export async function processIncidentNotificationDeliveries(limit = 4) {
+  const startedAt = Date.now();
   const claimed = await claimIncidentNotificationDeliveries(limit);
   const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
-  return dispatchClaimedIncidentNotificationDeliveries(rows, {
-    decrypt: (secret, context) => decryptCredential<IncidentNotificationDestinationConfig>(secret, context),
-    send: (config, provider, payload) => postPinnedIncidentNotification(config.url, provider, config, payload),
-    settle: settleIncidentNotificationDelivery,
-  });
+  try {
+    const outcome = await dispatchClaimedIncidentNotificationDeliveries(rows, {
+      decrypt: (secret, context) => decryptCredential<IncidentNotificationDestinationConfig>(secret, context),
+      send: (config, provider, payload) => postPinnedIncidentNotification(config.url, provider, config, payload),
+      settle: settleIncidentNotificationDelivery,
+    });
+    const summary = {
+      ...outcome,
+      batchSize: rows.length,
+      durationMs: Math.max(0, Date.now() - startedAt),
+    };
+    // Emit aggregate counters only. Delivery payloads, endpoints, credentials and
+    // provider response excerpts must never enter worker logs.
+    console.info("incident_notification_batch_completed", summary);
+    return summary;
+  } catch (error) {
+    console.error("incident_notification_batch_failed", {
+      batchSize: rows.length,
+      durationMs: Math.max(0, Date.now() - startedAt),
+    });
+    throw error;
+  }
 }
