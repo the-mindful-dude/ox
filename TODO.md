@@ -581,7 +581,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Report stale settlement races separately and count only deliveries whose current claim successfully settled.
 - [x] Add worker-dispatch tests for concurrent progress, reclaimed delivery identity, retryable timeout, permanent/exhausted failures, stale settlement, recovery-only rows and database settlement failure.
 - [x] Add PostgreSQL-backed end-to-end worker dispatch coverage using the real claim, outbound transport and settlement path, including ambiguous timeout/retry idempotency and expired-lease fencing recovery; CI caught and corrected UUID destination fixture typing.
-- [x] Rank due notification claims by per-workspace queue position so each eligible workspace receives a first claim slot before a busy workspace receives a second; preserve FIFO order within each workspace.
+- [x] Order due notification claims by a correlated count of older eligible deliveries per workspace so each eligible workspace receives a first claim slot before a busy workspace receives a second; preserve FIFO order within each workspace without window functions in the lockable query.
 - [x] Add PostgreSQL integration coverage for bounded claim-batch fairness across workspaces and verify that the returned claim batch preserves the fairness order.
 - [x] Add PostgreSQL integration coverage for simultaneous workers claiming disjoint deliveries through the production `SKIP LOCKED` path, including parallel claims against a shared destination.
 - [x] Use shared skip-locked destination-row locks so parallel workers do not serialize on a destination while destination-disable operations still exclude new claims.
