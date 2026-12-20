@@ -540,7 +540,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 ## Notification delivery idempotency propagation (December 2026)
 
 - [x] Propagate the persisted delivery idempotency key to generic webhook and custom HTTP destinations using the documented OX-specific header.
-- [x] Pass the stable key to the Resend email API through its idempotency header so retries within the provider's supported retention window can be deduplicated.
+- [x] Pass a stable SHA-256-derived, destination-scoped key to the Resend email API so multiple destinations sharing one provider account cannot collide, while retries for one destination remain deduplicable.
 - [x] Keep provider behavior explicit: do not imply Slack, Discord or Twilio provide idempotency guarantees where the adapter does not have a documented provider contract.
 - [x] Validate outbound idempotency header values against visible ASCII and a 256-character bound to prevent header injection.
 - [x] Verify unit policy behavior and PostgreSQL lease-recovery coverage that the persisted key does not rotate when a delivery claim is reclaimed.
