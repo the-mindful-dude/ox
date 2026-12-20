@@ -278,6 +278,94 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(suppressions.rows[0].count).toBe(0);
   });
 
+  it("atomically disables a destination, cancels pending deliveries and leaves in-flight settlement fenced", async () => {
+    const fixture = await createFixture("destination-disable-atomicity");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id, name, provider, endpoint_url, encrypted_secret, key_version)
+       VALUES ($1, 'Disable atomically', 'webhook', 'https://example.test/disable', $2, 'test-v1')
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const destinationId = destination.rows[0].id;
+    const deliveries = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, claim_token, claimed_at)
+       VALUES
+        ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', NULL, NULL),
+        ($1, $2, 'monitor.incident.opened', $4, '{}'::jsonb, 'retrying', NULL, NULL),
+        ($1, $2, 'monitor.incident.opened', $5, '{}'::jsonb, 'claimed', gen_random_uuid(), now()),
+        ($1, $2, 'monitor.incident.opened', $6, '{}'::jsonb, 'succeeded', NULL, NULL)
+       RETURNING id, status`,
+      [fixture.workspaceId, destinationId, `queued:${randomUUID()}`, `retrying:${randomUUID()}`, `claimed:${randomUUID()}`, `succeeded:${randomUUID()}`],
+    );
+
+    const disableClient = await pool.connect();
+    const claimClient = await pool.connect();
+    try {
+      await disableClient.query("BEGIN");
+      await disableClient.query(
+        "UPDATE workspace_notification_destinations SET enabled = false, updated_at = now() WHERE workspace_id = $1 AND id = $2",
+        [fixture.workspaceId, destinationId],
+      );
+      await disableClient.query(
+        `UPDATE workspace_notification_deliveries
+         SET status = 'cancelled', claim_token = NULL, claimed_at = NULL, updated_at = now()
+         WHERE workspace_id = $1 AND destination_id = $2 AND status IN ('queued', 'retrying')`,
+        [fixture.workspaceId, destinationId],
+      );
+      await disableClient.query(
+        `INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
+         VALUES ($1, $2, 'monitor.notification_destination.disabled', 'notification_destination', $3,
+           'Incident notification destination disabled', $4::jsonb)`,
+        [fixture.workspaceId, fixture.userId, destinationId, JSON.stringify({ cancelledPendingDeliveries: 2 })],
+      );
+
+      // The worker cannot claim from a destination while its disable transaction
+      // holds the destination row lock, even though the old row version is visible.
+      const concurrentClaim = await claimClient.query(
+        `SELECT delivery.id
+         FROM workspace_notification_deliveries delivery
+         JOIN workspace_notification_destinations destination
+           ON destination.workspace_id = delivery.workspace_id AND destination.id = delivery.destination_id
+         WHERE delivery.workspace_id = $1 AND delivery.destination_id = $2
+           AND delivery.status IN ('queued', 'retrying') AND destination.enabled = true
+         FOR UPDATE SKIP LOCKED`,
+        [fixture.workspaceId, destinationId],
+      );
+      expect(concurrentClaim.rows).toHaveLength(0);
+      await disableClient.query("COMMIT");
+    } catch (error) {
+      await disableClient.query("ROLLBACK");
+      throw error;
+    } finally {
+      disableClient.release();
+      claimClient.release();
+    }
+
+    const persisted = await pool.query(
+      `SELECT status, claim_token, claimed_at
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND destination_id = $2
+       ORDER BY id`,
+      [fixture.workspaceId, destinationId],
+    );
+    expect(persisted.rows.map((row) => row.status)).toEqual(["cancelled", "cancelled", "claimed", "succeeded"]);
+    expect(persisted.rows[0].claim_token).toBeNull();
+    expect(persisted.rows[1].claimed_at).toBeNull();
+    expect(persisted.rows[2].claim_token).not.toBeNull();
+
+    const audit = await pool.query(
+      `SELECT metadata FROM activity_events
+       WHERE workspace_id = $1 AND entity_type = 'notification_destination' AND entity_id = $2
+         AND event_type = 'monitor.notification_destination.disabled'`,
+      [fixture.workspaceId, destinationId],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata).toEqual({ cancelledPendingDeliveries: 2 });
+  });
+
   it("rejects notification deliveries that reference another workspace's destination", async () => {
     const first = await createFixture("delivery-owner");
     const second = await createFixture("delivery-foreign-destination");

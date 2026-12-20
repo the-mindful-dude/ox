@@ -523,3 +523,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Enforce same-workspace webhook endpoint and signal links for inbound webhook delivery records; detach invalid optional signal references.
 - [x] Add PostgreSQL integration coverage for cross-workspace relationship injection and valid same-workspace writes across these resource families, including trace parent spans.
 - [ ] Apply migration 0078 to Neon Preview and verify migration duration and relationship constraints against representative data before production release approval.
+
+- [x] Make notification-destination disablement atomic with pending-delivery cancellation and its audit event; preserve in-flight claims for fenced settlement and verify worker-claim serialization in PostgreSQL integration coverage.
