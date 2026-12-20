@@ -4,6 +4,26 @@ export function createIncidentWebhookSignature(secret: string, timestamp: string
   return "sha256=" + createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex");
 }
 
+
+/**
+ * Stable destination-scoped keys let cooperating receivers deduplicate retries
+ * after worker restarts or ambiguous network outcomes. Providers without a
+ * documented idempotency contract intentionally receive no such header.
+ */
+export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string) {
+  if (!idempotencyKey.trim() || idempotencyKey.length > 256) {
+    throw new Error("incident_delivery_idempotency_key_invalid");
+  }
+  if (provider === "webhook" || provider === "custom_http") {
+    return { "x-ox-idempotency-key": idempotencyKey };
+  }
+  if (provider === "email") {
+    // Resend accepts Idempotency-Key for safe retries of email creation.
+    return { "idempotency-key": idempotencyKey };
+  }
+  return {};
+}
+
 export function isIncidentDeliveryRetryable(result: { statusCode: number | null; errorCode: string | null }) {
   const permanentErrors = new Set(["invalid_target", "blocked_address", "delivery_configuration_invalid"]);
   if (result.errorCode && permanentErrors.has(result.errorCode)) return false;
