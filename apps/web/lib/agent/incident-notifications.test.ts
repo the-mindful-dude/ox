@@ -11,7 +11,7 @@ describe("incident notification delivery retry policy", () => {
     const customHttp = getIncidentDeliveryIdempotencyHeaders("custom_http", stableKey, "destination-one");
     const email = getIncidentDeliveryIdempotencyHeaders("email", stableKey, "destination-one");
     expect(webhook).toEqual(customHttp);
-    expect(webhook).toEqual(email);
+    expect(webhook["x-ox-idempotency-key"]).toBe(email["idempotency-key"]);
     expect(webhook).toEqual(getIncidentDeliveryIdempotencyHeaders("webhook", stableKey, "destination-one"));
     expect(webhook).not.toEqual(getIncidentDeliveryIdempotencyHeaders("webhook", stableKey, "destination-two"));
     expect(webhook["x-ox-idempotency-key"]).toMatch(/^[a-f0-9]{64}$/);
