@@ -508,7 +508,7 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
 
     let firstClaim: { deliveryId: number; attemptId: number; claimToken: string };
     try {
-      firstClaim = await new Promise((resolve, reject) => {
+      firstClaim = await new Promise<{ deliveryId: number; attemptId: number; claimToken: string }>((resolve, reject) => {
         let output = "";
         const timeout = setTimeout(() => {
           reject(new Error(`notification_crash_worker_claim_timeout:${stderr.slice(0, 500)}`));
