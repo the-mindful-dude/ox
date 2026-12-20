@@ -526,3 +526,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Make notification-destination disablement atomic with pending-delivery cancellation and its audit event; preserve in-flight claims for fenced settlement and verify worker-claim serialization in PostgreSQL integration coverage.
 - [x] Honor HTTP Retry-After delta-seconds/date guidance for transient incident notification failures, with a bounded six-hour delay and exponential-backoff floor.
+
+
+## Notification worker lease recovery hardening (December 2026)
+
+- [x] Lock both delivery and destination rows explicitly during worker claims, using SKIP LOCKED so concurrent workers cannot claim from a destination being disabled.
+- [x] Record the previous delivery state in the claim result and expose reclaimed-lease and disabled-destination cancellation counts from the worker batch result.
+- [x] Clear both claim token and claim timestamp when a worker cancels a delivery for a disabled destination.
+- [x] Add PostgreSQL integration coverage proving an expired claim is reclaimed with a rotated fencing token, the attempt budget advances, the abandoned worker cannot settle, and the current worker can complete the delivery.
+- [ ] Run concurrent multi-worker and worker-kill/restart recovery drills against the connected Neon environment and verify scheduler cadence before production enablement.
