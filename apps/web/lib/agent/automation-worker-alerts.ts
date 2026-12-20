@@ -12,7 +12,8 @@ import {
 const ALERT_KEYS = [
   "worker_health", "dispatch_queue_age", "step_queue_age",
   "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
-  "notification_delivery_queue_age", "notification_expired_claims", "notification_dead_lettered", "notification_worker_lease_exhaustion",
+  "notification_delivery_queue_age", "notification_expired_claims", "notification_dead_lettered",
+  "notification_worker_lease_exhaustion", "notification_abandoned_attempts",
 ] as const;
 
 type AlertRow = {
@@ -296,6 +297,8 @@ export async function reconcileAutomationWorkerAlerts() {
           expired_claims: Number(snapshot.queues.notifications.expired_claims ?? 0),
           dead_lettered: Number(snapshot.queues.notifications.dead_lettered ?? 0),
           exhausted_worker_leases: Number(snapshot.queues.notifications.exhausted_worker_leases ?? 0),
+          abandoned_last_hour: Number(snapshot.queues.notifications.abandoned_last_hour ?? 0),
+          abandoned_last_24_hours: Number(snapshot.queues.notifications.abandoned_last_24_hours ?? 0),
         },
         policy,
       });
