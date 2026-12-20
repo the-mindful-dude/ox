@@ -572,3 +572,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Verify mixed public/private DNS answers fail closed and never reach the transport.
 - [x] Verify separate notification destinations sharing one Resend account receive distinct provider idempotency keys.
 - [ ] Run a live controlled webhook receiver and Resend test-account verification; deterministic transport tests do not prove third-party provider retention windows or live account behavior.
+
+
+## Concurrent incident notification dispatch (December 2026)
+
+- [x] Dispatch each already-claimed notification independently in parallel, bounded by the existing eight-row claim ceiling, instead of serializing provider network latency across the batch.
+- [x] Preserve per-delivery fencing tokens, stable idempotency payloads, retry classification, retry-after scheduling and settlement error propagation during concurrent dispatch.
+- [x] Report stale settlement races separately and count only deliveries whose current claim successfully settled.
+- [x] Add worker-dispatch tests for concurrent progress, reclaimed delivery identity, retryable timeout, permanent/exhausted failures, stale settlement, recovery-only rows and database settlement failure.
+- [ ] Add PostgreSQL-backed end-to-end worker dispatch coverage using the real claim and settlement transactions together with a controlled outbound receiver.
