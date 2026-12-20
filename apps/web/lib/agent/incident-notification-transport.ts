@@ -5,7 +5,7 @@ import {
   createIncidentWebhookSignature,
   getIncidentDeliveryIdempotencyHeaders,
   getIncidentRetryAfterDelayMs,
-} from "@/lib/agent/incident-notification-policy";
+} from "./incident-notification-policy";
 
 export type IncidentNotificationDestinationConfig = {
   url: string;
