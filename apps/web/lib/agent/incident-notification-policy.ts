@@ -21,7 +21,7 @@ export function getIncidentRetryAfterDelayMs(value: string | string[] | undefine
   const header = Array.isArray(value) ? value[0] : value;
   if (!header?.trim()) return null;
   const normalized = header.trim();
-  const delayMs = /^\\d+(?:\\.\\d+)?$/.test(normalized)
+  const delayMs = /^\d+(?:\.\d+)?$/.test(normalized)
     ? Number(normalized) * 1000
     : Date.parse(normalized) - now.getTime();
   if (!Number.isFinite(delayMs)) return null;
