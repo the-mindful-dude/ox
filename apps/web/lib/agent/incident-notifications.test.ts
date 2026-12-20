@@ -5,23 +5,24 @@ import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor"
 describe("incident notification delivery retry policy", () => {
   const now = new Date("2026-12-04T12:00:00.000Z");
 
-  it("preserves provider-aware idempotency headers across delivery retries", () => {
+  it("preserves provider-aware, destination-scoped idempotency headers across retries", () => {
     const stableKey = "incident-opened:workspace-12:delivery-8";
-    expect(getIncidentDeliveryIdempotencyHeaders("webhook", stableKey))
+    expect(getIncidentDeliveryIdempotencyHeaders("webhook", stableKey, "destination-one"))
       .toEqual({ "x-ox-idempotency-key": stableKey });
-    expect(getIncidentDeliveryIdempotencyHeaders("custom_http", stableKey))
+    expect(getIncidentDeliveryIdempotencyHeaders("custom_http", stableKey, "destination-one"))
       .toEqual({ "x-ox-idempotency-key": stableKey });
-    expect(getIncidentDeliveryIdempotencyHeaders("email", stableKey))
-      .toEqual({ "idempotency-key": stableKey });
-    expect(getIncidentDeliveryIdempotencyHeaders("slack", stableKey)).toEqual({});
-    expect(getIncidentDeliveryIdempotencyHeaders("discord", stableKey)).toEqual({});
-    expect(getIncidentDeliveryIdempotencyHeaders("sms", stableKey)).toEqual({});
-    expect(getIncidentDeliveryIdempotencyHeaders("slack", "")).toEqual({});
-    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", " ")).toThrow("incident_delivery_idempotency_key_invalid");
-    expect(() => getIncidentDeliveryIdempotencyHeaders("email", "x".repeat(257))).toThrow("incident_delivery_idempotency_key_invalid");
-    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", "key\r\nInjected: yes")).toThrow("incident_delivery_idempotency_key_invalid");
+    const emailKey = getIncidentDeliveryIdempotencyHeaders("email", stableKey, "destination-one");
+    expect(emailKey).toEqual(getIncidentDeliveryIdempotencyHeaders("email", stableKey, "destination-one"));
+    expect(emailKey).not.toEqual(getIncidentDeliveryIdempotencyHeaders("email", stableKey, "destination-two"));
+    expect(emailKey["idempotency-key"]).toMatch(/^[a-f0-9]{64}$/);
+    expect(getIncidentDeliveryIdempotencyHeaders("slack", stableKey, "destination-one")).toEqual({});
+    expect(getIncidentDeliveryIdempotencyHeaders("discord", stableKey, "destination-one")).toEqual({});
+    expect(getIncidentDeliveryIdempotencyHeaders("sms", stableKey, "destination-one")).toEqual({});
+    expect(getIncidentDeliveryIdempotencyHeaders("slack", "", "")).toEqual({});
+    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", " ", "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
+    expect(() => getIncidentDeliveryIdempotencyHeaders("email", "x".repeat(257), "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
+    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", "key\\r\\nInjected: yes", "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
   });
-
   it("uses bounded exponential retry delays", () => {
     expect(planIncidentDeliveryRetry(1, 8, true, now)).toEqual({
       status: "retrying", availableAt: new Date("2026-12-04T12:00:30.000Z"),
