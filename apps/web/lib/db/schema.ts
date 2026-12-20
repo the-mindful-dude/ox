@@ -1183,6 +1183,9 @@ export const workspaceNotificationDeliveryAttempts = pgTable("workspace_notifica
   check("workspace_notification_delivery_attempt_completion_check", sql`(${table.status} = 'started' AND ${table.completedAt} IS NULL AND ${table.durationMs} IS NULL) OR (${table.status} <> 'started' AND ${table.completedAt} IS NOT NULL AND ${table.durationMs} IS NOT NULL)`),
   index("workspace_notification_delivery_attempts_workspace_delivery_idx").on(table.workspaceId, table.deliveryId, table.attemptNumber),
   index("workspace_notification_delivery_attempts_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'started'`),
+  index("workspace_notification_delivery_attempts_abandoned_workspace_completed_idx")
+    .on(table.workspaceId, table.completedAt.desc())
+    .where(sql`${table.status} = 'abandoned'`),
 ]);
 
 export const workspaceMonitorOnCallRotations = pgTable("workspace_monitor_on_call_rotations", {
