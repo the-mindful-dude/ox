@@ -621,3 +621,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a partial index for oldest-first completed invocation cleanup and align the Drizzle schema.
 - [x] Extend PostgreSQL integration coverage to hold expired rows under a competing transaction, prove cleanup skips locked rows without blocking, drain remaining rows in later bounded passes, and preserve recent and active invocations.
 - [ ] Verify retention cleanup and query plans against an isolated Neon Preview dataset with representative invocation history before enabling higher-frequency scheduling at scale.
+
+
+## Worker retention operational visibility (December 2026)
+
+- [x] Add retention backlog diagnostics to the repeatable-read owner/admin worker-health snapshot using the same effective retention policy as cleanup.
+- [x] Report expired completed invocation count, oldest eligible timestamp, configured retention/batch bounds, and old-running rows excluded from deletion.
+- [x] Add PostgreSQL integration coverage that observes 503 expired summaries, verifies the count falls after a 500-row pass, verifies the backlog drains on the next pass, and confirms old running invocations remain visible.
+- [x] Document the health response fields and clarify that backlog counts are observational, not cleanup reservations.
+- [ ] Verify the diagnostic query plan and retention backlog against a representative Neon Preview dataset.
