@@ -17,6 +17,9 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
   )) {
     throw new Error("incident_notification_workspace_id_invalid");
   }
+  // PostgreSQL array parameters are passed as text literals by node-postgres;
+  // serialize only after validating every member as a positive safe integer.
+  const workspaceScopeValue = workspaceScope === null ? null : `{${workspaceScope.join(",")}}`;
   return db.execute(sql`
     WITH candidates AS (
       SELECT q.id,
@@ -48,7 +51,7 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
         (q.status IN ('queued','retrying') AND (q.available_at <= now() OR destination.enabled = false))
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
       )
-        AND (${workspaceScope}::bigint[] IS NULL OR q.workspace_id = ANY(${workspaceScope}::bigint[]))
+        AND (${workspaceScopeValue}::bigint[] IS NULL OR q.workspace_id = ANY(${workspaceScopeValue}::bigint[]))
       ORDER BY workspace_position ASC,
       q.available_at ASC,
       q.id ASC
