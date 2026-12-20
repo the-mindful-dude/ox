@@ -612,3 +612,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Raise a critical workspace alert for attempt-history mismatches, route open/recovery transitions through the transactional notification outbox, and cover policy plus PostgreSQL recovery behavior.
 - [x] Keep unrelated expired-claim alert fixtures internally consistent by persisting and settling their matching attempt rows.
 - [ ] Investigate and repair any historical inconsistencies found in a connected Neon Preview environment before production enablement.
+
+
+## Worker invocation history retention (December 2026)
+
+- [x] Add a configurable 90-day default retention policy for completed worker invocation summaries, bounded to 30–365 days.
+- [x] Run retention as a worker pipeline stage with a maximum 500-row delete batch; never prune active `running` invocations.
+- [x] Add a partial index for oldest-first completed invocation cleanup and align the Drizzle schema.
+- [x] Extend PostgreSQL integration coverage to hold expired rows under a competing transaction, prove cleanup skips locked rows without blocking, drain remaining rows in later bounded passes, and preserve recent and active invocations.
+- [ ] Verify retention cleanup and query plans against an isolated Neon Preview dataset with representative invocation history before enabling higher-frequency scheduling at scale.
