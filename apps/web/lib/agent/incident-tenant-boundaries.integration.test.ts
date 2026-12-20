@@ -937,4 +937,47 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     await pool.query('DELETE FROM "user" WHERE id=$1', [memberId]);
   });
 
+  it("clears stale lease metadata when cancelling pending deliveries without touching in-flight claims", async () => {
+    const fixture = await createFixture("delivery-cancel-lease-cleanup");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version)
+       VALUES ($1,'Cancellation destination','webhook','https://example.test/cancel',$2,'test-v1')
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const queuedToken = randomUUID();
+    const claimedToken = randomUUID();
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,claim_token,claimed_at)
+       VALUES
+        ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'queued',$4,now()),
+        ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'claimed',$6,now())
+       RETURNING id,status`,
+      [fixture.workspaceId,destination.rows[0].id,randomUUID(),queuedToken,randomUUID(),claimedToken],
+    );
+    const queuedId = Number(inserted.rows.find((row) => row.status === "queued")!.id);
+    const claimedId = Number(inserted.rows.find((row) => row.status === "claimed")!.id);
+
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET status='cancelled',claim_token=NULL,claimed_at=NULL,updated_at=now()
+       WHERE workspace_id=$1 AND destination_id=$2 AND status IN ('queued','retrying')`,
+      [fixture.workspaceId,destination.rows[0].id],
+    );
+
+    const states = await pool.query(
+      `SELECT id,status,claim_token,claimed_at
+       FROM workspace_notification_deliveries WHERE id = ANY($1::bigint[])
+       ORDER BY id`,
+      [[queuedId,claimedId]],
+    );
+    const byId = new Map(states.rows.map((row) => [Number(row.id), row]));
+    expect(byId.get(queuedId)).toMatchObject({ status: "cancelled", claim_token: null, claimed_at: null });
+    expect(byId.get(claimedId)).toMatchObject({ status: "claimed", claim_token: claimedToken });
+    expect(byId.get(claimedId)?.claimed_at).not.toBeNull();
+  });
+
 });
