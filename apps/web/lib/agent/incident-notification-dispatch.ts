@@ -38,7 +38,7 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
   rows: DeliveryRow[],
   dependencies: IncidentNotificationDispatchDependencies,
 ) {
-  const outcomes = await Promise.all(rows.map(async (row) => {
+  const settledOutcomes = await Promise.allSettled(rows.map(async (row) => {
     if (row.recovery_status === "cancelled") return "cancelled" as const;
     if (row.recovery_status === "dead_lettered") return "deadLettered" as const;
     if (row.status !== "claimed") return "ignored" as const;
@@ -101,6 +101,11 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
     if (!settled) return "stale" as const;
     return plan.status === "retrying" ? "retrying" as const : "deadLettered" as const;
   }));
+  // Wait for every in-flight delivery before failing the invocation. This keeps
+  // sibling sends from being abandoned merely because one DB settlement failed.
+  const rejected = settledOutcomes.find((outcome) => outcome.status === "rejected");
+  if (rejected?.status === "rejected") throw rejected.reason;
+  const outcomes = settledOutcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
 
   return {
     claimed: rows.filter((row) => row.status === "claimed").length,
