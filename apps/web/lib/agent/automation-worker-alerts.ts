@@ -289,7 +289,14 @@ export async function reconcileAutomationWorkerAlerts() {
         workerStatus: snapshot.health.alertStatus ?? snapshot.health.status,
         dispatch: snapshot.queues.dispatch,
         steps: snapshot.queues.steps,
-        notifications: snapshot.queues.notifications,
+        notifications: {
+          due: Number(snapshot.queues.notifications.due ?? 0),
+          retry_due: Number(snapshot.queues.notifications.retry_due ?? 0),
+          oldest_due_age_seconds: Number(snapshot.queues.notifications.oldest_due_age_seconds ?? 0),
+          expired_claims: Number(snapshot.queues.notifications.expired_claims ?? 0),
+          dead_lettered: Number(snapshot.queues.notifications.dead_lettered ?? 0),
+          exhausted_worker_leases: Number(snapshot.queues.notifications.exhausted_worker_leases ?? 0),
+        },
         policy,
       });
       const result = await reconcileWorkspaceAlerts(workspaceId, signals);
