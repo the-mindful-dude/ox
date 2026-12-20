@@ -85,6 +85,33 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         AND status = 'abandoned'
         AND completed_at >= now() - interval '24 hours'
     `) as unknown as { rows: Array<Record<string, unknown>> };
+    const attemptIntegrityResult = await tx.execute(sql\`
+      SELECT
+        count(*) FILTER (WHERE delivery.status = 'claimed' AND NOT EXISTS (
+          SELECT 1
+          FROM workspace_notification_delivery_attempts attempt
+          WHERE attempt.workspace_id = delivery.workspace_id
+            AND attempt.delivery_id = delivery.id
+            AND attempt.claim_token = delivery.claim_token
+            AND attempt.status = 'started'
+        ))::int AS claimed_without_started_attempt,
+        (
+          SELECT count(*)::int
+          FROM workspace_notification_delivery_attempts attempt
+          WHERE attempt.workspace_id = \${workspaceId}
+            AND attempt.status = 'started'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM workspace_notification_deliveries delivery
+              WHERE delivery.workspace_id = attempt.workspace_id
+                AND delivery.id = attempt.delivery_id
+                AND delivery.status = 'claimed'
+                AND delivery.claim_token = attempt.claim_token
+            )
+        ) AS started_attempts_without_active_claim
+      FROM workspace_notification_deliveries delivery
+      WHERE delivery.workspace_id = \${workspaceId}
+    \`) as unknown as { rows: Array<Record<string, number>> };
     const staleRunningCount = Number(staleRunsResult.rows[0]?.count ?? 0);
     const alertHealth = deriveAutomationWorkerHealth({
       latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
@@ -148,7 +175,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       queues: {
         dispatch: dispatchResult.rows[0] ?? {},
         steps: stepResult.rows[0] ?? {},
-        notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}) },
+        notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}), ...(attemptIntegrityResult.rows[0] ?? {}) },
       },
     };
   });
