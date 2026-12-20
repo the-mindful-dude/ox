@@ -1061,6 +1061,10 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [fixture.workspaceId,enabledId,randomUUID(),exhaustedToken,randomUUID(),recoverableToken,disabledId,randomUUID(),disabledToken],
     );
     const idByToken = new Map(inserted.rows.map((row) => [row.claim_token, Number(row.id)]));
+    const exhaustedId = idByToken.get(exhaustedToken)!;
+    const recoverableId = idByToken.get(recoverableToken)!;
+    const disabledId = idByToken.get(disabledToken)!;
+    const ids = [exhaustedId,recoverableId,disabledId];
 
     await pool.query(
       `WITH candidates AS (
@@ -1102,9 +1106,6 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [ids],
     );
     const byId = new Map(states.rows.map((row) => [Number(row.id),row]));
-    const exhaustedId = idByToken.get(exhaustedToken)!;
-    const recoverableId = idByToken.get(recoverableToken)!;
-    const disabledId = idByToken.get(disabledToken)!;
     expect(byId.get(exhaustedId)).toMatchObject({
       status:"dead_lettered",attempt_count:8,claim_token:null,claimed_at:null,
       last_error_code:"worker_lease_expired_attempts_exhausted",
