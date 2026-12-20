@@ -1162,6 +1162,7 @@ export const workspaceNotificationDeliveryAttempts = pgTable("workspace_notifica
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
   deliveryId: bigint("delivery_id", { mode: "number" }).notNull(),
   attemptNumber: integer("attempt_number").notNull(),
+  budgetAttemptNumber: integer("budget_attempt_number").notNull(),
   claimToken: uuid("claim_token").notNull(),
   status: text("status", { enum: ["started", "succeeded", "retrying", "dead_lettered", "abandoned"] }).notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
