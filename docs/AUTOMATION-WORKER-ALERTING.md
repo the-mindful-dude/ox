@@ -54,3 +54,10 @@ Sweep health is classified as unobserved, running, healthy, failed, stale, or ov
 When a workspace reconciliation fails, its alert transaction rolls back, successful workspace transitions remain committed, and the cursor is rewound to immediately before the earliest failed workspace. The next sweep reserves that same range and retries the failed workspace. This is covered by a PostgreSQL fault-injection test that temporarily forces one fixture workspace's alert write to fail, checks persisted cursor/failure state, removes the fault, and verifies successful recovery.
 
 Lease ownership is separately verified: after a new token takes ownership, the previous token cannot renew the lease or release/advance the page. The current token and cursor remain unchanged.
+
+
+## Notification dispatch concurrency
+
+A worker claims at most eight notification rows per invocation. Once claimed, independent rows are dispatched concurrently rather than waiting for each provider request to finish serially. Each row retains its own fencing token and stable destination-scoped idempotency key; settlement remains an independent fenced database operation. A stale settlement is reported separately and is not counted as a successful, retrying or dead-lettered delivery. Database settlement failures still fail the worker invocation instead of being misclassified as provider/network failures.
+
+This increases batch throughput when destinations have different network latencies. It does not increase the claim batch ceiling, alter the five-minute lease, or provide exactly-once provider delivery. A worker interruption after remote acceptance can still cause a retry; receiver/provider idempotency support remains necessary to suppress duplicate side effects.
