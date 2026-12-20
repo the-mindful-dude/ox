@@ -11,7 +11,7 @@ export function createIncidentWebhookSignature(secret: string, timestamp: string
  * documented idempotency contract intentionally receive no such header.
  */
 export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string) {
-  if (!idempotencyKey.trim() || idempotencyKey.length > 256) {
+  if (!/^[\\x21-\\x7E]{1,256}$/.test(idempotencyKey)) {
     throw new Error("incident_delivery_idempotency_key_invalid");
   }
   if (provider === "webhook" || provider === "custom_http") {
