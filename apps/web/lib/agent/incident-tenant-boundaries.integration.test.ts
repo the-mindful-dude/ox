@@ -579,6 +579,78 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(results.every((result) => result.status === "rejected" && (result.reason as { code?: string }).code === "23503")).toBe(true);
   });
 
+  it("reclaims an expired notification lease with a new fencing token and rejects the abandoned worker", async () => {
+    const fixture = await createFixture("delivery-lease-recovery");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version)
+       VALUES ($1,'Lease recovery destination','webhook','https://example.test/hook',$2,'test-v1')
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const abandonedToken = randomUUID();
+    const delivery = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,claim_token,claimed_at)
+       VALUES ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'claimed',1,$4,now() - interval '10 minutes')
+       RETURNING id`,
+      [fixture.workspaceId,destination.rows[0].id,randomUUID(),abandonedToken],
+    );
+    const deliveryId = Number(delivery.rows[0].id);
+
+    const reclaimed = await pool.query(
+      `WITH candidates AS (
+         SELECT q.id, q.status AS previous_status
+         FROM workspace_notification_deliveries q
+         JOIN workspace_notification_destinations destination
+           ON destination.workspace_id=q.workspace_id AND destination.id=q.destination_id
+         WHERE (
+           (q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled=true)
+           OR (q.status='claimed' AND q.claimed_at < now() - interval '5 minutes')
+         )
+         ORDER BY q.available_at ASC,q.id ASC
+         LIMIT 4
+         FOR UPDATE OF q,destination SKIP LOCKED
+       ), updated AS (
+         UPDATE workspace_notification_deliveries d
+         SET status='claimed',claimed_at=now(),claim_token=gen_random_uuid(),
+             attempt_count=d.attempt_count+1,updated_at=now()
+         FROM candidates c WHERE d.id=c.id
+         RETURNING d.*,c.previous_status
+       )
+       SELECT * FROM updated WHERE id=$1`,
+      [deliveryId],
+    );
+    expect(reclaimed.rows).toHaveLength(1);
+    expect(reclaimed.rows[0].previous_status).toBe("claimed");
+    expect(reclaimed.rows[0].claim_token).not.toBe(abandonedToken);
+    expect(reclaimed.rows[0].attempt_count).toBe(2);
+    const currentToken = String(reclaimed.rows[0].claim_token);
+
+    const abandonedSettlement = await settleIncidentNotificationDelivery({
+      id: deliveryId, claimToken: abandonedToken, status: "succeeded",
+      availableAt: null, statusCode: 204, errorCode: null, responseExcerpt: "late response from abandoned worker",
+    });
+    expect(abandonedSettlement).toBe(false);
+
+    const currentSettlement = await settleIncidentNotificationDelivery({
+      id: deliveryId, claimToken: currentToken, status: "succeeded",
+      availableAt: null, statusCode: 204, errorCode: null, responseExcerpt: "accepted after recovery",
+    });
+    expect(currentSettlement).toBe(true);
+
+    const finalState = await pool.query(
+      `SELECT status,claim_token,claimed_at,attempt_count,response_excerpt
+       FROM workspace_notification_deliveries WHERE id=$1`,
+      [deliveryId],
+    );
+    expect(finalState.rows[0]).toEqual({
+      status: "succeeded", claim_token: null, claimed_at: null,
+      attempt_count: 2, response_excerpt: "accepted after recovery",
+    });
+  });
+
   it("prevents stale delivery workers from overwriting the current attempt's destination status", async () => {
     const fixture = await createFixture("delivery-claim-fencing");
     fixtures.push(fixture);
