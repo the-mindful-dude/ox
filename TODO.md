@@ -588,4 +588,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Emit privacy-safe per-batch worker telemetry with elapsed time and aggregate settlement counters; failure logs omit delivery data and preserve the original error for scheduler retry.
 - [x] Use shared skip-locked destination-row locks so parallel workers do not serialize on a destination while destination-disable operations still exclude new claims.
 - [x] Add partial PostgreSQL indexes for workspace-fair due-delivery scans and expired-claim recovery; keep Drizzle schema definitions aligned with migration 0079.
+- [x] Persist one durable attempt record for every actual delivery claim, including lifetime attempt sequence, retry-budget position, claim token, start/completion time, duration, HTTP status and bounded error code.
+- [x] Mark a prior started attempt abandoned when its claim lease expires and atomically create the replacement attempt with the new fencing token; preserve the ambiguity of remote acceptance after worker interruption.
+- [x] Settle delivery state, matching attempt history and destination health in one fenced database statement; refuse outbound sends when the durable attempt record is missing.
+- [x] Preserve lifetime attempt numbering across operator replay while resetting only the delivery retry budget.
+- [x] Enforce workspace ownership of attempt history with a composite delivery foreign key and verify cross-workspace attempt injection is rejected in PostgreSQL integration coverage.
+- [x] Expose recent per-delivery attempt history and bounded diagnostics in the owner/admin API and incident operations UI without returning credentials, payloads or provider response bodies.
+
 - [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
