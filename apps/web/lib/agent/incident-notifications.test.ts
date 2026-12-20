@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { createIncidentWebhookSignature, getIncidentRetryAfterDelayMs, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "./incident-notification-policy";
+import { createIncidentWebhookSignature, getIncidentDeliveryIdempotencyHeaders, getIncidentRetryAfterDelayMs, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "./incident-notification-policy";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 
 describe("incident notification delivery retry policy", () => {
   const now = new Date("2026-12-04T12:00:00.000Z");
+
+  it("preserves provider-aware idempotency headers across delivery retries", () => {
+    const stableKey = "incident-opened:workspace-12:delivery-8";
+    expect(getIncidentDeliveryIdempotencyHeaders("webhook", stableKey))
+      .toEqual({ "x-ox-idempotency-key": stableKey });
+    expect(getIncidentDeliveryIdempotencyHeaders("custom_http", stableKey))
+      .toEqual({ "x-ox-idempotency-key": stableKey });
+    expect(getIncidentDeliveryIdempotencyHeaders("email", stableKey))
+      .toEqual({ "idempotency-key": stableKey });
+    expect(getIncidentDeliveryIdempotencyHeaders("slack", stableKey)).toEqual({});
+    expect(getIncidentDeliveryIdempotencyHeaders("discord", stableKey)).toEqual({});
+    expect(getIncidentDeliveryIdempotencyHeaders("sms", stableKey)).toEqual({});
+    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", " ")).toThrow("incident_delivery_idempotency_key_invalid");
+    expect(() => getIncidentDeliveryIdempotencyHeaders("email", "x".repeat(257))).toThrow("incident_delivery_idempotency_key_invalid");
+  });
 
   it("uses bounded exponential retry delays", () => {
     expect(planIncidentDeliveryRetry(1, 8, true, now)).toEqual({
