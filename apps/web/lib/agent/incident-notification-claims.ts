@@ -43,7 +43,8 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
       ORDER BY ranked.workspace_position ASC, q.available_at ASC, q.id ASC
       LIMIT ${bounded}
-      FOR UPDATE OF q, destination SKIP LOCKED
+      FOR UPDATE OF q SKIP LOCKED
+      FOR SHARE OF destination SKIP LOCKED
     ), updated AS (
       UPDATE workspace_notification_deliveries d
       SET status = c.recovery_status,
