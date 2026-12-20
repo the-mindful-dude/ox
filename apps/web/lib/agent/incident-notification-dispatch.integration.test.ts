@@ -219,6 +219,44 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(workspaceIds).toHaveLength(3);
     expect(workspaceIds.filter((id) => id === busy.workspaceId)).toHaveLength(2);
     expect(workspaceIds.filter((id) => id === quiet.workspaceId)).toHaveLength(1);
+    // The production claim query returns the selected batch in its fairness order:
+    // each workspace's first eligible row precedes any workspace's second row.
     expect(workspaceIds[0]).not.toBe(workspaceIds[1]);
+  });
+
+  it("allows concurrent workers to claim disjoint deliveries without skipping the remaining batch", async () => {
+    const fixture = await createFixture("concurrent-claim");
+    fixtures.push(fixture);
+
+    for (let index = 0; index < 4; index++) {
+      await pool.query(
+        `INSERT INTO workspace_notification_deliveries
+          (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+         VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)`,
+        [fixture.workspaceId, fixture.destinationId, `concurrent-${index}-${randomUUID()}`],
+      );
+    }
+
+    const [firstWorker, secondWorker] = await Promise.all([
+      claimIncidentNotificationDeliveries(2, fixture.workspaceId),
+      claimIncidentNotificationDeliveries(2, fixture.workspaceId),
+    ]);
+    const firstIds = firstWorker.rows.map((row) => Number(row.id));
+    const secondIds = secondWorker.rows.map((row) => Number(row.id));
+    const allIds = [...firstIds, ...secondIds];
+
+    expect(firstIds).toHaveLength(2);
+    expect(secondIds).toHaveLength(2);
+    expect(new Set(allIds).size).toBe(4);
+
+    const persisted = await pool.query(
+      `SELECT id, status, claim_token
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1
+       ORDER BY id ASC`,
+      [fixture.workspaceId],
+    );
+    expect(persisted.rows).toHaveLength(4);
+    expect(persisted.rows.every((row) => row.status === "claimed" && row.claim_token)).toBe(true);
   });
 });
