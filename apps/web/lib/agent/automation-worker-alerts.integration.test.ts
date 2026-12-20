@@ -68,6 +68,13 @@ integration("automation worker alerts PostgreSQL integration", () => {
   });
 
   afterEach(async () => {
+    if (fixture) {
+      await pool.query("DELETE FROM workspace_notification_deliveries WHERE workspace_id = $1", [fixture.workspaceId]);
+      await pool.query("DELETE FROM automation_worker_alerts WHERE workspace_id = $1", [fixture.workspaceId]);
+    }
+    await pool.query(
+      "UPDATE automation_worker_alert_sweep_state SET lease_token = NULL, lease_expires_at = NULL WHERE id = 1",
+    );
     if (workerRunIds.length) {
       await pool.query("DELETE FROM automation_worker_runs WHERE id = ANY($1::uuid[])", [workerRunIds.splice(0)]);
     }
