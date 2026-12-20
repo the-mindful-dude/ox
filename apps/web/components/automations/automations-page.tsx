@@ -552,8 +552,8 @@ export function AutomationsPage({ role }: { role: string }) {
                     : "No dead-letter transition recorded"}
                 </small>
               </div>
-              <Badge variant={(workerHealth.queues.notifications.expired_claims ?? 0) > 0 || (workerHealth.queues.notifications.due ?? 0) > 0 || (workerHealth.queues.notifications.dead_lettered ?? 0) > 0 ? "warning" : "success"}>
-                {(workerHealth.queues.notifications.expired_claims ?? 0) > 0 ? "stale claims" : (workerHealth.queues.notifications.due ?? 0) > 0 ? "backlog due" : (workerHealth.queues.notifications.dead_lettered ?? 0) > 0 ? "dead letters" : "clear"}
+              <Badge variant={Number(workerHealth.queues.notifications.expired_claims ?? 0) > 0 || Number(workerHealth.queues.notifications.due ?? 0) > 0 || Number(workerHealth.queues.notifications.dead_lettered ?? 0) > 0 ? "warning" : "success"}>
+                {Number(workerHealth.queues.notifications.expired_claims ?? 0) > 0 ? "stale claims" : Number(workerHealth.queues.notifications.due ?? 0) > 0 ? "backlog due" : Number(workerHealth.queues.notifications.dead_lettered ?? 0) > 0 ? "dead letters" : "clear"}
               </Badge>
             </div>
           </div>
