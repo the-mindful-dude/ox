@@ -119,3 +119,9 @@ The owner/admin worker-health response includes a `retention` snapshot alongside
 - `oldRunningCount`: old invocations still marked running. These are deliberately excluded from cleanup and surfaced separately so an abandoned invocation is not silently hidden by retention.
 
 The read model uses the same retention policy as cleanup and is evaluated in the health snapshot's repeatable-read transaction. The count is diagnostic, not a reservation: another worker may prune rows immediately after the snapshot. A nonzero expired count means cleanup has not yet drained the backlog; it does not by itself mean the cleanup stage is failing. The bounded worker pass drains at most 500 rows per invocation.
+
+## Worker execution performance and reliability
+
+The owner/admin worker-health snapshot includes a rolling 24-hour execution summary alongside queue depth and scheduler liveness. It reports invocation volume, succeeded/partial-failure/failed/running counts, success percentage across terminal invocations, and p50/p95 completed invocation duration. The percentile values are calculated from durable invocation records in the same repeatable-read snapshot; missing duration samples remain null rather than being represented as zero.
+
+These metrics help distinguish a worker that is running on schedule but taking progressively longer from one that is failing or not being invoked. They are descriptive signals, not an SLO guarantee: the current daily Hobby cron cadence still bounds freshness, and a higher-frequency scheduler must be independently configured and verified before using these values for real-time operations.
