@@ -1,0 +1,195 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
+import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
+import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
+import { postPinnedIncidentNotification } from "./incident-notification-transport";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+
+type Fixture = { userId: string; workspaceId: number; destinationId: number };
+
+async function createFixture(label: string): Promise<Fixture> {
+  const userId = `notification_dispatch_it_${randomUUID().replaceAll("-", "")}`;
+  await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [
+    userId, `Notification dispatch ${label}`, `${userId}@example.test`,
+  ]);
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    [`Notification dispatch ${label}`, `notification-dispatch-${randomUUID()}`, userId],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
+  const destination = await pool.query(
+    `INSERT INTO workspace_notification_destinations
+      (workspace_id, name, provider, endpoint_url, encrypted_secret, key_version)
+     VALUES ($1, $2, 'webhook', 'https://receiver.example.test/incident', $3, 'integration-v1')
+     RETURNING id`,
+    [workspaceId, `Receiver ${label}`, Buffer.from("integration-encrypted-secret")],
+  );
+  return { userId, workspaceId, destinationId: Number(destination.rows[0].id) };
+}
+
+async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+function dispatchDependencies(sendRequest: (input: { headers: Record<string, string>; body: string }) => Promise<{
+  ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string;
+}>) {
+  return {
+    decrypt: () => ({ url: "https://receiver.example.test/incident" }),
+    send: (config: { url: string }, provider: string, payload: Parameters<typeof postPinnedIncidentNotification>[3]) =>
+      postPinnedIncidentNotification(config.url, provider, config, payload, {
+        resolveAddresses: async () => [{ address: "93.184.216.34", family: 4 }],
+        sendRequest,
+      }),
+    settle: settleIncidentNotificationDelivery,
+    now: () => new Date(),
+  };
+}
+
+integration("incident notification worker dispatch PostgreSQL integration", () => {
+  const fixtures: Fixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("recovers an accepted-but-timed-out delivery through the real claim, transport and settlement path", async () => {
+    const fixture = await createFixture("idempotent-retry");
+    fixtures.push(fixture);
+    const idempotencyKey = `receiver-retry:${randomUUID()}`;
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, $4::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, idempotencyKey, JSON.stringify({ title: "API degraded" })],
+    );
+    const deliveryId = Number(inserted.rows[0].id);
+
+    const receiverKeys = new Set<string>();
+    const receiverBodies = new Map<string, string>();
+    let receiverSideEffects = 0;
+    let requests = 0;
+    const dependencies = dispatchDependencies(async (input) => {
+      requests++;
+      const key = input.headers["x-ox-idempotency-key"];
+      expect(key).toMatch(/^[a-f0-9]{64}$/);
+      if (!receiverKeys.has(key)) {
+        receiverKeys.add(key);
+        receiverBodies.set(key, input.body);
+        receiverSideEffects++;
+      } else {
+        expect(receiverBodies.get(key)).toBe(input.body);
+      }
+      // The receiver commits the first request, but its response is lost.
+      if (requests === 1) {
+        return { ok: false, statusCode: null, errorCode: "timeout", responseExcerpt: "" };
+      }
+      return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+    });
+
+    const firstClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(firstClaim.rows).toHaveLength(1);
+    const firstAttempt = await dispatchClaimedIncidentNotificationDeliveries(firstClaim.rows, dependencies);
+    expect(firstAttempt).toMatchObject({ claimed: 1, retrying: 1, succeeded: 0 });
+
+    const retryState = await pool.query(
+      "SELECT status, attempt_count, idempotency_key FROM workspace_notification_deliveries WHERE id = $1",
+      [deliveryId],
+    );
+    expect(retryState.rows[0]).toMatchObject({
+      status: "retrying", attempt_count: 1, idempotency_key: idempotencyKey,
+    });
+
+    // Make the scheduled retry due without changing its persisted identity.
+    await pool.query(
+      "UPDATE workspace_notification_deliveries SET available_at = now() WHERE id = $1",
+      [deliveryId],
+    );
+    const secondClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(secondClaim.rows).toHaveLength(1);
+    const secondAttempt = await dispatchClaimedIncidentNotificationDeliveries(secondClaim.rows, dependencies);
+    expect(secondAttempt).toMatchObject({ claimed: 1, reclaimed: 0, succeeded: 1, retrying: 0 });
+
+    const finalState = await pool.query(
+      "SELECT status, attempt_count, idempotency_key, claim_token, claimed_at FROM workspace_notification_deliveries WHERE id = $1",
+      [deliveryId],
+    );
+    expect(finalState.rows[0]).toMatchObject({
+      status: "succeeded", attempt_count: 2, idempotency_key: idempotencyKey,
+      claim_token: null, claimed_at: null,
+    });
+    expect(requests).toBe(2);
+    expect(receiverSideEffects).toBe(1);
+    expect(receiverBodies.size).toBe(1);
+  });
+
+  it("reclaims an abandoned lease, rotates its fencing token and rejects the former worker settlement", async () => {
+    const fixture = await createFixture("lease-reclaim");
+    fixtures.push(fixture);
+    const oldToken = randomUUID();
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status,
+         attempt_count, max_attempts, available_at, claimed_at, claim_token)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'claimed',
+         1, 8, now() - interval '10 minutes', now() - interval '10 minutes', $4::uuid)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `lease-reclaim:${randomUUID()}`, oldToken],
+    );
+    const deliveryId = Number(inserted.rows[0].id);
+
+    const reclaimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(reclaimed.rows).toHaveLength(1);
+    const currentToken = String(reclaimed.rows[0].claim_token);
+    expect(currentToken).not.toBe(oldToken);
+    expect(reclaimed.rows[0]).toMatchObject({
+      id: deliveryId, status: "claimed", previous_status: "claimed", attempt_count: 2,
+    });
+
+    await expect(settleIncidentNotificationDelivery({
+      id: deliveryId, claimToken: oldToken, status: "succeeded", availableAt: null,
+      statusCode: 204, errorCode: null, responseExcerpt: "late former worker",
+    })).resolves.toBe(false);
+
+    const stateAfterStaleSettlement = await pool.query(
+      "SELECT status, claim_token, attempt_count FROM workspace_notification_deliveries WHERE id = $1",
+      [deliveryId],
+    );
+    expect(stateAfterStaleSettlement.rows[0]).toMatchObject({
+      status: "claimed", claim_token: currentToken, attempt_count: 2,
+    });
+
+    const result = await dispatchClaimedIncidentNotificationDeliveries(reclaimed.rows, dispatchDependencies(async () => ({
+      ok: true, statusCode: 204, errorCode: null, responseExcerpt: "",
+    })));
+    expect(result).toMatchObject({ claimed: 1, reclaimed: 1, succeeded: 1, staleSettlements: 0 });
+
+    const completed = await pool.query(
+      "SELECT status, claim_token, claimed_at FROM workspace_notification_deliveries WHERE id = $1",
+      [deliveryId],
+    );
+    expect(completed.rows[0]).toMatchObject({ status: "succeeded", claim_token: null, claimed_at: null });
+  });
+});
