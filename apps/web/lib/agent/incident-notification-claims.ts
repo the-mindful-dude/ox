@@ -123,5 +123,5 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
     LEFT JOIN new_attempts
       ON new_attempts.delivery_id = updated.id AND new_attempts.claim_token = updated.claim_token
     ORDER BY updated.workspace_position ASC, updated.available_at ASC, updated.id ASC
-  `);;
+  `);
 }
