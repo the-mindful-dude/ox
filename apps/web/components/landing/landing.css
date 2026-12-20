@@ -87,7 +87,11 @@
   transform-origin: top left;
   transition: opacity .2s ease, transform .2s ease, visibility .2s;
 }
-.nav-group:hover .nav-dropdown,.nav-group:focus-within .nav-dropdown,.nav-group[open] .nav-dropdown { opacity: 1; visibility: visible; transform: translateY(0) scale(1); }
+.nav-group:focus-within .nav-dropdown,.nav-group[open] .nav-dropdown { opacity: 1; visibility: visible; transform: translateY(0) scale(1); }
+@media (hover:hover) and (pointer:fine) {
+  .nav-group:hover .nav-dropdown { opacity: 1; visibility: visible; transform: translateY(0) scale(1); }
+}
+.nav-group-resources .nav-dropdown { right: 0; left: auto; transform-origin: top right; }
 .nav-dropdown a { display: flex; align-items: center; gap: 11px; border-radius: 13px; padding: 11px; transition: background .18s; }
 .nav-dropdown a:hover { background: rgba(255,255,255,.065); }
 .nav-drop-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid rgba(196,181,253,.18); border-radius: 11px; background: rgba(196,181,253,.08); color: var(--accent); }
@@ -279,6 +283,8 @@
 .footer-links a { display: inline-flex; align-items: center; gap: 6px; color: #c1bfd0; transition: color .2s; }
 .footer-links a:hover { color: var(--accent); }
 .ox-landing a:focus-visible,.ox-landing summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.ox-landing [id] { scroll-margin-top: 112px; }
+html:has(.ox-landing) { scroll-behavior: smooth; }
 @keyframes hero-rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes stage-arrive { from { opacity: 0; transform: translateY(32px) scale(.975); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes pulse-ring { 0% { opacity: .8; transform: scale(.7); } 100% { opacity: 0; transform: scale(2.4); } }
@@ -288,8 +294,11 @@
 @keyframes ambient-breathe { 0%,100% { transform: translate(-50%,0) scale(.92); opacity: .72; } 50% { transform: translate(-50%,0) scale(1.08); opacity: 1; } }
 @keyframes reveal-up { from { opacity: 0; transform: translateY(32px); } to { opacity: 1; transform: translateY(0); } }
 @supports (animation-timeline: view()) {
-  .landing-positioning,.landing-how,.landing-capabilities,.landing-applications,.landing-modules,.landing-principles { animation: reveal-up linear both; animation-timeline: view(); animation-range: entry 0% entry 35%; }
-  .capability-row,.application-card,.module-card,.principle-list>div,.flow-step { animation: reveal-up linear both; animation-timeline: view(); animation-range: entry 0% entry 28%; }
+  .landing-marquee,.landing-positioning,.landing-how,.landing-capabilities,.landing-applications,.landing-modules,.landing-principles,.landing-cta,.landing-footer { animation: reveal-up linear both; animation-timeline: view(); animation-range: entry 0% entry 35%; }
+  .section-heading>div,.section-heading>p,.how-intro,.modules-heading,.principles-heading,.capability-row,.application-card,.module-card,.principle-list>div,.flow-step { animation: reveal-up linear both; animation-timeline: view(); animation-range: entry 0% entry 28%; }
+  .application-card:nth-child(2),.module-card:nth-child(2),.principle-list>div:nth-child(2) { animation-range: entry 4% entry 34%; }
+  .application-card:nth-child(3),.module-card:nth-child(3),.module-card:nth-child(4),.principle-list>div:nth-child(3) { animation-range: entry 8% entry 38%; }
+  .landing-cta>* { animation: reveal-up linear both; animation-timeline: view(); animation-range: entry 0% entry 42%; }
 }
 @media(max-width:1100px) {
   .landing-hero { grid-template-columns: .82fr 1.18fr; gap: 4%; padding-right: 4%; padding-left: 4%; }
