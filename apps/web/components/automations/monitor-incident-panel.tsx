@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MonitorIncidentAnalyticsPanel } from "@/components/automations/monitor-incident-analytics-panel";
+import { getIncidentDeliveryOperatorActions } from "@/lib/agent/incident-delivery-operator-policy";
 
 type IncidentEvent = {
   id: number; eventType: string; summary: string; actorUserId: string | null;
@@ -538,9 +539,7 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
               {deliveries.slice(0,12).map((delivery) => {
                 const destination = destinations.find((item) => item.id === delivery.destinationId);
                 const busy = busyDeliveryId === delivery.id;
-                const canReplay = delivery.status === "dead_lettered" && destination?.enabled === true;
-                const canRetryNow = delivery.status === "retrying" && destination?.enabled === true;
-                const canCancel = ["queued","retrying"].includes(delivery.status);
+                const actions = getIncidentDeliveryOperatorActions(delivery.status, destination?.enabled === true);
                 return <div key={delivery.id} className="rounded-md border border-border/60 px-3 py-2">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -556,9 +555,9 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
                       {delivery.status === "succeeded" && delivery.deliveredAt && <p className="mt-1 text-[11px] text-muted-foreground">Delivered: {new Date(delivery.deliveredAt).toLocaleString()}</p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
-                      {canReplay && <Button size="sm" variant="outline" disabled={busy} onClick={() => void operateDelivery(delivery, "replay")}>{busy ? "Working…" : "Replay"}</Button>}
-                      {canRetryNow && <Button size="sm" variant="outline" disabled={busy} onClick={() => void operateDelivery(delivery, "retry_now")}>{busy ? "Working…" : "Retry now"}</Button>}
-                      {canCancel && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operateDelivery(delivery, "cancel")}>Cancel</Button>}
+                      {actions.replay && <Button size="sm" variant="outline" disabled={busy} onClick={() => void operateDelivery(delivery, "replay")}>{busy ? "Working…" : "Replay"}</Button>}
+                      {actions.retryNow && <Button size="sm" variant="outline" disabled={busy} onClick={() => void operateDelivery(delivery, "retry_now")}>{busy ? "Working…" : "Retry now"}</Button>}
+                      {actions.cancel && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operateDelivery(delivery, "cancel")}>Cancel</Button>}
                       {delivery.status === "dead_lettered" && !destination?.enabled && <span className="text-[10px] text-muted-foreground">Enable destination to replay</span>}
                     </div>
                   </div>
