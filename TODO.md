@@ -585,4 +585,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage for bounded claim-batch fairness across workspaces and verify that the returned claim batch preserves the fairness order.
 - [x] Add PostgreSQL integration coverage for simultaneous workers claiming disjoint deliveries through the production `SKIP LOCKED` path, including parallel claims against a shared destination.
 - [x] Use shared skip-locked destination-row locks so parallel workers do not serialize on a destination while destination-disable operations still exclude new claims.
+- [x] Add partial PostgreSQL indexes for workspace-fair due-delivery scans and expired-claim recovery; keep Drizzle schema definitions aligned with migration 0079.
 - [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
