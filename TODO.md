@@ -560,4 +560,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add notification lifecycle metrics to the repeatable-read worker health snapshot: queue states, due retries, stale claims, lease-exhaustion dead letters, queue/claim ages and last success/dead-letter timestamps.
 - [x] Surface notification queue health separately in the Automations Worker health panel and document the read-only, workspace-scoped diagnostics contract.
 - [x] Add PostgreSQL integration coverage for the production claim/recovery transaction and notification health aggregation, including cross-workspace isolation.
+- [x] Extend the durable worker alert sweep with delayed notification delivery/retry, expired notification claim, notification dead-letter and worker-lease-exhaustion signals; deduplicate and route opened/recovered transitions through the existing notification outbox.
+- [x] Add bounded notification alert thresholds and unit/PostgreSQL integration coverage for alert severity, activation, recovery and event routing.
 - [x] Add unit coverage for operator action visibility across delivery states and destination enablement.
