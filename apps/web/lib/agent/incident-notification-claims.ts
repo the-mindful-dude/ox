@@ -21,29 +21,12 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
   // serialize only after validating every member as a positive safe integer.
   const workspaceScopeValue = workspaceScope === null ? null : `{${workspaceScope.join(",")}}`;
   return db.execute(sql`
-    WITH candidates AS (
-      SELECT q.id,
-        q.status AS previous_status,
-        q.claim_token AS previous_claim_token,
-        destination.enabled AS destination_enabled,
-        (
-          SELECT COUNT(*)
-          FROM workspace_notification_deliveries earlier
-          JOIN workspace_notification_destinations earlier_destination
-            ON earlier_destination.workspace_id = earlier.workspace_id
-            AND earlier_destination.id = earlier.destination_id
-          WHERE earlier.workspace_id = q.workspace_id
-            AND (
-              (earlier.status IN ('queued','retrying') AND (earlier.available_at <= now() OR earlier_destination.enabled = false))
-              OR (earlier.status = 'claimed' AND earlier.claimed_at < now() - interval '5 minutes')
-            )
-            AND (earlier.available_at, earlier.id) < (q.available_at, q.id)
-        ) AS workspace_position,
-        CASE
-          WHEN destination.enabled = false THEN 'cancelled'
-          WHEN q.status = 'claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
-          ELSE 'claimed'
-        END AS recovery_status
+    WITH ranked AS MATERIALIZED (
+      SELECT q.id, q.workspace_id, q.available_at,
+        ROW_NUMBER() OVER (
+          PARTITION BY q.workspace_id
+          ORDER BY q.available_at ASC, q.id ASC
+        ) AS workspace_position
       FROM workspace_notification_deliveries q
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
@@ -52,12 +35,36 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
       )
         AND (${workspaceScopeValue}::bigint[] IS NULL OR q.workspace_id = ANY(${workspaceScopeValue}::bigint[]))
-      ORDER BY workspace_position ASC,
-      q.available_at ASC,
-      q.id ASC
+    ), locked AS MATERIALIZED (
+      -- Keep window functions out of the locking SELECT: PostgreSQL rejects
+      -- FOR UPDATE on a query level that contains window functions.
+      -- Ranking is materialized first, then this plain SELECT locks only the
+      -- bounded candidate rows and their destination configuration.
+      SELECT q.id
+      FROM ranked
+      JOIN workspace_notification_deliveries q ON q.id = ranked.id
+      JOIN workspace_notification_destinations destination
+        ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
+      ORDER BY ranked.workspace_position ASC, q.available_at ASC, q.id ASC
       LIMIT ${bounded}
       FOR UPDATE OF q SKIP LOCKED
       FOR SHARE OF destination SKIP LOCKED
+    ), candidates AS (
+      SELECT q.id,
+        q.status AS previous_status,
+        q.claim_token AS previous_claim_token,
+        destination.enabled AS destination_enabled,
+        ranked.workspace_position,
+        CASE
+          WHEN destination.enabled = false THEN 'cancelled'
+          WHEN q.status = 'claimed' AND q.attempt_count >= q.max_attempts THEN 'dead_lettered'
+          ELSE 'claimed'
+        END AS recovery_status
+      FROM locked
+      JOIN ranked ON ranked.id = locked.id
+      JOIN workspace_notification_deliveries q ON q.id = locked.id
+      JOIN workspace_notification_destinations destination
+        ON destination.workspace_id = q.workspace_id AND destination.id = q.destination_id
     ), updated AS (
       UPDATE workspace_notification_deliveries d
       SET status = c.recovery_status,
@@ -116,5 +123,5 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
     LEFT JOIN new_attempts
       ON new_attempts.delivery_id = updated.id AND new_attempts.claim_token = updated.claim_token
     ORDER BY updated.workspace_position ASC, updated.available_at ASC, updated.id ASC
-  `);
+  `);;
 }
