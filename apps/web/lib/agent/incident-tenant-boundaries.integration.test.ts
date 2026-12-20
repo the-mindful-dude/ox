@@ -1106,6 +1106,13 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [ids],
     );
     const byId = new Map(states.rows.map((row) => [Number(row.id),row]));
+    const staleSettlement = (id: number, claimToken: string) => settleIncidentNotificationDelivery({
+      id, claimToken, status: "succeeded", availableAt: null,
+      statusCode: 200, errorCode: null, responseExcerpt: "late worker completion",
+    });
+    await expect(staleSettlement(exhaustedId, exhaustedToken)).resolves.toBe(false);
+    await expect(staleSettlement(recoverableId, recoverableToken)).resolves.toBe(false);
+    await expect(staleSettlement(disabledId, disabledToken)).resolves.toBe(false);
     expect(byId.get(exhaustedId)).toMatchObject({
       status:"dead_lettered",attempt_count:8,claim_token:null,claimed_at:null,
       last_error_code:"worker_lease_expired_attempts_exhausted",
