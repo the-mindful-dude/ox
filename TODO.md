@@ -542,6 +542,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Propagate the persisted delivery idempotency key to generic webhook and custom HTTP destinations using the documented OX-specific header.
 - [x] Pass a stable SHA-256-derived, destination-scoped key to the Resend email API so multiple destinations sharing one provider account cannot collide, while retries for one destination remain deduplicable.
 - [x] Keep provider behavior explicit: do not imply Slack, Discord or Twilio provide idempotency guarantees where the adapter does not have a documented provider contract.
-- [x] Validate outbound idempotency header values against visible ASCII and a 256-character bound to prevent header injection.
+- [x] Hash persisted idempotency keys together with destination identity before emitting outbound headers, preventing header injection and collisions across destinations sharing a provider account.
 - [x] Verify unit policy behavior and PostgreSQL lease-recovery coverage that the persisted key does not rotate when a delivery claim is reclaimed.
 - [ ] Validate duplicate suppression against a controlled webhook receiver and Resend test account; provider-side deduplication is best-effort and does not turn OX's at-least-once delivery into exactly-once delivery.
