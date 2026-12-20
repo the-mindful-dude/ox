@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
-import { createIncidentWebhookSignature, getIncidentRetryAfterDelayMs, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
+import { createIncidentWebhookSignature, getIncidentDeliveryIdempotencyHeaders, getIncidentRetryAfterDelayMs, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
 import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 
@@ -47,7 +47,7 @@ export async function enqueueIncidentNotification(
 
 
 type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string; apiKey?: string; to?: string; from?: string; accountSid?: string; authToken?: string };
-type DeliveryPayload = { deliveryId: string; event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
+type DeliveryPayload = { deliveryId: string; idempotencyKey: string; event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
 type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string; retryAfterMs?: number | null };
 
 function providerBody(provider: string, payload: DeliveryPayload, config: DestinationConfig) {
@@ -69,7 +69,10 @@ async function postPinned(urlInput: string, provider: string, config: Destinatio
   const target = addresses[0]!;
   const timestamp = Math.floor(Date.now() / 1000).toString();
   let body: string;
-  const headers: Record<string, string> = { "user-agent": "OX-Incident-Delivery/1.0" };
+  const headers: Record<string, string> = {
+    "user-agent": "OX-Incident-Delivery/1.0",
+    ...getIncidentDeliveryIdempotencyHeaders(provider, payload.idempotencyKey),
+  };
   if (provider === "sms") {
     body = new URLSearchParams({ To: config.to ?? "", From: config.from ?? "", Body: `[${payload.event}] ${String(payload.data.title ?? "OX monitor alert")} — ${typeof payload.data.alertKey === "string" ? "alert " + payload.data.alertKey : "severity " + String(payload.data.severity ?? "info")}`.slice(0, 1400) }).toString();
     headers["content-type"] = "application/x-www-form-urlencoded";
@@ -160,7 +163,8 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
     try {
       const config = decryptCredential<DestinationConfig>(row.encrypted_secret as Buffer, `incident-notification:${workspaceId}:${destinationId}`);
       const payload = {
-        deliveryId: String(id), event: String(row.event_type), incidentId: String(row.incident_id ?? ""),
+        deliveryId: String(id), idempotencyKey: String(row.idempotency_key),
+        event: String(row.event_type), incidentId: String(row.incident_id ?? ""),
         workspaceId, occurredAt: new Date(String(row.created_at)).toISOString(),
         data: row.payload as Record<string, unknown>,
       };
