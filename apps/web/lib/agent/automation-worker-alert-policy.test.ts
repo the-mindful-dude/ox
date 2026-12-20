@@ -84,6 +84,35 @@ describe("automation worker alert policy", () => {
     })).toEqual([]);
   });
 
+  it("raises a critical alert when delivery claims and started attempt history diverge", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      notifications: {
+        claimed_without_started_attempt: 1,
+        started_attempts_without_active_claim: 2,
+      },
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({
+      key: "notification_attempt_history_inconsistent",
+      severity: "critical",
+      observedValue: 3,
+      thresholdValue: 0,
+      metadata: {
+        claimedWithoutStartedAttempt: 1,
+        startedAttemptsWithoutActiveClaim: 2,
+      },
+    });
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      notifications: {
+        claimed_without_started_attempt: 0,
+        started_attempts_without_active_claim: 0,
+      },
+    })).toEqual([]);
+  });
+
   it("maps degraded worker states into actionable alerts but ignores unobserved and running", () => {
     const base = { dispatch: {}, steps: {}, policy: getAutomationWorkerAlertPolicy({}) };
     expect(deriveAutomationWorkerAlertSignals({ ...base, workerStatus: "unobserved" })).toEqual([]);
