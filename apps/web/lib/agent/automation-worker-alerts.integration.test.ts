@@ -480,8 +480,11 @@ integration("automation worker alerts PostgreSQL integration", () => {
        RETURNING id, status`,
       [fixture.workspaceId, fixture.destinationId, `missing-attempt:${randomUUID()}`, claimedToken, `orphan-attempt:${randomUUID()}`],
     );
-    const claimedDeliveryId = Number(inserted.rows[0].id);
-    const queuedDeliveryId = Number(inserted.rows[1].id);
+    const claimedDelivery = inserted.rows.find((row) => row.status === "claimed");
+    const queuedDelivery = inserted.rows.find((row) => row.status === "queued");
+    if (!claimedDelivery || !queuedDelivery) throw new Error("notification_integrity_fixture_insert_failed");
+    const claimedDeliveryId = Number(claimedDelivery.id);
+    const queuedDeliveryId = Number(queuedDelivery.id);
     const orphan = await pool.query(
       `INSERT INTO workspace_notification_delivery_attempts
         (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
