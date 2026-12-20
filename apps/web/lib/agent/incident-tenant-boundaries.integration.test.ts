@@ -663,10 +663,11 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       `INSERT INTO workspace_notification_deliveries
         (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,claim_token,claimed_at)
        VALUES ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'claimed',1,$4,now() - interval '10 minutes')
-       RETURNING id`,
+       RETURNING id,idempotency_key`,
       [fixture.workspaceId,destination.rows[0].id,randomUUID(),abandonedToken],
     );
     const deliveryId = Number(delivery.rows[0].id);
+    const stableIdempotencyKey = String(delivery.rows[0].idempotency_key);
 
     const reclaimed = await pool.query(
       `WITH candidates AS (
@@ -695,6 +696,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(reclaimed.rows[0].previous_status).toBe("claimed");
     expect(reclaimed.rows[0].claim_token).not.toBe(abandonedToken);
     expect(reclaimed.rows[0].attempt_count).toBe(2);
+    expect(reclaimed.rows[0].idempotency_key).toBe(stableIdempotencyKey);
     const currentToken = String(reclaimed.rows[0].claim_token);
 
     const abandonedSettlement = await settleIncidentNotificationDelivery({
