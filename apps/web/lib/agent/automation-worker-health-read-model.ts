@@ -29,6 +29,30 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       SELECT count(*)::int AS count FROM automation_worker_runs
       WHERE status = 'running' AND started_at <= now() - interval '3 minutes'
     `) as unknown as { rows: Array<{ count: number }> };
+    const executionResult = await tx.execute(sql`
+      SELECT
+        count(*)::int AS invocations_last_24_hours,
+        count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded_last_24_hours,
+        count(*) FILTER (WHERE status = 'partial_failure')::int AS partial_failures_last_24_hours,
+        count(*) FILTER (WHERE status = 'failed')::int AS failed_last_24_hours,
+        count(*) FILTER (WHERE status = 'running')::int AS still_running_last_24_hours,
+        COALESCE(
+          round(
+            100.0 * count(*) FILTER (WHERE status = 'succeeded')
+            / NULLIF(count(*) FILTER (WHERE status <> 'running'), 0),
+            1
+          ),
+          0
+        ) AS success_rate_percent,
+        percentile_cont(0.50) WITHIN GROUP (ORDER BY duration_ms)
+          FILTER (WHERE status <> 'running' AND duration_ms IS NOT NULL)::int AS p50_duration_ms,
+        percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)
+          FILTER (WHERE status <> 'running' AND duration_ms IS NOT NULL)::int AS p95_duration_ms,
+        max(completed_at) FILTER (WHERE status = 'succeeded') AS last_success_at,
+        max(completed_at) FILTER (WHERE status IN ('partial_failure','failed')) AS last_failure_at
+      FROM automation_worker_runs
+      WHERE started_at >= now() - interval '24 hours'
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const dispatchResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE status = 'queued')::int AS queued,
@@ -187,6 +211,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         oldRunningCount: Number(retentionRow.old_running_count ?? 0),
       },
       alertSweep,
+      execution: executionResult.rows[0] ?? {},
       health: {
         ...health,
         latestRun: latestRun ? {
