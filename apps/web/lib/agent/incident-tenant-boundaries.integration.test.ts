@@ -1045,7 +1045,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
     );
     const enabledId = destinations.rows.find((row) => row.enabled)!.id;
-    const disabledId = destinations.rows.find((row) => !row.enabled)!.id;
+    const disabledDestinationId = destinations.rows.find((row) => !row.enabled)!.id;
     const exhaustedToken = randomUUID();
     const recoverableToken = randomUUID();
     const disabledToken = randomUUID();
@@ -1058,12 +1058,13 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
         ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'claimed',7,8,now() - interval '9 minutes',now() - interval '9 minutes',$6),
         ($1,$7,'monitor.incident.opened',$8,'{}'::jsonb,'claimed',2,8,now() - interval '8 minutes',now() - interval '8 minutes',$9)
        RETURNING id,claim_token`,
-      [fixture.workspaceId,enabledId,randomUUID(),exhaustedToken,randomUUID(),recoverableToken,disabledId,randomUUID(),disabledToken],
+      [fixture.workspaceId,enabledId,randomUUID(),exhaustedToken,randomUUID(),recoverableToken,disabledDestinationId,randomUUID(),disabledToken],
     );
     const idByToken = new Map(inserted.rows.map((row) => [row.claim_token, Number(row.id)]));
     const exhaustedId = idByToken.get(exhaustedToken)!;
     const recoverableId = idByToken.get(recoverableToken)!;
-    const ids = [exhaustedId,recoverableId,Number(destinations.rows.find((row) => row.enabled === false)?.id ?? 0)];
+    const disabledId = idByToken.get(disabledToken)!;
+    const ids = [exhaustedId,recoverableId,disabledId];
 
     await pool.query(
       `WITH candidates AS (
