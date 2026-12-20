@@ -437,6 +437,48 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     });
   });
 
+  it("aggregates notification delivery health within the owning workspace", async () => {
+    const fixture = await createFixture("delivery-health-summary");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version,enabled)
+       VALUES ($1,'Health summary','webhook','https://example.test/health',$2,'test-v1',true)
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const destinationId = destination.rows[0].id;
+    await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,available_at,claimed_at,claim_token)
+       VALUES
+        ($1,$2,'monitor.incident.opened',$3,'{}','queued',now()-interval '2 minutes',NULL,NULL),
+        ($1,$2,'monitor.incident.opened',$4,'{}','retrying',now()+interval '10 minutes',NULL,NULL),
+        ($1,$2,'monitor.incident.opened',$5,'{}','claimed',now(),now()-interval '6 minutes',gen_random_uuid()),
+        ($1,$2,'monitor.incident.opened',$6,'{}','dead_lettered',now(),NULL,NULL)`,
+      [fixture.workspaceId,destinationId,...["queued","retrying","claimed","dead"].map((label)=>`${label}:${randomUUID()}`)],
+    );
+    const summary = await pool.query(
+      `SELECT count(*)::int AS total,
+        count(*) FILTER (WHERE status='queued')::int AS queued,
+        count(*) FILTER (WHERE status='retrying')::int AS retrying,
+        count(*) FILTER (WHERE status='claimed')::int AS claimed,
+        count(*) FILTER (WHERE status='dead_lettered')::int AS dead_lettered,
+        count(*) FILTER (WHERE status IN ('queued','retrying') AND available_at<=now())::int AS due,
+        count(*) FILTER (WHERE status='claimed' AND claimed_at<now()-interval '5 minutes')::int AS expired_claims
+       FROM workspace_notification_deliveries WHERE workspace_id=$1`,
+      [fixture.workspaceId],
+    );
+    expect(summary.rows[0]).toMatchObject({
+      total: 4, queued: 1, retrying: 1, claimed: 1, dead_lettered: 1, due: 1, expired_claims: 1,
+    });
+    const isolated = await pool.query(
+      "SELECT count(*)::int AS total FROM workspace_notification_deliveries WHERE workspace_id=$1",
+      [fixture.workspaceId + 999999],
+    );
+    expect(isolated.rows[0].total).toBe(0);
+  });
+
   it("rejects notification deliveries that reference another workspace's destination", async () => {
     const first = await createFixture("delivery-owner");
     const second = await createFixture("delivery-foreign-destination");
