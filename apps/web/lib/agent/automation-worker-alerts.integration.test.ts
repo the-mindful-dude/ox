@@ -148,10 +148,18 @@ integration("automation worker alerts PostgreSQL integration", () => {
         ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'queued',0,8,now()-interval '30 minutes',NULL,NULL,NULL,now()-interval '30 minutes',now()-interval '30 minutes'),
         ($1,$2,'monitor.incident.opened',$4,'{}'::jsonb,'claimed',4,8,now()-interval '7 minutes',now()-interval '7 minutes',gen_random_uuid(),NULL,now()-interval '20 minutes',now()-interval '7 minutes'),
         ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'dead_lettered',8,8,now()-interval '1 hour',NULL,NULL,'worker_lease_expired_attempts_exhausted',now()-interval '1 hour',now()-interval '1 hour')
-       RETURNING id,status`,
+       RETURNING id,status,claim_token`,
       [fixture.workspaceId,fixture.destinationId,randomUUID(),randomUUID(),randomUUID()],
     );
     const deliveryIds = inserted.rows.map((row) => Number(row.id));
+    const expiredClaim = inserted.rows.find((row) => row.status === "claimed");
+    if (!expiredClaim?.claim_token) throw new Error("notification_expired_claim_fixture_missing");
+    await pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 4, 4, $3::uuid, 'started', now() - interval '7 minutes')`,
+      [fixture.workspaceId, Number(expiredClaim.id), String(expiredClaim.claim_token)],
+    );
 
     await runSweepForFixture();
     const opened = await pool.query(
@@ -176,6 +184,12 @@ integration("automation worker alerts PostgreSQL integration", () => {
            claimed_at = NULL, claim_token = NULL, updated_at = now()
        WHERE id = ANY($1::bigint[])`,
       [deliveryIds,deliveryIds[2]],
+    );
+    await pool.query(
+      `UPDATE workspace_notification_delivery_attempts
+       SET status = 'succeeded', completed_at = now(), duration_ms = 0, status_code = 204
+       WHERE delivery_id = $1 AND status = 'started'`,
+      [Number(expiredClaim.id)],
     );
     await runSweepForFixture();
     const recovered = await pool.query(
