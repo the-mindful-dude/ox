@@ -111,6 +111,7 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
 
     const firstClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
     expect(firstClaim.rows).toHaveLength(1);
+    expect(Number(firstClaim.rows[0].attempt_id)).toBeGreaterThan(0);
     const firstAttempt = await dispatchClaimedIncidentNotificationDeliveries(firstClaim.rows, dependencies);
     expect(firstAttempt).toMatchObject({ claimed: 1, retrying: 1, succeeded: 0 });
 
@@ -121,6 +122,15 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(retryState.rows[0]).toMatchObject({
       status: "retrying", attempt_count: 1, idempotency_key: idempotencyKey,
     });
+    const firstHistory = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, duration_ms, status_code, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id = $1",
+      [deliveryId],
+    );
+    expect(firstHistory.rows).toHaveLength(1);
+    expect(firstHistory.rows[0]).toMatchObject({
+      attempt_number: 1, budget_attempt_number: 1, status: "retrying", status_code: null, error_code: "timeout",
+    });
+    expect(firstHistory.rows[0].duration_ms).toBeGreaterThanOrEqual(0);
 
     // Make the scheduled retry due without changing its persisted identity.
     await pool.query(
@@ -140,6 +150,16 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       status: "succeeded", attempt_count: 2, idempotency_key: idempotencyKey,
       claim_token: null, claimed_at: null,
     });
+    const completedHistory = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, completed_at, duration_ms, status_code FROM workspace_notification_delivery_attempts WHERE delivery_id = $1 ORDER BY attempt_number",
+      [deliveryId],
+    );
+    expect(completedHistory.rows).toHaveLength(2);
+    expect(completedHistory.rows.map((attempt) => [attempt.attempt_number, attempt.budget_attempt_number, attempt.status])).toEqual([
+      [1, 1, "retrying"], [2, 2, "succeeded"],
+    ]);
+    expect(completedHistory.rows.every((attempt) => attempt.completed_at && attempt.duration_ms >= 0)).toBe(true);
+    expect(completedHistory.rows[1].status_code).toBe(204);
     expect(requests).toBe(2);
     expect(receiverSideEffects).toBe(1);
     expect(receiverBodies.size).toBe(1);
@@ -159,6 +179,12 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [fixture.workspaceId, fixture.destinationId, `lease-reclaim:${randomUUID()}`, oldToken],
     );
     const deliveryId = Number(inserted.rows[0].id);
+    await pool.query(
+      `INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 1, 1, $3::uuid, 'started', now() - interval '10 minutes')`,
+      [fixture.workspaceId, deliveryId, oldToken],
+    );
 
     const reclaimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
     expect(reclaimed.rows).toHaveLength(1);
@@ -169,8 +195,10 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     });
     expect(Number(reclaimed.rows[0].id)).toBe(deliveryId);
 
+    const currentAttemptId = Number(reclaimed.rows[0].attempt_id);
+    expect(currentAttemptId).toBeGreaterThan(0);
     await expect(settleIncidentNotificationDelivery({
-      id: deliveryId, claimToken: oldToken, status: "succeeded", availableAt: null,
+      id: deliveryId, attemptId: currentAttemptId, claimToken: oldToken, status: "succeeded", availableAt: null,
       statusCode: 204, errorCode: null, responseExcerpt: "late former worker",
     })).resolves.toBe(false);
 
@@ -180,6 +208,18 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     );
     expect(stateAfterStaleSettlement.rows[0]).toMatchObject({
       status: "claimed", claim_token: currentToken, attempt_count: 2,
+    });
+    const abandoned = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, error_code, completed_at, duration_ms FROM workspace_notification_delivery_attempts WHERE delivery_id = $1 ORDER BY attempt_number",
+      [deliveryId],
+    );
+    expect(abandoned.rows).toHaveLength(2);
+    expect(abandoned.rows[0]).toMatchObject({
+      attempt_number: 1, budget_attempt_number: 1, status: "abandoned", error_code: "worker_lease_expired",
+    });
+    expect(abandoned.rows[0].completed_at).not.toBeNull();
+    expect(abandoned.rows[1]).toMatchObject({
+      attempt_number: 2, budget_attempt_number: 2, status: "started",
     });
 
     const result = await dispatchClaimedIncidentNotificationDeliveries(reclaimed.rows, dispatchDependencies(async () => ({
@@ -192,6 +232,50 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [deliveryId],
     );
     expect(completed.rows[0]).toMatchObject({ status: "succeeded", claim_token: null, claimed_at: null });
+    const finalAttempts = await pool.query(
+      "SELECT status, error_code, status_code, completed_at, duration_ms FROM workspace_notification_delivery_attempts WHERE delivery_id = $1 ORDER BY attempt_number",
+      [deliveryId],
+    );
+    expect(finalAttempts.rows.map((attempt) => attempt.status)).toEqual(["abandoned", "succeeded"]);
+    expect(finalAttempts.rows[1]).toMatchObject({ status: "succeeded", error_code: null, status_code: 204 });
+    expect(finalAttempts.rows.every((attempt) => attempt.completed_at && attempt.duration_ms >= 0)).toBe(true);
+  });
+
+  it("keeps lifetime attempt numbering monotonic when replay resets the retry budget", async () => {
+    const fixture = await createFixture("replay-attempt-sequence");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `replay-sequence:${randomUUID()}`],
+    );
+    const deliveryId = Number(inserted.rows[0].id);
+    const initial = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(initial.rows).toHaveLength(1);
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET status = 'dead_lettered', attempt_count = max_attempts, claim_token = NULL, claimed_at = NULL
+       WHERE id = $1`,
+      [deliveryId],
+    );
+    // This is the same state transition used by the owner/admin replay action.
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET status = 'queued', attempt_count = 0, available_at = now()
+       WHERE id = $1 AND status = 'dead_lettered'`,
+      [deliveryId],
+    );
+    const replay = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(replay.rows).toHaveLength(1);
+    const history = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status FROM workspace_notification_delivery_attempts WHERE delivery_id = $1 ORDER BY attempt_number",
+      [deliveryId],
+    );
+    expect(history.rows.map((attempt) => [attempt.attempt_number, attempt.budget_attempt_number, attempt.status])).toEqual([
+      [1, 1, "abandoned"], [2, 1, "started"],
+    ]);
   });
 
   it("allocates notification claim slots across workspaces before taking a second delivery from one tenant", async () => {
