@@ -302,7 +302,7 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [quiet.workspaceId, quiet.destinationId, `quiet-${randomUUID()}`],
     );
 
-    const claimed = await claimIncidentNotificationDeliveries(3);
+    const claimed = await claimIncidentNotificationDeliveries(3, [busy.workspaceId, quiet.workspaceId]);
     const workspaceIds = claimed.rows.map((row) => Number(row.workspace_id));
     expect(workspaceIds).toHaveLength(3);
     expect(workspaceIds.filter((id) => id === busy.workspaceId)).toHaveLength(2);
