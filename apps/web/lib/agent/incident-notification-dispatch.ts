@@ -11,7 +11,6 @@ import {
 type DeliveryRow = Record<string, unknown>;
 type SettlementInput = {
   id: number;
-  attemptId: number;
   claimToken: string;
   status: "succeeded" | "retrying" | "dead_lettered";
   availableAt: Date | null;
@@ -102,7 +101,7 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
 
     if (result.ok) {
       const settled = await dependencies.settle({
-        id, attemptId, claimToken, status: "succeeded", availableAt: null,
+        id, claimToken, status: "succeeded", availableAt: null,
         statusCode: result.statusCode, errorCode: null,
         responseExcerpt: result.responseExcerpt,
       });
@@ -117,7 +116,7 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
       result.retryAfterMs ?? null,
     );
     const settled = await dependencies.settle({
-      id, attemptId, claimToken, status: plan.status, availableAt: plan.availableAt,
+      id, claimToken, status: plan.status, availableAt: plan.availableAt,
       statusCode: result.statusCode, errorCode: result.errorCode,
       responseExcerpt: result.responseExcerpt,
     });
