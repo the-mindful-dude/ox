@@ -52,7 +52,7 @@ type WorkerAlertSweep = {
   lastWorkspaceCount: number; lastOpenedCount: number; lastRecoveredCount: number; lastUpdatedCount: number;
   lastFailedWorkspaceCount: number; consecutiveFailures: number; leaseExpirationsTotal: number; lastErrorCode: string | null;
 };
-type WorkerHealth = { health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; alertSweep: WorkerAlertSweep; queues: { dispatch: Record<string, number>; steps: Record<string, number> } };
+type WorkerHealth = { health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; alertSweep: WorkerAlertSweep; queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> } };
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -514,6 +514,48 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><span>Expired step leases</span><strong>{workerHealth.queues.steps.stale_leases ?? 0}</strong></div>
             <div><span>Dead-lettered</span><strong>{workerHealth.queues.dispatch.dead_lettered ?? 0}</strong></div>
             <div><span>Failed steps</span><strong>{workerHealth.queues.steps.failed ?? 0}</strong></div>
+          </div>
+          <div className="automation-dispatch-metrics">
+            <div><span>Notifications due</span><strong>{workerHealth.queues.notifications.due ?? 0}</strong></div>
+            <div><span>Retrying due</span><strong>{workerHealth.queues.notifications.retry_due ?? 0}</strong></div>
+            <div><span>Active claims</span><strong>{workerHealth.queues.notifications.claimed ?? 0}</strong></div>
+            <div><span>Expired claims</span><strong>{workerHealth.queues.notifications.expired_claims ?? 0}</strong></div>
+            <div><span>Dead-lettered</span><strong>{workerHealth.queues.notifications.dead_lettered ?? 0}</strong></div>
+            <div><span>Lease exhaustion</span><strong>{workerHealth.queues.notifications.exhausted_worker_leases ?? 0}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Notification delivery pipeline</strong>
+                <span>
+                  {workerHealth.queues.notifications.total ?? 0} retained deliveries · {workerHealth.queues.notifications.queued ?? 0} queued · {workerHealth.queues.notifications.retrying ?? 0} retrying · {workerHealth.queues.notifications.succeeded ?? 0} succeeded · {workerHealth.queues.notifications.cancelled ?? 0} cancelled
+                </span>
+                <small>
+                  Oldest waiting {workerHealth.queues.notifications.oldest_waiting_age_seconds ?? 0}s · oldest due {workerHealth.queues.notifications.oldest_due_age_seconds ?? 0}s · oldest claim {workerHealth.queues.notifications.oldest_claim_age_seconds ?? 0}s
+                </small>
+                <small>
+                  {workerHealth.queues.notifications.next_or_overdue_at
+                    ? `Next / overdue eligibility ${new Date(String(workerHealth.queues.notifications.next_or_overdue_at)).toLocaleString()}`
+                    : "No queued or retrying deliveries"}
+                  {" · "}
+                  {workerHealth.queues.notifications.oldest_claimed_at
+                    ? `Oldest active claim ${new Date(String(workerHealth.queues.notifications.oldest_claimed_at)).toLocaleString()}`
+                    : "No active claims"}
+                </small>
+                <small>
+                  {workerHealth.queues.notifications.last_succeeded_at
+                    ? `Last success ${new Date(String(workerHealth.queues.notifications.last_succeeded_at)).toLocaleString()}`
+                    : "No successful delivery recorded"}
+                  {" · "}
+                  {workerHealth.queues.notifications.last_dead_lettered_at
+                    ? `Last dead-letter ${new Date(String(workerHealth.queues.notifications.last_dead_lettered_at)).toLocaleString()}`
+                    : "No dead-letter transition recorded"}
+                </small>
+              </div>
+              <Badge variant={Number(workerHealth.queues.notifications.expired_claims ?? 0) > 0 || Number(workerHealth.queues.notifications.due ?? 0) > 0 || Number(workerHealth.queues.notifications.dead_lettered ?? 0) > 0 ? "warning" : "success"}>
+                {Number(workerHealth.queues.notifications.expired_claims ?? 0) > 0 ? "stale claims" : Number(workerHealth.queues.notifications.due ?? 0) > 0 ? "backlog due" : Number(workerHealth.queues.notifications.dead_lettered ?? 0) > 0 ? "dead letters" : "clear"}
+              </Badge>
+            </div>
           </div>
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Alert evaluation</strong><span>Based on the latest completed worker invocation and this workspace's queue state.</span></div><Badge variant={workerHealth.health.alertStatus === "healthy" ? "success" : workerHealth.health.alertStatus === "unobserved" ? "outline" : "warning"}>{workerHealth.health.alertStatus}</Badge></div>

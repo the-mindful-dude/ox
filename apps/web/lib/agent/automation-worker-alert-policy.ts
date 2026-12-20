@@ -1,6 +1,8 @@
 export const DEFAULT_DISPATCH_QUEUE_AGE_SECONDS = 900;
 export const DEFAULT_STEP_QUEUE_AGE_SECONDS = 1800;
 export const DEFAULT_DEAD_LETTER_ALERT_THRESHOLD = 1;
+export const DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS = 900;
+export const DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const MIN_QUEUE_AGE_THRESHOLD_SECONDS = 60;
 export const MAX_QUEUE_AGE_THRESHOLD_SECONDS = 604800;
 export const MAX_DEAD_LETTER_ALERT_THRESHOLD = 10000;
@@ -16,6 +18,8 @@ export function getAutomationWorkerAlertPolicy(env: Record<string, string | unde
     dispatchQueueAgeSeconds: boundedInteger(env.AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS, DEFAULT_DISPATCH_QUEUE_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
     stepQueueAgeSeconds: boundedInteger(env.AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS, DEFAULT_STEP_QUEUE_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
     deadLetterThreshold: boundedInteger(env.AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    notificationQueueAgeSeconds: boundedInteger(env.INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS, DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
+    notificationDeadLetterThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workspaceBatchSize: 100,
   } as const;
 }
@@ -34,6 +38,7 @@ export function deriveAutomationWorkerAlertSignals(input: {
   workerStatus: string;
   dispatch: Record<string, number>;
   steps: Record<string, number>;
+  notifications?: Record<string, number | string | null>;
   policy: ReturnType<typeof getAutomationWorkerAlertPolicy>;
 }): AutomationWorkerAlertSignal[] {
   const signals: AutomationWorkerAlertSignal[] = [];
@@ -44,6 +49,12 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const staleClaims = Number(input.dispatch.stale_claims ?? 0);
   const expiredLeases = Number(input.steps.stale_leases ?? 0);
   const deadLettered = Number(input.dispatch.dead_lettered ?? 0);
+  const notifications = input.notifications ?? {};
+  const notificationDue = Number(notifications.due ?? 0) + Number(notifications.retry_due ?? 0);
+  const notificationDueAge = Number(notifications.oldest_due_age_seconds ?? 0);
+  const notificationExpiredClaims = Number(notifications.expired_claims ?? 0);
+  const notificationDeadLettered = Number(notifications.dead_lettered ?? 0);
+  const exhaustedNotificationLeases = Number(notifications.exhausted_worker_leases ?? 0);
 
   if (["degraded", "stale", "overdue"].includes(input.workerStatus)) {
     const critical = input.workerStatus === "stale" || input.workerStatus === "overdue";
@@ -100,6 +111,33 @@ export function deriveAutomationWorkerAlertSignals(input: {
     title: "Automation dispatches are dead-lettered",
     summary: "The dead-letter queue has reached its configured alert threshold.",
     severity: "critical", observedValue: deadLettered, thresholdValue: input.policy.deadLetterThreshold, metadata: {},
+  });
+  if (notificationDue > 0 && notificationDueAge >= input.policy.notificationQueueAgeSeconds) signals.push({
+    key: "notification_delivery_queue_age",
+    title: "Incident notification deliveries are delayed",
+    summary: "Due notification deliveries or retries have exceeded the configured queue-age threshold.",
+    severity: notificationDueAge >= input.policy.notificationQueueAgeSeconds * 4 ? "critical" : "warning",
+    observedValue: notificationDueAge, thresholdValue: input.policy.notificationQueueAgeSeconds,
+    metadata: { dueDeliveries: Number(notifications.due ?? 0), dueRetries: Number(notifications.retry_due ?? 0) },
+  });
+  if (notificationExpiredClaims > 0) signals.push({
+    key: "notification_expired_claims",
+    title: "Expired incident notification claims detected",
+    summary: "One or more notification deliveries remained claimed beyond the five-minute worker lease.",
+    severity: "critical", observedValue: notificationExpiredClaims, thresholdValue: 0, metadata: {},
+  });
+  if (notificationDeadLettered >= input.policy.notificationDeadLetterThreshold) signals.push({
+    key: "notification_dead_lettered",
+    title: "Incident notification deliveries are dead-lettered",
+    summary: "The notification dead-letter queue has reached its configured alert threshold.",
+    severity: "critical", observedValue: notificationDeadLettered,
+    thresholdValue: input.policy.notificationDeadLetterThreshold, metadata: {},
+  });
+  if (exhaustedNotificationLeases > 0) signals.push({
+    key: "notification_worker_lease_exhaustion",
+    title: "Notification worker leases exhausted delivery attempts",
+    summary: "One or more deliveries were dead-lettered after repeated worker interruptions before settlement.",
+    severity: "critical", observedValue: exhaustedNotificationLeases, thresholdValue: 0, metadata: {},
   });
   return signals;
 }

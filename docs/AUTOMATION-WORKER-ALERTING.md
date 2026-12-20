@@ -13,8 +13,12 @@ The worker evaluates workspace-scoped operational signals on each authenticated 
 | Stale dispatch claims | Any | Critical |
 | Expired workflow-step leases | Any | Critical |
 | Dead-lettered dispatches | 1 or more | Critical |
+| Oldest due notification delivery/retry age | 900 seconds | Warning; critical at 4× |
+| Expired notification claims | Any claim older than five minutes | Critical |
+| Dead-lettered notification deliveries | 1 or more | Critical |
+| Notification attempts exhausted by worker lease expiry | Any | Critical |
 
-Queue-age checks require due dispatches or pending steps respectively; an old non-due dispatch does not trigger a queue-delay alert. Configure thresholds with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS`, `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`, and `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Queue-age thresholds accept 60 seconds through 7 days; invalid values fall back to defaults.
+Queue-age checks require due dispatches or pending steps respectively; an old non-due dispatch does not trigger a queue-delay alert. Notification queue-age checks include due queued deliveries and due retries; future-scheduled retries do not trigger an age alert. Configure automation thresholds with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS`, `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`, and `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Configure notification thresholds with `INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS` and `INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD`. Both age thresholds default to 900 seconds and accept 60 seconds through 7 days; dead-letter thresholds default to one. Invalid values fall back to defaults.
 
 ## Notification routing
 
@@ -50,3 +54,13 @@ Sweep health is classified as unobserved, running, healthy, failed, stale, or ov
 When a workspace reconciliation fails, its alert transaction rolls back, successful workspace transitions remain committed, and the cursor is rewound to immediately before the earliest failed workspace. The next sweep reserves that same range and retries the failed workspace. This is covered by a PostgreSQL fault-injection test that temporarily forces one fixture workspace's alert write to fail, checks persisted cursor/failure state, removes the fault, and verifies successful recovery.
 
 Lease ownership is separately verified: after a new token takes ownership, the previous token cannot renew the lease or release/advance the page. The current token and cursor remain unchanged.
+
+
+## Notification dispatch concurrency
+
+A worker claims at most eight notification rows per invocation. Once claimed, independent rows are dispatched concurrently rather than waiting for each provider request to finish serially. Each row retains its own fencing token and stable destination-scoped idempotency key; settlement remains an independent fenced database operation. A stale settlement is reported separately and is not counted as a successful, retrying or dead-lettered delivery. Database settlement failures still fail the worker invocation instead of being misclassified as provider/network failures.
+
+This increases batch throughput when destinations have different network latencies. It does not increase the claim batch ceiling, alter the five-minute lease, or provide exactly-once provider delivery. A worker interruption after remote acceptance can still cause a retry; receiver/provider idempotency support remains necessary to suppress duplicate side effects.
+
+
+Notification delivery claims are also workspace-fair: candidates are ranked by their position within each workspace before the bounded global claim batch is selected. This gives each eligible workspace a first claim slot before a busy workspace receives a second slot, while preserving oldest-first ordering within each workspace. The fairness order does not change delivery retry timing, fencing, or the maximum batch size. The selected rows are returned in that same order, making a claimed batch deterministic for dispatch diagnostics and integration assertions. Concurrent workers take exclusive skip-locked locks on delivery rows and shared skip-locked locks on destination rows. This allows different workers to claim separate deliveries for the same destination while still skipping a destination being changed by an operator. A worker skips rows already owned by another transaction and can continue into the remaining eligible batch.

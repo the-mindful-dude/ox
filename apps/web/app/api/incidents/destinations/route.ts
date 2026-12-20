@@ -63,12 +63,39 @@ export async function GET() {
     .orderBy(desc(workspaceNotificationDestinations.createdAt));
   const deliveries = await db.select({
     id: workspaceNotificationDeliveries.id, destinationId: workspaceNotificationDeliveries.destinationId,
+    destinationName: workspaceNotificationDestinations.name,
     eventType: workspaceNotificationDeliveries.eventType, status: workspaceNotificationDeliveries.status,
-    attemptCount: workspaceNotificationDeliveries.attemptCount, lastErrorCode: workspaceNotificationDeliveries.lastErrorCode,
-    lastStatusCode: workspaceNotificationDeliveries.lastStatusCode, createdAt: workspaceNotificationDeliveries.createdAt,
-  }).from(workspaceNotificationDeliveries).where(eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id))
+    attemptCount: workspaceNotificationDeliveries.attemptCount, maxAttempts: workspaceNotificationDeliveries.maxAttempts,
+    availableAt: workspaceNotificationDeliveries.availableAt, claimedAt: workspaceNotificationDeliveries.claimedAt,
+    deliveredAt: workspaceNotificationDeliveries.deliveredAt, updatedAt: workspaceNotificationDeliveries.updatedAt,
+    lastErrorCode: workspaceNotificationDeliveries.lastErrorCode,
+    lastStatusCode: workspaceNotificationDeliveries.lastStatusCode,
+    createdAt: workspaceNotificationDeliveries.createdAt,
+  }).from(workspaceNotificationDeliveries)
+    .innerJoin(workspaceNotificationDestinations, and(
+      eq(workspaceNotificationDestinations.id, workspaceNotificationDeliveries.destinationId),
+      eq(workspaceNotificationDestinations.workspaceId, workspaceNotificationDeliveries.workspaceId),
+    ))
+    .where(eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id))
     .orderBy(desc(workspaceNotificationDeliveries.createdAt)).limit(30);
-  return NextResponse.json({ destinations, deliveries }, { headers: { "Cache-Control": "private, no-store" } });
+  const healthResult = await db.execute(sql`
+    SELECT
+      count(*)::int AS total,
+      count(*) FILTER (WHERE status='queued')::int AS queued,
+      count(*) FILTER (WHERE status='retrying')::int AS retrying,
+      count(*) FILTER (WHERE status='claimed')::int AS claimed,
+      count(*) FILTER (WHERE status='succeeded')::int AS succeeded,
+      count(*) FILTER (WHERE status='dead_lettered')::int AS dead_lettered,
+      count(*) FILTER (WHERE status='cancelled')::int AS cancelled,
+      count(*) FILTER (WHERE status IN ('queued','retrying') AND available_at <= now())::int AS due,
+      count(*) FILTER (WHERE status='claimed' AND claimed_at < now() - interval '5 minutes')::int AS expired_claims,
+      min(available_at) FILTER (WHERE status IN ('queued','retrying')) AS next_or_overdue_at,
+      min(claimed_at) FILTER (WHERE status='claimed') AS oldest_claimed_at
+    FROM workspace_notification_deliveries
+    WHERE workspace_id=${auth.workspace.id}
+  `);
+  const health = healthResult.rows[0] ?? {};
+  return NextResponse.json({ destinations, deliveries, deliveryHealth: health }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -129,7 +156,8 @@ export async function POST(request: Request) {
     return true;
   });
   if (!created) return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
-  return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}), ...(provider === "email" ? { provider: "Resend", credentialNotice: "API key is encrypted and never returned." } : {}), ...(provider === "sms" ? { provider: "Twilio", credentialNotice: "Account credentials are encrypted and never returned." } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ destination: { id, name, provider, endpointUrl: url.origin, eventTypes, enabled: true }, ...(signingSecret ? { signingSecret } : {}), ...(["webhook","custom_http"].includes(provider) ? { idempotencyHeader: "X-OX-Idempotency-Key", idempotencyNotice: "A stable destination-scoped key is derived from the persisted delivery key and reused on every retry; receivers may use it to deduplicate side effects." } : {}),
+    ...(provider === "webhook" ? { signature: "X-OX-Signature: sha256=<hex HMAC-SHA256 of timestamp + '.' + raw JSON body>", timestampHeader: "X-OX-Timestamp" } : {}), ...(provider === "email" ? { provider: "Resend", credentialNotice: "API key is encrypted and never returned." } : {}), ...(provider === "sms" ? { provider: "Twilio", credentialNotice: "Account credentials are encrypted and never returned." } : {}) }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
@@ -159,12 +187,33 @@ export async function PATCH(request: Request) {
     }
     await tx.update(workspaceNotificationDestinations).set(set)
       .where(and(eq(workspaceNotificationDestinations.id, body.id as string), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)));
-    await tx.insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.updated", entityType: "notification_destination", entityId: body.id as string, summary: "Incident notification destination updated", metadata: { enabled: body.enabled ?? null } });
-    return "updated" as const;
+
+    let cancelledPendingDeliveries = 0;
+    if (set.enabled === false) {
+      // PATCH disablement must have the same queue semantics as DELETE. Keep
+      // this in the destination transaction so re-enabling cannot revive stale work.
+      const cancelled = await tx.update(workspaceNotificationDeliveries).set({
+        status: "cancelled", claimToken: null, claimedAt: null, updatedAt: new Date(),
+      }).where(and(
+        eq(workspaceNotificationDeliveries.destinationId, body.id as string),
+        eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id),
+        inArray(workspaceNotificationDeliveries.status, ["queued", "retrying"]),
+      )).returning({ id: workspaceNotificationDeliveries.id });
+      cancelledPendingDeliveries = cancelled.length;
+    }
+    const disabled = set.enabled === false;
+    await tx.insert(activityEvents).values({
+      workspaceId: auth.workspace.id, actorUserId: auth.session.user.id,
+      eventType: disabled ? "monitor.notification_destination.disabled" : "monitor.notification_destination.updated",
+      entityType: "notification_destination", entityId: body.id as string,
+      summary: disabled ? "Incident notification destination disabled" : "Incident notification destination updated",
+      metadata: { enabled: body.enabled ?? null, ...(disabled ? { cancelledPendingDeliveries } : {}) },
+    });
+    return { status: "updated" as const, cancelledPendingDeliveries };
   });
   if (updateResult === "not_found") return NextResponse.json({ error: "Destination not found." }, { status: 404 });
   if (updateResult === "limit") return NextResponse.json({ error: "A workspace can have at most 20 active notification destinations." }, { status: 409 });
-  return NextResponse.json({ updated: true });
+  return NextResponse.json({ updated: true, ...(updateResult.status === "updated" ? { cancelledPendingDeliveries: updateResult.cancelledPendingDeliveries } : {}) });
 }
 
 export async function DELETE(request: Request) {
@@ -172,12 +221,35 @@ export async function DELETE(request: Request) {
   const auth = await authorize(); if ("response" in auth) return auth.response;
   const body = await readBody(request);
   if (!body || typeof body.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) return NextResponse.json({ error: "A valid destination ID is required." }, { status: 400 });
-  const result = await getDb().update(workspaceNotificationDestinations).set({ enabled: false, updatedAt: new Date() })
-    .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
-    .returning({ id: workspaceNotificationDestinations.id });
-  if (!result.length) return NextResponse.json({ error: "Destination not found." }, { status: 404 });
-  await getDb().update(workspaceNotificationDeliveries).set({ status: "cancelled", claimToken: null, updatedAt: new Date() })
-    .where(and(eq(workspaceNotificationDeliveries.destinationId, body.id), eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id), inArray(workspaceNotificationDeliveries.status, ["queued", "retrying"])));
-  await getDb().insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.notification_destination.disabled", entityType: "notification_destination", entityId: body.id, summary: "Incident notification destination disabled", metadata: {} });
-  return NextResponse.json({ disabled: true });
+  const destinationId = body.id as string;
+  const outcome = await getDb().transaction(async (tx) => {
+    // Serialize with destination creation/reactivation and keep the destination
+    // state, pending-delivery cancellation and audit event in one commit.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":incident-notification-destinations"}, 0))`);
+    const disabled = await tx.update(workspaceNotificationDestinations).set({ enabled: false, updatedAt: new Date() })
+      .where(and(eq(workspaceNotificationDestinations.id, destinationId), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
+      .returning({ id: workspaceNotificationDestinations.id });
+    if (!disabled.length) return null;
+
+    // Already-claimed requests may be in flight and cannot be recalled safely.
+    // Fenced settlement prevents those workers from reviving cancelled queue rows.
+    const cancelled = await tx.update(workspaceNotificationDeliveries).set({
+      status: "cancelled", claimToken: null, claimedAt: null, updatedAt: new Date(),
+    }).where(and(
+      eq(workspaceNotificationDeliveries.destinationId, destinationId),
+      eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id),
+      inArray(workspaceNotificationDeliveries.status, ["queued", "retrying"]),
+    )).returning({ id: workspaceNotificationDeliveries.id });
+
+    await tx.insert(activityEvents).values({
+      workspaceId: auth.workspace.id, actorUserId: auth.session.user.id,
+      eventType: "monitor.notification_destination.disabled",
+      entityType: "notification_destination", entityId: destinationId,
+      summary: "Incident notification destination disabled",
+      metadata: { cancelledPendingDeliveries: cancelled.length },
+    });
+    return { cancelled: cancelled.length };
+  });
+  if (!outcome) return NextResponse.json({ error: "Destination not found." }, { status: 404 });
+  return NextResponse.json({ disabled: true, cancelledPendingDeliveries: outcome.cancelled });
 }

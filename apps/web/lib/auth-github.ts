@@ -68,7 +68,7 @@ export async function getGitHubUserInfo(accessToken: string | undefined, fetcher
     user: {
       name: typeof profile.name === "string" && profile.name.trim() ? profile.name : profile.login,
       email: primaryEmail.email,
-      image: typeof profile.avatar_url === "string" ? profile.avatar_url : null,
+      ...(typeof profile.avatar_url === "string" && profile.avatar_url.length > 0 ? { image: profile.avatar_url } : {}),
       emailVerified: true,
     },
     // Better Auth keeps this provider-specific raw profile type internal.

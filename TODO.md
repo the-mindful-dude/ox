@@ -471,3 +471,118 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Explain GitHub App Email Addresses: Read-only permission and exact callback URL requirements in the authentication runbook.
 - [x] Fix PostgreSQL integration-test fixture leakage after the notification-preference member rejoin test so following tenant-boundary assertions run with the intended nonmember state.
 - [ ] Verify sign-in end-to-end against the production GitHub App and Neon database after the code is merged and deployed; no production database or deployment changes were made as part of this implementation.
+
+ 
+## OAuth release-blocking CI correction (December 2026)
+
+- [x] Omit GitHub avatar image when GitHub returns null; Better Auth OAuth2UserInfo accepts an optional string image, not a nullable image.
+- [x] Add regression coverage for accounts without a GitHub avatar.
+- [ ] Require typecheck, unit/integration tests and production build to pass on the exact merged source revision before further release promotion.
+
+ 
+## Notification preference membership race and branch CI (December 2026)
+
+- [x] Serialize preference updates with workspace membership removal using a PostgreSQL key-share row lock held through the preference upsert.
+- [x] Return 403 if membership has already been removed before the preference write obtains its authorization lock.
+- [x] Add a PostgreSQL concurrency integration test that observes the member-removal transaction blocked on the row lock, commits the authorized preference update, and verifies the preference survives after removal.
+- [x] Run CI on pushes to the persistent dev branch as well as main and feature branches, so direct implementation commits are continuously verified when no pull request is open.
+
+ 
+## Immutable activity actor display snapshots (December 2026)
+
+- [x] Snapshot the actor's display name on activity-event insertion, so later profile changes do not rewrite historical attribution.
+- [x] Capture activity actor display names before workspace membership removal clears the live actor foreign key.
+- [x] Render activity history from the immutable snapshot with a live-user fallback for older rows.
+- [x] Backfill snapshots for historical events whose actor reference still exists; actor IDs already nulled by older migrations cannot be reconstructed.
+- [x] Add PostgreSQL integration coverage for actor snapshot insertion and membership-removal retention.
+
+
+## Immutable requester attribution for durable runs (December 2026)
+
+- [x] Capture requester user ID and display-name snapshots when agent and automation runs are inserted.
+- [x] Backfill requester snapshots for existing runs whose live requester reference remains available.
+- [x] Preserve requester snapshots before workspace membership removal clears the live requester foreign key.
+- [x] Keep automation execution snapshots immutable except for the narrow requester-attribution maintenance transitions required for snapshot capture and FK detachment.
+- [x] Expose immutable requester attribution in active agent-run and automation-run read APIs; snapshots never grant current workspace access or execution authority.
+- [x] Add PostgreSQL integration coverage for insert-time capture and requester identity retention after offboarding.
+
+## Incident notification delivery reliability (December 2026)
+
+- [x] Fence delivery settlement and destination health updates with the current claim token in one database statement; stale workers cannot overwrite a newer attempt's destination status.
+- [x] Clear claim timestamps and tokens on terminal/retry settlement so queue state is explicit and stale leases are easier to inspect.
+- [x] Classify permanent destination/security failures separately from retryable network and HTTP failures; retry 408, 425, 429 and 5xx responses.
+- [x] Make delivery replay eligibility, state transition and audit event one transaction; lock the destination during replay so disable/replay races serialize.
+- [ ] Add delivery-worker concurrency integration coverage and verify recovery after lease expiry against a deployed scheduler.
+
+
+## Remaining workspace resource relationship integrity (December 2026)
+
+- [x] Enforce composite workspace/run foreign keys for agent usage, model attempts, run events and transactional outbox records.
+- [x] Enforce same-workspace brief, research-item and contributor membership links for research brief items.
+- [x] Enforce same-workspace run, publishing-job and parent-span links for distributed trace spans; detach invalid optional correlations without deleting trace history.
+- [x] Enforce same-workspace webhook endpoint and signal links for inbound webhook delivery records; detach invalid optional signal references.
+- [x] Add PostgreSQL integration coverage for cross-workspace relationship injection and valid same-workspace writes across these resource families, including trace parent spans.
+- [ ] Apply migration 0078 to Neon Preview and verify migration duration and relationship constraints against representative data before production release approval.
+
+- [x] Make notification-destination disablement atomic with pending-delivery cancellation and its audit event; preserve in-flight claims for fenced settlement and verify worker-claim serialization in PostgreSQL integration coverage.
+- [x] Honor HTTP Retry-After delta-seconds/date guidance for transient incident notification failures, with a bounded six-hour delay and exponential-backoff floor.
+
+
+## Notification worker lease recovery hardening (December 2026)
+
+- [x] Lock both delivery and destination rows explicitly during worker claims, using SKIP LOCKED so concurrent workers cannot claim from a destination being disabled.
+- [x] Record the previous delivery state in the claim result and expose reclaimed-lease and disabled-destination cancellation counts from the worker batch result.
+- [x] Clear both claim token and claim timestamp when a worker cancels a delivery for a disabled destination.
+- [x] Add PostgreSQL integration coverage proving concurrent workers claim distinct deliveries, an expired claim is reclaimed with a rotated fencing token, the attempt budget advances, the abandoned worker cannot settle, and the current worker can complete the delivery.
+- [ ] Run concurrent multi-worker and worker-kill/restart recovery drills against the connected Neon environment and verify scheduler cadence before production enablement.
+
+
+## Notification delivery idempotency propagation (December 2026)
+
+- [x] Propagate the persisted delivery idempotency key to generic webhook and custom HTTP destinations using the documented OX-specific header.
+- [x] Pass a stable SHA-256-derived, destination-scoped key to the Resend email API so multiple destinations sharing one provider account cannot collide, while retries for one destination remain deduplicable.
+- [x] Keep provider behavior explicit: do not imply Slack, Discord or Twilio provide idempotency guarantees where the adapter does not have a documented provider contract.
+- [x] Hash persisted idempotency keys together with destination identity before emitting outbound headers, preventing header injection and collisions across destinations sharing a provider account.
+- [x] Verify unit policy behavior and PostgreSQL lease-recovery coverage that the persisted key does not rotate when a delivery claim is reclaimed.
+- [ ] Validate duplicate suppression against a controlled webhook receiver and Resend test account; provider-side deduplication is best-effort and does not turn OX's at-least-once delivery into exactly-once delivery.
+
+- [x] Make PATCH-based notification destination disablement atomically cancel queued/retrying deliveries, clear claim metadata, and audit the cancellation count; re-enablement does not revive cancelled work.
+- [x] Expose workspace-scoped notification delivery health metrics (queue states, due backlog, expired claims, retry schedule) and actionable diagnostics in the destination API.
+
+- [x] Clear both claim token and claim timestamp when an operator cancels a queued/retrying notification delivery; keep already-claimed in-flight requests untouched and cover the lease invariant in PostgreSQL integration tests.
+- [x] Add an owner/admin retry-now action for retrying deliveries; serialize against worker claims, require an enabled destination, preserve the attempt budget and stable idempotency key, and audit the operator request.
+- [x] Bound notification worker lease recovery: expired claims at the attempt limit become dead-lettered, recoverable claims rotate their fencing token and consume one attempt, and expired claims for disabled destinations are cancelled without consuming attempts.
+- [x] Keep worker invocation metrics accurate when a batch includes recovery-only cancellations or dead-letter transitions; count only rows actually claimed for delivery as claimed.
+- [x] Surface queue health, due backlog, retry schedule, active claims, expired-claim warnings and dead-letter counts in the incident operations UI; expose replay, retry-now and cancellation controls with state-aware eligibility and refresh feedback.
+- [x] Refresh notification delivery health automatically every 60 seconds while the operations view is visible, without polling in background tabs.
+- [x] Keep raw provider response excerpts out of the operator-facing destination API; retain bounded error codes and HTTP status diagnostics instead.
+- [x] Extract the production notification claim/recovery transaction into a shared unit so PostgreSQL integration coverage exercises the exact worker SQL rather than a copied approximation; support an explicit workspace scope for isolated tests.
+- [x] Add notification lifecycle metrics to the repeatable-read worker health snapshot: queue states, due retries, stale claims, lease-exhaustion dead letters, queue/claim ages and last success/dead-letter timestamps.
+- [x] Surface notification queue health separately in the Automations Worker health panel and document the read-only, workspace-scoped diagnostics contract.
+- [x] Add PostgreSQL integration coverage for the production claim/recovery transaction and notification health aggregation, including cross-workspace isolation.
+- [x] Extend the durable worker alert sweep with delayed notification delivery/retry, expired notification claim, notification dead-letter and worker-lease-exhaustion signals; deduplicate and route opened/recovered transitions through the existing notification outbox.
+- [x] Add bounded notification alert thresholds and unit/PostgreSQL integration coverage for alert severity, activation, recovery and event routing.
+- [x] Add unit coverage for operator action visibility across delivery states and destination enablement.
+
+
+## Notification outbound transport verification (December 2026)
+
+- [x] Extract the production HTTPS send path behind injectable DNS and request-transport boundaries while keeping public-address validation, DNS pinning, TLS verification, bounded response reads and request timeouts in the production implementation.
+- [x] Exercise the production request-preparation path with a controlled idempotent receiver: simulate receiver-side acceptance followed by a lost response, retry the same delivery, and verify one receiver side effect with a stable provider key and body.
+- [x] Verify mixed public/private DNS answers fail closed and never reach the transport.
+- [x] Verify separate notification destinations sharing one Resend account receive distinct provider idempotency keys.
+- [ ] Run a live controlled webhook receiver and Resend test-account verification; deterministic transport tests do not prove third-party provider retention windows or live account behavior.
+
+
+## Concurrent incident notification dispatch (December 2026)
+
+- [x] Dispatch each already-claimed notification independently in parallel, bounded by the existing eight-row claim ceiling, instead of serializing provider network latency across the batch.
+- [x] Preserve per-delivery fencing tokens, stable idempotency payloads, retry classification, retry-after scheduling and settlement error propagation during concurrent dispatch.
+- [x] Report stale settlement races separately and count only deliveries whose current claim successfully settled.
+- [x] Add worker-dispatch tests for concurrent progress, reclaimed delivery identity, retryable timeout, permanent/exhausted failures, stale settlement, recovery-only rows and database settlement failure.
+- [x] Add PostgreSQL-backed end-to-end worker dispatch coverage using the real claim, outbound transport and settlement path, including ambiguous timeout/retry idempotency and expired-lease fencing recovery; CI caught and corrected UUID destination fixture typing.
+- [x] Rank due notification claims by per-workspace queue position so each eligible workspace receives a first claim slot before a busy workspace receives a second; preserve FIFO order within each workspace.
+- [x] Add PostgreSQL integration coverage for bounded claim-batch fairness across workspaces and verify that the returned claim batch preserves the fairness order.
+- [x] Add PostgreSQL integration coverage for simultaneous workers claiming disjoint deliveries through the production `SKIP LOCKED` path, including parallel claims against a shared destination.
+- [x] Use shared skip-locked destination-row locks so parallel workers do not serialize on a destination while destination-disable operations still exclude new claims.
+- [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.

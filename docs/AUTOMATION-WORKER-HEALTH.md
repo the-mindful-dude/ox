@@ -26,6 +26,10 @@ Dispatch claims older than five minutes are reported as stale according to the d
 
 The diagnostics use a read-only repeatable-read snapshot. They do not reclaim leases, replay dispatches, or mutate queue state. The next worker invocation may mark stale invocation ledger rows failed as part of recovery.
 
+Notification deliveries are included in the same workspace-scoped snapshot. The notification queue reports queued and due deliveries, retrying and retry-due deliveries, active claims, claims older than the worker's five-minute lease, succeeded/dead-lettered/cancelled totals, and deliveries dead-lettered specifically because a worker lease expired after exhausting attempts. It also reports the oldest waiting/due/claimed ages, the next or overdue retry eligibility timestamp, oldest active claim timestamp, and latest success/dead-letter timestamps. Provider response bodies, claim tokens, encrypted credentials and payloads are not exposed.
+
+The Automations Worker health panel presents these metrics separately from automation dispatches and workflow steps. This makes the distinction visible between a healthy cron invocation and a notification backlog that is not being drained. Metrics remain read-only and do not imply that a scheduler is configured or running at a particular cadence.
+
 ## Retention
 
 Completed invocation metadata is retained for 90 days by default. AUTOMATION_WORKER_RUN_RETENTION_DAYS accepts integer values from 30 through 365; invalid values fall back to 90. Each worker tick deletes at most 500 expired completed rows using an age-ordered, SKIP LOCKED batch. Running rows are never eligible. Cleanup does not affect workflow, dispatch, incident, notification-delivery or user-content records. See [Automation worker recovery](./AUTOMATION-WORKER-RECOVERY.md).

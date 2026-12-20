@@ -17,6 +17,8 @@ export async function GET() {
     id: workspaceAgentRuns.id,
     conversationId: workspaceAgentRuns.conversationId,
     status: workspaceAgentRuns.status,
+    requestedByUserId: workspaceAgentRuns.requestedByUserIdSnapshot,
+    requestedByName: workspaceAgentRuns.requestedByNameSnapshot,
     resultSummary: workspaceAgentRuns.resultSummary,
     errorCode: workspaceAgentRuns.errorCode,
     workflowRunId: workspaceAgentRuns.workflowRunId,

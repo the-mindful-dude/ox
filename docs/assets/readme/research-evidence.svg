@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1100 560" role="img" aria-labelledby="t d">
+<title id="t">Research evidence and provenance</title><desc id="d">Research sources become retained evidence with provenance, are assessed against a claim, and are organized into findings that distinguish support, contradiction and context.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#151c2d"/><stop offset="1" stop-color="#1b2632"/></linearGradient><linearGradient id="vio" x2="1"><stop stop-color="#7966bc"/><stop offset="1" stop-color="#c4b4f4"/></linearGradient><style>text{font-family:Inter,ui-sans-serif,system-ui,sans-serif}.ey{font-size:13px;letter-spacing:1.8px;font-weight:700;fill:#a6a4bc}.h{font-size:22px;font-weight:650;fill:#f2f0f8}.p{font-size:16px;fill:#b7bac9}.sm{font-size:13px;fill:#929bad}.line{fill:none;stroke:#8795ac;stroke-width:2;stroke-dasharray:6 10;animation:dash 7s linear infinite}@keyframes dash{to{stroke-dashoffset:-128}}@media(prefers-reduced-motion:reduce){.line{animation:none}}</style></defs>
+<rect width="1100" height="560" rx="26" fill="url(#bg)"/><rect x="1" y="1" width="1098" height="558" rx="25" fill="none" stroke="#49556a"/>
+<text x="42" y="48" class="ey">OX / RESEARCH INTELLIGENCE</text><text x="42" y="91" class="h" font-size="34">Findings are only as useful as their evidence.</text><text x="42" y="121" class="p">Preserve where information came from, what it says, and what it does not establish.</text>
+<g>
+ <rect x="42" y="169" width="220" height="310" rx="16" fill="#20283a" stroke="#56647b"/><text x="66" y="207" class="ey">01 / SOURCES</text>
+ <rect x="66" y="230" width="172" height="54" rx="9" fill="#2b354b"/><circle cx="87" cy="257" r="7" fill="#89c4d5"/><text x="105" y="263" class="p">RSS publication</text>
+ <rect x="66" y="298" width="172" height="54" rx="9" fill="#2b354b"/><circle cx="87" cy="325" r="7" fill="#bba9ee"/><text x="105" y="331" class="p">Website article</text>
+ <rect x="66" y="366" width="172" height="54" rx="9" fill="#2b354b"/><circle cx="87" cy="393" r="7" fill="#e5b67a"/><text x="105" y="399" class="p">Saved evidence</text>
+ <text x="66" y="454" class="sm">URL · timestamps · excerpt</text>
+ <rect x="336" y="169" width="250" height="310" rx="16" fill="#1c2d36" stroke="#4b807d"/><text x="360" y="207" class="ey">02 / RETAINED EVIDENCE</text>
+ <rect x="360" y="231" width="202" height="104" rx="10" fill="#243a42" stroke="#548b87"/><text x="378" y="261" class="h">Source snapshot</text><text x="378" y="289" class="sm">Canonical URL + content hash</text><text x="378" y="313" class="sm">Extraction provenance</text>
+ <rect x="360" y="351" width="202" height="94" rx="10" fill="#243a42"/><text x="378" y="383" class="p">Passage excerpts</text><text x="378" y="410" class="sm">Matched text, not a full archive</text>
+ <rect x="660" y="169" width="398" height="310" rx="16" fill="#211e32" stroke="#7667a8"/><text x="684" y="207" class="ey">03 / CLAIM ASSESSMENT</text>
+ <rect x="684" y="230" width="350" height="62" rx="10" fill="#302a47" stroke="#8874cf"/><text x="706" y="257" class="h">Claim under review</text><text x="706" y="279" class="sm">Citations checked against retained excerpts</text>
+ <rect x="684" y="310" width="105" height="70" rx="9" fill="#1c3a37" stroke="#4b9c85"/><text x="736" y="340" text-anchor="middle" class="p">Support</text><text x="736" y="362" text-anchor="middle" class="sm">Evidence</text>
+ <rect x="804" y="310" width="105" height="70" rx="9" fill="#3b2b32" stroke="#a66a79"/><text x="856" y="340" text-anchor="middle" class="p">Contradict</text><text x="856" y="362" text-anchor="middle" class="sm">Evidence</text>
+ <rect x="924" y="310" width="110" height="70" rx="9" fill="#2e3040" stroke="#737d9b"/><text x="979" y="340" text-anchor="middle" class="p">Context</text><text x="979" y="362" text-anchor="middle" class="sm">Limitations</text>
+ <text x="684" y="430" class="sm">A model assessment is not a truth score.</text><text x="684" y="452" class="sm">Source diversity is not proof of independence.</text>
+</g>
+<path d="M262 325H336M586 325H660" class="line"/><circle r="6" fill="#a5d8d2"><animateMotion dur="4.8s" repeatCount="indefinite" path="M262 325H336"/></circle><circle r="6" fill="#c5b6f2"><animateMotion dur="5.4s" repeatCount="indefinite" path="M586 325H660"/></circle>
+<text x="550" y="522" text-anchor="middle" class="p">Traceable research, with limitations kept visible.</text></svg>

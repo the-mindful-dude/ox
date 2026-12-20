@@ -138,6 +138,68 @@ integration("automation worker alerts PostgreSQL integration", () => {
     expect(recoveryDelivery.rows[0].count).toBe(1);
   });
 
+  it("opens and recovers workspace alerts for delayed, expired and exhausted notification deliveries", async () => {
+    if (!fixture) throw new Error("worker_alert_fixture_missing");
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,max_attempts,
+         available_at,claimed_at,claim_token,last_error_code,created_at,updated_at)
+       VALUES
+        ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'queued',0,8,now()-interval '30 minutes',NULL,NULL,NULL,now()-interval '30 minutes',now()-interval '30 minutes'),
+        ($1,$2,'monitor.incident.opened',$4,'{}'::jsonb,'claimed',4,8,now()-interval '7 minutes',now()-interval '7 minutes',gen_random_uuid(),NULL,now()-interval '20 minutes',now()-interval '7 minutes'),
+        ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'dead_lettered',8,8,now()-interval '1 hour',NULL,NULL,'worker_lease_expired_attempts_exhausted',now()-interval '1 hour',now()-interval '1 hour')
+       RETURNING id,status`,
+      [fixture.workspaceId,fixture.destinationId,randomUUID(),randomUUID(),randomUUID()],
+    );
+    const deliveryIds = inserted.rows.map((row) => Number(row.id));
+
+    await runSweepForFixture();
+    const opened = await pool.query(
+      `SELECT alert_key,status,severity FROM automation_worker_alerts
+       WHERE workspace_id=$1 AND alert_key = ANY($2::text[])`,
+      [fixture.workspaceId,[
+        "notification_delivery_queue_age","notification_expired_claims",
+        "notification_dead_lettered","notification_worker_lease_exhaustion",
+      ]],
+    );
+    expect(opened.rows).toHaveLength(4);
+    const openedByKey = new Map(opened.rows.map((row) => [row.alert_key,row]));
+    expect(openedByKey.get("notification_delivery_queue_age")).toMatchObject({ status:"active",severity:"warning" });
+    for (const key of ["notification_expired_claims","notification_dead_lettered","notification_worker_lease_exhaustion"]) {
+      expect(openedByKey.get(key)).toMatchObject({ status:"active",severity:"critical" });
+    }
+
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET status = CASE WHEN id = $2 THEN 'cancelled' ELSE 'succeeded' END,
+           delivered_at = CASE WHEN id = $2 THEN NULL ELSE now() END,
+           claimed_at = NULL, claim_token = NULL, updated_at = now()
+       WHERE id = ANY($1::bigint[])`,
+      [deliveryIds,deliveryIds[2]],
+    );
+    await runSweepForFixture();
+    const recovered = await pool.query(
+      `SELECT alert_key,status,resolved_at FROM automation_worker_alerts
+       WHERE workspace_id=$1 AND alert_key = ANY($2::text[])`,
+      [fixture.workspaceId,[
+        "notification_delivery_queue_age","notification_expired_claims",
+        "notification_dead_lettered","notification_worker_lease_exhaustion",
+      ]],
+    );
+    expect(recovered.rows).toHaveLength(4);
+    expect(recovered.rows.every((row) => row.status === "resolved" && row.resolved_at !== null)).toBe(true);
+    const recoveryEvents = await pool.query(
+      `SELECT count(*)::int AS count FROM workspace_notification_deliveries
+       WHERE workspace_id=$1 AND event_type='automation.worker.alert.recovered'
+         AND payload->>'alertKey' = ANY($2::text[])`,
+      [fixture.workspaceId,[
+        "notification_delivery_queue_age","notification_expired_claims",
+        "notification_dead_lettered","notification_worker_lease_exhaustion",
+      ]],
+    );
+    expect(recoveryEvents.rows[0].count).toBe(4);
+  });
+
   it("serializes a concurrent reservation behind the sweep-state row lock", async () => {
     if (!fixture) throw new Error("worker_alert_fixture_missing");
     const activeToken = randomUUID();

@@ -114,6 +114,86 @@ integration("workspace actor attribution tenant boundaries", () => {
     await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userB]);
   });
 
+  it("serializes preference writes against concurrent workspace-member removal", async () => {
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING",
+      [workspaceA,userB],
+    );
+
+    const preferenceWriter = await pool.connect();
+    const memberRemover = await pool.connect();
+    let transactionOpen = false;
+    let deletion: ReturnType<typeof memberRemover.query> | undefined;
+
+    try {
+      await preferenceWriter.query("BEGIN");
+      transactionOpen = true;
+      const locked = await preferenceWriter.query(
+        "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 FOR KEY SHARE",
+        [workspaceA,userB],
+      );
+      expect(locked.rowCount).toBe(1);
+
+      const removerPid = Number((await memberRemover.query("SELECT pg_backend_pid() AS pid")).rows[0].pid);
+      deletion = memberRemover.query(
+        "DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
+        [workspaceA,userB],
+      );
+
+      let waitingOnMembershipLock = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const activity = await pool.query(
+          "SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1",
+          [removerPid],
+        );
+        if (activity.rows[0]?.wait_event_type === "Lock") {
+          waitingOnMembershipLock = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waitingOnMembershipLock).toBe(true);
+
+      await preferenceWriter.query(
+        "INSERT INTO workspace_notification_preferences (workspace_id,user_id,content) VALUES ($1,$2,false) ON CONFLICT (workspace_id,user_id) DO UPDATE SET content=false",
+        [workspaceA,userB],
+      );
+      await preferenceWriter.query("COMMIT");
+      transactionOpen = false;
+      await deletion;
+
+      const state = await pool.query(
+        "SELECT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2) AS is_member, content FROM workspace_notification_preferences WHERE workspace_id=$1 AND user_id=$2",
+        [workspaceA,userB],
+      );
+      expect(state.rows).toEqual([{ is_member: false, content: false }]);
+    } finally {
+      if (transactionOpen) await preferenceWriter.query("ROLLBACK");
+      if (deletion) await deletion.catch(() => undefined);
+      preferenceWriter.release();
+      memberRemover.release();
+    }
+  });
+
+  it("preserves the activity actor display name after workspace membership removal", async () => {
+    await pool.query(
+      "INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'member') ON CONFLICT DO NOTHING",
+      [workspaceA,userB],
+    );
+    const event = await pool.query(
+      "INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary) VALUES ($1,$2,'test.actor_snapshot','workspace','actor-snapshot','Actor snapshot test') RETURNING actor_name_snapshot",
+      [workspaceA,userB],
+    );
+    expect(event.rows[0].actor_name_snapshot).toBe("Actor B");
+
+    await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userB]);
+    const retained = await pool.query(
+      "SELECT actor_user_id,actor_name_snapshot FROM activity_events WHERE workspace_id=$1 AND entity_id='actor-snapshot'",
+      [workspaceA],
+    );
+    expect(retained.rows).toEqual([{ actor_user_id: null, actor_name_snapshot: "Actor B" }]);
+  });
+
   it("rejects cross-workspace editor attribution on singleton agent settings", async () => {
     await expect(pool.query(
       "INSERT INTO workspace_agent_budgets (workspace_id,updated_by) VALUES ($1,$2)",
@@ -316,14 +396,80 @@ integration("workspace actor attribution tenant boundaries", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
-  it("clears live actor attribution on member removal without deleting the record", async () => {
+  it("rejects cross-workspace automation-run requester attribution", async () => {
+    const conversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id,title,created_by) VALUES ($1,'Tenant requester conversation',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const agentRun = await pool.query(
+      "INSERT INTO workspace_agent_runs (workspace_id,conversation_id,requested_by,idempotency_key) VALUES ($1,$2,$3,$4) RETURNING id",
+      [workspaceA,conversation.rows[0].id,userA,randomUUID()],
+    );
+    const automation = await pool.query(
+      "INSERT INTO workspace_automations (workspace_id,name,trigger_type,created_by) VALUES ($1,'Tenant requester automation','manual',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    await expect(pool.query(
+      "INSERT INTO workspace_automation_runs (workspace_id,automation_id,agent_run_id,version,idempotency_key,snapshot,requested_by) VALUES ($1,$2,$3,1,$4,'{}'::jsonb,$5)",
+      [workspaceA,automation.rows[0].id,agentRun.rows[0].id,randomUUID(),userB],
+    )).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("preserves requester identity snapshots for agent and automation runs after membership removal", async () => {
     const source = await pool.query(
       "INSERT INTO research_sources (workspace_id,provider,source_type,label,created_by) VALUES ($1,'manual','custom','Retained source',$2) RETURNING id",
       [workspaceA,userA],
     );
+    const conversation = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id,title,created_by) VALUES ($1,'Requester snapshot conversation',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const agentRun = await pool.query(
+      "INSERT INTO workspace_agent_runs (workspace_id,conversation_id,requested_by,idempotency_key) VALUES ($1,$2,$3,$4) RETURNING id,requested_by_user_id_snapshot,requested_by_name_snapshot",
+      [workspaceA,conversation.rows[0].id,userA,randomUUID()],
+    );
+    expect(agentRun.rows[0]).toMatchObject({
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    });
+
+    const automation = await pool.query(
+      "INSERT INTO workspace_automations (workspace_id,name,trigger_type,created_by) VALUES ($1,'Requester snapshot automation','manual',$2) RETURNING id",
+      [workspaceA,userA],
+    );
+    const automationRun = await pool.query(
+      "INSERT INTO workspace_automation_runs (workspace_id,automation_id,agent_run_id,version,idempotency_key,snapshot,requested_by) VALUES ($1,$2,$3,1,$4,'{}'::jsonb,$5) RETURNING id,requested_by_user_id_snapshot,requested_by_name_snapshot",
+      [workspaceA,automation.rows[0].id,agentRun.rows[0].id,randomUUID(),userA],
+    );
+    expect(automationRun.rows[0]).toMatchObject({
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    });
+
     await pool.query("DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceA,userA]);
-    const retained = await pool.query("SELECT created_by FROM research_sources WHERE id=$1", [source.rows[0].id]);
-    expect(retained.rowCount).toBe(1);
-    expect(retained.rows[0].created_by).toBeNull();
+
+    const retainedAgentRun = await pool.query(
+      "SELECT requested_by,requested_by_user_id_snapshot,requested_by_name_snapshot FROM workspace_agent_runs WHERE id=$1",
+      [agentRun.rows[0].id],
+    );
+    expect(retainedAgentRun.rows).toEqual([{
+      requested_by: null,
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    }]);
+
+    const retainedAutomationRun = await pool.query(
+      "SELECT requested_by,requested_by_user_id_snapshot,requested_by_name_snapshot FROM workspace_automation_runs WHERE id=$1",
+      [automationRun.rows[0].id],
+    );
+    expect(retainedAutomationRun.rows).toEqual([{
+      requested_by: null,
+      requested_by_user_id_snapshot: userA,
+      requested_by_name_snapshot: "Actor A",
+    }]);
+
+    const retainedSource = await pool.query("SELECT created_by FROM research_sources WHERE id=$1", [source.rows[0].id]);
+    expect(retainedSource.rowCount).toBe(1);
+    expect(retainedSource.rows[0].created_by).toBeNull();
   });
 });
