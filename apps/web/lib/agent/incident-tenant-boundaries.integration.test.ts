@@ -722,7 +722,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       FROM workspace_notification_deliveries q
       JOIN workspace_notification_destinations destination
         ON destination.workspace_id=q.workspace_id AND destination.id=q.destination_id
-      WHERE q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled=true
+      WHERE q.workspace_id=$1 AND q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled=true
       ORDER BY q.available_at ASC,q.id ASC
       LIMIT 1
       FOR UPDATE OF q,destination SKIP LOCKED
@@ -737,8 +737,8 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     try {
       await firstWorker.query("BEGIN");
       await secondWorker.query("BEGIN");
-      const firstClaim = await firstWorker.query(claimSql);
-      const secondClaim = await secondWorker.query(claimSql);
+      const firstClaim = await firstWorker.query(claimSql, [fixture.workspaceId]);
+      const secondClaim = await secondWorker.query(claimSql, [fixture.workspaceId]);
       expect(firstClaim.rows).toHaveLength(1);
       expect(secondClaim.rows).toHaveLength(1);
       expect(secondClaim.rows[0].id).not.toBe(firstClaim.rows[0].id);
@@ -794,6 +794,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
            (q.status IN ('queued','retrying') AND q.available_at <= now() AND destination.enabled=true)
            OR (q.status='claimed' AND q.claimed_at < now() - interval '5 minutes')
          )
+           AND q.id=$1
          ORDER BY q.available_at ASC,q.id ASC
          LIMIT 4
          FOR UPDATE OF q,destination SKIP LOCKED
