@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createIncidentWebhookSignature, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "./incident-notification-policy";
+import { createIncidentWebhookSignature, getIncidentRetryAfterDelayMs, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "./incident-notification-policy";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 
 describe("incident notification delivery retry policy", () => {
@@ -14,6 +14,24 @@ describe("incident notification delivery retry policy", () => {
 
   it("caps retry delay at six hours", () => {
     expect(planIncidentDeliveryRetry(12, 20, true, now).availableAt).toEqual(new Date("2026-12-04T18:00:00.000Z"));
+  });
+
+  it("parses Retry-After delta-seconds and HTTP-date values with a six-hour cap", () => {
+    expect(getIncidentRetryAfterDelayMs("120", now)).toBe(120_000);
+    expect(getIncidentRetryAfterDelayMs("Wed, 04 Dec 2026 12:05:00 GMT", now)).toBe(300_000);
+    expect(getIncidentRetryAfterDelayMs("Wed, 04 Dec 2026 11:00:00 GMT", now)).toBe(0);
+    expect(getIncidentRetryAfterDelayMs("86400", now)).toBe(6 * 60 * 60 * 1000);
+    expect(getIncidentRetryAfterDelayMs("not-a-date", now)).toBeNull();
+    expect(getIncidentRetryAfterDelayMs(undefined, now)).toBeNull();
+  });
+
+  it("never retries earlier than Retry-After and still caps the delay", () => {
+    expect(planIncidentDeliveryRetry(1, 8, true, now, 120_000).availableAt)
+      .toEqual(new Date("2026-12-04T12:02:00.000Z"));
+    expect(planIncidentDeliveryRetry(4, 8, true, now, 60_000).availableAt)
+      .toEqual(new Date("2026-12-04T12:04:00.000Z"));
+    expect(planIncidentDeliveryRetry(1, 8, true, now, 24 * 60 * 60 * 1000).availableAt)
+      .toEqual(new Date("2026-12-04T18:00:00.000Z"));
   });
 
   it("dead-letters permanent failures", () => {

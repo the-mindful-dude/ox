@@ -14,9 +14,34 @@ export function isIncidentDeliveryRetryable(result: { statusCode: number | null;
     || result.statusCode >= 500;
 }
 
-export function planIncidentDeliveryRetry(attemptCount: number, maxAttempts: number, retryable: boolean, now = new Date()) {
-  if (!Number.isInteger(attemptCount) || attemptCount < 1 || !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20 || !(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("incident_delivery_retry_state_invalid");
+const MAX_INCIDENT_RETRY_DELAY_MS = 6 * 60 * 60 * 1000;
+
+export function getIncidentRetryAfterDelayMs(value: string | string[] | undefined, now = new Date()) {
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("incident_delivery_retry_state_invalid");
+  const header = Array.isArray(value) ? value[0] : value;
+  if (!header?.trim()) return null;
+  const normalized = header.trim();
+  const delayMs = /^\\d+(?:\\.\\d+)?$/.test(normalized)
+    ? Number(normalized) * 1000
+    : Date.parse(normalized) - now.getTime();
+  if (!Number.isFinite(delayMs)) return null;
+  return Math.min(MAX_INCIDENT_RETRY_DELAY_MS, Math.max(0, delayMs));
+}
+
+export function planIncidentDeliveryRetry(
+  attemptCount: number,
+  maxAttempts: number,
+  retryable: boolean,
+  now = new Date(),
+  retryAfterMs: number | null = null,
+) {
+  if (!Number.isInteger(attemptCount) || attemptCount < 1 || !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20
+    || !(now instanceof Date) || !Number.isFinite(now.getTime())
+    || (retryAfterMs !== null && (!Number.isFinite(retryAfterMs) || retryAfterMs < 0))) {
+    throw new Error("incident_delivery_retry_state_invalid");
+  }
   if (!retryable || attemptCount >= maxAttempts) return { status: "dead_lettered" as const, availableAt: null };
-  const delayMs = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attemptCount - 1, 10));
+  const exponentialDelayMs = 30_000 * 2 ** Math.min(attemptCount - 1, 10);
+  const delayMs = Math.min(MAX_INCIDENT_RETRY_DELAY_MS, Math.max(exponentialDelayMs, retryAfterMs ?? 0));
   return { status: "retrying" as const, availableAt: new Date(now.getTime() + delayMs) };
 }

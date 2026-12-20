@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
 import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
-import { createIncidentWebhookSignature, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
+import { createIncidentWebhookSignature, getIncidentRetryAfterDelayMs, isIncidentDeliveryRetryable, planIncidentDeliveryRetry } from "@/lib/agent/incident-notification-policy";
 import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 
@@ -48,7 +48,7 @@ export async function enqueueIncidentNotification(
 
 type DestinationConfig = { url: string; signingSecret?: string; bearerToken?: string; apiKey?: string; to?: string; from?: string; accountSid?: string; authToken?: string };
 type DeliveryPayload = { deliveryId: string; event: string; incidentId: string; workspaceId: number; occurredAt: string; data: Record<string, unknown> };
-type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string };
+type SendResult = { ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string; retryAfterMs?: number | null };
 
 function providerBody(provider: string, payload: DeliveryPayload, config: DestinationConfig) {
   const reference = payload.incidentId ? `incident ${payload.incidentId}` : typeof payload.data.alertKey === "string" ? `alert ${payload.data.alertKey}` : "test delivery";
@@ -169,7 +169,7 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
       });
       if (settled) succeeded++;
     } else {
-      const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, isIncidentDeliveryRetryable(result));
+      const plan = planIncidentDeliveryRetry(attemptCount, maxAttempts, isIncidentDeliveryRetryable(result), new Date(), result.retryAfterMs ?? null);
       const settled = await settleIncidentNotificationDelivery({
         id, claimToken, status: plan.status, availableAt: plan.availableAt,
         statusCode: result.statusCode, errorCode: result.errorCode, responseExcerpt: result.responseExcerpt,
