@@ -254,12 +254,16 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     const deliveryId = Number(inserted.rows[0].id);
     const initial = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
     expect(initial.rows).toHaveLength(1);
-    await pool.query(
-      `UPDATE workspace_notification_deliveries
-       SET status = 'dead_lettered', attempt_count = max_attempts, claim_token = NULL, claimed_at = NULL
-       WHERE id = $1`,
-      [deliveryId],
-    );
+    await settleIncidentNotificationDelivery({
+      id: deliveryId,
+      attemptId: Number(initial.rows[0].attempt_id),
+      claimToken: String(initial.rows[0].claim_token),
+      status: "dead_lettered",
+      availableAt: null,
+      statusCode: 400,
+      errorCode: "remote_rejected",
+      responseExcerpt: "",
+    });
     // This is the same state transition used by the owner/admin replay action.
     await pool.query(
       `UPDATE workspace_notification_deliveries
