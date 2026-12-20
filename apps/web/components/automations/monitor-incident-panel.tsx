@@ -38,6 +38,12 @@ type Delivery = {
   attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null;
   deliveredAt: string | null; updatedAt: string; lastErrorCode: string | null;
   lastStatusCode: number | null; createdAt: string;
+  attempts: Array<{
+    id: number; attemptNumber: number; budgetAttemptNumber: number;
+    status: "started" | "succeeded" | "retrying" | "dead_lettered" | "abandoned";
+    startedAt: string; completedAt: string | null; durationMs: number | null;
+    statusCode: number | null; errorCode: string | null;
+  }>;
 };
 type DeliveryHealth = {
   total: number; queued: number; retrying: number; claimed: number; succeeded: number;
@@ -563,6 +569,24 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
                       {delivery.status === "retrying" && <p className="mt-1 text-[11px] text-muted-foreground">Scheduled: {new Date(delivery.availableAt).toLocaleString()}{new Date(delivery.availableAt).getTime() <= Date.now() ? " · overdue" : ""}</p>}
                       {delivery.status === "claimed" && delivery.claimedAt && <p className="mt-1 text-[11px] text-muted-foreground">Claimed: {new Date(delivery.claimedAt).toLocaleString()}{Date.now() - new Date(delivery.claimedAt).getTime() > 5 * 60_000 ? " · lease expired; awaiting worker recovery" : ""}</p>}
                       {delivery.lastErrorCode && <p className="mt-1 text-[11px] text-muted-foreground">Last error: {delivery.lastErrorCode}</p>}
+                      {delivery.attempts.length > 0 && <details className="mt-2 rounded border border-border/50 px-2 py-1.5">
+                        <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">Attempt history · {delivery.attempts.length}</summary>
+                        <ol className="mt-2 space-y-2">
+                          {delivery.attempts.map((attempt) => <li key={attempt.id} className="flex flex-wrap items-start justify-between gap-2 border-t border-border/40 pt-2 first:border-0 first:pt-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant={attempt.status === "succeeded" ? "success" : attempt.status === "dead_lettered" ? "destructive" : attempt.status === "abandoned" ? "outline" : "secondary"}>{attempt.status.replace("_", " ")}</Badge>
+                              <span className="text-[10px] text-muted-foreground">Attempt {attempt.attemptNumber} · retry budget {attempt.budgetAttemptNumber}/{delivery.maxAttempts}</span>
+                              {attempt.statusCode && <span className="text-[10px] text-muted-foreground">HTTP {attempt.statusCode}</span>}
+                              {attempt.errorCode && <span className="text-[10px] text-muted-foreground">{attempt.errorCode}</span>}
+                            </div>
+                            <span className="text-[10px] text-muted-foreground">
+                              {new Date(attempt.startedAt).toLocaleString()}
+                              {attempt.durationMs !== null ? ` · ${attempt.durationMs} ms` : " · still running"}
+                            </span>
+                          </li>)}
+                        </ol>
+                        {delivery.attempts.some((attempt) => attempt.status === "abandoned") && <p className="mt-2 text-[10px] text-muted-foreground">An abandoned attempt lost its worker lease before settlement. The remote receiver may or may not have processed that request.</p>}
+                      </details>}
                       {delivery.status === "succeeded" && delivery.deliveredAt && <p className="mt-1 text-[11px] text-muted-foreground">Delivered: {new Date(delivery.deliveredAt).toLocaleString()}</p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
