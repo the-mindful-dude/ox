@@ -63,12 +63,40 @@ export async function GET() {
     .orderBy(desc(workspaceNotificationDestinations.createdAt));
   const deliveries = await db.select({
     id: workspaceNotificationDeliveries.id, destinationId: workspaceNotificationDeliveries.destinationId,
+    destinationName: workspaceNotificationDestinations.name,
     eventType: workspaceNotificationDeliveries.eventType, status: workspaceNotificationDeliveries.status,
-    attemptCount: workspaceNotificationDeliveries.attemptCount, lastErrorCode: workspaceNotificationDeliveries.lastErrorCode,
-    lastStatusCode: workspaceNotificationDeliveries.lastStatusCode, createdAt: workspaceNotificationDeliveries.createdAt,
-  }).from(workspaceNotificationDeliveries).where(eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id))
+    attemptCount: workspaceNotificationDeliveries.attemptCount, maxAttempts: workspaceNotificationDeliveries.maxAttempts,
+    availableAt: workspaceNotificationDeliveries.availableAt, claimedAt: workspaceNotificationDeliveries.claimedAt,
+    deliveredAt: workspaceNotificationDeliveries.deliveredAt, updatedAt: workspaceNotificationDeliveries.updatedAt,
+    lastErrorCode: workspaceNotificationDeliveries.lastErrorCode,
+    lastStatusCode: workspaceNotificationDeliveries.lastStatusCode,
+    responseExcerpt: workspaceNotificationDeliveries.responseExcerpt,
+    createdAt: workspaceNotificationDeliveries.createdAt,
+  }).from(workspaceNotificationDeliveries)
+    .innerJoin(workspaceNotificationDestinations, and(
+      eq(workspaceNotificationDestinations.id, workspaceNotificationDeliveries.destinationId),
+      eq(workspaceNotificationDestinations.workspaceId, workspaceNotificationDeliveries.workspaceId),
+    ))
+    .where(eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id))
     .orderBy(desc(workspaceNotificationDeliveries.createdAt)).limit(30);
-  return NextResponse.json({ destinations, deliveries }, { headers: { "Cache-Control": "private, no-store" } });
+  const healthResult = await db.execute(sql`
+    SELECT
+      count(*)::int AS total,
+      count(*) FILTER (WHERE status='queued')::int AS queued,
+      count(*) FILTER (WHERE status='retrying')::int AS retrying,
+      count(*) FILTER (WHERE status='claimed')::int AS claimed,
+      count(*) FILTER (WHERE status='succeeded')::int AS succeeded,
+      count(*) FILTER (WHERE status='dead_lettered')::int AS dead_lettered,
+      count(*) FILTER (WHERE status='cancelled')::int AS cancelled,
+      count(*) FILTER (WHERE status IN ('queued','retrying') AND available_at <= now())::int AS due,
+      count(*) FILTER (WHERE status='claimed' AND claimed_at < now() - interval '5 minutes')::int AS expired_claims,
+      min(available_at) FILTER (WHERE status IN ('queued','retrying')) AS next_or_overdue_at,
+      min(claimed_at) FILTER (WHERE status='claimed') AS oldest_claimed_at
+    FROM workspace_notification_deliveries
+    WHERE workspace_id=${auth.workspace.id}
+  `);
+  const health = healthResult.rows[0] ?? {};
+  return NextResponse.json({ destinations, deliveries, deliveryHealth: health }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
