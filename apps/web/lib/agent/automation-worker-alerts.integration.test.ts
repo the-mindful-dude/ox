@@ -229,9 +229,9 @@ integration("automation worker alerts PostgreSQL integration", () => {
       [fixture.workspaceId],
     );
     expect(active.rows).toHaveLength(1);
-    expect(active.rows[0]).toMatchObject({
-      status: "active", severity: "warning", observed_value: 1, threshold_value: 1,
-    });
+    expect(active.rows[0]).toMatchObject({ status: "active", severity: "warning" });
+    expect(Number(active.rows[0].observed_value)).toBe(1);
+    expect(Number(active.rows[0].threshold_value)).toBe(1);
     expect(active.rows[0].metadata).toMatchObject({
       windowSeconds: 3600, abandonedLastHour: 1, abandonedLast24Hours: 1,
     });
