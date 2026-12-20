@@ -83,8 +83,16 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
       RETURNING attempt.id
     ), new_attempts AS (
       INSERT INTO workspace_notification_delivery_attempts
-        (workspace_id, delivery_id, attempt_number, claim_token, status, started_at)
-      SELECT updated.workspace_id, updated.id, updated.attempt_count, updated.claim_token, 'started', now()
+        (workspace_id, delivery_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+      SELECT updated.workspace_id, updated.id,
+        COALESCE((
+          SELECT max(previous.attempt_number) + 1
+          FROM workspace_notification_delivery_attempts previous
+          WHERE previous.workspace_id = updated.workspace_id
+            AND previous.delivery_id = updated.id
+        ), 1),
+        updated.attempt_count,
+        updated.claim_token, 'started', now()
       FROM updated
       CROSS JOIN (SELECT count(*) FROM abandoned_attempts) abandoned_dependency
       WHERE updated.recovery_status = 'claimed'
