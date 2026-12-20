@@ -11,17 +11,15 @@ export function createIncidentWebhookSignature(secret: string, timestamp: string
  * documented idempotency contract intentionally receive no such header.
  */
 export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string) {
+  if (!["webhook", "custom_http", "email"].includes(provider)) return {};
   if (!/^[\x21-\x7E]{1,256}$/.test(idempotencyKey)) {
     throw new Error("incident_delivery_idempotency_key_invalid");
   }
   if (provider === "webhook" || provider === "custom_http") {
     return { "x-ox-idempotency-key": idempotencyKey };
   }
-  if (provider === "email") {
-    // Resend accepts Idempotency-Key for safe retries of email creation.
-    return { "idempotency-key": idempotencyKey };
-  }
-  return {};
+  // Resend accepts Idempotency-Key for safe retries of email creation.
+  return { "idempotency-key": idempotencyKey };
 }
 
 export function isIncidentDeliveryRetryable(result: { statusCode: number | null; errorCode: string | null }) {
