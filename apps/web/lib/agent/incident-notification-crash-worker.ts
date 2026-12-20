@@ -11,6 +11,7 @@ if (claimed.rows.length !== 1) {
 }
 
 const row = claimed.rows[0];
+if (!row) throw new Error("notification_crash_worker_claim_row_missing");
 process.stdout.write(JSON.stringify({
   deliveryId: Number(row.id),
   attemptId: Number(row.attempt_id),
