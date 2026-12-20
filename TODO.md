@@ -599,7 +599,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Surface abandoned-attempt counts in the destination health API and incident delivery pipeline UI; document the ambiguity of remote acceptance after worker interruption.
 
 
-- [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
+- [x] Add a process-level PostgreSQL integration drill that kills a real notification worker after claim, verifies durable attempt retention, and recovers through the production claim/settlement path with stale-token fencing.
+- [ ] Run the complete notification worker integration suite and process-kill/restart drill against an isolated Neon Preview environment.
 
 
 ## Notification attempt-history integrity (December 2026)
