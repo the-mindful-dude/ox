@@ -278,7 +278,7 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [deliveryId],
     );
     expect(history.rows.map((attempt) => [attempt.attempt_number, attempt.budget_attempt_number, attempt.status])).toEqual([
-      [1, 1, "abandoned"], [2, 1, "started"],
+      [1, 1, "dead_lettered"], [2, 1, "started"],
     ]);
   });
 
