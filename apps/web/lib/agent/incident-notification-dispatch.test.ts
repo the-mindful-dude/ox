@@ -167,4 +167,20 @@ describe("claimed notification dispatch", () => {
     expect(result).toMatchObject({ claimed: 1, cancelled: 1, deadLettered: 1, succeeded: 1 });
     expect(harness.sendMock).toHaveBeenCalledTimes(1);
   });
-});
+
+
+  it("retries unexpected transport rejections instead of dead-lettering them as invalid configuration", async () => {
+    const harness = dependencies(async () => {
+      throw new Error("socket reset");
+    });
+
+    const result = await dispatchClaimedIncidentNotificationDeliveries([row()], harness.deps);
+
+    expect(result).toMatchObject({
+      claimed: 1, retrying: 1, deadLettered: 0, succeeded: 0,
+    });
+    expect(harness.settlements[0]).toMatchObject({
+      id: 41, status: "retrying", errorCode: "request_failed",
+    });
+  });
+\n});\n
