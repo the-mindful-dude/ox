@@ -614,6 +614,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Investigate and repair any historical inconsistencies found in a connected Neon Preview environment before production enablement.
 
 
+## Worker execution performance diagnostics (December 2026)
+
+- [x] Add a repeatable-read rolling 24-hour execution summary to owner/admin worker diagnostics: invocation volume, success/partial-failure/failure/running counts, terminal success rate, and p50/p95 completed duration.
+- [x] Add PostgreSQL integration coverage using persisted invocation fixtures to verify outcome aggregation, percentile ordering and bounded success-rate values.
+- [x] Document the distinction between invocation performance metrics and scheduler freshness/SLO guarantees.
+- [ ] Establish measured queue-throughput and duration baselines against isolated Neon Preview before defining production SLOs.
+
 ## Worker invocation history retention (December 2026)
 
 - [x] Add a configurable 90-day default retention policy for completed worker invocation summaries, bounded to 30–365 days.
