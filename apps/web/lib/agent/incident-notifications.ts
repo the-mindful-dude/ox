@@ -85,4 +85,4 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
     });
     throw error;
   }
-}\n
+}}
