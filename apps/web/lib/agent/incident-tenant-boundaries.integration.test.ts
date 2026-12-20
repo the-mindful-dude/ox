@@ -379,11 +379,11 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     const destinationId = destination.rows[0].id;
     await pool.query(
       `INSERT INTO workspace_notification_deliveries
-        (workspace_id, destination_id, event_type, idempotency_key, payload, status)
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, claim_token, claimed_at)
        VALUES
-        ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued'),
-        ($1, $2, 'monitor.incident.opened', $4, '{}'::jsonb, 'retrying'),
-        ($1, $2, 'monitor.incident.opened', $5, '{}'::jsonb, 'claimed')`,
+        ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', NULL, NULL),
+        ($1, $2, 'monitor.incident.opened', $4, '{}'::jsonb, 'retrying', NULL, NULL),
+        ($1, $2, 'monitor.incident.opened', $5, '{}'::jsonb, 'claimed', gen_random_uuid(), now())`,
       [fixture.workspaceId, destinationId, `patch-queued:${randomUUID()}`, `patch-retrying:${randomUUID()}`, `patch-claimed:${randomUUID()}`],
     );
 
