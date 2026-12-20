@@ -50,6 +50,28 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         COALESCE(EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status = 'pending')))::int, 0) AS oldest_pending_age_seconds
       FROM workspace_automation_steps WHERE workspace_id = ${workspaceId}
     `) as unknown as { rows: Array<Record<string, number>> };
+    const notificationResult = await tx.execute(sql`
+      SELECT
+        count(*)::int AS total,
+        count(*) FILTER (WHERE status = 'queued')::int AS queued,
+        count(*) FILTER (WHERE status = 'queued' AND available_at <= now())::int AS due,
+        count(*) FILTER (WHERE status = 'retrying')::int AS retrying,
+        count(*) FILTER (WHERE status = 'retrying' AND available_at <= now())::int AS retry_due,
+        count(*) FILTER (WHERE status = 'claimed')::int AS claimed,
+        count(*) FILTER (WHERE status = 'claimed' AND claimed_at <= now() - interval '5 minutes')::int AS expired_claims,
+        count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded,
+        count(*) FILTER (WHERE status = 'dead_lettered')::int AS dead_lettered,
+        count(*) FILTER (WHERE status = 'dead_lettered' AND last_error_code = 'worker_lease_expired_attempts_exhausted')::int AS exhausted_worker_leases,
+        count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status IN ('queued','retrying'))))::int, 0) AS oldest_waiting_age_seconds,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(available_at) FILTER (WHERE status IN ('queued','retrying') AND available_at <= now())))::int, 0) AS oldest_due_age_seconds,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(claimed_at) FILTER (WHERE status = 'claimed')))::int, 0) AS oldest_claim_age_seconds,
+        min(available_at) FILTER (WHERE status IN ('queued','retrying')) AS next_or_overdue_at,
+        min(claimed_at) FILTER (WHERE status = 'claimed') AS oldest_claimed_at,
+        max(delivered_at) FILTER (WHERE status = 'succeeded') AS last_succeeded_at,
+        max(updated_at) FILTER (WHERE status = 'dead_lettered') AS last_dead_lettered_at
+      FROM workspace_notification_deliveries WHERE workspace_id = ${workspaceId}
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const staleRunningCount = Number(staleRunsResult.rows[0]?.count ?? 0);
     const alertHealth = deriveAutomationWorkerHealth({
       latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
@@ -110,7 +132,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         alertStatus: alertHealth.status,
         activeAlerts: alertsResult.rows ?? [],
       },
-      queues: { dispatch: dispatchResult.rows[0] ?? {}, steps: stepResult.rows[0] ?? {} },
+      queues: { dispatch: dispatchResult.rows[0] ?? {}, steps: stepResult.rows[0] ?? {}, notifications: notificationResult.rows[0] ?? {} },
     };
   });
 }
