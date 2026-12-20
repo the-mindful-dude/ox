@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
+import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -1093,6 +1094,51 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(byId.get(disabledId)).toMatchObject({
       status:"cancelled",attempt_count:2,claim_token:null,claimed_at:null,last_error_code:"destination_disabled",
     });
+  });
+
+  it("reports notification queue lifecycle metrics without leaking another workspace's deliveries", async () => {
+    const fixture = await createFixture("notification-health-owner");
+    const other = await createFixture("notification-health-other");
+    fixtures.push(fixture, other);
+    const destinationRows = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version,enabled)
+       VALUES
+        ($1,'Health destination','webhook','https://example.test/health',$3,'test-v1',true),
+        ($2,'Other workspace destination','webhook','https://example.test/other',$3,'test-v1',true)
+       RETURNING id,workspace_id`,
+      [fixture.workspaceId,other.workspaceId,Buffer.from("test-encrypted-secret")],
+    );
+    const destinationId = destinationRows.rows.find((row) => Number(row.workspace_id) === fixture.workspaceId)!.id;
+    const otherDestinationId = destinationRows.rows.find((row) => Number(row.workspace_id) === other.workspaceId)!.id;
+    await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,max_attempts,
+         available_at,claimed_at,claim_token,last_error_code,delivered_at,created_at,updated_at)
+       VALUES
+        ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'queued',0,8,now()-interval '3 minutes',NULL,NULL,NULL,NULL,now()-interval '2 hours',now()-interval '2 hours'),
+        ($1,$2,'monitor.incident.opened',$4,'{}'::jsonb,'retrying',2,8,now()+interval '10 minutes',NULL,NULL,'remote_server_error',NULL,now()-interval '90 minutes',now()-interval '90 minutes'),
+        ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'claimed',3,8,now()-interval '20 minutes',now()-interval '20 minutes',gen_random_uuid(),NULL,NULL,now()-interval '30 minutes',now()-interval '20 minutes'),
+        ($1,$2,'monitor.incident.opened',$6,'{}'::jsonb,'succeeded',1,8,now()-interval '1 hour',NULL,NULL,NULL,now()-interval '1 hour',now()-interval '1 hour',now()-interval '1 hour'),
+        ($1,$2,'monitor.incident.opened',$7,'{}'::jsonb,'dead_lettered',8,8,now()-interval '50 minutes',NULL,NULL,'worker_lease_expired_attempts_exhausted',NULL,now()-interval '50 minutes',now()-interval '50 minutes'),
+        ($1,$2,'monitor.incident.opened',$8,'{}'::jsonb,'cancelled',0,8,now()-interval '40 minutes',NULL,NULL,'destination_disabled',NULL,now()-interval '40 minutes',now()-interval '40 minutes'),
+        ($9,$10,'monitor.incident.opened',$11,'{}'::jsonb,'queued',0,8,now()-interval '5 minutes',NULL,NULL,NULL,NULL,now()-interval '5 minutes',now()-interval '5 minutes')`,
+      [fixture.workspaceId,destinationId,randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID(),
+        other.workspaceId,otherDestinationId,randomUUID()],
+    );
+
+    const snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
+    expect(snapshot.queues.notifications).toMatchObject({
+      total:6,queued:1,due:1,retrying:1,retry_due:0,claimed:1,expired_claims:1,
+      succeeded:1,dead_lettered:1,exhausted_worker_leases:1,cancelled:1,
+    });
+    expect(Number(snapshot.queues.notifications.oldest_waiting_age_seconds)).toBeGreaterThanOrEqual(7_000);
+    expect(Number(snapshot.queues.notifications.oldest_due_age_seconds)).toBeGreaterThanOrEqual(170);
+    expect(Number(snapshot.queues.notifications.oldest_claim_age_seconds)).toBeGreaterThanOrEqual(1_100);
+    expect(snapshot.queues.notifications.next_or_overdue_at).not.toBeNull();
+    expect(snapshot.queues.notifications.oldest_claimed_at).not.toBeNull();
+    expect(snapshot.queues.notifications.last_succeeded_at).not.toBeNull();
+    expect(snapshot.queues.notifications.last_dead_lettered_at).not.toBeNull();
   });
 
 });
