@@ -355,4 +355,5 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     );
     expect(remaining.rows[0]).toMatchObject({ id: firstId, status: "queued" });
   });
-\n});\n
+
+});
