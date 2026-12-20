@@ -97,3 +97,12 @@ This is a reconciliation diagnostic, not an automatic repair. It deliberately do
 The PostgreSQL integration suite includes a process-level crash drill for notification delivery. A child worker claims a delivery through the production claim transaction, writes its claim/attempt identity to the test process, and remains alive without settling. The test sends `SIGKILL` to that worker, confirms the delivery and started-attempt rows remain durable, advances the lease timestamp deterministically, and lets a replacement worker reclaim the delivery through the same production claim SQL.
 
 The drill verifies that recovery marks the original attempt abandoned, creates a new attempt with a different fencing token, rejects settlement from the former worker, and allows the replacement attempt to settle successfully. It uses a controlled transport and does not contact a real receiver. The CI PostgreSQL run proves process interruption and database recovery behavior in the test environment; a separate isolated Neon Preview drill and live receiver verification remain release gates.
+
+
+## Worker invocation history retention
+
+The worker pipeline prunes completed invocation metadata after the configured retention window. `AUTOMATION_WORKER_RUN_RETENTION_DAYS` defaults to 90 days and accepts 30–365 days; invalid values fall back to the default. Each pass deletes at most 500 rows, ordered by oldest start time, and uses `FOR UPDATE SKIP LOCKED` so it does not wait behind a concurrent finalizer or another cleanup worker.
+
+Rows still in `running` state are never eligible, regardless of age. The active invocation is therefore preserved when the retention stage runs inside its own worker tick. Repeated ticks drain old history in bounded batches rather than issuing one large delete. A partial index over completed invocation rows supports the retention scan without indexing active worker rows.
+
+Retention applies only to `automation_worker_runs` invocation summaries. It does not delete automation signals, dispatches, agent runs, workflow steps, approvals, checkpoints, audit events, notification deliveries or notification attempt history; those records have separate lifecycle and retention requirements.
