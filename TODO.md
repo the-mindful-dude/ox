@@ -594,5 +594,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Preserve lifetime attempt numbering across operator replay while resetting only the delivery retry budget.
 - [x] Enforce workspace ownership of attempt history with a composite delivery foreign key and verify cross-workspace attempt injection is rejected in PostgreSQL integration coverage.
 - [x] Expose recent per-delivery attempt history and bounded diagnostics in the owner/admin API and incident operations UI without returning credentials, payloads or provider response bodies.
+- [x] Add an indexed workspace-scoped abandoned-attempt health read model with rolling one-hour and 24-hour counts and latest-abandoned timestamp.
+- [x] Alert on recent abandoned notification attempts with a bounded configurable threshold, warning/critical escalation, automatic recovery and transactional outbox events.
+- [x] Surface abandoned-attempt counts in the destination health API and incident delivery pipeline UI; document the ambiguity of remote acceptance after worker interruption.
+
 
 - [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
