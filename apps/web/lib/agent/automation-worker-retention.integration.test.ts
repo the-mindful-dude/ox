@@ -57,41 +57,54 @@ integration("automation worker invocation retention PostgreSQL integration", () 
     await pool.end();
   });
 
-  it("deletes at most 500 expired completed rows per pass and preserves recent or running rows", async () => {
+  it("prunes bounded batches, skips rows locked by another worker, and preserves recent or running rows", async () => {
     const fixtures = await insertRetentionFixtures();
+    const locker = await pool.connect();
+    let transactionOpen = false;
 
-    const firstPass = await pruneAutomationWorkerRuns();
-    expect(firstPass.deleted).toBe(500);
+    try {
+      await locker.query("BEGIN");
+      transactionOpen = true;
+      const locked = await locker.query(
+        `SELECT id FROM automation_worker_runs
+         WHERE id = ANY($1::uuid[])
+         ORDER BY started_at ASC, id ASC
+         LIMIT 5
+         FOR UPDATE`,
+        [fixtures.expiredIds],
+      );
+      expect(locked.rows).toHaveLength(5);
 
-    const afterFirstPass = await pool.query(
-      `SELECT
-        count(*) FILTER (WHERE id = ANY($1::uuid[]))::int AS expired_remaining,
-        count(*) FILTER (WHERE id = $2::uuid)::int AS recent_remaining,
-        count(*) FILTER (WHERE id = $3::uuid AND status = 'running')::int AS running_remaining
-       FROM automation_worker_runs`,
-      [fixtures.expiredIds, fixtures.recentId, fixtures.runningId],
-    );
-    expect(afterFirstPass.rows[0]).toEqual({
-      expired_remaining: 3,
-      recent_remaining: 1,
-      running_remaining: 1,
-    });
+      // The cleanup worker must not block behind a row another finalizer or
+      // maintenance transaction already owns.
+      const firstPass = await pruneAutomationWorkerRuns();
+      expect(firstPass.deleted).toBe(498);
 
-    const secondPass = await pruneAutomationWorkerRuns();
-    expect(secondPass.deleted).toBe(3);
+      const whileLocked = await pruneAutomationWorkerRuns();
+      expect(whileLocked.deleted).toBe(0);
 
-    const afterSecondPass = await pool.query(
-      `SELECT
-        count(*) FILTER (WHERE id = ANY($1::uuid[]))::int AS expired_remaining,
-        count(*) FILTER (WHERE id = $2::uuid)::int AS recent_remaining,
-        count(*) FILTER (WHERE id = $3::uuid AND status = 'running')::int AS running_remaining
-       FROM automation_worker_runs`,
-      [fixtures.expiredIds, fixtures.recentId, fixtures.runningId],
-    );
-    expect(afterSecondPass.rows[0]).toEqual({
-      expired_remaining: 0,
-      recent_remaining: 1,
-      running_remaining: 1,
-    });
+      await locker.query("COMMIT");
+      transactionOpen = false;
+
+      const afterUnlock = await pruneAutomationWorkerRuns();
+      expect(afterUnlock.deleted).toBe(5);
+
+      const remaining = await pool.query(
+        `SELECT
+          count(*) FILTER (WHERE id = ANY($1::uuid[]))::int AS expired_remaining,
+          count(*) FILTER (WHERE id = $2::uuid)::int AS recent_remaining,
+          count(*) FILTER (WHERE id = $3::uuid AND status = 'running')::int AS running_remaining
+         FROM automation_worker_runs`,
+        [fixtures.expiredIds, fixtures.recentId, fixtures.runningId],
+      );
+      expect(remaining.rows[0]).toEqual({
+        expired_remaining: 0,
+        recent_remaining: 1,
+        running_remaining: 1,
+      });
+    } finally {
+      if (transactionOpen) await locker.query("ROLLBACK");
+      locker.release();
+    }
   });
 });
