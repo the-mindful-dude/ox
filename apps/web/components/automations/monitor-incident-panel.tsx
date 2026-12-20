@@ -32,7 +32,17 @@ type Policy = { acknowledgementSlaMinutes: number; escalationAfterMinutes: numbe
 type EscalationStep = { afterMinutes: number; minimumSeverity: "info" | "warning" | "critical"; recipientType: "assignee" | "workspace_admins" | "workspace_owners" | "member" | "on_call_rotation" | "service_owners"; recipientUserId: string | null; recipientRotationId: string | null };
 type Rotation = { id: string; name: string; rotationIntervalMinutes: number; startsAt: string; enabled: boolean; members: Array<{ userId: string; name: string; position: number }> };
 type Destination = { id: string; name: string; provider: "webhook" | "slack" | "discord" | "custom_http" | "email" | "sms"; endpointUrl: string; eventTypes: string[]; enabled: boolean; lastDeliveryAt: string | null; lastDeliveryStatus: "succeeded" | "failed" | null };
-type Delivery = { id: number; destinationId: string; eventType: string; status: string; attemptCount: number; lastErrorCode: string | null; lastStatusCode: number | null; createdAt: string };
+type Delivery = {
+  id: number; destinationId: string; destinationName: string; eventType: string; status: string;
+  attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null;
+  deliveredAt: string | null; updatedAt: string; lastErrorCode: string | null;
+  lastStatusCode: number | null; createdAt: string;
+};
+type DeliveryHealth = {
+  total: number; queued: number; retrying: number; claimed: number; succeeded: number;
+  dead_lettered: number; cancelled: number; due: number; expired_claims: number;
+  next_or_overdue_at: string | null; oldest_claimed_at: string | null;
+};
 type Runbook = { id: string; title: string; bodyMarkdown: string; severity: "info" | "warning" | "critical"; enabled: boolean; automationId: string | null };
 type MaintenanceWindow = { id: string; name: string; reason: string; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean; enabled: boolean };
 type SuppressionRule = { id: string; reason: string; severity: "info" | "warning" | "critical" | null; startsAt: string; endsAt: string; enabled: boolean };
@@ -79,6 +89,8 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
   ]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [deliveryHealth, setDeliveryHealth] = useState<DeliveryHealth | null>(null);
+  const [busyDeliveryId, setBusyDeliveryId] = useState<number | null>(null);
   const [destinationName, setDestinationName] = useState("");
   const [destinationProvider, setDestinationProvider] = useState<Destination["provider"]>("webhook");
   const [destinationUrl, setDestinationUrl] = useState("");
@@ -164,10 +176,11 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
 
   const refreshDestinations = useCallback(async () => {
     const response = await fetch("/api/incidents/destinations", { cache: "no-store" });
-    const data = await response.json() as { destinations?: Destination[]; deliveries?: Delivery[]; error?: string };
+    const data = await response.json() as { destinations?: Destination[]; deliveries?: Delivery[]; deliveryHealth?: DeliveryHealth; error?: string };
     if (!response.ok) throw new Error(data.error || "Unable to load notification destinations.");
     setDestinations(data.destinations ?? []);
     setDeliveries(data.deliveries ?? []);
+    setDeliveryHealth(data.deliveryHealth ?? null);
   }, []);
 
   useEffect(() => {
@@ -317,13 +330,17 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update destination."); }
   }
 
-  async function operateDelivery(delivery: Delivery, action: "replay" | "cancel") {
+  async function operateDelivery(delivery: Delivery, action: "replay" | "retry_now" | "cancel") {
+    setBusyDeliveryId(delivery.id); setError("");
     try {
-      const response = await fetch(`/api/incidents/deliveries/${delivery.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+      const response = await fetch(`/api/incidents/deliveries/${delivery.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+      });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "Unable to update delivery.");
       await refreshDestinations();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update delivery."); }
+    finally { setBusyDeliveryId(null); }
   }
 
   async function toggleDestinationEvent(destination: Destination, eventType: string) {
@@ -491,7 +508,65 @@ export function MonitorIncidentPanel({ role }: { role: string }) {
           </div>
           <div className="flex gap-1">{destination.enabled && <Button size="sm" variant="outline" onClick={() => void testDestination(destination)}>Test</Button>}{destination.enabled && destination.provider === "webhook" && <Button size="sm" variant="outline" onClick={() => void rotateDestination(destination)}>Rotate secret</Button>}<Button size="sm" variant="outline" onClick={() => void updateDestination(destination, !destination.enabled)}>{destination.enabled ? "Pause" : "Enable"}</Button>{destination.enabled && <Button size="sm" variant="ghost" onClick={() => void disableDestination(destination)}>Disable</Button>}</div>
         </div>)}</div>
-        <div className="border-t border-border/60 pt-3"><h4 className="mb-2 text-xs font-semibold">Recent delivery attempts</h4>{deliveries.length === 0 ? <p className="text-xs text-muted-foreground">No outbound attempts yet.</p> : <div className="space-y-1">{deliveries.slice(0,8).map((delivery) => <div key={delivery.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="text-muted-foreground">{destinations.find((item) => item.id === delivery.destinationId)?.name ?? "Destination"} · {delivery.eventType}</span><span className="flex items-center gap-2">{delivery.status} · attempt {delivery.attemptCount}{delivery.lastStatusCode ? " · HTTP " + delivery.lastStatusCode : ""}{delivery.lastErrorCode ? " · " + delivery.lastErrorCode : ""}{delivery.status === "dead_lettered" && <Button size="sm" variant="outline" onClick={() => void operateDelivery(delivery, "replay")}>Replay</Button>}{["queued","retrying"].includes(delivery.status) && <Button size="sm" variant="ghost" onClick={() => void operateDelivery(delivery, "cancel")}>Cancel</Button>}</span></div>)}</div>}</div>
+        <div className="border-t border-border/60 pt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h4 className="text-xs font-semibold">Delivery pipeline</h4><p className="text-[11px] text-muted-foreground">Workspace-scoped queue state and worker lease diagnostics.</p></div>
+            <Button size="sm" variant="outline" onClick={() => void refreshDestinations()} disabled={busyDeliveryId !== null}><RefreshCw size={12} /> Refresh queue</Button>
+          </div>
+          {deliveryHealth && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+            {[
+              { label: "Due now", value: deliveryHealth.due, emphasis: deliveryHealth.due > 0 },
+              { label: "Queued", value: deliveryHealth.queued },
+              { label: "Retrying", value: deliveryHealth.retrying },
+              { label: "In flight", value: deliveryHealth.claimed },
+              { label: "Dead letter", value: deliveryHealth.dead_lettered, emphasis: deliveryHealth.dead_lettered > 0 },
+              { label: "Expired claims", value: deliveryHealth.expired_claims, emphasis: deliveryHealth.expired_claims > 0 },
+              { label: "Succeeded", value: deliveryHealth.succeeded },
+            ].map((metric) => <div key={metric.label} className="rounded-md border border-border/60 bg-muted/20 px-2 py-2">
+              <div className="text-[10px] text-muted-foreground">{metric.label}</div>
+              <div className={`mt-1 text-lg font-semibold tabular-nums ${metric.emphasis ? "text-amber-600 dark:text-amber-400" : ""}`}>{metric.value}</div>
+            </div>)}
+          </div>}
+          {deliveryHealth && <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            <span>Next scheduled retry: {deliveryHealth.next_or_overdue_at ? new Date(deliveryHealth.next_or_overdue_at).toLocaleString() : "None scheduled"}</span>
+            <span>Oldest active claim: {deliveryHealth.oldest_claimed_at ? new Date(deliveryHealth.oldest_claimed_at).toLocaleString() : "None"}</span>
+            <span>{deliveryHealth.cancelled} cancelled · {deliveryHealth.total} total retained attempts</span>
+          </div>}
+          <div>
+            <h4 className="mb-2 text-xs font-semibold">Recent delivery attempts</h4>
+            {deliveries.length === 0 ? <p className="text-xs text-muted-foreground">No outbound attempts yet.</p> : <div className="space-y-2">
+              {deliveries.slice(0,12).map((delivery) => {
+                const destination = destinations.find((item) => item.id === delivery.destinationId);
+                const busy = busyDeliveryId === delivery.id;
+                const canReplay = delivery.status === "dead_lettered" && destination?.enabled === true;
+                const canRetryNow = delivery.status === "retrying" && destination?.enabled === true;
+                const canCancel = ["queued","retrying"].includes(delivery.status);
+                return <div key={delivery.id} className="rounded-md border border-border/60 px-3 py-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium">{delivery.destinationName || destination?.name || "Destination"}</span>
+                        <Badge variant={delivery.status === "succeeded" ? "success" : delivery.status === "dead_lettered" ? "destructive" : delivery.status === "claimed" ? "secondary" : "outline"}>{delivery.status.replace("_"," ")}</Badge>
+                        {delivery.lastStatusCode && <span className="text-[10px] text-muted-foreground">HTTP {delivery.lastStatusCode}</span>}
+                      </div>
+                      <p className="mt-1 break-all text-[11px] text-muted-foreground">{delivery.eventType} · attempt {delivery.attemptCount}/{delivery.maxAttempts} · created {new Date(delivery.createdAt).toLocaleString()}</p>
+                      {delivery.status === "retrying" && <p className="mt-1 text-[11px] text-muted-foreground">Scheduled: {new Date(delivery.availableAt).toLocaleString()}{new Date(delivery.availableAt).getTime() <= Date.now() ? " · overdue" : ""}</p>}
+                      {delivery.status === "claimed" && delivery.claimedAt && <p className="mt-1 text-[11px] text-muted-foreground">Claimed: {new Date(delivery.claimedAt).toLocaleString()}{Date.now() - new Date(delivery.claimedAt).getTime() > 5 * 60_000 ? " · lease expired; awaiting worker recovery" : ""}</p>}
+                      {delivery.lastErrorCode && <p className="mt-1 text-[11px] text-muted-foreground">Last error: {delivery.lastErrorCode}</p>}
+                      {delivery.status === "succeeded" && delivery.deliveredAt && <p className="mt-1 text-[11px] text-muted-foreground">Delivered: {new Date(delivery.deliveredAt).toLocaleString()}</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {canReplay && <Button size="sm" variant="outline" disabled={busy} onClick={() => void operateDelivery(delivery, "replay")}>{busy ? "Working…" : "Replay"}</Button>}
+                      {canRetryNow && <Button size="sm" variant="outline" disabled={busy} onClick={() => void operateDelivery(delivery, "retry_now")}>{busy ? "Working…" : "Retry now"}</Button>}
+                      {canCancel && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operateDelivery(delivery, "cancel")}>Cancel</Button>}
+                      {delivery.status === "dead_lettered" && !destination?.enabled && <span className="text-[10px] text-muted-foreground">Enable destination to replay</span>}
+                    </div>
+                  </div>
+                </div>;
+              })}
+            </div>}
+          </div>
+        </div>
       </section>}
       <div className="flex items-center gap-2">
         <Button size="sm" variant={filter === "active" ? "secondary" : "ghost"} onClick={() => setFilter("active")}>Active</Button>
