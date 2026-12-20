@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
-import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
+import { isMonitorAddressAllowed, validateHttpMonitorUrl } from "./http-monitor";
 import {
   createIncidentWebhookSignature,
   getIncidentDeliveryIdempotencyHeaders,
