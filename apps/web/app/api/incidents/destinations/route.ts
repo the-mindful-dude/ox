@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
+import { activityEvents, workspaceNotificationDeliveryAttempts, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -78,6 +78,33 @@ export async function GET() {
     ))
     .where(eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id))
     .orderBy(desc(workspaceNotificationDeliveries.createdAt)).limit(30);
+  const attemptHistory = deliveries.length ? await db.select({
+    id: workspaceNotificationDeliveryAttempts.id,
+    deliveryId: workspaceNotificationDeliveryAttempts.deliveryId,
+    attemptNumber: workspaceNotificationDeliveryAttempts.attemptNumber,
+    budgetAttemptNumber: workspaceNotificationDeliveryAttempts.budgetAttemptNumber,
+    status: workspaceNotificationDeliveryAttempts.status,
+    startedAt: workspaceNotificationDeliveryAttempts.startedAt,
+    completedAt: workspaceNotificationDeliveryAttempts.completedAt,
+    durationMs: workspaceNotificationDeliveryAttempts.durationMs,
+    statusCode: workspaceNotificationDeliveryAttempts.statusCode,
+    errorCode: workspaceNotificationDeliveryAttempts.errorCode,
+  }).from(workspaceNotificationDeliveryAttempts)
+    .where(and(
+      eq(workspaceNotificationDeliveryAttempts.workspaceId, auth.workspace.id),
+      inArray(workspaceNotificationDeliveryAttempts.deliveryId, deliveries.map((delivery) => delivery.id)),
+    ))
+    .orderBy(asc(workspaceNotificationDeliveryAttempts.attemptNumber)) : [];
+  const attemptsByDelivery = new Map<number, typeof attemptHistory>();
+  for (const attempt of attemptHistory) {
+    const current = attemptsByDelivery.get(attempt.deliveryId) ?? [];
+    current.push(attempt);
+    attemptsByDelivery.set(attempt.deliveryId, current);
+  }
+  const deliveriesWithAttempts = deliveries.map((delivery) => ({
+    ...delivery,
+    attempts: attemptsByDelivery.get(delivery.id) ?? [],
+  }));
   const healthResult = await db.execute(sql`
     SELECT
       count(*)::int AS total,
@@ -95,7 +122,7 @@ export async function GET() {
     WHERE workspace_id=${auth.workspace.id}
   `);
   const health = healthResult.rows[0] ?? {};
-  return NextResponse.json({ destinations, deliveries, deliveryHealth: health }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ destinations, deliveries: deliveriesWithAttempts, deliveryHealth: health }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
