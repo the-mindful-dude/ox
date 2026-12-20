@@ -353,7 +353,8 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       "SELECT id, status FROM workspace_notification_deliveries WHERE id = $1",
       [firstId],
     );
-    expect(remaining.rows[0]).toMatchObject({ id: firstId, status: "queued" });
+    expect(Number(remaining.rows[0].id)).toBe(firstId);
+    expect(remaining.rows[0].status).toBe("queued");
   });
 
 });
