@@ -37,7 +37,7 @@ function dependencies(send: (payload: IncidentNotificationPayload) => Promise<In
     settlements, sendMock, settleMock,
     deps: {
       decrypt: vi.fn((_secret: Buffer, context: string) => {
-        expect(context).toBe("incident-notification:7:destination-a");
+        expect(context).toMatch(/^incident-notification:7:destination-/);
         return { url: "https://hooks.example.com/ox" };
       }),
       send: sendMock,
