@@ -10,7 +10,7 @@ export function createIncidentWebhookSignature(secret: string, timestamp: string
  * after worker restarts or ambiguous network outcomes. Providers without a
  * documented idempotency contract intentionally receive no such header.
  */
-export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string, destinationId: string) {
+export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempotencyKey: string, destinationId: string): Record<string, string> {
   if (!["webhook", "custom_http", "email"].includes(provider)) return {};
   if (!/^[\x21-\x7E]{1,256}$/.test(idempotencyKey) || !/^[\x21-\x7E]{1,128}$/.test(destinationId)) {
     throw new Error("incident_delivery_idempotency_key_invalid");
@@ -23,7 +23,7 @@ export function getIncidentDeliveryIdempotencyHeaders(provider: string, idempote
   // collisions while keeping every retry for this destination stable.
   const providerKey = createHash("sha256")
     .update(destinationId)
-    .update("\\0")
+    .update("\0")
     .update(idempotencyKey)
     .digest("hex");
   return { "idempotency-key": providerKey };
