@@ -533,5 +533,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Lock both delivery and destination rows explicitly during worker claims, using SKIP LOCKED so concurrent workers cannot claim from a destination being disabled.
 - [x] Record the previous delivery state in the claim result and expose reclaimed-lease and disabled-destination cancellation counts from the worker batch result.
 - [x] Clear both claim token and claim timestamp when a worker cancels a delivery for a disabled destination.
-- [x] Add PostgreSQL integration coverage proving an expired claim is reclaimed with a rotated fencing token, the attempt budget advances, the abandoned worker cannot settle, and the current worker can complete the delivery.
+- [x] Add PostgreSQL integration coverage proving concurrent workers claim distinct deliveries, an expired claim is reclaimed with a rotated fencing token, the attempt budget advances, the abandoned worker cannot settle, and the current worker can complete the delivery.
 - [ ] Run concurrent multi-worker and worker-kill/restart recovery drills against the connected Neon environment and verify scheduler cadence before production enablement.
