@@ -59,6 +59,14 @@ export function LandingPage() {
               <a href="#applications"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Brand & communications</strong><small>Prepare work with oversight.</small></span></a>
             </div>
           </details>
+          <details className="nav-group nav-group-resources">
+            <summary>Explore <ChevronDown size={13} /></summary>
+            <div className="nav-dropdown">
+              <a href="#how-it-works"><span className="nav-drop-icon"><Workflow size={15} /></span><span><strong>Operating model</strong><small>Follow work from signal to outcome.</small></span></a>
+              <a href="#modules-title"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Platform architecture</strong><small>See how the system fits together.</small></span></a>
+              <a href="#principles"><span className="nav-drop-icon"><ShieldCheck size={15} /></span><span><strong>Trust & governance</strong><small>Permissions, approvals and evidence.</small></span></a>
+            </div>
+          </details>
           <a className="nav-direct" href="#principles">Trust & control</a>
           <a className="nav-direct" href="#about">About OX</a>
         </nav>
