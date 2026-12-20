@@ -21,7 +21,7 @@ describe("incident notification delivery retry policy", () => {
     expect(getIncidentDeliveryIdempotencyHeaders("slack", "", "")).toEqual({});
     expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", " ", "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
     expect(() => getIncidentDeliveryIdempotencyHeaders("email", "x".repeat(257), "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
-    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", "key\\r\\nInjected: yes", "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
+    expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", "key\r\nInjected: yes", "destination-one")).toThrow("incident_delivery_idempotency_key_invalid");
   });
   it("uses bounded exponential retry delays", () => {
     expect(planIncidentDeliveryRetry(1, 8, true, now)).toEqual({
