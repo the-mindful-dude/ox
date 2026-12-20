@@ -75,3 +75,11 @@ Settlement updates the delivery, its matching started attempt and destination he
 
 Operator replay resets the delivery's retry budget but does not reset its lifetime attempt sequence. The operations panel exposes each attempt's state, budget position, start time, duration and bounded HTTP/error diagnostics. Historical attempts remain available for the lifetime of the parent delivery and are removed only when that delivery is deleted through its workspace-owned cascade.
 
+
+## Abandoned notification attempt monitoring
+
+The workspace health snapshot and destination-operations API report abandoned attempts completed in the last hour and last 24 hours, plus the most recent abandoned timestamp. The delivery pipeline panel surfaces the one-hour count and 24-hour total. The read path uses a partial workspace/completion-time index restricted to `status = 'abandoned'` so historical attempt volume does not force a full attempt-table scan.
+
+The alert sweep opens `notification_abandoned_attempts` when the one-hour count reaches `INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD` (default 1; valid range 1–10,000). One threshold crossing is a warning; three times the configured threshold is critical. The signal recovers automatically after the rolling one-hour count drops below threshold, and open/recovery transitions use the existing transactional notification outbox. The 24-hour count is included as diagnostic metadata, not used to keep an alert active after the one-hour window clears.
+
+An abandoned attempt means a worker lease expired before settlement. It does not establish whether the remote endpoint processed the request. Investigate the matching delivery's provider idempotency key and receiver logs before assuming the side effect did or did not occur.
