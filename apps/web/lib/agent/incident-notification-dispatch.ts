@@ -11,6 +11,7 @@ import {
 type DeliveryRow = Record<string, unknown>;
 type SettlementInput = {
   id: number;
+  attemptId: number;
   claimToken: string;
   status: "succeeded" | "retrying" | "dead_lettered";
   availableAt: Date | null;
@@ -44,6 +45,10 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
     if (row.status !== "claimed") return "ignored" as const;
 
     const id = Number(row.id);
+    const attemptId = Number(row.attempt_id);
+    if (!Number.isSafeInteger(attemptId) || attemptId < 1) {
+      throw new Error("incident_notification_attempt_missing");
+    }
     const workspaceId = Number(row.workspace_id);
     const destinationId = String(row.destination_id);
     const claimToken = String(row.claim_token);
@@ -97,7 +102,7 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
 
     if (result.ok) {
       const settled = await dependencies.settle({
-        id, claimToken, status: "succeeded", availableAt: null,
+        id, attemptId, claimToken, status: "succeeded", availableAt: null,
         statusCode: result.statusCode, errorCode: null,
         responseExcerpt: result.responseExcerpt,
       });
@@ -112,7 +117,7 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
       result.retryAfterMs ?? null,
     );
     const settled = await dependencies.settle({
-      id, claimToken, status: plan.status, availableAt: plan.availableAt,
+      id, attemptId, claimToken, status: plan.status, availableAt: plan.availableAt,
       statusCode: result.statusCode, errorCode: result.errorCode,
       responseExcerpt: result.responseExcerpt,
     });
