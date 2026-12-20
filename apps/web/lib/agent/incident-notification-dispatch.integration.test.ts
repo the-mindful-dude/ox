@@ -308,9 +308,8 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
        RETURNING workspace_id, delivery_id`,
       [owner.workspaceId, Number(delivery.rows[0].id), claimToken],
     );
-    expect(valid.rows[0]).toMatchObject({
-      workspace_id: owner.workspaceId, delivery_id: Number(delivery.rows[0].id),
-    });
+    expect(Number(valid.rows[0].workspace_id)).toBe(owner.workspaceId);
+    expect(Number(valid.rows[0].delivery_id)).toBe(Number(delivery.rows[0].id));
   });
 
   it("allocates notification claim slots across workspaces before taking a second delivery from one tenant", async () => {
