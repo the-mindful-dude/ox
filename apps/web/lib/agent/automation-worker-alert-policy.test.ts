@@ -8,6 +8,10 @@ describe("automation worker alert policy", () => {
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS: "59" }).dispatchQueueAgeSeconds).toBe(900);
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS: "604801" }).stepQueueAgeSeconds).toBe(1800);
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD: "0" }).deadLetterThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({}).notificationQueueAgeSeconds).toBe(900);
+    expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS: "60" }).notificationQueueAgeSeconds).toBe(60);
+    expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS: "604801" }).notificationQueueAgeSeconds).toBe(900);
+    expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD: "0" }).notificationDeadLetterThreshold).toBe(1);
   });
 
   it("raises alerts only when queue conditions cross their thresholds", () => {
@@ -28,6 +32,28 @@ describe("automation worker alert policy", () => {
       "dispatch_queue_age", "step_queue_age", "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
     ]);
     expect(signals.find((signal) => signal.key === "dispatch_queue_age")?.severity).toBe("critical");
+  });
+
+  it("raises notification queue, expired-claim and dead-letter alerts from delivery lifecycle metrics", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      notifications: { due: 2, retry_due: 1, oldest_due_age_seconds: 899, expired_claims: 0, dead_lettered: 0, exhausted_worker_leases: 0 },
+    })).toEqual([]);
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      notifications: {
+        due: 2, retry_due: 1, oldest_due_age_seconds: 3_600,
+        expired_claims: 2, dead_lettered: 3, exhausted_worker_leases: 1,
+      },
+    });
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "notification_delivery_queue_age", "notification_expired_claims",
+      "notification_dead_lettered", "notification_worker_lease_exhaustion",
+    ]);
+    expect(signals.every((signal) => signal.severity === "critical")).toBe(true);
+    expect(signals.find((signal) => signal.key === "notification_delivery_queue_age")?.metadata)
+      .toEqual({ dueDeliveries: 2, dueRetries: 1 });
   });
 
   it("maps degraded worker states into actionable alerts but ignores unobserved and running", () => {
