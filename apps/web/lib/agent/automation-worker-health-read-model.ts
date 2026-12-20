@@ -85,7 +85,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         AND status = 'abandoned'
         AND completed_at >= now() - interval '24 hours'
     `) as unknown as { rows: Array<Record<string, unknown>> };
-    const attemptIntegrityResult = await tx.execute(sql\`
+    const attemptIntegrityResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE delivery.status = 'claimed' AND NOT EXISTS (
           SELECT 1
@@ -98,7 +98,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         (
           SELECT count(*)::int
           FROM workspace_notification_delivery_attempts attempt
-          WHERE attempt.workspace_id = \${workspaceId}
+          WHERE attempt.workspace_id = ${workspaceId}
             AND attempt.status = 'started'
             AND NOT EXISTS (
               SELECT 1
@@ -110,8 +110,8 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
             )
         ) AS started_attempts_without_active_claim
       FROM workspace_notification_deliveries delivery
-      WHERE delivery.workspace_id = \${workspaceId}
-    \`) as unknown as { rows: Array<Record<string, number>> };
+      WHERE delivery.workspace_id = ${workspaceId}
+    `) as unknown as { rows: Array<Record<string, number>> };
     const staleRunningCount = Number(staleRunsResult.rows[0]?.count ?? 0);
     const alertHealth = deriveAutomationWorkerHealth({
       latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
