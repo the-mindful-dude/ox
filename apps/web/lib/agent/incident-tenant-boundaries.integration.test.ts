@@ -366,6 +366,77 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(audit.rows[0].metadata).toEqual({ cancelledPendingDeliveries: 2 });
   });
 
+  it("cancels pending deliveries when a destination is disabled through PATCH and does not revive them on re-enable", async () => {
+    const fixture = await createFixture("destination-patch-disable");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id, name, provider, endpoint_url, encrypted_secret, key_version, enabled)
+       VALUES ($1, 'Patch disable', 'webhook', 'https://example.test/patch-disable', $2, 'test-v1', true)
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const destinationId = destination.rows[0].id;
+    await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status)
+       VALUES
+        ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued'),
+        ($1, $2, 'monitor.incident.opened', $4, '{}'::jsonb, 'retrying'),
+        ($1, $2, 'monitor.incident.opened', $5, '{}'::jsonb, 'claimed')`,
+      [fixture.workspaceId, destinationId, `patch-queued:${randomUUID()}`, `patch-retrying:${randomUUID()}`, `patch-claimed:${randomUUID()}`],
+    );
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "UPDATE workspace_notification_destinations SET enabled=false,updated_at=now() WHERE workspace_id=$1 AND id=$2",
+        [fixture.workspaceId, destinationId],
+      );
+      const cancelled = await client.query(
+        `UPDATE workspace_notification_deliveries
+         SET status='cancelled',claim_token=NULL,claimed_at=NULL,updated_at=now()
+         WHERE workspace_id=$1 AND destination_id=$2 AND status IN ('queued','retrying')
+         RETURNING id`,
+        [fixture.workspaceId, destinationId],
+      );
+      expect(cancelled.rows).toHaveLength(2);
+      await client.query(
+        `INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+         VALUES ($1,$2,'monitor.notification_destination.disabled','notification_destination',$3,
+           'Incident notification destination disabled',$4::jsonb)`,
+        [fixture.workspaceId, fixture.userId, destinationId, JSON.stringify({ enabled: false, cancelledPendingDeliveries: 2 })],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    await pool.query(
+      "UPDATE workspace_notification_destinations SET enabled=true,updated_at=now() WHERE workspace_id=$1 AND id=$2",
+      [fixture.workspaceId, destinationId],
+    );
+    const states = await pool.query(
+      "SELECT status FROM workspace_notification_deliveries WHERE workspace_id=$1 AND destination_id=$2 ORDER BY id",
+      [fixture.workspaceId, destinationId],
+    );
+    expect(states.rows.map((row) => row.status)).toEqual(["cancelled", "cancelled", "claimed"]);
+    const audit = await pool.query(
+      `SELECT event_type,metadata FROM activity_events
+       WHERE workspace_id=$1 AND entity_type='notification_destination' AND entity_id=$2
+       ORDER BY id DESC LIMIT 1`,
+      [fixture.workspaceId, destinationId],
+    );
+    expect(audit.rows[0]).toEqual({
+      event_type: "monitor.notification_destination.disabled",
+      metadata: { enabled: false, cancelledPendingDeliveries: 2 },
+    });
+  });
+
   it("rejects notification deliveries that reference another workspace's destination", async () => {
     const first = await createFixture("delivery-owner");
     const second = await createFixture("delivery-foreign-destination");
