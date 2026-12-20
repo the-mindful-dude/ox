@@ -118,9 +118,9 @@ export async function GET() {
       count(*) FILTER (WHERE status='claimed' AND claimed_at < now() - interval '5 minutes')::int AS expired_claims,
       min(available_at) FILTER (WHERE status IN ('queued','retrying')) AS next_or_overdue_at,
       min(claimed_at) FILTER (WHERE status='claimed') AS oldest_claimed_at,
-      COALESCE(attempt_health.abandoned_last_hour, 0)::int AS abandoned_last_hour,
-      COALESCE(attempt_health.abandoned_last_24_hours, 0)::int AS abandoned_last_24_hours,
-      attempt_health.last_abandoned_at
+      COALESCE(MAX(attempt_health.abandoned_last_hour), 0)::int AS abandoned_last_hour,
+      COALESCE(MAX(attempt_health.abandoned_last_24_hours), 0)::int AS abandoned_last_24_hours,
+      MAX(attempt_health.last_abandoned_at) AS last_abandoned_at
     FROM workspace_notification_deliveries
     LEFT JOIN LATERAL (
       SELECT
