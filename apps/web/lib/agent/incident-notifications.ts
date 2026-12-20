@@ -202,5 +202,5 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
       }
     }
   }
-  return { claimed: rows.length, reclaimed, cancelled, succeeded, retrying, deadLettered };
+  return { claimed: rows.filter((row) => row.status === "claimed").length, reclaimed, cancelled, succeeded, retrying, deadLettered };
 }
