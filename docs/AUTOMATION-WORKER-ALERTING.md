@@ -83,3 +83,10 @@ The workspace health snapshot and destination-operations API report abandoned at
 The alert sweep opens `notification_abandoned_attempts` when the one-hour count reaches `INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD` (default 1; valid range 1–10,000). One threshold crossing is a warning; three times the configured threshold is critical. The signal recovers automatically after the rolling one-hour count drops below threshold, and open/recovery transitions use the existing transactional notification outbox. The 24-hour count is included as diagnostic metadata, not used to keep an alert active after the one-hour window clears.
 
 An abandoned attempt means a worker lease expired before settlement. It does not establish whether the remote endpoint processed the request. Investigate the matching delivery's provider idempotency key and receiver logs before assuming the side effect did or did not occur.
+
+
+## Notification attempt-history integrity
+
+The workspace worker-health snapshot also checks the relationship between active delivery claims and durable attempt rows. Every `claimed` delivery must have a matching `started` attempt with the same workspace, delivery ID and fencing token. Conversely, a `started` attempt must still correspond to the delivery's current active claim. A mismatch is a critical `notification_attempt_history_inconsistent` alert and is routed through the existing transactional notification outbox.
+
+This is a reconciliation diagnostic, not an automatic repair. It deliberately does not fabricate attempt history, settle deliveries, or replay external requests. Operators should inspect the delivery and attempt records, then use the existing audited delivery controls only after determining whether a remote side effect may already have occurred. The health query runs inside the existing repeatable-read snapshot and uses a partial workspace-scoped index over started attempts.
