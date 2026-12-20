@@ -16,6 +16,7 @@ describe("incident notification delivery retry policy", () => {
     expect(getIncidentDeliveryIdempotencyHeaders("slack", stableKey)).toEqual({});
     expect(getIncidentDeliveryIdempotencyHeaders("discord", stableKey)).toEqual({});
     expect(getIncidentDeliveryIdempotencyHeaders("sms", stableKey)).toEqual({});
+    expect(getIncidentDeliveryIdempotencyHeaders("slack", "")).toEqual({});
     expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", " ")).toThrow("incident_delivery_idempotency_key_invalid");
     expect(() => getIncidentDeliveryIdempotencyHeaders("email", "x".repeat(257))).toThrow("incident_delivery_idempotency_key_invalid");
     expect(() => getIncidentDeliveryIdempotencyHeaders("webhook", "key\r\nInjected: yes")).toThrow("incident_delivery_idempotency_key_invalid");
