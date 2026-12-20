@@ -70,7 +70,6 @@ export async function GET() {
     deliveredAt: workspaceNotificationDeliveries.deliveredAt, updatedAt: workspaceNotificationDeliveries.updatedAt,
     lastErrorCode: workspaceNotificationDeliveries.lastErrorCode,
     lastStatusCode: workspaceNotificationDeliveries.lastStatusCode,
-    responseExcerpt: workspaceNotificationDeliveries.responseExcerpt,
     createdAt: workspaceNotificationDeliveries.createdAt,
   }).from(workspaceNotificationDeliveries)
     .innerJoin(workspaceNotificationDestinations, and(
