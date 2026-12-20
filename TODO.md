@@ -11,7 +11,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] shadcn/ui component foundation using Radix primitives, CVA and shared class utility.
 - [x] Reusable Button, Card, Badge, Input, Textarea, Select, ScrollArea, Separator, Avatar, DropdownMenu, Tabs, Dialog and Tooltip components.
 - [x] Shared design tokens with near-black void dark mode and consistent lilac accent.
-- [x] Rebuild the public landing page around a restrained, responsive product-interface preview instead of decorative orbital artwork.
+- [x] Rebuild the public landing page as a premium product narrative with responsive liquid-glass navigation, grouped hover/focus menus, product-interface storytelling, distinct application sections, governance messaging, textured surfaces and reduced-motion-aware scroll/interaction animation.
 - [x] Rebuilt responsive workspace shell and core preview pages.
 - [ ] Generate and commit a pnpm lockfile; make CI use frozen installs.
 - [ ] Add component tests and Playwright smoke tests for navigation, theme, source editing and approval interactions.
