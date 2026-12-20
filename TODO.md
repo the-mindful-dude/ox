@@ -224,7 +224,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Upgrade the recovery scheduler to a higher-frequency service when the deployment platform/plan supports it; current Vercel Hobby fallback runs daily.
 - [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
 - [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
-- [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
+- [x] Evaluate Vercel Eve against the current Workflow SDK and OX durable ledgers; record the compatibility constraints and defer integration until Node 24 Preview and runtime-port proofs are available.
+- [ ] Define a narrow OX agent-runtime port and compare Cloudflare Agents/Workflows against the same contract; keep PostgreSQL authoritative for all OX business state.
 - [x] Add bounded run/tool event records, server-side tool registry and independent authorization policies.
 - [ ] Add streaming run events and expand the read-only tool catalog only after each tool has a reviewed permission and side-effect policy.
 
