@@ -545,3 +545,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Hash persisted idempotency keys together with destination identity before emitting outbound headers, preventing header injection and collisions across destinations sharing a provider account.
 - [x] Verify unit policy behavior and PostgreSQL lease-recovery coverage that the persisted key does not rotate when a delivery claim is reclaimed.
 - [ ] Validate duplicate suppression against a controlled webhook receiver and Resend test account; provider-side deduplication is best-effort and does not turn OX's at-least-once delivery into exactly-once delivery.
+
+- [x] Make PATCH-based notification destination disablement atomically cancel queued/retrying deliveries, clear claim metadata, and audit the cancellation count; re-enablement does not revive cancelled work.
