@@ -606,6 +606,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Reconcile active notification delivery claims against durable started-attempt rows using the same workspace, delivery ID and fencing token.
 - [x] Detect both claimed deliveries missing a matching started attempt and started attempts that no longer own an active claim.
-- [x] Add a workspace-scoped partial index for started-attempt integrity lookups and align the Drizzle schema.
+- [x] Add workspace-scoped partial indexes for started-attempt and active-claim integrity lookups and align the Drizzle schema.
 - [x] Raise a critical workspace alert for attempt-history mismatches, route open/recovery transitions through the transactional notification outbox, and cover policy plus PostgreSQL recovery behavior.
 - [ ] Investigate and repair any historical inconsistencies found in a connected Neon Preview environment before production enablement.
