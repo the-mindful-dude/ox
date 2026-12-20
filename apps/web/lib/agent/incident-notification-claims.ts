@@ -42,19 +42,7 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
         OR (q.status = 'claimed' AND q.claimed_at < now() - interval '5 minutes')
       )
         AND (${workspaceId ?? null}::bigint IS NULL OR q.workspace_id = ${workspaceId ?? null})
-      ORDER BY (
-        SELECT COUNT(*)
-        FROM workspace_notification_deliveries earlier
-        JOIN workspace_notification_destinations earlier_destination
-          ON earlier_destination.workspace_id = earlier.workspace_id
-          AND earlier_destination.id = earlier.destination_id
-        WHERE earlier.workspace_id = q.workspace_id
-          AND (
-            (earlier.status IN ('queued','retrying') AND (earlier.available_at <= now() OR earlier_destination.enabled = false))
-            OR (earlier.status = 'claimed' AND earlier.claimed_at < now() - interval '5 minutes')
-          )
-          AND (earlier.available_at, earlier.id) < (q.available_at, q.id)
-      ) ASC,
+      ORDER BY workspace_position ASC,
       q.available_at ASC,
       q.id ASC
       LIMIT ${bounded}
