@@ -12,6 +12,7 @@ import {
 const ALERT_KEYS = [
   "worker_health", "dispatch_queue_age", "step_queue_age",
   "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
+  "notification_delivery_queue_age", "notification_expired_claims", "notification_dead_lettered", "notification_worker_lease_exhaustion",
 ] as const;
 
 type AlertRow = {
@@ -288,6 +289,7 @@ export async function reconcileAutomationWorkerAlerts() {
         workerStatus: snapshot.health.alertStatus ?? snapshot.health.status,
         dispatch: snapshot.queues.dispatch,
         steps: snapshot.queues.steps,
+        notifications: snapshot.queues.notifications,
         policy,
       });
       const result = await reconcileWorkspaceAlerts(workspaceId, signals);
