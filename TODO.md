@@ -580,4 +580,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Preserve per-delivery fencing tokens, stable idempotency payloads, retry classification, retry-after scheduling and settlement error propagation during concurrent dispatch.
 - [x] Report stale settlement races separately and count only deliveries whose current claim successfully settled.
 - [x] Add worker-dispatch tests for concurrent progress, reclaimed delivery identity, retryable timeout, permanent/exhausted failures, stale settlement, recovery-only rows and database settlement failure.
-- [ ] Add PostgreSQL-backed end-to-end worker dispatch coverage using the real claim and settlement transactions together with a controlled outbound receiver.
+- [x] Add PostgreSQL-backed end-to-end worker dispatch coverage using the real claim, outbound transport and settlement path, including ambiguous timeout/retry idempotency and expired-lease fencing recovery; CI caught and corrected UUID destination fixture typing.
+- [x] Rank due notification claims by per-workspace queue position so each eligible workspace receives a first claim slot before a busy workspace receives a second; preserve FIFO order within each workspace.
+- [x] Add PostgreSQL integration coverage for bounded claim-batch fairness across workspaces.
+- [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
