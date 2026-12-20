@@ -171,13 +171,14 @@ export async function DELETE(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
   const auth = await authorize(); if ("response" in auth) return auth.response;
   const body = await readBody(request);
-  if (!body || typeof body.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) return NextResponse.json({ error: "A valid destination ID is required." }, { status: 400 });
+  if (!body || typeof body.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(destinationId)) return NextResponse.json({ error: "A valid destination ID is required." }, { status: 400 });
+  const destinationId = destinationId;
   const outcome = await getDb().transaction(async (tx) => {
     // Serialize with destination creation/reactivation and keep the destination
     // state, pending-delivery cancellation and audit event in one commit.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${auth.workspace.id + ":incident-notification-destinations"}, 0))`);
     const disabled = await tx.update(workspaceNotificationDestinations).set({ enabled: false, updatedAt: new Date() })
-      .where(and(eq(workspaceNotificationDestinations.id, body.id), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
+      .where(and(eq(workspaceNotificationDestinations.id, destinationId), eq(workspaceNotificationDestinations.workspaceId, auth.workspace.id)))
       .returning({ id: workspaceNotificationDestinations.id });
     if (!disabled.length) return null;
 
@@ -186,7 +187,7 @@ export async function DELETE(request: Request) {
     const cancelled = await tx.update(workspaceNotificationDeliveries).set({
       status: "cancelled", claimToken: null, claimedAt: null, updatedAt: new Date(),
     }).where(and(
-      eq(workspaceNotificationDeliveries.destinationId, body.id),
+      eq(workspaceNotificationDeliveries.destinationId, destinationId),
       eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id),
       inArray(workspaceNotificationDeliveries.status, ["queued", "retrying"]),
     )).returning({ id: workspaceNotificationDeliveries.id });
@@ -194,7 +195,7 @@ export async function DELETE(request: Request) {
     await tx.insert(activityEvents).values({
       workspaceId: auth.workspace.id, actorUserId: auth.session.user.id,
       eventType: "monitor.notification_destination.disabled",
-      entityType: "notification_destination", entityId: body.id,
+      entityType: "notification_destination", entityId: destinationId,
       summary: "Incident notification destination disabled",
       metadata: { cancelledPendingDeliveries: cancelled.length },
     });
