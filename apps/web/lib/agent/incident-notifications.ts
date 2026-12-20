@@ -5,7 +5,7 @@ import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
 import { decryptCredential } from "@/lib/integrations/credential-vault";
-import { postPinnedIncidentNotification } from "./incident-notification-transport";
+import { postPinnedIncidentNotification, type IncidentNotificationDestinationConfig } from "./incident-notification-transport";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
@@ -48,7 +48,7 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
   const claimed = await claimIncidentNotificationDeliveries(limit);
   const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
   return dispatchClaimedIncidentNotificationDeliveries(rows, {
-    decrypt: (secret, context) => decryptCredential(secret, context),
+    decrypt: (secret, context) => decryptCredential<IncidentNotificationDestinationConfig>(secret, context),
     send: (config, provider, payload) => postPinnedIncidentNotification(config.url, provider, config, payload),
     settle: settleIncidentNotificationDelivery,
   });
