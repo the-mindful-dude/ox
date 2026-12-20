@@ -15,6 +15,7 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
     WITH candidates AS (
       SELECT q.id,
         q.status AS previous_status,
+        q.claim_token AS previous_claim_token,
         destination.enabled AS destination_enabled,
         (
           SELECT COUNT(*)
@@ -62,13 +63,41 @@ export async function claimIncidentNotificationDeliveries(limit = 4, workspaceId
           updated_at = now()
       FROM candidates c
       WHERE d.id = c.id
-      RETURNING d.*, c.previous_status, c.recovery_status, c.workspace_position
+      RETURNING d.*, c.previous_status, c.previous_claim_token, c.recovery_status, c.workspace_position
+    ), abandoned_attempts AS (
+      UPDATE workspace_notification_delivery_attempts attempt
+      SET status = 'abandoned',
+          completed_at = now(),
+          duration_ms = GREATEST(0, floor(extract(epoch FROM (now() - attempt.started_at)) * 1000)::int),
+          error_code = CASE
+            WHEN updated.recovery_status = 'cancelled' THEN 'destination_disabled'
+            WHEN updated.recovery_status = 'dead_lettered' THEN 'worker_lease_expired_attempts_exhausted'
+            ELSE 'worker_lease_expired'
+          END
+      FROM updated
+      WHERE updated.previous_status = 'claimed'
+        AND attempt.workspace_id = updated.workspace_id
+        AND attempt.delivery_id = updated.id
+        AND attempt.claim_token = updated.previous_claim_token
+        AND attempt.status = 'started'
+      RETURNING attempt.id
+    ), new_attempts AS (
+      INSERT INTO workspace_notification_delivery_attempts
+        (workspace_id, delivery_id, attempt_number, claim_token, status, started_at)
+      SELECT updated.workspace_id, updated.id, updated.attempt_count, updated.claim_token, 'started', now()
+      FROM updated
+      CROSS JOIN (SELECT count(*) FROM abandoned_attempts) abandoned_dependency
+      WHERE updated.recovery_status = 'claimed'
+      RETURNING id, delivery_id, claim_token
     )
-    SELECT u.*, destination.provider, destination.endpoint_url, destination.encrypted_secret,
-      destination.key_version, destination.enabled AS destination_enabled
-    FROM updated u
+    SELECT updated.*, destination.provider, destination.endpoint_url, destination.encrypted_secret,
+      destination.key_version, destination.enabled AS destination_enabled,
+      new_attempts.id AS attempt_id
+    FROM updated
     JOIN workspace_notification_destinations destination
-      ON destination.workspace_id = u.workspace_id AND destination.id = u.destination_id
-    ORDER BY u.workspace_position ASC, u.available_at ASC, u.id ASC
+      ON destination.workspace_id = updated.workspace_id AND destination.id = updated.destination_id
+    LEFT JOIN new_attempts
+      ON new_attempts.delivery_id = updated.id AND new_attempts.claim_token = updated.claim_token
+    ORDER BY updated.workspace_position ASC, updated.available_at ASC, updated.id ASC
   `);
 }
