@@ -192,4 +192,32 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     );
     expect(completed.rows[0]).toMatchObject({ status: "succeeded", claim_token: null, claimed_at: null });
   });
+
+  it("allocates notification claim slots across workspaces before taking a second delivery from one tenant", async () => {
+    const busy = await createFixture("fairness-busy");
+    const quiet = await createFixture("fairness-quiet");
+    fixtures.push(busy, quiet);
+
+    for (let index = 0; index < 3; index++) {
+      await pool.query(
+        `INSERT INTO workspace_notification_deliveries
+          (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+         VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)`,
+        [busy.workspaceId, busy.destinationId, `busy-${index}-${randomUUID()}`],
+      );
+    }
+    await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)`,
+      [quiet.workspaceId, quiet.destinationId, `quiet-${randomUUID()}`],
+    );
+
+    const claimed = await claimIncidentNotificationDeliveries(3);
+    const workspaceIds = claimed.rows.map((row) => Number(row.workspace_id));
+    expect(workspaceIds).toHaveLength(3);
+    expect(workspaceIds.filter((id) => id === busy.workspaceId)).toHaveLength(2);
+    expect(workspaceIds.filter((id) => id === quiet.workspaceId)).toHaveLength(1);
+    expect(workspaceIds[0]).not.toBe(workspaceIds[1]);
+  });
 });
