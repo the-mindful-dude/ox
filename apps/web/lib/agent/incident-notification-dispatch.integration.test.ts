@@ -253,15 +253,23 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     const deliveryId = Number(inserted.rows[0].id);
     const initial = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
     expect(initial.rows).toHaveLength(1);
-    await settleIncidentNotificationDelivery({
-      id: deliveryId,
-      claimToken: String(initial.rows[0].claim_token),
-      status: "dead_lettered",
-      availableAt: null,
-      statusCode: 400,
-      errorCode: "remote_rejected",
-      responseExcerpt: "",
-    });
+    // Seed a completed permanent-failure attempt before exercising the replay
+    // transition. The settlement path itself is covered by the end-to-end retry
+    // and success tests above.
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET status = 'dead_lettered', claim_token = NULL, claimed_at = NULL,
+           last_status_code = 400, last_error_code = 'remote_rejected'
+       WHERE id = $1 AND status = 'claimed'`,
+      [deliveryId],
+    );
+    await pool.query(
+      `UPDATE workspace_notification_delivery_attempts
+       SET status = 'dead_lettered', completed_at = now(), duration_ms = 0,
+           status_code = 400, error_code = 'remote_rejected'
+       WHERE delivery_id = $1 AND claim_token = $2::uuid AND status = 'started'`,
+      [deliveryId, String(initial.rows[0].claim_token)],
+    );
     // This is the same state transition used by the owner/admin replay action.
     await pool.query(
       `UPDATE workspace_notification_deliveries
