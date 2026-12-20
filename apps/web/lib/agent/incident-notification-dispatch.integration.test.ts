@@ -259,4 +259,100 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(persisted.rows).toHaveLength(4);
     expect(persisted.rows.every((row) => row.status === "claimed" && row.claim_token)).toBe(true);
   });
-});
+
+
+  it("cancels disabled-destination backlog without consuming attempts and leaves active requests fenced", async () => {
+    const fixture = await createFixture("destination-disable");
+    fixtures.push(fixture);
+    const queued = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `disabled-queued-${randomUUID()}`],
+    );
+    const retrying = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts, available_at)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'retrying', 3, 8, now() - interval '1 minute')
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `disabled-retrying-${randomUUID()}`],
+    );
+    const activeToken = randomUUID();
+    const active = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status,
+         attempt_count, max_attempts, claimed_at, claim_token)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'claimed', 2, 8, now(), $4::uuid)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `disabled-active-${randomUUID()}`, activeToken],
+    );
+
+    await pool.query(
+      "UPDATE workspace_notification_destinations SET enabled = false WHERE id = $1 AND workspace_id = $2",
+      [fixture.destinationId, fixture.workspaceId],
+    );
+
+    const recovered = await claimIncidentNotificationDeliveries(8, fixture.workspaceId);
+    expect(recovered.rows).toHaveLength(2);
+    expect(recovered.rows.every((row) => row.recovery_status === "cancelled")).toBe(true);
+    expect(recovered.rows.every((row) => row.attempt_count === 0 || row.attempt_count === 3)).toBe(true);
+
+    const states = await pool.query(
+      `SELECT id, status, attempt_count, claim_token, claimed_at
+       FROM workspace_notification_deliveries
+       WHERE id = ANY($1::bigint[])
+       ORDER BY id ASC`,
+      [[Number(queued.rows[0].id), Number(retrying.rows[0].id), Number(active.rows[0].id)]],
+    );
+    const byId = new Map(states.rows.map((row) => [Number(row.id), row]));
+    expect(byId.get(Number(queued.rows[0].id))).toMatchObject({
+      status: "cancelled", attempt_count: 0, claim_token: null, claimed_at: null,
+    });
+    expect(byId.get(Number(retrying.rows[0].id))).toMatchObject({
+      status: "cancelled", attempt_count: 3, claim_token: null, claimed_at: null,
+    });
+    expect(byId.get(Number(active.rows[0].id))).toMatchObject({
+      status: "claimed", attempt_count: 2, claim_token: activeToken,
+    });
+  });
+
+  it("skips a locked oldest delivery and claims the next eligible row without blocking", async () => {
+    const fixture = await createFixture("skip-locked");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES
+        ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8),
+        ($1, $2, 'monitor.incident.opened', $4, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `locked-first-${randomUUID()}`, `unlocked-second-${randomUUID()}`],
+    );
+    const firstId = Number(inserted.rows[0].id);
+    const secondId = Number(inserted.rows[1].id);
+    const locker = await pool.connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query(
+        "SELECT id FROM workspace_notification_deliveries WHERE id = $1 FOR UPDATE",
+        [firstId],
+      );
+      const claimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+      expect(claimed.rows).toHaveLength(1);
+      expect(Number(claimed.rows[0].id)).toBe(secondId);
+      await locker.query("COMMIT");
+    } catch (error) {
+      await locker.query("ROLLBACK");
+      throw error;
+    } finally {
+      locker.release();
+    }
+
+    const remaining = await pool.query(
+      "SELECT id, status FROM workspace_notification_deliveries WHERE id = $1",
+      [firstId],
+    );
+    expect(remaining.rows[0]).toMatchObject({ id: firstId, status: "queued" });
+  });
+\n});\n
