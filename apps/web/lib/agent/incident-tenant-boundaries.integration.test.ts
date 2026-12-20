@@ -980,4 +980,56 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(byId.get(claimedId)?.claimed_at).not.toBeNull();
   });
 
+  it("expedites an eligible retry without resetting its attempt budget or idempotency key", async () => {
+    const fixture = await createFixture("delivery-retry-now");
+    fixtures.push(fixture);
+    const destination = await pool.query(
+      `INSERT INTO workspace_notification_destinations
+        (workspace_id,name,provider,endpoint_url,encrypted_secret,key_version)
+       VALUES ($1,'Retry-now destination','webhook','https://example.test/retry-now',$2,'test-v1')
+       RETURNING id`,
+      [fixture.workspaceId, Buffer.from("test-encrypted-secret")],
+    );
+    const stableKey = `delivery-retry-now:${randomUUID()}`;
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id,destination_id,event_type,idempotency_key,payload,status,attempt_count,
+         available_at,last_status_code,last_error_code,response_excerpt)
+       VALUES ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'retrying',3,
+         now() + interval '2 hours',503,'remote_server_error','temporary provider outage')
+       RETURNING id`,
+      [fixture.workspaceId,destination.rows[0].id,stableKey],
+    );
+    const deliveryId = Number(inserted.rows[0].id);
+
+    const eligible = await pool.query(
+      `SELECT destination.enabled,delivery.status
+       FROM workspace_notification_deliveries delivery
+       JOIN workspace_notification_destinations destination
+         ON destination.workspace_id=delivery.workspace_id AND destination.id=delivery.destination_id
+       WHERE delivery.id=$1 AND delivery.workspace_id=$2
+       FOR UPDATE OF delivery,destination`,
+      [deliveryId,fixture.workspaceId],
+    );
+    expect(eligible.rows[0]).toEqual({ enabled: true, status: "retrying" });
+
+    await pool.query(
+      `UPDATE workspace_notification_deliveries
+       SET status='queued',available_at=now(),claimed_at=NULL,claim_token=NULL,updated_at=now()
+       WHERE id=$1 AND workspace_id=$2 AND status='retrying'`,
+      [deliveryId,fixture.workspaceId],
+    );
+    const state = await pool.query(
+      `SELECT status,attempt_count,idempotency_key,available_at,last_status_code,last_error_code,response_excerpt
+       FROM workspace_notification_deliveries WHERE id=$1`,
+      [deliveryId],
+    );
+    expect(state.rows[0]).toMatchObject({
+      status: "queued", attempt_count: 3, idempotency_key: stableKey,
+      last_status_code: 503, last_error_code: "remote_server_error",
+      response_excerpt: "temporary provider outage",
+    });
+    expect(new Date(state.rows[0].available_at).getTime()).toBeLessThanOrEqual(Date.now() + 5_000);
+  });
+
 });
