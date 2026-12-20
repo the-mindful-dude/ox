@@ -38,7 +38,7 @@ export function deriveAutomationWorkerAlertSignals(input: {
   workerStatus: string;
   dispatch: Record<string, number>;
   steps: Record<string, number>;
-  notifications?: Record<string, number>;
+  notifications?: Record<string, number | string | null>;
   policy: ReturnType<typeof getAutomationWorkerAlertPolicy>;
 }): AutomationWorkerAlertSignal[] {
   const signals: AutomationWorkerAlertSignal[] = [];
