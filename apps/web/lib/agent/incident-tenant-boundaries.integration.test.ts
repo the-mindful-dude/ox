@@ -1057,10 +1057,10 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
         ($1,$2,'monitor.incident.opened',$3,'{}'::jsonb,'claimed',8,8,now() - interval '10 minutes',now() - interval '10 minutes',$4),
         ($1,$2,'monitor.incident.opened',$5,'{}'::jsonb,'claimed',7,8,now() - interval '9 minutes',now() - interval '9 minutes',$6),
         ($1,$7,'monitor.incident.opened',$8,'{}'::jsonb,'claimed',2,8,now() - interval '8 minutes',now() - interval '8 minutes',$9)
-       RETURNING id`,
+       RETURNING id,claim_token`,
       [fixture.workspaceId,enabledId,randomUUID(),exhaustedToken,randomUUID(),recoverableToken,disabledId,randomUUID(),disabledToken],
     );
-    const ids = inserted.rows.map((row) => Number(row.id));
+    const idByToken = new Map(inserted.rows.map((row) => [row.claim_token, Number(row.id)]));
 
     await pool.query(
       `WITH candidates AS (
@@ -1073,7 +1073,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
         FROM workspace_notification_deliveries q
         JOIN workspace_notification_destinations destination
           ON destination.workspace_id=q.workspace_id AND destination.id=q.destination_id
-        WHERE q.status='claimed' AND q.claimed_at < now() - interval '5 minutes'
+        WHERE q.workspace_id=$1 AND q.status='claimed' AND q.claimed_at < now() - interval '5 minutes'
         ORDER BY q.available_at ASC,q.id ASC
         LIMIT 10
         FOR UPDATE OF q,destination SKIP LOCKED
@@ -1093,6 +1093,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
         RETURNING d.id
       )
       SELECT count(*)::int AS recovered FROM updated`,
+      [fixture.workspaceId],
     );
 
     const states = await pool.query(
@@ -1101,7 +1102,9 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [ids],
     );
     const byId = new Map(states.rows.map((row) => [Number(row.id),row]));
-    const [exhaustedId,recoverableId,disabledId] = ids;
+    const exhaustedId = idByToken.get(exhaustedToken)!;
+    const recoverableId = idByToken.get(recoverableToken)!;
+    const disabledId = idByToken.get(disabledToken)!;
     expect(byId.get(exhaustedId)).toMatchObject({
       status:"dead_lettered",attempt_count:8,claim_token:null,claimed_at:null,
       last_error_code:"worker_lease_expired_attempts_exhausted",
