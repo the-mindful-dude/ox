@@ -547,3 +547,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Validate duplicate suppression against a controlled webhook receiver and Resend test account; provider-side deduplication is best-effort and does not turn OX's at-least-once delivery into exactly-once delivery.
 
 - [x] Make PATCH-based notification destination disablement atomically cancel queued/retrying deliveries, clear claim metadata, and audit the cancellation count; re-enablement does not revive cancelled work.
+- [x] Expose workspace-scoped notification delivery health metrics (queue states, due backlog, expired claims, retry schedule) and actionable diagnostics in the destination API.
