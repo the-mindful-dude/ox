@@ -642,3 +642,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage that observes 503 expired summaries, verifies the count falls after a 500-row pass, verifies the backlog drains on the next pass, and confirms old running invocations remain visible.
 - [x] Document the health response fields and clarify that backlog counts are observational, not cleanup reservations.
 - [ ] Verify the diagnostic query plan and retention backlog against a representative Neon Preview dataset.
+
+
+## Queue pressure and notification attempt diagnostics (December 2026)
+
+- [x] Surface dispatch queue age, due/queued/claimed counts, stale claims and dead-letter state in the owner/admin worker panel.
+- [x] Surface workflow-step lifecycle distribution, oldest pending age, expired leases, blocked work and approval waits.
+- [x] Expose notification abandoned-attempt windows and oldest abandoned age in the operator interface.
+- [x] Surface both notification claim-integrity checks without exposing claim tokens or mutating delivery state.
+- [x] Document the distinction between point-in-time queue age, scheduler cadence, abandoned attempts and integrity anomalies; do not imply historical throughput without persisted time-series data.
+- [ ] Verify the expanded operator panel against migrated Neon Preview fixtures containing stale claims, blocked/approval-waiting steps, abandoned attempts and claim-integrity mismatches.
