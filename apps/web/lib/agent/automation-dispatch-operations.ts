@@ -1,3 +1,7 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { getDb } from "../db";
+import { activityEvents, workspaceAutomationDispatches } from "../db/schema";
+
 export const MAX_AUTOMATION_DISPATCH_REPLAY_BATCH = 25;
 
 export type AutomationDispatchReplaySelection =
@@ -21,12 +25,8 @@ export function parseAutomationDispatchReplaySelection(value: unknown): Automati
   return { valid: true, ids: ids.sort((a, b) => a - b) };
 }
 
-import { and, eq, inArray } from "drizzle-orm";
-import { getDb } from "../db";
-import { activityEvents, workspaceAutomationDispatches } from "../db/schema";
-
 export type AutomationDispatchBatchReplayResult =
-  | { error: "invalid_selection" | "not_found" | "not_replayable" }
+  | { error: "invalid_selection" | "invalid_scope" | "not_found" | "not_replayable" }
   | { ids: number[]; count: number; status: "queued" };
 
 /**
@@ -41,6 +41,9 @@ export async function replayAutomationDispatchBatch(
 ): Promise<AutomationDispatchBatchReplayResult> {
   const selection = parseAutomationDispatchReplaySelection(input.ids);
   if (!selection.valid) return { error: "invalid_selection" };
+  if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0 || !input.actorUserId.trim()) {
+    return { error: "invalid_scope" };
+  }
 
   return database.transaction(async (tx) => {
     const selected = await tx.select({
