@@ -9,3 +9,20 @@ describe("DNS and TLS monitor configuration",()=>{
  it("accepts bounded DNS record monitors and defaults hysteresis",()=>{expect(parseDnsMonitorConfig({monitorType:"dns_records",hostname:"status.example.com",recordTypes:["A","TXT"],intervalMinutes:15})).toMatchObject({failureThreshold:1,recoveryThreshold:1});expect(parseDnsMonitorConfig({monitorType:"dns_records",hostname:"status.example.com",recordTypes:["A","A","TXT"],intervalMinutes:15})?.recordTypes).toEqual(["A","TXT"]);expect(parseDnsMonitorConfig({monitorType:"dns_records",hostname:"status.example.com",recordTypes:["A","AAAA","CNAME","MX","TXT","CAA"],intervalMinutes:15})).toBeNull();expect(parseDnsMonitorConfig({monitorType:"dns_records",hostname:"status.example.com",recordTypes:["A"],intervalMinutes:15,failureThreshold:11})).toBeNull();});
  it("accepts bounded TLS warning configuration and validates hysteresis",()=>{expect(parseTlsMonitorConfig({monitorType:"tls_certificate",hostname:"status.example.com",warningDays:30,intervalMinutes:60})).toMatchObject({failureThreshold:1,recoveryThreshold:1});expect(parseTlsMonitorConfig({monitorType:"tls_certificate",hostname:"status.example.com",warningDays:30,intervalMinutes:60,failureThreshold:3,recoveryThreshold:2})).toMatchObject({failureThreshold:3,recoveryThreshold:2});expect(parseTlsMonitorConfig({monitorType:"tls_certificate",hostname:"status.example.com",warningDays:30,intervalMinutes:60,recoveryThreshold:0})).toBeNull();expect(parseTlsMonitorConfig({monitorType:"tls_certificate",hostname:"localhost",warningDays:30,intervalMinutes:60})).toBeNull();});
 });
+
+import {getDnsTlsMonitorEvents} from "./dns-tls-monitor";
+describe("DNS/TLS monitor event transitions",()=>{
+ it("emits DNS content changes independently of health transitions",()=>{
+  expect(getDnsTlsMonitorEvents({dnsRecordsChanged:true,previousConditionMet:false,conditionMet:true})).toEqual(["monitor.dns_changed","monitor.condition_met"]);
+ });
+ it("emits both DNS change and recovery when both occur in one probe",()=>{
+  expect(getDnsTlsMonitorEvents({dnsRecordsChanged:true,previousConditionMet:true,conditionMet:false})).toEqual(["monitor.dns_changed","monitor.condition_cleared"]);
+ });
+ it("does not turn an unchanged DNS baseline into an incident",()=>{
+  expect(getDnsTlsMonitorEvents({dnsRecordsChanged:false,previousConditionMet:false,conditionMet:false})).toEqual([]);
+ });
+ it("emits an initial unhealthy state only when the threshold has actually been crossed",()=>{
+  expect(getDnsTlsMonitorEvents({dnsRecordsChanged:false,previousConditionMet:null,conditionMet:false})).toEqual([]);
+  expect(getDnsTlsMonitorEvents({dnsRecordsChanged:false,previousConditionMet:null,conditionMet:true})).toEqual(["monitor.condition_met"]);
+ });
+});
