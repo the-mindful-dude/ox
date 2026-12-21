@@ -152,6 +152,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [httpJsonPath, setHttpJsonPath] = useState("");
   const [httpJsonExpected, setHttpJsonExpected] = useState("");
   const [httpAlertOnChange, setHttpAlertOnChange] = useState(false);
+  const [httpFailureThreshold, setHttpFailureThreshold] = useState("1");
+  const [httpRecoveryThreshold, setHttpRecoveryThreshold] = useState("1");
   const canManage = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -334,6 +336,8 @@ export function AutomationsPage({ role }: { role: string }) {
         setHttpContainsText(String(config.containsText ?? ""));
         setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
         setHttpAlertOnChange(config.alertOnContentChange === true);
+        setHttpFailureThreshold(String(config.failureThreshold ?? 1));
+        setHttpRecoveryThreshold(String(config.recoveryThreshold ?? 1));
       }
     }
     setError(""); setDialogOpen(true);
@@ -376,7 +380,7 @@ export function AutomationsPage({ role }: { role: string }) {
         : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
         : triggerType === "monitor_condition" ? monitorMode === "http" ? {
           monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
-          expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
+          expectedStatus: Number(httpExpectedStatus), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
           ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
         } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval) }
         : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval) }
@@ -1000,7 +1004,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div><Label htmlFor="http-monitor-url">HTTPS endpoint URL</Label><Input id="http-monitor-url" type="url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="https://status.example.com/health" /></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div><div><Label htmlFor="http-monitor-status">Expected HTTP status</Label><Input id="http-monitor-status" type="number" min="100" max="599" value={httpExpectedStatus} onChange={(event) => setHttpExpectedStatus(event.target.value)} /></div></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-latency">Maximum latency (ms, optional)</Label><Input id="http-monitor-latency" type="number" min="100" max="30000" value={httpMaxLatency} onChange={(event) => setHttpMaxLatency(event.target.value)} placeholder="e.g. 2000" /></div><div><Label htmlFor="http-monitor-text">Required response text (optional)</Label><Input id="http-monitor-text" value={httpContainsText} onChange={(event) => setHttpContainsText(event.target.value)} placeholder="healthy" /></div></div>
-              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-json-path">JSONPath (optional)</Label><Input id="http-json-path" value={httpJsonPath} onChange={(event) => setHttpJsonPath(event.target.value)} placeholder="$.status" /></div><div><Label htmlFor="http-json-expected">Expected JSON value</Label><Input id="http-json-expected" value={httpJsonExpected} onChange={(event) => setHttpJsonExpected(event.target.value)} placeholder='"healthy"' /></div></div><div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-json-path">JSONPath (optional)</Label><Input id="http-json-path" value={httpJsonPath} onChange={(event) => setHttpJsonPath(event.target.value)} placeholder="$.status" /></div><div><Label htmlFor="http-json-expected">Expected JSON value</Label><Input id="http-json-expected" value={httpJsonExpected} onChange={(event) => setHttpJsonExpected(event.target.value)} placeholder='"healthy"' /></div></div><div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-failure-threshold">Failures before incident</Label><Input id="http-failure-threshold" type="number" min="1" max="10" value={httpFailureThreshold} onChange={(event) => setHttpFailureThreshold(event.target.value)} /></div><div><Label htmlFor="http-recovery-threshold">Healthy checks before recovery</Label><Input id="http-recovery-threshold" type="number" min="1" max="10" value={httpRecoveryThreshold} onChange={(event) => setHttpRecoveryThreshold(event.target.value)} /></div></div><div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div><p className="automation-form-note">Hysteresis uses consecutive checks. A failed check increments the failure streak and resets recovery; a healthy check does the reverse. Existing monitors default to one check for both transitions.</p>
               <p className="automation-form-note">HTTPS only. OX blocks private, loopback and link-local destinations, resolves and pins public DNS addresses, refuses redirects, limits response bodies to 64 KiB and applies a 5-second timeout. Minimum interval is 5 minutes when a higher-frequency worker is configured; the current Vercel cron runs daily.</p>
             </>}
           </>}
