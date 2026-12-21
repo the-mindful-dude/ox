@@ -57,3 +57,10 @@ Alert evaluation is bounded to 100 workspaces per tick and advances with a persi
 The workspace health response includes platform-wide alert-sweep health alongside the existing invocation health and workspace-scoped queue metrics. It reports the last sweep status and success time, page size, opened/recovered/updated alert counts, failed workspace count, consecutive failures and cumulative expired leases. Lease tokens and workspace cursor identifiers are never returned.
 
 A sweep lease is renewed before each workspace and every page completion is fenced by its reservation token. Expired leases are recorded and reclaimed from the same cursor position. An old worker cannot renew, release or advance a reservation after another invocation has taken it over.
+
+
+## Invocation and stage performance in the operator interface
+
+The owner/admin Automations Worker health panel displays the rolling 24-hour invocation volume, outcome counts, success percentage, and p50/p95 whole-invocation duration. It also shows last success/failure timestamps and per-stage run counts, failure rates, average durations and p95 durations. A stage with no recorded duration remains visible with an unavailable duration rather than being represented as zero.
+
+The same panel surfaces the completed-invocation retention backlog, oldest expired record, configured retention period and batch limit, while separately reporting old running rows that cleanup must preserve. These values are read-only diagnostics. A backlog larger than one batch indicates that multiple worker cleanup passes may be required; it is not evidence that a cleanup pass failed.
