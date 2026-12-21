@@ -122,7 +122,8 @@ describe("automation worker alert policy", () => {
       staleMonitors: 2,
       oldestStaleAgeSeconds: 172800,
       staleMonitorDetails: [
-        { id: "monitor-a", name: "Primary DNS", monitorType: "dns_records", lastCheckedAt: null, ageSeconds: 172800, staleAfterSeconds: 86400 },
+        { id: "monitor-never-checked", name: "New monitor", monitorType: "tls_certificate", lastCheckedAt: null, ageSeconds: null, staleAfterSeconds: 172800 },
+        { id: "monitor-a", name: "Primary DNS", monitorType: "dns_records", lastCheckedAt: "2026-12-18T00:00:00.000Z", ageSeconds: 172800, staleAfterSeconds: 86400 },
       ],
     } });
     expect(signals).toHaveLength(1);

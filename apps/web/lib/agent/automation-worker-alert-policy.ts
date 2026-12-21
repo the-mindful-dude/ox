@@ -169,8 +169,8 @@ export function deriveAutomationWorkerAlertSignals(input: {
   });
   const attemptHistoryViolations = claimedWithoutStartedAttempt + startedAttemptsWithoutActiveClaim;
   if (staleMonitorCount > 0) {
-    const oldestMonitor = monitoring?.staleMonitorDetails[0];
-    const oldestThreshold = Number(oldestMonitor?.staleAfterSeconds ?? 0);
+    const oldestCheckedMonitor = monitoring?.staleMonitorDetails.find((monitor) => monitor.ageSeconds !== null);
+    const oldestThreshold = Number(oldestCheckedMonitor?.staleAfterSeconds ?? 0);
     signals.push({
       key: "stale_monitors",
       title: "Automation monitors are overdue",
