@@ -117,6 +117,7 @@ export async function GET(_request: Request, context: RouteContext) {
     stepId: workspaceAutomationStepApprovals.stepId,
     actionId: workspaceAutomationStepApprovals.actionId,
     decision: workspaceAutomationStepApprovals.decision,
+    comment: workspaceAutomationStepApprovals.comment,
     expiresAt: workspaceAutomationStepApprovals.expiresAt,
     createdAt: workspaceAutomationStepApprovals.createdAt,
   }).from(workspaceAutomationStepApprovals).where(and(
