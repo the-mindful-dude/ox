@@ -620,6 +620,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage using persisted invocation fixtures to verify outcome aggregation, percentile ordering and bounded success-rate values.
 - [x] Document the distinction between invocation performance metrics and scheduler freshness/SLO guarantees.
 - [ ] Establish measured queue-throughput and duration baselines against isolated Neon Preview before defining production SLOs.
+- [x] Add 24-hour per-stage run counts, failure counts, average duration and p95 duration to the owner/admin worker-health snapshot.
+- [x] Add PostgreSQL integration coverage for stage aggregation using durable invocation fixtures.
+- [x] Document stage-level diagnostics and their limits.
 
 ## Worker invocation history retention (December 2026)
 
