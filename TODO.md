@@ -720,3 +720,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
 - [ ] Add operational alerting for stale monitors after confirming scheduler cadence and alert-noise policy in Neon Preview.
+
+
+## Monitor freshness diagnostics (December 2026)
+
+- [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
+- [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
+- [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
+- [ ] Add operational alerting for stale monitors after confirming scheduler cadence and alert-noise policy in Neon Preview.
