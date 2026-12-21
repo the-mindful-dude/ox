@@ -58,6 +58,7 @@ integration("automation worker health read model PostgreSQL integration", () => 
     const scopedWindowId = randomUUID();
     const globalWindowId = randomUUID();
     const suppressionId = randomUUID();
+    const scheduleId = randomUUID();
 
     await pool.query(
       `INSERT INTO workspace_monitor_maintenance_windows
@@ -82,11 +83,26 @@ integration("automation worker health read model PostgreSQL integration", () => 
       [fixture.workspaceId, fixture.automationId, fixture.userId],
     );
 
+    await pool.query(
+      `INSERT INTO workspace_monitor_maintenance_schedules
+        (id, workspace_id, name, reason, timezone, recurrence, local_start_time,
+         duration_minutes, starts_on, suppress_notifications, enabled, created_by)
+       VALUES ($1, $2, 'Recurring maintenance', 'Weekly certificate rotation',
+         'UTC', 'weekly', '23:00', 30, CURRENT_DATE::text, true, true, $3)`,
+      [scheduleId, fixture.workspaceId, fixture.userId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_monitor_maintenance_occurrences
+        (workspace_id, schedule_id, occurrence_key, starts_at, ends_at)
+       VALUES ($1, $2, $3, now() - interval '3 minutes', now() + interval '27 minutes')`,
+      [fixture.workspaceId, scheduleId, `occurrence:${randomUUID()}`],
+    );
+
     const snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
     expect(snapshot.monitoring.notificationSuppressions).toMatchObject({
-      activeCount: 3,
+      activeCount: 4,
       workspaceWideCount: 1,
-      automationScopedCount: 2,
+      automationScopedCount: 3,
     });
     expect(snapshot.monitoring.notificationSuppressions.details).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -102,6 +118,10 @@ integration("automation worker health read model PostgreSQL integration", () => 
       expect.objectContaining({
         id: suppressionId, source: "alert_suppression",
         reason: "Known transient warning during rollout", severity: "warning",
+      }),
+      expect.objectContaining({
+        id: scheduleId, source: "maintenance_schedule",
+        name: "Recurring maintenance", reason: "Weekly certificate rotation",
       }),
     ]));
   });
