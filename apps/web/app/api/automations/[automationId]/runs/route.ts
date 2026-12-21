@@ -159,8 +159,8 @@ export async function GET(_request: Request, context: RouteContext) {
     id: workspaceAutomationDispatches.id, signalId: workspaceAutomationDispatches.signalId,
     status: workspaceAutomationDispatches.status, attemptCount: workspaceAutomationDispatches.attemptCount,
     maxAttempts: workspaceAutomationDispatches.maxAttempts, lastErrorCode: workspaceAutomationDispatches.lastErrorCode,
-    createdAt: workspaceAutomationDispatches.createdAt, dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
-    deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
+    createdAt: workspaceAutomationDispatches.createdAt, claimedAt: workspaceAutomationDispatches.claimedAt,
+    dispatchedAt: workspaceAutomationDispatches.dispatchedAt, deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
   }).from(workspaceAutomationDispatches).where(and(
     eq(workspaceAutomationDispatches.workspaceId, workspace.id),
     inArray(workspaceAutomationDispatches.signalId, signalIds),
@@ -192,8 +192,8 @@ export async function GET(_request: Request, context: RouteContext) {
       dispatches: (run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : []).map((dispatch) => ({
         id: dispatch.id, status: dispatch.status, attemptCount: dispatch.attemptCount,
         maxAttempts: dispatch.maxAttempts, lastErrorCode: dispatch.lastErrorCode,
-        createdAt: dispatch.createdAt, dispatchedAt: dispatch.dispatchedAt,
-        deadLetteredAt: dispatch.deadLetteredAt,
+        createdAt: dispatch.createdAt, claimedAt: dispatch.claimedAt,
+        dispatchedAt: dispatch.dispatchedAt, deadLetteredAt: dispatch.deadLetteredAt,
       })),
       events: (eventsByRun.get(run.agentRunId) ?? []).map((event) => ({
         sequence: event.sequence, eventType: event.eventType,
@@ -203,8 +203,17 @@ export async function GET(_request: Request, context: RouteContext) {
       approvals: runApprovals,
       checkpoints: runCheckpoints,
     });
+    const runDispatches = run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : [];
     return {
       ...run,
+      traceContext: {
+        signalId: run.signalId,
+        correlationId: signal?.correlationId ?? null,
+        causationId: signal?.causationId ?? null,
+        dispatchIds: runDispatches.map((dispatch) => dispatch.id),
+        agentRunId: run.agentRunId,
+        workflowRunId: run.workflowRunId,
+      },
       steps: runSteps,
       approvals: runApprovals,
       checkpoints: runCheckpoints,
