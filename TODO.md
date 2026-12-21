@@ -624,6 +624,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage for stage aggregation using durable invocation fixtures.
 - [x] Document stage-level diagnostics and their limits.
 
+- [x] Expose 24-hour invocation outcomes, success rate, p50/p95 duration, stage-level failure rates/durations and retention backlog in the owner/admin Automations health panel.
+
 ## Worker invocation history retention (December 2026)
 
 - [x] Add a configurable 90-day default retention policy for completed worker invocation summaries, bounded to 30–365 days.
