@@ -52,7 +52,20 @@ type WorkerAlertSweep = {
   lastWorkspaceCount: number; lastOpenedCount: number; lastRecoveredCount: number; lastUpdatedCount: number;
   lastFailedWorkspaceCount: number; consecutiveFailures: number; leaseExpirationsTotal: number; lastErrorCode: string | null;
 };
-type WorkerHealth = { health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; alertSweep: WorkerAlertSweep; queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> } };
+type WorkerHealth = {
+  health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null };
+  alertSweep: WorkerAlertSweep;
+  execution: {
+    invocations_last_24_hours: number | string; succeeded_last_24_hours: number | string;
+    partial_failures_last_24_hours: number | string; failed_last_24_hours: number | string;
+    still_running_last_24_hours: number | string; success_rate_percent: number | string;
+    p50_duration_ms: number | string | null; p95_duration_ms: number | string | null;
+    last_success_at: string | null; last_failure_at: string | null;
+  };
+  stagePerformance: Array<{ name: string; runs: number; failed: number; average_duration_ms: number | null; p95_duration_ms: number | null }>;
+  retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
+  queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
+};
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -507,6 +520,61 @@ export function AutomationsPage({ role }: { role: string }) {
       </CardHeader>
       <CardContent>
         {!workerHealth ? <p className="connection-muted">Worker diagnostics are not available yet.</p> : <>
+          <div className="automation-dispatch-metrics">
+            <div><span>Invocations · 24h</span><strong>{Number(workerHealth.execution.invocations_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Success rate · 24h</span><strong>{Number(workerHealth.execution.success_rate_percent ?? 0).toFixed(1)}%</strong></div>
+            <div><span>Succeeded</span><strong>{Number(workerHealth.execution.succeeded_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Partial failures</span><strong>{Number(workerHealth.execution.partial_failures_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Failed</span><strong>{Number(workerHealth.execution.failed_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Still running</span><strong>{Number(workerHealth.execution.still_running_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>P50 duration</span><strong>{workerHealth.execution.p50_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p50_duration_ms)).toLocaleString() + "ms"}</strong></div>
+            <div><span>P95 duration</span><strong>{workerHealth.execution.p95_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p95_duration_ms)).toLocaleString() + "ms"}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Execution window · last 24 hours</strong>
+                <span>
+                  {workerHealth.execution.last_success_at
+                    ? `Last successful invocation ${new Date(workerHealth.execution.last_success_at).toLocaleString()}`
+                    : "No successful invocation in this window"}
+                  {" · "}
+                  {workerHealth.execution.last_failure_at
+                    ? `Last failed invocation ${new Date(workerHealth.execution.last_failure_at).toLocaleString()}`
+                    : "No failed invocation in this window"}
+                </span>
+                <small>Percentiles use completed invocations with recorded durations. Running invocations are excluded from the success-rate denominator.</small>
+              </div>
+            </div>
+          </div>
+          {workerHealth.stagePerformance.length > 0 ? <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Stage performance · 24 hours</strong>
+                <span>Aggregated from durable worker stage results; stages are ordered by name.</span>
+              </div>
+              <Badge variant="outline">{workerHealth.stagePerformance.length} stages</Badge>
+            </div>
+            {workerHealth.stagePerformance.map((stage) => <div className="automation-dispatch-row" key={stage.name}>
+              <div className="automation-dispatch-main">
+                <strong>{stage.name.replaceAll("_", " ")}</strong>
+                <span>{stage.runs.toLocaleString()} runs · {stage.failed.toLocaleString()} failed · {stage.runs > 0 ? ((stage.failed / stage.runs) * 100).toFixed(1) : "0.0"}% failure rate</span>
+                <small>Average {stage.average_duration_ms == null ? "—" : Math.round(stage.average_duration_ms).toLocaleString() + "ms"} · P95 {stage.p95_duration_ms == null ? "—" : Math.round(stage.p95_duration_ms).toLocaleString() + "ms"}</small>
+              </div>
+              <Badge variant={stage.failed > 0 ? "warning" : "success"}>{stage.failed > 0 ? "Failures observed" : "No failures"}</Badge>
+            </div>)}
+          </div> : <p className="automation-dispatch-empty">Stage performance will appear after the next invocation records stage results.</p>}
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Invocation retention</strong>
+                <span>{workerHealth.retention.expiredCompletedCount.toLocaleString()} expired completed records awaiting cleanup · {workerHealth.retention.oldRunningCount.toLocaleString()} old running records preserved</span>
+                <small>{workerHealth.retention.retentionDays}-day retention · {workerHealth.retention.batchSize.toLocaleString()} records maximum per cleanup pass</small>
+                {workerHealth.retention.oldestExpiredCompletedAt ? <small>Oldest expired record {new Date(workerHealth.retention.oldestExpiredCompletedAt).toLocaleString()}</small> : null}
+              </div>
+              <Badge variant={workerHealth.retention.expiredCompletedCount > workerHealth.retention.batchSize ? "warning" : "outline"}>{workerHealth.retention.expiredCompletedCount > workerHealth.retention.batchSize ? "Cleanup backlog" : "Within batch"}</Badge>
+            </div>
+          </div>
           <div className="automation-dispatch-metrics">
             <div><span>Dispatch due</span><strong>{workerHealth.queues.dispatch.due ?? 0}</strong></div>
             <div><span>Stale dispatch claims</span><strong>{workerHealth.queues.dispatch.stale_claims ?? 0}</strong></div>
