@@ -669,7 +669,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add an owner/admin API operation that locks selected rows in stable order, verifies workspace ownership and dead-lettered state, and replays the complete batch atomically.
 - [x] Record one workspace activity event per replayed dispatch in the same transaction, including prior status, attempt count and batch size.
 - [x] Add operator selection, select-all-dead-lettered, clear and batch replay controls while retaining single-dispatch replay/cancel operations.
-- [ ] Add PostgreSQL integration coverage for mixed-status rollback, cross-workspace IDs, concurrent replay attempts and activity-event atomicity.
+- [x] Add PostgreSQL integration coverage for mixed-status rollback, cross-workspace IDs, concurrent replay attempts and activity-event atomicity; verified against the CI PostgreSQL service.
 - [ ] Verify replay behavior against a Neon Preview workspace with real dead-lettered dispatch fixtures.
 
 
