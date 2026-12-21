@@ -97,6 +97,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
+  const [bulkReplayBusy, setBulkReplayBusy] = useState(false);
   const [approvalComments, setApprovalComments] = useState<Record<string, string>>({});
   const [approvalActionKey, setApprovalActionKey] = useState<string | null>(null);
   const [workerHealth, setWorkerHealth] = useState<WorkerHealth | null>(null);
@@ -410,6 +412,24 @@ export function AutomationsPage({ role }: { role: string }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update dispatch.");
     } finally { setDispatchActionId(null); }
+  }
+
+  async function replaySelectedDispatches() {
+    const ids = [...new Set(selectedDispatchIds)].filter((id) => dispatches.some((dispatch) => dispatch.id === id && dispatch.status === "dead_lettered"));
+    if (ids.length === 0) { setSelectedDispatchIds([]); return; }
+    setBulkReplayBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "replay_many", ids }) });
+      const payload = await response.json() as { replay?: { count: number }; error?: string };
+      if (!response.ok || !payload.replay) throw new Error(payload.error || "Unable to replay the selected dispatches.");
+      setSelectedDispatchIds([]); await refresh();
+      setNotice(`${payload.replay.count} dead-lettered dispatches returned to the queue. Each replay was recorded in the workspace activity log.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to replay the selected dispatches."); }
+    finally { setBulkReplayBusy(false); }
+  }
+
+  function toggleDispatchSelection(id: number) {
+    setSelectedDispatchIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
   }
 
   async function decideAutomationStepApproval(
@@ -742,17 +762,27 @@ export function AutomationsPage({ role }: { role: string }) {
         <div className="automation-dispatch-metrics">
           {["queued", "held", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status === "held" ? "held (subset)" : status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
         </div>
-        {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <div className="automation-dispatch-list">
+        {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <>
+          {canOperateQueue && dispatches.some((dispatch) => dispatch.status === "dead_lettered") && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+            <div className="text-sm text-muted-foreground">Select failed dispatches and replay them as one atomic operation. Maximum 25 per batch.</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="ghost" disabled={bulkReplayBusy} onClick={() => setSelectedDispatchIds(dispatches.filter((dispatch) => dispatch.status === "dead_lettered").slice(0, 25).map((dispatch) => dispatch.id))}>Select dead-lettered</Button>
+              <Button size="sm" variant="ghost" disabled={bulkReplayBusy || selectedDispatchIds.length === 0} onClick={() => setSelectedDispatchIds([])}>Clear</Button>
+              <Button size="sm" disabled={bulkReplayBusy || selectedDispatchIds.length === 0 || selectedDispatchIds.length > 25} onClick={() => void replaySelectedDispatches()}><RotateCcw size={12} /> {bulkReplayBusy ? "Replaying…" : `Replay selected (${selectedDispatchIds.length})`}</Button>
+            </div>
+          </div>}
+          <div className="automation-dispatch-list">
           {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
             <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
             <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
-            {canOperateQueue && <div className="automation-dispatch-actions">
+            {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
               {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
             </div>}
           </div>)}
-        </div>}
+          </div>
+        </>}
         <p className="automation-dispatch-footnote">Held is an overlay on queued/claimed work, not a new persisted dispatch status. Schedules, research monitors and internal events are evaluated on the configured daily worker cadence. Signed webhook and integration deliveries also attempt immediate queue dispatch.</p>
       </CardContent>
     </Card>
