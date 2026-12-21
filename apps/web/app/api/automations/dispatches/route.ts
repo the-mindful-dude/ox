@@ -1,4 +1,5 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import { parseAutomationDispatchReplaySelection } from "@/lib/agent/automation-dispatch-operations";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getAutomationDispatchQueueSnapshot } from "@/lib/agent/automation-dispatch-read-model";
@@ -37,6 +38,68 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const id = typeof input.id === "number" && Number.isSafeInteger(input.id) && input.id > 0 ? input.id : null;
   const action = input.action;
+  if (action === "replay_many") {
+    const selection = parseAutomationDispatchReplaySelection(input.ids);
+    if (!selection.valid) {
+      const messages = {
+        empty: "Select at least one dead-lettered dispatch to replay.",
+        too_many: "A single replay operation is limited to 25 dispatches.",
+        invalid_id: "Every dispatch ID must be a positive safe integer.",
+        duplicate_id: "A dispatch may only appear once in a replay batch.",
+      };
+      return NextResponse.json({ error: messages[selection.reason], code: selection.reason }, { status: 400 });
+    }
+
+    const result = await getDb().transaction(async (tx) => {
+      const selected = await tx.select({
+        id: workspaceAutomationDispatches.id,
+        automationId: workspaceAutomationDispatches.automationId,
+        status: workspaceAutomationDispatches.status,
+        attemptCount: workspaceAutomationDispatches.attemptCount,
+      }).from(workspaceAutomationDispatches).where(and(
+        eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+        inArray(workspaceAutomationDispatches.id, selection.ids),
+      )).orderBy(workspaceAutomationDispatches.id).for("update");
+
+      if (selected.length !== selection.ids.length) return { error: "not_found" as const };
+      if (selected.some((dispatch) => dispatch.status !== "dead_lettered")) {
+        return { error: "not_replayable" as const };
+      }
+
+      const now = new Date();
+      await tx.update(workspaceAutomationDispatches).set({
+        status: "queued", availableAt: now, claimedAt: null, claimToken: null,
+        attemptCount: 0, lastErrorCode: null, deadLetteredAt: null, updatedAt: now,
+      }).where(and(
+        eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+        inArray(workspaceAutomationDispatches.id, selection.ids),
+      ));
+      await tx.insert(activityEvents).values(selected.map((dispatch) => ({
+        workspaceId: workspace.id,
+        actorUserId: session.user.id,
+        eventType: "automation.dispatch.replayed" as const,
+        entityType: "automation_dispatch" as const,
+        entityId: String(dispatch.id),
+        summary: "Dead-lettered automation dispatch replayed in batch",
+        metadata: {
+          automationId: dispatch.automationId,
+          previousStatus: dispatch.status,
+          previousAttemptCount: dispatch.attemptCount,
+          replayBatchSize: selected.length,
+        },
+      })));
+      return { ids: selection.ids, count: selected.length, status: "queued" as const };
+    });
+
+    if ("error" in result) {
+      const issue = result.error === "not_found"
+        ? { message: "One or more selected dispatches were not found in this workspace.", status: 404 }
+        : { message: "The batch was not replayed because every selected dispatch must still be dead-lettered.", status: 409 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ replay: result });
+  }
+
   if (!id || (action !== "replay" && action !== "cancel")) {
     return NextResponse.json({ error: "A valid dispatch ID and replay/cancel action are required." }, { status: 400 });
   }
