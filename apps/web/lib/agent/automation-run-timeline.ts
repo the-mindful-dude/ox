@@ -27,7 +27,7 @@ export function buildAutomationRunTimeline(input: {
   signal?: { eventType: string; triggerType: string; status: string; receivedAt: Timestamp } | null;
   dispatches?: Array<{
     id: number; status: string; attemptCount: number; maxAttempts: number;
-    lastErrorCode: string | null; createdAt: Timestamp; dispatchedAt: Timestamp; deadLetteredAt: Timestamp;
+    lastErrorCode: string | null; createdAt: Timestamp; claimedAt: Timestamp; dispatchedAt: Timestamp; deadLetteredAt: Timestamp;
   }>;
   events?: Array<{ sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: Timestamp }>;
   steps?: Array<{
@@ -56,12 +56,40 @@ export function buildAutomationRunTimeline(input: {
     at: input.signal.receivedAt, detail: `${input.signal.triggerType} · ${input.signal.status}`,
   });
 
-  for (const dispatch of input.dispatches ?? []) add({
-    key: `dispatch-${dispatch.id}`, kind: "dispatch",
-    label: `Dispatch ${dispatch.status.replaceAll("_", " ")}`,
-    at: dispatch.dispatchedAt ?? dispatch.deadLetteredAt ?? dispatch.createdAt,
-    detail: `Attempt ${dispatch.attemptCount}/${dispatch.maxAttempts}${dispatch.lastErrorCode ? ` · ${dispatch.lastErrorCode}` : ""}`,
-  });
+  for (const dispatch of input.dispatches ?? []) {
+    const attempt = `Attempt ${dispatch.attemptCount}/${dispatch.maxAttempts}`;
+    const error = dispatch.lastErrorCode ? ` · ${dispatch.lastErrorCode}` : "";
+    add({
+      key: `dispatch-${dispatch.id}-queued`, kind: "dispatch",
+      label: "Dispatch queued",
+      at: dispatch.createdAt,
+      detail: `Dispatch #${dispatch.id} · ${attempt}`,
+    });
+    if (dispatch.claimedAt) add({
+      key: `dispatch-${dispatch.id}-claimed`, kind: "dispatch",
+      label: "Dispatch claimed",
+      at: dispatch.claimedAt,
+      detail: `Dispatch #${dispatch.id} · ${attempt}`,
+    });
+    if (dispatch.dispatchedAt) add({
+      key: `dispatch-${dispatch.id}-dispatched`, kind: "dispatch",
+      label: "Dispatch handed off",
+      at: dispatch.dispatchedAt,
+      detail: `Dispatch #${dispatch.id} · ${attempt}${error}`,
+    });
+    if (dispatch.deadLetteredAt) add({
+      key: `dispatch-${dispatch.id}-dead-lettered`, kind: "dispatch",
+      label: "Dispatch dead-lettered",
+      at: dispatch.deadLetteredAt,
+      detail: `Dispatch #${dispatch.id} · ${attempt}${error}`,
+    });
+    if (!dispatch.claimedAt && !dispatch.dispatchedAt && !dispatch.deadLetteredAt && dispatch.status !== "queued") add({
+      key: `dispatch-${dispatch.id}-status`, kind: "dispatch",
+      label: `Dispatch ${dispatch.status.replaceAll("_", " ")}`,
+      at: dispatch.createdAt,
+      detail: `Dispatch #${dispatch.id} · ${attempt}${error}`,
+    });
+  }
 
   for (const event of input.events ?? []) add({
     key: `agent-${event.sequence}`, kind: "agent",
