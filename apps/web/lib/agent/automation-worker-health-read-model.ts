@@ -145,6 +145,161 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         AND status = 'abandoned'
         AND completed_at >= now() - interval '24 hours'
     `) as unknown as { rows: Array<Record<string, unknown>> };
+    const monitorFreshnessResult = await tx.execute(sql`
+      WITH active_monitors AS (
+        SELECT automation.id, automation.name,
+          automation.trigger_config->>'monitorType' AS monitor_type,
+          CASE WHEN automation.trigger_config->>'intervalMinutes' ~ '^[0-9]{1,4}
+      SELECT
+        count(*) FILTER (WHERE delivery.status = 'claimed' AND NOT EXISTS (
+          SELECT 1
+          FROM workspace_notification_delivery_attempts attempt
+          WHERE attempt.workspace_id = delivery.workspace_id
+            AND attempt.delivery_id = delivery.id
+            AND attempt.claim_token = delivery.claim_token
+            AND attempt.status = 'started'
+        ))::int AS claimed_without_started_attempt,
+        (
+          SELECT count(*)::int
+          FROM workspace_notification_delivery_attempts attempt
+          WHERE attempt.workspace_id = ${workspaceId}
+            AND attempt.status = 'started'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM workspace_notification_deliveries delivery
+              WHERE delivery.workspace_id = attempt.workspace_id
+                AND delivery.id = attempt.delivery_id
+                AND delivery.status = 'claimed'
+                AND delivery.claim_token = attempt.claim_token
+            )
+        ) AS started_attempts_without_active_claim
+      FROM workspace_notification_deliveries delivery
+      WHERE delivery.workspace_id = ${workspaceId}
+    `) as unknown as { rows: Array<Record<string, number>> };
+    const staleRunningCount = Number(staleRunsResult.rows[0]?.count ?? 0);
+    const alertHealth = deriveAutomationWorkerHealth({
+      latestRun: latestCompletedRun ? { status: latestCompletedRun.status, startedAt: latestCompletedRun.startedAt, completedAt: latestCompletedRun.completedAt } : null,
+      lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
+      staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
+    });
+    const retentionPolicy = getAutomationWorkerRetentionPolicy();
+    const retentionResult = await tx.execute(sql`
+      SELECT
+        count(*) FILTER (
+          WHERE status <> 'running'
+            AND started_at < now() - (${retentionPolicy.retentionDays} * interval '1 day')
+        )::int AS expired_completed_count,
+        min(started_at) FILTER (
+          WHERE status <> 'running'
+            AND started_at < now() - (${retentionPolicy.retentionDays} * interval '1 day')
+        ) AS oldest_expired_completed_at,
+        count(*) FILTER (
+          WHERE status = 'running'
+            AND started_at < now() - (${retentionPolicy.retentionDays} * interval '1 day')
+        )::int AS old_running_count
+      FROM automation_worker_runs
+    `) as unknown as { rows: Array<Record<string, unknown>> };
+    const retentionRow = retentionResult.rows[0] ?? {};
+    const sweepResult = await tx.execute(sql`
+      SELECT now() AS database_now, last_sweep_status, last_started_at, last_finished_at,
+        last_success_at, lease_expires_at, last_lease_expired_at, last_error_code,
+        last_workspace_count, last_opened_count, last_recovered_count, last_updated_count,
+        last_failed_workspace_count, consecutive_failures, lease_expirations_total
+      FROM automation_worker_alert_sweep_state
+      WHERE id = 1
+    `) as unknown as { rows: Array<Record<string, unknown>> };
+    const sweep = sweepResult.rows[0];
+    const alertSweep = deriveAutomationWorkerAlertSweepHealth({
+      lastSweepStatus: sweep?.last_sweep_status as string | null | undefined,
+      lastStartedAt: sweep?.last_started_at as Date | string | null | undefined,
+      lastFinishedAt: sweep?.last_finished_at as Date | string | null | undefined,
+      lastSuccessAt: sweep?.last_success_at as Date | string | null | undefined,
+      leaseExpiresAt: sweep?.lease_expires_at as Date | string | null | undefined,
+      lastLeaseExpiredAt: sweep?.last_lease_expired_at as Date | string | null | undefined,
+      lastErrorCode: sweep?.last_error_code as string | null | undefined,
+      lastWorkspaceCount: sweep?.last_workspace_count as number | string | null | undefined,
+      lastOpenedCount: sweep?.last_opened_count as number | string | null | undefined,
+      lastRecoveredCount: sweep?.last_recovered_count as number | string | null | undefined,
+      lastUpdatedCount: sweep?.last_updated_count as number | string | null | undefined,
+      lastFailedWorkspaceCount: sweep?.last_failed_workspace_count as number | string | null | undefined,
+      consecutiveFailures: sweep?.consecutive_failures as number | string | null | undefined,
+      leaseExpirationsTotal: sweep?.lease_expirations_total as number | string | null | undefined,
+      expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
+      graceSeconds: schedulerPolicy.graceSeconds,
+      nowMs: sweep?.database_now ? new Date(String(sweep.database_now)).getTime() : Date.now(),
+    });
+    const alertsResult = await tx.execute(sql`
+      SELECT id, alert_key, title, summary, severity, status, observed_value, threshold_value,
+        occurrence_count, opened_at, last_seen_at, resolved_at
+      FROM automation_worker_alerts
+      WHERE workspace_id = ${workspaceId} AND status = 'active'
+      ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END, opened_at ASC
+      LIMIT 20
+    `) as unknown as { rows: Array<Record<string, unknown>> };
+    const health = deriveAutomationWorkerHealth({
+      latestRun: latestRun ? { status: latestRun.status, startedAt: latestRun.startedAt, completedAt: latestRun.completedAt } : null,
+      lastSuccessfulRun: lastSuccessfulRun ? { status: lastSuccessfulRun.status, startedAt: lastSuccessfulRun.startedAt, completedAt: lastSuccessfulRun.completedAt } : null,
+      staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
+    });
+    return {
+      monitoring: (() => { const row = monitorFreshnessResult.rows[0] ?? {}; return {
+        activeMonitors: Number(row.active_monitors ?? 0), staleMonitors: Number(row.stale_monitors ?? 0),
+        neverChecked: Number(row.never_checked ?? 0), oldestStaleAgeSeconds: Number(row.oldest_stale_age_seconds ?? 0),
+        staleMonitorDetails: (row.stale_monitor_details ?? []) as Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>,
+      }; })(),
+      retention: {
+        retentionDays: retentionPolicy.retentionDays,
+        batchSize: retentionPolicy.batchSize,
+        expiredCompletedCount: Number(retentionRow.expired_completed_count ?? 0),
+        oldestExpiredCompletedAt: retentionRow.oldest_expired_completed_at ?? null,
+        oldRunningCount: Number(retentionRow.old_running_count ?? 0),
+      },
+      alertSweep,
+      execution: executionResult.rows[0] ?? {},
+      stagePerformance: stagePerformanceResult.rows[0]?.stages ?? [],
+      health: {
+        ...health,
+        latestRun: latestRun ? {
+          id: latestRun.id, invokedBy: latestRun.invokedBy, status: latestRun.status,
+          startedAt: latestRun.startedAt, completedAt: latestRun.completedAt,
+          durationMs: latestRun.durationMs, stages: latestRun.stageResults, failedStages: latestRun.failedStages,
+        } : null,
+        lastSuccessfulAt: lastSuccessfulRun?.completedAt ?? null,
+        alertStatus: alertHealth.status,
+        activeAlerts: alertsResult.rows ?? [],
+      },
+      queues: {
+        dispatch: dispatchResult.rows[0] ?? {},
+        steps: stepResult.rows[0] ?? {},
+        notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}), ...(attemptIntegrityResult.rows[0] ?? {}) },
+      },
+    };
+  });
+}
+
+            THEN (automation.trigger_config->>'intervalMinutes')::int ELSE 60 END AS interval_minutes,
+          state.last_checked_at
+        FROM workspace_automations automation
+        LEFT JOIN workspace_http_monitor_states state
+          ON state.workspace_id = automation.workspace_id AND state.automation_id = automation.id
+        WHERE automation.workspace_id = ${workspaceId} AND automation.status = 'active'
+          AND automation.trigger_type = 'monitor_condition'
+          AND automation.trigger_config->>'monitorType' IN ('http_endpoint','dns_records','tls_certificate')
+      ), scored AS (
+        SELECT *,
+          GREATEST(interval_minutes * 120, ${Math.max(120, schedulerPolicy.expectedIntervalSeconds * 2)})::int AS stale_after_seconds,
+          CASE WHEN last_checked_at IS NULL THEN NULL
+            ELSE GREATEST(0, EXTRACT(EPOCH FROM (now() - last_checked_at))::int) END AS age_seconds
+        FROM active_monitors
+      )
+      SELECT count(*)::int AS active_monitors,
+        count(*) FILTER (WHERE last_checked_at IS NULL)::int AS never_checked,
+        count(*) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds)::int AS stale_monitors,
+        COALESCE(max(age_seconds) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds),0)::int AS oldest_stale_age_seconds,
+        COALESCE(jsonb_agg(jsonb_build_object('id',id,'name',name,'monitorType',monitor_type,'lastCheckedAt',last_checked_at,'ageSeconds',age_seconds,'staleAfterSeconds',stale_after_seconds)
+          ORDER BY age_seconds DESC NULLS FIRST) FILTER (WHERE last_checked_at IS NULL OR age_seconds > stale_after_seconds),'[]'::jsonb) AS stale_monitor_details
+      FROM scored
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const attemptIntegrityResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE delivery.status = 'claimed' AND NOT EXISTS (
