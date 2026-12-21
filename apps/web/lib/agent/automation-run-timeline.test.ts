@@ -15,14 +15,15 @@ describe("buildAutomationRunTimeline", () => {
       signal: { eventType: "automation.manual_requested", triggerType: "manual", status: "matched", receivedAt: "2026-12-13T09:59:59.000Z" },
       dispatches: [{
         id: 9, status: "dispatched", attemptCount: 1, maxAttempts: 5, lastErrorCode: null,
-        createdAt: "2026-12-13T10:00:00.500Z", dispatchedAt: "2026-12-13T10:00:01.000Z", deadLetteredAt: null,
+        createdAt: "2026-12-13T10:00:00.500Z", claimedAt: "2026-12-13T10:00:00.750Z", dispatchedAt: "2026-12-13T10:00:01.000Z", deadLetteredAt: null,
       }],
       events: [{ sequence: 3, eventType: "run.started", payload: null, createdAt: "2026-12-13T10:00:01.500Z" }],
       steps: [step],
       approvals: [{ stepId: "step-alpha", actionId: step.actionId, decision: "approved", comment: "Reviewed", expiresAt: null, createdAt: "2026-12-13T10:00:03.000Z" }],
       checkpoints: [{ stepId: "step-alpha", outcome: "succeeded", errorCode: null, createdAt: "2026-12-13T10:00:08.500Z" }],
     });
-    expect(timeline.map((item) => item.kind)).toEqual(["signal", "step", "dispatch", "agent", "step", "approval", "step", "checkpoint"]);
+    expect(timeline.map((item) => item.kind)).toEqual(["signal", "step", "dispatch", "dispatch", "dispatch", "agent", "step", "approval", "step", "checkpoint"]);
+    expect(timeline.filter((item) => item.kind === "dispatch").map((item) => item.label)).toEqual(["Dispatch queued", "Dispatch claimed", "Dispatch handed off"]);
     expect(timeline.map((item) => Date.parse(item.at))).toEqual([...timeline.map((item) => Date.parse(item.at))].sort((a, b) => a - b));
     expect(timeline.find((item) => item.label.includes("planned"))?.label).toContain("planned");
     expect(timeline.find((item) => item.kind === "approval")?.label).toContain("approved");
@@ -42,6 +43,23 @@ describe("buildAutomationRunTimeline", () => {
     expect(timeline.find((item) => item.kind === "approval")?.detail?.length).toBeLessThanOrEqual(160);
     expect(serialized).toContain("abcdef012345");
     expect(serialized).toContain("adapter_failed");
+  });
+
+  it("keeps queued, claimed, handed-off and dead-letter transitions distinct", () => {
+    const timeline = buildAutomationRunTimeline({
+      dispatches: [{
+        id: 21, status: "dead_lettered", attemptCount: 5, maxAttempts: 5,
+        lastErrorCode: "workflow_handoff_failed",
+        createdAt: "2026-12-13T10:00:00.000Z",
+        claimedAt: "2026-12-13T10:00:01.000Z",
+        dispatchedAt: "2026-12-13T10:00:02.000Z",
+        deadLetteredAt: "2026-12-13T10:00:09.000Z",
+      }],
+    });
+    expect(timeline.map((item) => item.label)).toEqual([
+      "Dispatch queued", "Dispatch claimed", "Dispatch handed off", "Dispatch dead-lettered",
+    ]);
+    expect(timeline[3].detail).toContain("workflow_handoff_failed");
   });
 
   it("ignores malformed timestamps and preserves deterministic insertion order for ties", () => {
