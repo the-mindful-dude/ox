@@ -164,7 +164,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Restrict internal-event subscription configuration to event types emitted by connected trusted producers.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
-- [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
+- [x] Add one-time and recurring schedule definitions with IANA timezone, DST and configurable missed-run policies; one-time local times resolve to stable UTC instants and reject nonexistent DST wall times.
 - [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
 - [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
@@ -236,6 +236,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Match five-field cron expressions in configured IANA timezones with DST-safe UTC slot identity.
 - [x] Persist normalized schedule signals and immutable version-pinned dispatch rows transactionally.
 - [x] Document latest-due-slot catch-up while the worker remains on daily Vercel Hobby cron cadence.
+- [x] Support one-time absolute run instants with timezone-aware editor conversion, explicit run-once/skip policies, grace periods and stable deduplication.
+- [x] Support recurring latest-due-slot or skip policies with bounded grace periods; record missed occurrences as ignored signal-ledger entries.
+- [x] Fix first-tick recurring catch-up by evaluating a bounded seven-day window when no cursor exists; retain UTC slot identity and DST-safe cron matching.
+- [x] Add PostgreSQL integration coverage for one-time due/not-due, duplicate suppression, missed schedules, first-tick recurring catch-up and concurrent ticks.
 - [ ] Move dispatch to a higher-frequency worker before promising punctual recurring schedules.
 - [ ] Add signed webhook intake, connector event subscriptions and monitor-condition polling after their credential, replay and cursor contracts are reviewed.
 
