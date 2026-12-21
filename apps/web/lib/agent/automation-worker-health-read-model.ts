@@ -181,6 +181,46 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
             ORDER BY age_seconds DESC NULLS FIRST LIMIT 20) detail), '[]'::jsonb) AS stale_monitor_details
       FROM scored
     `) as unknown as { rows: Array<Record<string, unknown>> };
+    const monitorSuppressionResult = await tx.execute(sql`
+      WITH active_suppressions AS (
+        SELECT 'maintenance_window'::text AS source, window.id::text AS id, window.name,
+          window.reason, window.automation_id::text AS automation_id, NULL::text AS severity,
+          window.starts_at, window.ends_at
+        FROM workspace_monitor_maintenance_windows window
+        WHERE window.workspace_id = ${workspaceId} AND window.enabled = true
+          AND window.suppress_notifications = true
+          AND window.starts_at <= now() AND window.ends_at > now()
+        UNION ALL
+        SELECT 'alert_suppression'::text, rule.id::text, 'Alert suppression',
+          rule.reason, rule.automation_id::text, rule.severity,
+          rule.starts_at, rule.ends_at
+        FROM workspace_monitor_alert_suppressions rule
+        WHERE rule.workspace_id = ${workspaceId} AND rule.enabled = true
+          AND rule.starts_at <= now() AND rule.ends_at > now()
+        UNION ALL
+        SELECT 'maintenance_schedule'::text, schedule.id::text, schedule.name,
+          schedule.reason, schedule.automation_id::text, NULL::text,
+          occurrence.starts_at, occurrence.ends_at
+        FROM workspace_monitor_maintenance_occurrences occurrence
+        JOIN workspace_monitor_maintenance_schedules schedule
+          ON schedule.workspace_id = occurrence.workspace_id AND schedule.id = occurrence.schedule_id
+        WHERE schedule.workspace_id = ${workspaceId} AND schedule.enabled = true
+          AND schedule.suppress_notifications = true
+          AND occurrence.starts_at <= now() AND occurrence.ends_at > now()
+      )
+      SELECT count(*)::int AS active_count,
+        count(*) FILTER (WHERE automation_id IS NULL)::int AS workspace_wide_count,
+        count(*) FILTER (WHERE automation_id IS NOT NULL)::int AS automation_scoped_count,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'id', detail.id, 'source', detail.source, 'name', detail.name, 'reason', detail.reason,
+            'automationId', detail.automation_id, 'severity', detail.severity,
+            'startsAt', detail.starts_at, 'endsAt', detail.ends_at
+          ) ORDER BY detail.ends_at ASC)
+          FROM (SELECT * FROM active_suppressions ORDER BY ends_at ASC, source ASC LIMIT 10) detail
+        ), '[]'::jsonb) AS details
+      FROM active_suppressions
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const attemptIntegrityResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE delivery.status = 'claimed' AND NOT EXISTS (
@@ -278,6 +318,12 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         activeMonitors: Number(row.active_monitors ?? 0), staleMonitors: Number(row.stale_monitors ?? 0),
         neverChecked: Number(row.never_checked ?? 0), oldestStaleAgeSeconds: Number(row.oldest_stale_age_seconds ?? 0),
         staleMonitorDetails: (row.stale_monitor_details ?? []) as Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>,
+        notificationSuppressions: (() => { const suppression = monitorSuppressionResult.rows[0] ?? {}; return {
+          activeCount: Number(suppression.active_count ?? 0),
+          workspaceWideCount: Number(suppression.workspace_wide_count ?? 0),
+          automationScopedCount: Number(suppression.automation_scoped_count ?? 0),
+          details: (suppression.details ?? []) as Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string }>,
+        }; })(),
       }; })(),
       retention: {
         retentionDays: retentionPolicy.retentionDays,

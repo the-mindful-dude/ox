@@ -65,7 +65,11 @@ type WorkerHealth = {
     last_success_at: string | null; last_failure_at: string | null;
   };
   stagePerformance: Array<{ name: string; runs: number; failed: number; average_duration_ms: number | null; p95_duration_ms: number | null }>;
-  monitoring: { activeMonitors: number; staleMonitors: number; neverChecked: number; oldestStaleAgeSeconds: number; staleMonitorDetails: Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }> };
+  monitoring: {
+    activeMonitors: number; staleMonitors: number; neverChecked: number; oldestStaleAgeSeconds: number;
+    staleMonitorDetails: Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>;
+    notificationSuppressions: { activeCount: number; workspaceWideCount: number; automationScopedCount: number; details: Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string }> };
+  };
   retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
   queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
 };
@@ -638,6 +642,22 @@ export function AutomationsPage({ role }: { role: string }) {
               </div>
               <Badge variant={workerHealth.monitoring.staleMonitors + workerHealth.monitoring.neverChecked > 0 ? "warning" : "success"}>{workerHealth.monitoring.staleMonitors + workerHealth.monitoring.neverChecked > 0 ? "Checks need attention" : "Checks current"}</Badge>
             </div>
+            {workerHealth.monitoring.notificationSuppressions.activeCount > 0 ? <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Active notification quiet periods</strong>
+                <span>{workerHealth.monitoring.notificationSuppressions.activeCount.toLocaleString()} active · {workerHealth.monitoring.notificationSuppressions.workspaceWideCount.toLocaleString()} workspace-wide · {workerHealth.monitoring.notificationSuppressions.automationScopedCount.toLocaleString()} automation-scoped</span>
+                <small>These rules suppress monitor notification delivery only; monitor checks and incident state transitions continue normally.</small>
+              </div>
+              <Badge variant="warning">Notifications suppressed</Badge>
+            </div> : null}
+            {workerHealth.monitoring.notificationSuppressions.details.map((suppression) => <div className="automation-dispatch-row" key={suppression.source + ":" + suppression.id}>
+              <div className="automation-dispatch-main">
+                <strong>{suppression.name}</strong>
+                <span>{suppression.source.replaceAll("_", " ")} · {suppression.automationId ? "Automation-specific" : "Workspace-wide"}{suppression.severity ? " · " + suppression.severity + " only" : ""}</span>
+                <small>{suppression.reason || "No reason supplied"} · Ends {new Date(suppression.endsAt).toLocaleString()}</small>
+              </div>
+              <Badge variant="outline">Quiet period</Badge>
+            </div>)}
             {workerHealth.monitoring.staleMonitorDetails.map((monitor) => <div className="automation-dispatch-row" key={monitor.id}>
               <div className="automation-dispatch-main">
                 <strong>{monitor.name}</strong>

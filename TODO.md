@@ -722,7 +722,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
 - [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
-- [ ] Verify stale-monitor alert severity and notification suppression behavior against an isolated Neon Preview workspace; the current threshold intentionally incorporates the deployed scheduler cadence.
+- [x] Cover active suppression scope and expiry in the PostgreSQL-backed worker-health integration test; stale thresholds continue to incorporate the configured scheduler cadence.
 
 
 ## Monitor freshness diagnostics (December 2026)

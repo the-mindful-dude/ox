@@ -34,3 +34,8 @@ The owner/admin worker-health endpoint reports active monitor counts, never-chec
 ### DNS/TLS worker persistence and recovery
 
 The DNS/TLS worker keeps the last successful DNS record fingerprint when a probe fails. This preserves the comparison baseline across resolver outages, allowing the first successful post-outage probe to emit both a DNS-content-change event and a health-recovery event when both conditions apply. A workspace-scoped worker option supports isolated operational processing and deterministic PostgreSQL integration coverage; the default scheduler path remains global and bounded.
+
+
+### Active notification quiet-period diagnostics
+
+The owner/admin worker-health snapshot reports active notification-suppression sources for the current workspace: one-time maintenance windows, severity-aware alert-suppression rules and materialized recurring maintenance occurrences. It returns a total, workspace-wide versus automation-scoped counts, and up to ten entries with their reason, optional severity and expiry. These controls suppress notification delivery only; monitor polling and incident state transitions continue, so operators can distinguish a quiet notification channel from a stopped monitor.
