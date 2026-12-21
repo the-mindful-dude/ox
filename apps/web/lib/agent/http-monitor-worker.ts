@@ -5,7 +5,8 @@ import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/sche
 import { applyMonitorIncidentState } from "./monitor-incidents";
 import { classifyMonitorSeverity } from "./monitor-incident-policy";
 import { parseHttpMonitorConfig, probeHttpEndpoint, readSafeJsonPath } from "./http-monitor";
-type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null };
+import { evaluateMonitorHysteresis } from "./monitor-hysteresis";
+type ClaimRow = { previous_condition_met: boolean | null; previous_content_hash: string | null; consecutive_failure_count: number; consecutive_recovery_count: number };
 function conditionMatches(config: NonNullable<ReturnType<typeof parseHttpMonitorConfig>>, result: Awaited<ReturnType<typeof probeHttpEndpoint>>) {
   if (!result.ok) return true;
   if (result.statusCode !== (config.expectedStatus ?? 200)) return true;
@@ -43,7 +44,7 @@ export async function processHttpEndpointMonitors(limit = 5) {
     if (!config) { skipped += 1; continue; }
     const claim = await db.execute(sql`
       WITH prior AS (
-        SELECT last_condition_met, last_content_hash FROM workspace_http_monitor_states
+        SELECT last_condition_met, last_content_hash, consecutive_failure_count, consecutive_recovery_count FROM workspace_http_monitor_states
         WHERE workspace_id = ${automation.workspaceId} AND automation_id = ${automation.id}
       ), claimed AS (
         INSERT INTO workspace_http_monitor_states (workspace_id, automation_id, last_checked_at)
@@ -54,29 +55,37 @@ export async function processHttpEndpointMonitors(limit = 5) {
         RETURNING automation_id
       )
       SELECT (SELECT last_condition_met FROM prior) AS previous_condition_met,
-             (SELECT last_content_hash FROM prior) AS previous_content_hash
+             (SELECT last_content_hash FROM prior) AS previous_content_hash,
+             COALESCE((SELECT consecutive_failure_count FROM prior), 0)::int AS consecutive_failure_count,
+             COALESCE((SELECT consecutive_recovery_count FROM prior), 0)::int AS consecutive_recovery_count
       FROM claimed
     `) as unknown as { rows: ClaimRow[] };
     const previous = claim.rows[0];
     if (!previous) { skipped += 1; continue; }
     const result = await probeHttpEndpoint(config.url);
-    const conditionMet = conditionMatches(config, result);
+    const rawConditionMet = conditionMatches(config, result);
+    const hysteresis = evaluateMonitorHysteresis({ previousConditionMet: previous.previous_condition_met,
+      consecutiveFailureCount: previous.consecutive_failure_count, consecutiveRecoveryCount: previous.consecutive_recovery_count,
+      observedConditionMet: rawConditionMet, failureThreshold: config.failureThreshold, recoveryThreshold: config.recoveryThreshold });
+    const conditionMet = hysteresis.conditionMet;
     const contentChanged = Boolean(config.alertOnContentChange && previous.previous_content_hash && result.contentHash && previous.previous_content_hash !== result.contentHash);
     const transitioned = previous.previous_condition_met !== null && previous.previous_condition_met !== conditionMet;
     const eventType = contentChanged ? "monitor.content_changed" : transitioned ? (conditionMet ? "monitor.condition_met" : "monitor.condition_cleared") : previous.previous_condition_met === null && conditionMet ? "monitor.condition_met" : null;
     await db.transaction(async (tx) => {
       await tx.execute(sql`
-        UPDATE workspace_http_monitor_states SET last_condition_met = ${conditionMet}, last_status_code = ${result.statusCode},
-          last_latency_ms = ${result.latencyMs}, last_content_hash = ${result.contentHash}, last_error_code = ${result.errorCode}, updated_at = now()
+        UPDATE workspace_http_monitor_states SET last_condition_met = ${conditionMet},
+          consecutive_failure_count = ${hysteresis.consecutiveFailureCount}, consecutive_recovery_count = ${hysteresis.consecutiveRecoveryCount},
+          last_status_code = ${result.statusCode}, last_latency_ms = ${result.latencyMs},
+          last_content_hash = ${result.contentHash}, last_error_code = ${result.errorCode}, updated_at = now()
         WHERE workspace_id = ${automation.workspaceId} AND automation_id = ${automation.id}
       `);      await tx.insert(workspaceHttpMonitorHistory).values({
-        workspaceId: automation.workspaceId, automationId: automation.id, conditionMet,
+        workspaceId: automation.workspaceId, automationId: automation.id, conditionMet: rawConditionMet,
         statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode,
       });
       if (!eventType) return;
       const fingerprint = result.contentHash ?? `${result.statusCode ?? "none"}:${result.errorCode ?? "ok"}:${result.latencyMs}`;
       const deduplicationKey = `http-monitor:${eventType}:${fingerprint}:${randomUUID()}`;
-      const payload = { monitorType: "http_endpoint", hostname: new URL(config.url).hostname, eventType, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, conditionMet, contentChanged };
+      const payload = { monitorType: "http_endpoint", hostname: new URL(config.url).hostname, eventType, statusCode: result.statusCode, latencyMs: result.latencyMs, errorCode: result.errorCode, conditionMet, observedConditionMet: rawConditionMet, consecutiveFailureCount: hysteresis.consecutiveFailureCount, consecutiveRecoveryCount: hysteresis.consecutiveRecoveryCount, contentChanged };
       await applyMonitorIncidentState(tx, {
         workspaceId: automation.workspaceId, automationId: automation.id, automationName: automation.name,
         source: "http_endpoint", conditionMet,
