@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowRight, Bot, Clock3, History, Pause, Play, Plus, Radio, RefreshCw, RotateCcw, ShieldCheck, Webhook, Workflow, XCircle } from "lucide-react";
+import { Activity, ArrowRight, Bot, Clock3, Copy, History, Pause, Play, Plus, Radio, RefreshCw, RotateCcw, ShieldCheck, Webhook, Workflow, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +39,7 @@ type AutomationRunCheckpoint = {
 };
 type AutomationRun = {
   id: number; agentRunId: number; version: number; status: string; resultSummary: string | null;
+  traceContext?: { signalId: string | null; correlationId: string | null; causationId: string | null; dispatchIds: number[]; agentRunId: number; workflowRunId: string | null };
   errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
   events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[];
   steps?: AutomationRunStep[]; approvals?: AutomationRunApproval[]; checkpoints?: AutomationRunCheckpoint[];
@@ -770,8 +771,15 @@ export function AutomationsPage({ role }: { role: string }) {
                 {(historyByAutomation[item.id] ?? []).length === 0
                   ? <span>No runs recorded yet.</span>
                   : (historyByAutomation[item.id] ?? []).map((run) => <div key={run.id}>
-                    <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
+                    <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}{run.startedAt ? ` · started ${new Date(run.startedAt).toLocaleTimeString()}` : ""}{run.finishedAt ? ` · finished ${new Date(run.finishedAt).toLocaleTimeString()}` : ""}</small></span>
                     <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
+                    {run.traceContext && <div className="automation-run-trace">
+                      <div><small>Correlation</small><code>{run.traceContext.correlationId ?? "Unavailable"}</code></div>
+                      <div><small>Causation</small><code>{run.traceContext.causationId ?? "Root event"}</code></div>
+                      <div><small>Signal / dispatch</small><code>{run.traceContext.signalId ?? "No signal"}{run.traceContext.dispatchIds.length ? ` · #${run.traceContext.dispatchIds.join(", #")}` : ""}</code></div>
+                      <div><small>Agent / workflow</small><code>{run.traceContext.agentRunId}{run.traceContext.workflowRunId ? ` · ${run.traceContext.workflowRunId}` : " · no workflow ID"}</code></div>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(run.traceContext, null, 2))}><Copy size={12} /> Copy trace context</Button>
+                    </div>}
                     {run.resultSummary && <p>{run.resultSummary}</p>}
                     {run.errorCode && <small>{run.errorCode}</small>}
                     {(run.steps ?? []).length > 0 && <div className="automation-run-timeline">
