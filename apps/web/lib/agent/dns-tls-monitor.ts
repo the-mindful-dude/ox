@@ -54,3 +54,13 @@ export async function inspectTlsCertificate(hostInput:string,warningDays=30){
   socket.once("error",()=>finish(new Error("tls_validation_failed")));
  });
 }
+
+export type DnsTlsMonitorEvent = "monitor.dns_changed" | "monitor.condition_met" | "monitor.condition_cleared";
+/** Keep DNS content changes distinct from health-state transitions. */
+export function getDnsTlsMonitorEvents(input:{dnsRecordsChanged:boolean;previousConditionMet:boolean|null;conditionMet:boolean}):DnsTlsMonitorEvent[]{
+ const events:DnsTlsMonitorEvent[]=[];
+ if(input.dnsRecordsChanged)events.push("monitor.dns_changed");
+ if(input.previousConditionMet===null){if(input.conditionMet)events.push("monitor.condition_met");}
+ else if(input.previousConditionMet!==input.conditionMet)events.push(input.conditionMet?"monitor.condition_met":"monitor.condition_cleared");
+ return events;
+}
