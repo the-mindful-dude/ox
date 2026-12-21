@@ -803,6 +803,8 @@ export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states
   automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }).notNull(),
   lastConditionMet: boolean("last_condition_met").notNull().default(false),
+  consecutiveFailureCount: integer("consecutive_failure_count").notNull().default(0),
+  consecutiveRecoveryCount: integer("consecutive_recovery_count").notNull().default(0),
   lastStatusCode: integer("last_status_code"),
   lastLatencyMs: integer("last_latency_ms"),
   lastContentHash: text("last_content_hash"),
