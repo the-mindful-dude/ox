@@ -183,13 +183,13 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
     `) as unknown as { rows: Array<Record<string, unknown>> };
     const monitorSuppressionResult = await tx.execute(sql`
       WITH active_suppressions AS (
-        SELECT 'maintenance_window'::text AS source, window.id::text AS id, window.name,
-          window.reason, window.automation_id::text AS automation_id, NULL::text AS severity,
-          window.starts_at, window.ends_at
-        FROM workspace_monitor_maintenance_windows window
-        WHERE window.workspace_id = ${workspaceId} AND window.enabled = true
-          AND window.suppress_notifications = true
-          AND window.starts_at <= now() AND window.ends_at > now()
+        SELECT 'maintenance_window'::text AS source, maintenance.id::text AS id, maintenance.name,
+          maintenance.reason, maintenance.automation_id::text AS automation_id, NULL::text AS severity,
+          maintenance.starts_at, maintenance.ends_at
+        FROM workspace_monitor_maintenance_windows maintenance
+        WHERE maintenance.workspace_id = ${workspaceId} AND maintenance.enabled = true
+          AND maintenance.suppress_notifications = true
+          AND maintenance.starts_at <= now() AND maintenance.ends_at > now()
         UNION ALL
         SELECT 'alert_suppression'::text, rule.id::text, 'Alert suppression',
           rule.reason, rule.automation_id::text, rule.severity,

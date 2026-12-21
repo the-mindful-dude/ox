@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/schema";
+import { getDb } from "../db";
+import { workspaceAutomations, workspaceHttpMonitorHistory } from "../db/schema";
 import { applyMonitorIncidentState } from "./monitor-incidents";
 import { classifyMonitorSeverity } from "./monitor-incident-policy";
 import { evaluateMonitorHysteresis } from "./monitor-hysteresis";
