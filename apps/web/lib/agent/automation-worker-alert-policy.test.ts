@@ -113,6 +113,28 @@ describe("automation worker alert policy", () => {
     })).toEqual([]);
   });
 
+  it("opens a monitor freshness alert only for overdue monitors and includes bounded diagnostics", () => {
+    const base = { workerStatus: "healthy", dispatch: {}, steps: {}, policy: getAutomationWorkerAlertPolicy({}) };
+    expect(deriveAutomationWorkerAlertSignals({ ...base, monitoring: {
+      staleMonitors: 0, oldestStaleAgeSeconds: 0, staleMonitorDetails: [],
+    } })).toEqual([]);
+    const signals = deriveAutomationWorkerAlertSignals({ ...base, monitoring: {
+      staleMonitors: 2,
+      oldestStaleAgeSeconds: 172800,
+      staleMonitorDetails: [
+        { id: "monitor-a", name: "Primary DNS", monitorType: "dns_records", lastCheckedAt: null, ageSeconds: 172800, staleAfterSeconds: 86400 },
+      ],
+    } });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({
+      key: "stale_monitors",
+      severity: "critical",
+      observedValue: 2,
+      thresholdValue: 0,
+      metadata: { oldestStaleAgeSeconds: 172800, staleMonitorDetails: [{ id: "monitor-a", monitorType: "dns_records" }] },
+    });
+  });
+
   it("maps degraded worker states into actionable alerts but ignores unobserved and running", () => {
     const base = { dispatch: {}, steps: {}, policy: getAutomationWorkerAlertPolicy({}) };
     expect(deriveAutomationWorkerAlertSignals({ ...base, workerStatus: "unobserved" })).toEqual([]);

@@ -69,6 +69,7 @@ integration("automation worker alerts PostgreSQL integration", () => {
 
   afterEach(async () => {
     if (fixture) {
+      await pool.query("DELETE FROM workspace_automations WHERE workspace_id = $1 AND name = 'Stale DNS monitor'", [fixture.workspaceId]);
       await pool.query("DELETE FROM workspace_notification_deliveries WHERE workspace_id = $1", [fixture.workspaceId]);
       await pool.query("DELETE FROM automation_worker_alerts WHERE workspace_id = $1", [fixture.workspaceId]);
     }
@@ -280,6 +281,67 @@ integration("automation worker alerts PostgreSQL integration", () => {
       [fixture.workspaceId],
     );
     expect(recoveredEvent.rows[0].count).toBe(1);
+  });
+
+  it("opens a deduplicated stale-monitor alert and recovers it after a successful check", async () => {
+    if (!fixture) throw new Error("worker_alert_fixture_missing");
+    const automationId = randomUUID();
+    await pool.query(
+      `INSERT INTO workspace_automations
+        (id, workspace_id, name, status, trigger_type, trigger_config, current_version)
+       VALUES ($1, $2, 'Stale DNS monitor', 'active', 'monitor_condition',
+         '{"monitorType":"dns_records","intervalMinutes":5}'::jsonb, 1)`,
+      [automationId, fixture.workspaceId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_http_monitor_states
+        (workspace_id, automation_id, last_checked_at)
+       VALUES ($1, $2, now() - interval '3 days')`,
+      [fixture.workspaceId, automationId],
+    );
+
+    await runSweepForFixture();
+    const opened = await pool.query(
+      `SELECT status, severity, observed_value, threshold_value, metadata
+       FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = 'stale_monitors'`,
+      [fixture.workspaceId],
+    );
+    expect(opened.rows).toHaveLength(1);
+    expect(opened.rows[0]).toMatchObject({ status: "active", severity: "warning" });
+    expect(Number(opened.rows[0].observed_value)).toBe(1);
+    expect(opened.rows[0].metadata.staleMonitorDetails).toEqual([
+      expect.objectContaining({ id: automationId, monitorType: "dns_records" }),
+    ]);
+
+    await runSweepForFixture();
+    const deduplicated = await pool.query(
+      `SELECT occurrence_count FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = 'stale_monitors'`,
+      [fixture.workspaceId],
+    );
+    expect(deduplicated.rows[0].occurrence_count).toBe(1);
+
+    await pool.query(
+      `UPDATE workspace_http_monitor_states SET last_checked_at = now()
+       WHERE workspace_id = $1 AND automation_id = $2`,
+      [fixture.workspaceId, automationId],
+    );
+    await runSweepForFixture();
+    const recovered = await pool.query(
+      `SELECT status, resolved_at FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = 'stale_monitors'`,
+      [fixture.workspaceId],
+    );
+    expect(recovered.rows[0].status).toBe("resolved");
+    expect(recovered.rows[0].resolved_at).not.toBeNull();
+    const recoveryDelivery = await pool.query(
+      `SELECT count(*)::int AS count FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.recovered'
+         AND payload->>'alertKey' = 'stale_monitors'`,
+      [fixture.workspaceId],
+    );
+    expect(recoveryDelivery.rows[0].count).toBe(1);
   });
 
   it("serializes a concurrent reservation behind the sweep-state row lock", async () => {

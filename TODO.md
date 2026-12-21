@@ -711,7 +711,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Keep DNS record-change events independent from DNS probe-health incidents.
 - [x] Extend DNS/TLS parser tests for backward-compatible defaults, threshold bounds and record-type normalization.
 - [ ] Add PostgreSQL-backed worker integration coverage for DNS/TLS threshold transitions and verify against Neon Preview.
-- [ ] Implement stale-monitor detection and operational notification suppression reporting.
+- [x] Implement stale-monitor detection and operational alert lifecycle with recovery using the existing worker-alert reconciliation and notification outbox.
+- [ ] Add explicit maintenance-window/quiet-period suppression diagnostics for worker alerts.
 
 
 ## Monitor freshness diagnostics (December 2026)
@@ -719,7 +720,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
 - [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
-- [ ] Add operational alerting for stale monitors after confirming scheduler cadence and alert-noise policy in Neon Preview.
+- [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
+- [ ] Verify stale-monitor alert severity and notification suppression behavior against an isolated Neon Preview workspace; the current threshold intentionally incorporates the deployed scheduler cadence.
 
 
 ## Monitor freshness diagnostics (December 2026)
@@ -727,4 +729,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
 - [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
-- [ ] Add operational alerting for stale monitors after confirming scheduler cadence and alert-noise policy in Neon Preview.
+- [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
+- [ ] Verify stale-monitor alert severity and notification suppression behavior against an isolated Neon Preview workspace; the current threshold intentionally incorporates the deployed scheduler cadence.
