@@ -61,6 +61,7 @@ export async function POST(request: Request) {
     if ("error" in result) {
       const issues: Record<string, { message: string; status: number }> = {
         invalid_selection: { message: "The replay selection is invalid.", status: 400 },
+        invalid_scope: { message: "The replay operation requires a valid workspace and actor.", status: 403 },
         not_found: { message: "One or more selected dispatches were not found in this workspace.", status: 404 },
         not_replayable: { message: "The batch was not replayed because every selected dispatch must still be dead-lettered.", status: 409 },
       };
