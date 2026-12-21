@@ -65,7 +65,7 @@ export async function POST(request: Request) {
         not_found: { message: "One or more selected dispatches were not found in this workspace.", status: 404 },
         not_replayable: { message: "The batch was not replayed because every selected dispatch must still be dead-lettered.", status: 409 },
       };
-      const issue = issues[result.error];
+      const issue = issues[result.error] ?? { message: "Invalid dispatch replay operation.", status: 400 };
       return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
     }
     return NextResponse.json({ replay: result });
