@@ -29,7 +29,7 @@ import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 import { validateAutomationDispatchSnapshot } from "@/lib/agent/automation-dispatch-snapshot";
 import { buildAutomationStepRecords } from "@/lib/agent/automation-execution";
-import { buildAutomationRunTimeline } from "@/lib/agent/automation-run-timeline";
+import { buildAutomationRunTimeline, buildAutomationRunTimingSummary } from "@/lib/agent/automation-run-timeline";
 import type { AutomationWorkflow } from "@/lib/agent/automation-actions";
 
 export const runtime = "nodejs";
@@ -211,6 +211,17 @@ export async function GET(_request: Request, context: RouteContext) {
         correlationId: signal?.correlationId ?? null,
         causationId: signal?.causationId ?? null,
         dispatchIds: runDispatches.map((dispatch) => dispatch.id),
+        timings: buildAutomationRunTimingSummary({
+          signalReceivedAt: signal?.receivedAt,
+          dispatches: runDispatches.map((dispatch) => ({
+            id: dispatch.id,
+            createdAt: dispatch.createdAt,
+            claimedAt: dispatch.claimedAt,
+            dispatchedAt: dispatch.dispatchedAt,
+          })),
+          runStartedAt: run.startedAt,
+          runFinishedAt: run.finishedAt,
+        }),
         agentRunId: run.agentRunId,
         workflowRunId: run.workflowRunId,
       },
