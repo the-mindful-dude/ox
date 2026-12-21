@@ -652,3 +652,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Surface both notification claim-integrity checks without exposing claim tokens or mutating delivery state.
 - [x] Document the distinction between point-in-time queue age, scheduler cadence, abandoned attempts and integrity anomalies; do not imply historical throughput without persisted time-series data.
 - [ ] Verify the expanded operator panel against migrated Neon Preview fixtures containing stale claims, blocked/approval-waiting steps, abandoned attempts and claim-integrity mismatches.
+
+
+## Automation execution trace diagnostics (December 2026)
+
+- [x] Preserve queue creation, claim, workflow handoff and dead-letter timestamps as distinct chronological run-timeline events; do not infer missing transitions.
+- [x] Return workspace-scoped signal correlation/causation, dispatch, agent-run and Workflow SDK identifiers as a compact trace context.
+- [x] Expose trace context in run history with a copy action while keeping payloads, step inputs, credentials and lease tokens out of the response.
+- [x] Add timeline tests for the full dispatch lifecycle and dead-letter error attribution.
+- [ ] Verify trace correlation and event ordering against Neon Preview fixtures covering dispatch retries, failed handoffs and completed workflow runs.
