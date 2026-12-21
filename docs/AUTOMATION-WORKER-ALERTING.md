@@ -125,3 +125,10 @@ The read model uses the same retention policy as cleanup and is evaluated in the
 The owner/admin worker-health snapshot includes a rolling 24-hour execution summary alongside queue depth and scheduler liveness. It reports invocation volume, succeeded/partial-failure/failed/running counts, success percentage across terminal invocations, and p50/p95 completed invocation duration. The percentile values are calculated from durable invocation records in the same repeatable-read snapshot; missing duration samples remain null rather than being represented as zero.
 
 These metrics help distinguish a worker that is running on schedule but taking progressively longer from one that is failing or not being invoked. They are descriptive signals, not an SLO guarantee: the current daily Hobby cron cadence still bounds freshness, and a higher-frequency scheduler must be independently configured and verified before using these values for real-time operations.
+
+
+## Worker stage-level performance diagnostics
+
+The owner/admin worker-health snapshot also groups the stage results recorded by completed and in-progress invocation summaries over the rolling 24-hour window. Each stage reports its observed run count, failed count, average duration and p95 duration. This makes slow or failure-prone stages visible without requiring operators to infer bottlenecks from whole-invocation duration alone.
+
+Stage metrics are derived from the durable `stage_results` JSON recorded for each invocation and share the health snapshot's repeatable-read transaction. A stage absent from an invocation is not counted as a zero-duration success. Percentiles remain null when no duration samples exist. These aggregates are diagnostic only; they do not change retry behavior, scheduler cadence or stage execution policy.
