@@ -1,13 +1,13 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb } from "../db";
 import {
   workspaceAutomationDispatches,
   workspaceAutomationScheduleCursors,
   workspaceAutomationSignals,
   workspaceAutomationVersions,
   workspaceAutomations,
-} from "@/lib/db/schema";
+} from "../db/schema";
 import { evaluateAutomationSchedule, parseAutomationScheduleConfig } from "./automation-schedule";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
