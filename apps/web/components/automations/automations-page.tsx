@@ -65,6 +65,7 @@ type WorkerHealth = {
     last_success_at: string | null; last_failure_at: string | null;
   };
   stagePerformance: Array<{ name: string; runs: number; failed: number; average_duration_ms: number | null; p95_duration_ms: number | null }>;
+  monitoring: { activeMonitors: number; staleMonitors: number; neverChecked: number; oldestStaleAgeSeconds: number; staleMonitorDetails: Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }> };
   retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
   queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
 };
@@ -626,6 +627,25 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><span>Still running</span><strong>{Number(workerHealth.execution.still_running_last_24_hours ?? 0).toLocaleString()}</strong></div>
             <div><span>P50 duration</span><strong>{workerHealth.execution.p50_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p50_duration_ms)).toLocaleString() + "ms"}</strong></div>
             <div><span>P95 duration</span><strong>{workerHealth.execution.p95_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p95_duration_ms)).toLocaleString() + "ms"}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Monitor freshness</strong>
+                <span>{workerHealth.monitoring.activeMonitors.toLocaleString()} active · {workerHealth.monitoring.staleMonitors.toLocaleString()} overdue · {workerHealth.monitoring.neverChecked.toLocaleString()} never checked</span>
+                <small>Freshness threshold is the greater of twice the configured check interval or twice the scheduler cadence, accounting for the current daily worker schedule.</small>
+                {workerHealth.monitoring.oldestStaleAgeSeconds > 0 ? <small>Oldest overdue check: {Math.floor(workerHealth.monitoring.oldestStaleAgeSeconds / 3600)}h {Math.floor((workerHealth.monitoring.oldestStaleAgeSeconds % 3600) / 60)}m</small> : null}
+              </div>
+              <Badge variant={workerHealth.monitoring.staleMonitors + workerHealth.monitoring.neverChecked > 0 ? "warning" : "success"}>{workerHealth.monitoring.staleMonitors + workerHealth.monitoring.neverChecked > 0 ? "Checks need attention" : "Checks current"}</Badge>
+            </div>
+            {workerHealth.monitoring.staleMonitorDetails.map((monitor) => <div className="automation-dispatch-row" key={monitor.id}>
+              <div className="automation-dispatch-main">
+                <strong>{monitor.name}</strong>
+                <span>{monitor.monitorType.replaceAll("_", " ")} · {monitor.lastCheckedAt ? "Last check " + new Date(monitor.lastCheckedAt).toLocaleString() : "Never checked"}</span>
+                <small>{monitor.ageSeconds === null ? "No successful check has been recorded." : "Last check " + Math.floor(monitor.ageSeconds / 3600) + "h " + Math.floor((monitor.ageSeconds % 3600) / 60) + "m ago · stale after " + Math.floor(monitor.staleAfterSeconds / 3600) + "h " + Math.floor((monitor.staleAfterSeconds % 3600) / 60) + "m"}</small>
+              </div>
+              <Badge variant="warning">{monitor.ageSeconds === null ? "Unobserved" : "Overdue"}</Badge>
+            </div>)}
           </div>
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row">
