@@ -19,3 +19,8 @@ The current implementation applies hysteresis to HTTP endpoint monitors. DNS/TLS
 ## DNS and TLS monitors
 
 DNS record and TLS certificate monitors use the same persisted consecutive-check hysteresis as HTTP monitors. Each supports independent `failureThreshold` and `recoveryThreshold` values from 1 to 10, both defaulting to 1 for existing definitions. Probe errors count as unhealthy observations; TLS certificates inside the warning window are unhealthy observations. A DNS record fingerprint change emits its own change event and does not, by itself, mark the DNS health check unhealthy. Raw observations are retained in monitor history while the monitor state and incident lifecycle use the effective hysteresis state.
+
+
+## Monitor freshness diagnostics
+
+The owner/admin worker-health endpoint reports active monitor counts, never-checked monitors and overdue checks. A check is considered stale only after the greater of twice its configured interval or twice the expected worker scheduler cadence; this avoids misreporting five-minute monitor configurations as stale when the deployed scheduler currently runs daily. The details list is capped at 20 records and is read-only. It does not yet open incidents or send notifications; operational alerting remains gated on Preview validation.
