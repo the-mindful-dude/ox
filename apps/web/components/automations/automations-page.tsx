@@ -39,7 +39,7 @@ type AutomationRunCheckpoint = {
 };
 type AutomationRun = {
   id: number; agentRunId: number; version: number; status: string; resultSummary: string | null;
-  traceContext?: { signalId: string | null; correlationId: string | null; causationId: string | null; dispatchIds: number[]; agentRunId: number; workflowRunId: string | null };
+  traceContext?: { signalId: string | null; correlationId: string | null; causationId: string | null; dispatchIds: number[]; timings: { signalToQueueMs: number | null; dispatches: Array<{ dispatchId: number; queueWaitMs: number | null; claimToHandoffMs: number | null }>; executionMs: number | null; endToEndMs: number | null }; agentRunId: number; workflowRunId: string | null };
   errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
   events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[];
   steps?: AutomationRunStep[]; approvals?: AutomationRunApproval[]; checkpoints?: AutomationRunCheckpoint[];
@@ -76,6 +76,13 @@ const triggerIcons: Record<TriggerType, typeof Workflow> = {
   manual: Workflow, schedule: Clock3, webhook: Webhook, integration_event: Radio,
   monitor_condition: Activity, internal_event: Bot,
 };
+
+function formatDuration(milliseconds: number | null) {
+  if (milliseconds == null) return "—";
+  if (milliseconds < 1000) return `${Math.round(milliseconds)}ms`;
+  if (milliseconds < 60_000) return `${(milliseconds / 1000).toFixed(1)}s`;
+  return `${(milliseconds / 60_000).toFixed(1)}m`;
+}
 
 export function AutomationsPage({ role }: { role: string }) {
   const [items, setItems] = useState<Automation[]>([]);
@@ -778,6 +785,9 @@ export function AutomationsPage({ role }: { role: string }) {
                       <div><small>Causation</small><code>{run.traceContext.causationId ?? "Root event"}</code></div>
                       <div><small>Signal / dispatch</small><code>{run.traceContext.signalId ?? "No signal"}{run.traceContext.dispatchIds.length ? ` · #${run.traceContext.dispatchIds.join(", #")}` : ""}</code></div>
                       <div><small>Agent / workflow</small><code>{run.traceContext.agentRunId}{run.traceContext.workflowRunId ? ` · ${run.traceContext.workflowRunId}` : " · no workflow ID"}</code></div>
+                      <div><small>Signal to queue</small><code>{formatDuration(run.traceContext.timings.signalToQueueMs)}</code></div>
+                      <div><small>Execution / end-to-end</small><code>{formatDuration(run.traceContext.timings.executionMs)} / {formatDuration(run.traceContext.timings.endToEndMs)}</code></div>
+                      {run.traceContext.timings.dispatches.map((timing) => <div key={timing.dispatchId}><small>Dispatch #{timing.dispatchId} · queue / handoff</small><code>{formatDuration(timing.queueWaitMs)} / {formatDuration(timing.claimToHandoffMs)}</code></div>)}
                       <Button type="button" size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(run.traceContext, null, 2))}><Copy size={12} /> Copy trace context</Button>
                     </div>}
                     {run.resultSummary && <p>{run.resultSummary}</p>}
