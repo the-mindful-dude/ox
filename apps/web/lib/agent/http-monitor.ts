@@ -18,13 +18,17 @@ for (const [subnet, prefix] of [
   ["::", 128], ["::1", 128], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["100::", 64],
   ["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ] as const) blockedIPv6.addSubnet(subnet, prefix, "ipv6");
-export type HttpMonitorConfig = { monitorType: "http_endpoint"; url: string; intervalMinutes: number; expectedStatus?: number; maxLatencyMs?: number; containsText?: string; alertOnContentChange?: boolean; jsonPath?: string; jsonExpected?: string };
+export type HttpMonitorConfig = { monitorType: "http_endpoint"; url: string; intervalMinutes: number; expectedStatus?: number; maxLatencyMs?: number; containsText?: string; alertOnContentChange?: boolean; jsonPath?: string; jsonExpected?: string; failureThreshold: number; recoveryThreshold: number };
 export function parseHttpMonitorConfig(value: unknown): HttpMonitorConfig | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const config = value as Record<string, unknown>;
   if (config.monitorType !== "http_endpoint" || typeof config.url !== "string" || config.url.length > 2_048) return null;
   const interval = config.intervalMinutes ?? 60;
   if (!Number.isInteger(interval) || (interval as number) < 5 || (interval as number) > 1_440) return null;
+  const failureThreshold = config.failureThreshold ?? 1;
+  const recoveryThreshold = config.recoveryThreshold ?? 1;
+  if (!Number.isInteger(failureThreshold) || (failureThreshold as number) < 1 || (failureThreshold as number) > 10) return null;
+  if (!Number.isInteger(recoveryThreshold) || (recoveryThreshold as number) < 1 || (recoveryThreshold as number) > 10) return null;
   if (config.expectedStatus !== undefined && (!Number.isInteger(config.expectedStatus) || (config.expectedStatus as number) < 100 || (config.expectedStatus as number) > 599)) return null;
   if (config.maxLatencyMs !== undefined && (!Number.isInteger(config.maxLatencyMs) || (config.maxLatencyMs as number) < 100 || (config.maxLatencyMs as number) > 30_000)) return null;
   if (config.containsText !== undefined && (typeof config.containsText !== "string" || config.containsText.length < 1 || config.containsText.length > 500)) return null;
@@ -38,7 +42,7 @@ export function parseHttpMonitorConfig(value: unknown): HttpMonitorConfig | null
     ...(config.maxLatencyMs !== undefined ? { maxLatencyMs: config.maxLatencyMs as number } : {}),
     ...(config.containsText !== undefined ? { containsText: config.containsText as string } : {}),
     ...(config.alertOnContentChange !== undefined ? { alertOnContentChange: config.alertOnContentChange } : {}),
-    ...(config.jsonPath !== undefined ? { jsonPath: config.jsonPath as string, jsonExpected: JSON.stringify(JSON.parse(config.jsonExpected as string)) } : {}) };
+    ...(config.jsonPath !== undefined ? { jsonPath: config.jsonPath as string, jsonExpected: JSON.stringify(JSON.parse(config.jsonExpected as string)) } : {}), failureThreshold: failureThreshold as number, recoveryThreshold: recoveryThreshold as number };
 }
 export function validateHttpMonitorUrl(input: string): URL | null {
   try {
