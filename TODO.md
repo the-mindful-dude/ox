@@ -165,7 +165,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
 - [x] Add one-time and recurring schedule definitions with IANA timezone, DST and configurable missed-run policies; one-time local times resolve to stable UTC instants and reject nonexistent DST wall times.
-- [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
+- [ ] Complete monitor definitions with durable cursors/baselines, quiet periods and stale-monitor detection. HTTP endpoint monitors now persist consecutive failure/recovery streaks and expose configurable hysteresis; DNS/TLS monitors and monitor quiet-period/staleness handling remain outstanding.
 - [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
@@ -692,3 +692,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Display dispatch-level timings separately so retries are not collapsed into a single aggregate.
 - [x] Add unit coverage for valid intervals, missing timestamps and reversed intervals.
 - [ ] Verify latency values against Neon Preview fixtures containing queued, retried, handed-off and completed runs.
+
+
+## HTTP monitor hysteresis (December 2026)
+
+- [x] Add persisted consecutive failure and recovery counters to HTTP monitor state, with database bounds and Drizzle schema alignment.
+- [x] Add configurable failure/recovery thresholds (1–10 consecutive checks) to the automation editor; preserve existing behavior with a default threshold of one.
+- [x] Apply hysteresis to incident transitions while retaining raw observations in monitor history and exposing effective state/streaks in signal payloads.
+- [x] Add unit coverage for threshold crossing, recovery confirmation, flapping and invalid persisted/configured values.
+- [ ] Extend the same state machine to DNS/TLS monitors and verify transition behavior against a migrated Neon Preview database.
