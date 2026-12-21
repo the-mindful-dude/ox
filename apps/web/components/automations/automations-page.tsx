@@ -97,6 +97,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [approvalComments, setApprovalComments] = useState<Record<string, string>>({});
+  const [approvalActionKey, setApprovalActionKey] = useState<string | null>(null);
   const [workerHealth, setWorkerHealth] = useState<WorkerHealth | null>(null);
   const canOperateQueue = ["owner", "admin"].includes(role);
   const [loading, setLoading] = useState(true);
@@ -408,6 +410,42 @@ export function AutomationsPage({ role }: { role: string }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update dispatch.");
     } finally { setDispatchActionId(null); }
+  }
+
+  async function decideAutomationStepApproval(
+    automationId: string,
+    runId: number,
+    stepId: string,
+    decision: "approved" | "rejected",
+  ) {
+    const actionKey = `${runId}:${stepId}`;
+    setApprovalActionKey(actionKey); setError(""); setNotice("");
+    try {
+      const response = await fetch(
+        `/api/automations/${automationId}/runs/${runId}/steps/${stepId}/approval`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision, comment: approvalComments[actionKey]?.trim() || undefined }),
+        },
+      );
+      const payload = await response.json() as { approval?: AutomationRunApproval; error?: string; code?: string };
+      if (!response.ok || !payload.approval) {
+        throw new Error(payload.error || "Unable to record the approval decision.");
+      }
+      setApprovalComments((current) => { const next = { ...current }; delete next[actionKey]; return next; });
+      const historyResponse = await fetch(`/api/automations/${automationId}/runs`, { cache: "no-store" });
+      const historyPayload = await historyResponse.json() as { runs?: AutomationRun[]; error?: string };
+      if (!historyResponse.ok) throw new Error(historyPayload.error || "Decision recorded, but run history could not be refreshed.");
+      setHistoryByAutomation((current) => ({ ...current, [automationId]: historyPayload.runs ?? [] }));
+      setNotice(decision === "approved"
+        ? `Step approval recorded for run #${runId}. The worker may resume it when eligible.`
+        : `Step rejection recorded for run #${runId}. The workflow will not execute this step.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to record the approval decision.");
+    } finally {
+      setApprovalActionKey(null);
+    }
   }
 
   async function changeWorkspaceExecution(enabled: boolean) {
@@ -804,6 +842,30 @@ export function AutomationsPage({ role }: { role: string }) {
                           </span>
                           <small>v{step.actionVersion} · {step.actionClass.replaceAll("_", " ")} · attempt {step.attemptCount} · input {step.inputHash.slice(0, 12)}</small>
                           {step.approvalRequired && <small>Approval required{approval ? ` · ${approval.decision}` : ""}</small>}
+                          {step.status === "awaiting_approval" && !approval && canOperateQueue && (() => {
+                            const actionKey = `${run.id}:${step.stepId}`;
+                            const busy = approvalActionKey === actionKey;
+                            return <div className="space-y-2 rounded-md border p-3">
+                              <p className="text-sm font-medium">Review this exact workflow-step input</p>
+                              <p className="text-xs text-muted-foreground">Approval is bound to the immutable run version and input hash. The server enforces requester separation-of-duties and rechecks eligibility when the decision is submitted.</p>
+                              <Textarea
+                                value={approvalComments[actionKey] ?? ""}
+                                onChange={(event) => setApprovalComments((current) => ({ ...current, [actionKey]: event.target.value.slice(0, 2000) }))}
+                                placeholder="Optional decision note (max 2,000 characters)"
+                                maxLength={2000}
+                                rows={2}
+                                disabled={busy}
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" disabled={busy} onClick={() => void decideAutomationStepApproval(item.id, run.id, step.stepId, "approved")}>
+                                  {busy ? "Saving…" : "Approve step"}
+                                </Button>
+                                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void decideAutomationStepApproval(item.id, run.id, step.stepId, "rejected")}>
+                                  Reject step
+                                </Button>
+                              </div>
+                            </div>;
+                          })()}
                           {checkpoint && <small>Checkpoint {checkpoint.outcome}{checkpoint.errorCode ? " · " + checkpoint.errorCode : ""}</small>}
                           {step.errorCode && <small className="text-destructive">{step.errorCode}</small>}
                         </div>;
