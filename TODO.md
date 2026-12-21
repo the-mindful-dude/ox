@@ -661,3 +661,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose trace context in run history with a copy action while keeping payloads, step inputs, credentials and lease tokens out of the response.
 - [x] Add timeline tests for the full dispatch lifecycle and dead-letter error attribution.
 - [ ] Verify trace correlation and event ordering against Neon Preview fixtures covering dispatch retries, failed handoffs and completed workflow runs.
+
+
+## Automation run latency diagnostics (December 2026)
+
+- [x] Calculate signal-to-queue, per-dispatch queue wait, claim-to-handoff, run execution and end-to-end durations from persisted timestamps.
+- [x] Keep missing or reversed timestamp intervals unavailable; never substitute current time or infer completion.
+- [x] Display dispatch-level timings separately so retries are not collapsed into a single aggregate.
+- [x] Add unit coverage for valid intervals, missing timestamps and reversed intervals.
+- [ ] Verify latency values against Neon Preview fixtures containing queued, retried, handed-off and completed runs.
