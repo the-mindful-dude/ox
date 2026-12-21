@@ -31,7 +31,7 @@ export async function processDnsTlsMonitors(limit=5){
     ON CONFLICT(workspace_id,automation_id) DO UPDATE SET last_checked_at=now(),updated_at=now()
     WHERE workspace_http_monitor_states.last_checked_at<=now()-make_interval(mins=>${interval}) RETURNING automation_id)
    SELECT (SELECT last_condition_met FROM prior) AS previous_condition_met,(SELECT last_content_hash FROM prior) AS previous_content_hash, COALESCE((SELECT consecutive_failure_count FROM prior),0)::int AS consecutive_failure_count, COALESCE((SELECT consecutive_recovery_count FROM prior),0)::int AS consecutive_recovery_count FROM claimed
-  `) as unknown as {rows:Array<{previous_condition_met:boolean|null;previous_content_hash:string|null}>};
+  `) as unknown as {rows:Array<{previous_condition_met:boolean|null;previous_content_hash:string|null;consecutive_failure_count:number;consecutive_recovery_count:number}>};
   const previous=claim.rows[0];if(!previous){skipped++;continue;}
   let fingerprint:string|null=null,observedConditionMet=false,latency=0,errorCode:string|null=null,payload:Record<string,unknown>={};
   const started=performance.now();
