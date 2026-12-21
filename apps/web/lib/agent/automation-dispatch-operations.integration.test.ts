@@ -128,7 +128,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       `SELECT entity_id, actor_user_id, event_type, metadata
        FROM activity_events
        WHERE workspace_id = $1 AND event_type = 'automation.dispatch.replayed'
-       ORDER BY entity_id`,
+       ORDER BY entity_id::bigint`,
       [fixture.workspaceId],
     );
     expect(events.rows).toHaveLength(2);
