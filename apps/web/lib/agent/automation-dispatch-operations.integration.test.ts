@@ -1,0 +1,282 @@
+import { randomUUID } from "node:crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+import * as schema from "../db/schema";
+import { getDb } from "../db";
+import { replayAutomationDispatchBatch } from "./automation-dispatch-operations";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+let database: ReturnType<typeof getDb>;
+
+type Fixture = {
+  userId: string;
+  workspaceId: number;
+  automationId: string;
+  signalId: string;
+};
+
+async function createFixture(label: string): Promise<Fixture> {
+  const userId = `dispatch_replay_it_${randomUUID().replaceAll("-", "")}`;
+  await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [
+    userId, `Dispatch replay ${label}`, `${userId}@example.test`,
+  ]);
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    [`Dispatch replay ${label}`, `dispatch-replay-${randomUUID()}`, userId],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
+
+  const automationId = randomUUID();
+  await pool.query(
+    `INSERT INTO workspace_automations
+      (id, workspace_id, created_by, name, status, trigger_type)
+     VALUES ($1, $2, $3, $4, 'active', 'manual')`,
+    [automationId, workspaceId, userId, `Dispatch replay ${label}`],
+  );
+  const signalId = randomUUID();
+  await pool.query(
+    `INSERT INTO workspace_automation_signals
+      (id, workspace_id, automation_id, trigger_id, trigger_type, event_type,
+       source_id, occurred_at, deduplication_key, status)
+     VALUES ($1, $2, $3, 'integration:test', 'manual', 'manual.request',
+       'dispatch-replay-test', now(), $4, 'matched')`,
+    [signalId, workspaceId, automationId, `signal:${randomUUID()}`],
+  );
+  return { userId, workspaceId, automationId, signalId };
+}
+
+async function insertDispatch(
+  fixture: Fixture,
+  status: "queued" | "dead_lettered" = "dead_lettered",
+  attemptCount = 5,
+) {
+  const result = await pool.query(
+    `INSERT INTO workspace_automation_dispatches
+      (workspace_id, signal_id, automation_id, automation_version, idempotency_key,
+       definition_snapshot, status, attempt_count, claimed_at, claim_token,
+       dead_lettered_at, last_error_code)
+     VALUES ($1, $2, $3, 1, $4, '{"steps":[]}'::jsonb, $5, $6,
+       NULL, NULL, CASE WHEN $5 = 'dead_lettered' THEN now() ELSE NULL END,
+       CASE WHEN $5 = 'dead_lettered' THEN 'worker_timeout' ELSE NULL END)
+     RETURNING id`,
+    [fixture.workspaceId, fixture.signalId, fixture.automationId, `dispatch:${randomUUID()}`, status, attemptCount],
+  );
+  return Number(result.rows[0].id);
+}
+
+async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+integration("automation dispatch batch replay PostgreSQL integration", () => {
+  const fixtures: Fixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+    database = drizzle(pool, { schema });
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("replays the complete batch and records one attributable audit event per dispatch", async () => {
+    const fixture = await createFixture("atomic-success");
+    fixtures.push(fixture);
+    const firstId = await insertDispatch(fixture, "dead_lettered", 4);
+    const secondId = await insertDispatch(fixture, "dead_lettered", 8);
+
+    const result = await replayAutomationDispatchBatch({
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      ids: [secondId, firstId],
+    }, database);
+
+    expect(result).toEqual({
+      ids: [firstId, secondId],
+      count: 2,
+      status: "queued",
+    });
+    const dispatches = await pool.query(
+      `SELECT id, status, attempt_count, last_error_code, dead_lettered_at,
+              claimed_at, claim_token
+       FROM workspace_automation_dispatches
+       WHERE id = ANY($1::bigint[]) ORDER BY id`,
+      [[firstId, secondId]],
+    );
+    expect(dispatches.rows).toHaveLength(2);
+    expect(dispatches.rows.every((row) => row.status === "queued" && row.attempt_count === 0)).toBe(true);
+    expect(dispatches.rows.every((row) => row.last_error_code === null && row.dead_lettered_at === null)).toBe(true);
+    expect(dispatches.rows.every((row) => row.claimed_at === null && row.claim_token === null)).toBe(true);
+
+    const events = await pool.query(
+      `SELECT entity_id, actor_user_id, event_type, metadata
+       FROM activity_events
+       WHERE workspace_id = $1 AND event_type = 'automation.dispatch.replayed'
+       ORDER BY entity_id::bigint`,
+      [fixture.workspaceId],
+    );
+    expect(events.rows).toHaveLength(2);
+    expect(events.rows.map((event) => event.entity_id)).toEqual([String(firstId), String(secondId)]);
+    expect(events.rows.every((event) => event.actor_user_id === fixture.userId)).toBe(true);
+    expect(events.rows[0].metadata).toMatchObject({
+      previousStatus: "dead_lettered",
+      previousAttemptCount: 4,
+      replayBatchSize: 2,
+    });
+    expect(events.rows[1].metadata).toMatchObject({
+      previousStatus: "dead_lettered",
+      previousAttemptCount: 8,
+      replayBatchSize: 2,
+    });
+  });
+
+  it("rejects a mixed-state batch without changing any dispatch or writing audit events", async () => {
+    const fixture = await createFixture("mixed-state");
+    fixtures.push(fixture);
+    const deadLetteredId = await insertDispatch(fixture, "dead_lettered", 6);
+    const queuedId = await insertDispatch(fixture, "queued", 2);
+
+    const result = await replayAutomationDispatchBatch({
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      ids: [deadLetteredId, queuedId],
+    }, database);
+
+    expect(result).toEqual({ error: "not_replayable" });
+    const states = await pool.query(
+      "SELECT id, status, attempt_count FROM workspace_automation_dispatches WHERE id = ANY($1::bigint[]) ORDER BY id",
+      [[deadLetteredId, queuedId]],
+    );
+    expect(states.rows.map((row) => [Number(row.id), row.status, row.attempt_count])).toEqual([
+      [deadLetteredId, "dead_lettered", 6],
+      [queuedId, "queued", 2],
+    ]);
+    const events = await pool.query(
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1 AND event_type = 'automation.dispatch.replayed'",
+      [fixture.workspaceId],
+    );
+    expect(events.rows[0].count).toBe(0);
+  });
+
+  it("does not reveal or mutate a dispatch owned by another workspace", async () => {
+    const localFixture = await createFixture("tenant-local");
+    const foreignFixture = await createFixture("tenant-foreign");
+    fixtures.push(localFixture, foreignFixture);
+    const foreignDispatchId = await insertDispatch(foreignFixture, "dead_lettered", 7);
+
+    const result = await replayAutomationDispatchBatch({
+      workspaceId: localFixture.workspaceId,
+      actorUserId: localFixture.userId,
+      ids: [foreignDispatchId],
+    }, database);
+
+    expect(result).toEqual({ error: "not_found" });
+    const foreignState = await pool.query(
+      "SELECT status, attempt_count FROM workspace_automation_dispatches WHERE id = $1",
+      [foreignDispatchId],
+    );
+    expect(foreignState.rows[0]).toMatchObject({ status: "dead_lettered", attempt_count: 7 });
+    const localEvents = await pool.query(
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1",
+      [localFixture.workspaceId],
+    );
+    expect(localEvents.rows[0].count).toBe(0);
+  });
+
+  it("serializes concurrent replay attempts so only one transaction commits", async () => {
+    const fixture = await createFixture("concurrent");
+    fixtures.push(fixture);
+    const firstId = await insertDispatch(fixture, "dead_lettered", 3);
+    const secondId = await insertDispatch(fixture, "dead_lettered", 4);
+    const input = {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      ids: [firstId, secondId],
+    };
+
+    const results = await Promise.all([
+      replayAutomationDispatchBatch(input, database),
+      replayAutomationDispatchBatch(input, database),
+    ]);
+
+    expect(results.filter((result) => !("error" in result))).toHaveLength(1);
+    expect(results.filter((result) => "error" in result)).toEqual([{ error: "not_replayable" }]);
+    const events = await pool.query(
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1 AND event_type = 'automation.dispatch.replayed'",
+      [fixture.workspaceId],
+    );
+    expect(events.rows[0].count).toBe(2);
+  });
+
+  it("rolls back queued state changes when any audit event insert fails", async () => {
+    const fixture = await createFixture("audit-rollback");
+    fixtures.push(fixture);
+    const firstId = await insertDispatch(fixture, "dead_lettered", 5);
+    const secondId = await insertDispatch(fixture, "dead_lettered", 9);
+    const functionName = `dispatch_replay_abort_${randomUUID().replaceAll("-", "")}`;
+    const triggerName = `${functionName}_trigger`;
+    let functionInstalled = false;
+    let triggerInstalled = false;
+
+    try {
+      await pool.query(
+        `CREATE FUNCTION ${functionName}() RETURNS trigger
+         LANGUAGE plpgsql AS $body$
+         BEGIN
+           IF NEW.entity_type = 'automation_dispatch'
+              AND NEW.entity_id = ANY(ARRAY['${firstId}', '${secondId}']::text[]) THEN
+             RAISE EXCEPTION 'integration_forced_activity_event_failure';
+           END IF;
+           RETURN NEW;
+         END
+         $body$`,
+      );
+      functionInstalled = true;
+      await pool.query(
+        `CREATE TRIGGER ${triggerName}
+         BEFORE INSERT ON activity_events
+         FOR EACH ROW EXECUTE FUNCTION ${functionName}()`,
+      );
+      triggerInstalled = true;
+
+      await expect(replayAutomationDispatchBatch({
+        workspaceId: fixture.workspaceId,
+        actorUserId: fixture.userId,
+        ids: [firstId, secondId],
+      }, database)).rejects.toThrow();
+
+      const states = await pool.query(
+        "SELECT status, attempt_count FROM workspace_automation_dispatches WHERE id = ANY($1::bigint[]) ORDER BY id",
+        [[firstId, secondId]],
+      );
+      expect(states.rows.map((row) => [row.status, row.attempt_count])).toEqual([
+        ["dead_lettered", 5],
+        ["dead_lettered", 9],
+      ]);
+      const events = await pool.query(
+        "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1 AND event_type = 'automation.dispatch.replayed'",
+        [fixture.workspaceId],
+      );
+      expect(events.rows[0].count).toBe(0);
+    } finally {
+      if (triggerInstalled) await pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON activity_events`);
+      if (functionInstalled) await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`);
+    }
+  });
+});

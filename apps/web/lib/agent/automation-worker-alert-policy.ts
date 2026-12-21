@@ -3,6 +3,7 @@ export const DEFAULT_STEP_QUEUE_AGE_SECONDS = 1800;
 export const DEFAULT_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS = 900;
 export const DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD = 1;
+export const DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
 export const MIN_QUEUE_AGE_THRESHOLD_SECONDS = 60;
 export const MAX_QUEUE_AGE_THRESHOLD_SECONDS = 604800;
 export const MAX_DEAD_LETTER_ALERT_THRESHOLD = 10000;
@@ -20,6 +21,7 @@ export function getAutomationWorkerAlertPolicy(env: Record<string, string | unde
     deadLetterThreshold: boundedInteger(env.AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     notificationQueueAgeSeconds: boundedInteger(env.INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS, DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
     notificationDeadLetterThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    notificationAbandonedAttemptThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workspaceBatchSize: 100,
   } as const;
 }
@@ -55,6 +57,10 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const notificationExpiredClaims = Number(notifications.expired_claims ?? 0);
   const notificationDeadLettered = Number(notifications.dead_lettered ?? 0);
   const exhaustedNotificationLeases = Number(notifications.exhausted_worker_leases ?? 0);
+  const claimedWithoutStartedAttempt = Number(notifications.claimed_without_started_attempt ?? 0);
+  const startedAttemptsWithoutActiveClaim = Number(notifications.started_attempts_without_active_claim ?? 0);
+  const abandonedNotificationAttemptsLastHour = Number(notifications.abandoned_last_hour ?? 0);
+  const abandonedNotificationAttemptsLast24Hours = Number(notifications.abandoned_last_24_hours ?? 0);
 
   if (["degraded", "stale", "overdue"].includes(input.workerStatus)) {
     const critical = input.workerStatus === "stale" || input.workerStatus === "overdue";
@@ -133,11 +139,32 @@ export function deriveAutomationWorkerAlertSignals(input: {
     severity: "critical", observedValue: notificationDeadLettered,
     thresholdValue: input.policy.notificationDeadLetterThreshold, metadata: {},
   });
+  if (abandonedNotificationAttemptsLastHour >= input.policy.notificationAbandonedAttemptThreshold) signals.push({
+    key: "notification_abandoned_attempts",
+    title: "Incident notification worker attempts were interrupted",
+    summary: "One or more notification attempts lost their worker lease during the last hour; remote receiver acceptance may be unknown.",
+    severity: abandonedNotificationAttemptsLastHour >= input.policy.notificationAbandonedAttemptThreshold * 3 ? "critical" : "warning",
+    observedValue: abandonedNotificationAttemptsLastHour,
+    thresholdValue: input.policy.notificationAbandonedAttemptThreshold,
+    metadata: {
+      windowSeconds: 3600,
+      abandonedLastHour: abandonedNotificationAttemptsLastHour,
+      abandonedLast24Hours: abandonedNotificationAttemptsLast24Hours,
+    },
+  });
   if (exhaustedNotificationLeases > 0) signals.push({
     key: "notification_worker_lease_exhaustion",
     title: "Notification worker leases exhausted delivery attempts",
     summary: "One or more deliveries were dead-lettered after repeated worker interruptions before settlement.",
     severity: "critical", observedValue: exhaustedNotificationLeases, thresholdValue: 0, metadata: {},
+  });
+  const attemptHistoryViolations = claimedWithoutStartedAttempt + startedAttemptsWithoutActiveClaim;
+  if (attemptHistoryViolations > 0) signals.push({
+    key: "notification_attempt_history_inconsistent",
+    title: "Notification attempt history does not match active claims",
+    summary: "A claimed delivery is missing its matching started attempt, or a started attempt no longer owns an active claim. Investigate the affected deliveries before replaying them.",
+    severity: "critical", observedValue: attemptHistoryViolations, thresholdValue: 0,
+    metadata: { claimedWithoutStartedAttempt, startedAttemptsWithoutActiveClaim },
   });
   return signals;
 }

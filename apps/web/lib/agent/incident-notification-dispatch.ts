@@ -44,6 +44,10 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
     if (row.status !== "claimed") return "ignored" as const;
 
     const id = Number(row.id);
+    const attemptId = Number(row.attempt_id);
+    if (!Number.isSafeInteger(attemptId) || attemptId < 1) {
+      throw new Error("incident_notification_attempt_missing");
+    }
     const workspaceId = Number(row.workspace_id);
     const destinationId = String(row.destination_id);
     const claimToken = String(row.claim_token);
@@ -52,29 +56,47 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
     const maxAttempts = Number(row.max_attempts);
 
     let result: IncidentNotificationSendResult;
+    let config: IncidentNotificationDestinationConfig | null = null;
     try {
-      const config = dependencies.decrypt(
+      config = dependencies.decrypt(
         row.encrypted_secret as Buffer,
         `incident-notification:${workspaceId}:${destinationId}`,
       );
-      const payload: IncidentNotificationPayload = {
-        deliveryId: String(id),
-        destinationId,
-        idempotencyKey: String(row.idempotency_key),
-        event: String(row.event_type),
-        incidentId: String(row.incident_id ?? ""),
-        workspaceId,
-        occurredAt: new Date(String(row.created_at)).toISOString(),
-        data: row.payload as Record<string, unknown>,
-      };
-      result = await dependencies.send(config, provider, payload);
     } catch {
+      // Invalid or undecryptable destination credentials are permanent failures.
+    }
+
+    if (config === null) {
       result = {
         ok: false,
         statusCode: null,
         errorCode: "delivery_configuration_invalid",
         responseExcerpt: "",
       };
+    } else {
+      // A transport rejection is not evidence of invalid credentials. Treat an
+      // unexpected request failure as retryable, matching the pinned transport's
+      // normal timeout/socket-error result contract.
+      try {
+        const payload: IncidentNotificationPayload = {
+          deliveryId: String(id),
+          destinationId,
+          idempotencyKey: String(row.idempotency_key),
+          event: String(row.event_type),
+          incidentId: String(row.incident_id ?? ""),
+          workspaceId,
+          occurredAt: new Date(String(row.created_at)).toISOString(),
+          data: row.payload as Record<string, unknown>,
+        };
+        result = await dependencies.send(config, provider, payload);
+      } catch {
+        result = {
+          ok: false,
+          statusCode: null,
+          errorCode: "request_failed",
+          responseExcerpt: "",
+        };
+      }
     }
 
     if (result.ok) {

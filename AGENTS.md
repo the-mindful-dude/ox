@@ -38,7 +38,13 @@ These instructions apply to every human and AI contributor working in this repos
 - Every externally visible operation must be idempotent where retries are possible and must carry an audit trail.
 - Prefer explicit lifecycle/state transitions over loosely coupled booleans.
 - Add tests for domain invariants, use cases, authorization boundaries and state transitions. UI interactions need component or browser-level coverage.
-- Update docs and TODO.md when architecture, user-facing behavior or delivery status changes.
+
+## Git branch and release workflow
+
+- All implementation work and commits must be made directly on the existing `dev` branch.
+- Do not create, checkout, rename or push a new branch for feature work. Do not resume work on historical feature branches.
+- Treat `main` as the release integration target. Prepare changes on `dev` and open a pull request from `dev` to `main` when requested.
+- Opening a pull request does not authorize merging it. Leave it open unless the maintainer explicitly asks to merge.
 
 ## Change workflow
 

@@ -45,11 +45,44 @@ export async function enqueueIncidentNotification(
 }
 
 export async function processIncidentNotificationDeliveries(limit = 4) {
-  const claimed = await claimIncidentNotificationDeliveries(limit);
-  const rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
-  return dispatchClaimedIncidentNotificationDeliveries(rows, {
-    decrypt: (secret, context) => decryptCredential<IncidentNotificationDestinationConfig>(secret, context),
-    send: (config, provider, payload) => postPinnedIncidentNotification(config.url, provider, config, payload),
-    settle: settleIncidentNotificationDelivery,
-  });
+  const startedAt = Date.now();
+  let claimDurationMs = 0;
+  let dispatchDurationMs = 0;
+  let rows: Array<Record<string, unknown>> = [];
+  let stage: "claim" | "dispatch" = "claim";
+  try {
+    const claimStartedAt = Date.now();
+    const claimed = await claimIncidentNotificationDeliveries(limit);
+    claimDurationMs = Math.max(0, Date.now() - claimStartedAt);
+    rows = (claimed as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
+
+    stage = "dispatch";
+    const dispatchStartedAt = Date.now();
+    const outcome = await dispatchClaimedIncidentNotificationDeliveries(rows, {
+      decrypt: (secret, context) => decryptCredential<IncidentNotificationDestinationConfig>(secret, context),
+      send: (config, provider, payload) => postPinnedIncidentNotification(config.url, provider, config, payload),
+      settle: settleIncidentNotificationDelivery,
+    });
+    dispatchDurationMs = Math.max(0, Date.now() - dispatchStartedAt);
+    const summary = {
+      ...outcome,
+      batchSize: rows.length,
+      claimDurationMs,
+      dispatchDurationMs,
+      durationMs: Math.max(0, Date.now() - startedAt),
+    };
+    // Emit aggregate counters only. Delivery payloads, endpoints, credentials and
+    // provider response excerpts must never enter worker logs.
+    console.info("incident_notification_batch_completed", summary);
+    return summary;
+  } catch (error) {
+    console.error("incident_notification_batch_failed", {
+      stage,
+      batchSize: rows.length,
+      claimDurationMs,
+      dispatchDurationMs,
+      durationMs: Math.max(0, Date.now() - startedAt),
+    });
+    throw error;
+  }
 }

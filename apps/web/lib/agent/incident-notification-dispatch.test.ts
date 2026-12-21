@@ -4,6 +4,7 @@ import type { IncidentNotificationPayload, IncidentNotificationSendResult } from
 
 const row = (overrides: Record<string, unknown> = {}) => ({
   id: 41,
+  attempt_id: 901,
   workspace_id: 7,
   destination_id: "destination-a",
   claim_token: "11111111-1111-4111-8111-111111111111",
@@ -167,4 +168,30 @@ describe("claimed notification dispatch", () => {
     expect(result).toMatchObject({ claimed: 1, cancelled: 1, deadLettered: 1, succeeded: 1 });
     expect(harness.sendMock).toHaveBeenCalledTimes(1);
   });
+
+
+  it("refuses to send a claimed delivery without its durable attempt record", async () => {
+    const harness = dependencies(async () => success);
+    await expect(dispatchClaimedIncidentNotificationDeliveries([
+      row({ attempt_id: null }),
+    ], harness.deps)).rejects.toThrow("incident_notification_attempt_missing");
+    expect(harness.sendMock).not.toHaveBeenCalled();
+    expect(harness.settleMock).not.toHaveBeenCalled();
+  });
+
+  it("retries unexpected transport rejections instead of dead-lettering them as invalid configuration", async () => {
+    const harness = dependencies(async () => {
+      throw new Error("socket reset");
+    });
+
+    const result = await dispatchClaimedIncidentNotificationDeliveries([row()], harness.deps);
+
+    expect(result).toMatchObject({
+      claimed: 1, retrying: 1, deadLettered: 0, succeeded: 0,
+    });
+    expect(harness.settlements[0]).toMatchObject({
+      id: 41, status: "retrying", errorCode: "request_failed",
+    });
+  });
+
 });

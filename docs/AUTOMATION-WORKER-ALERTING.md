@@ -62,5 +62,73 @@ A worker claims at most eight notification rows per invocation. Once claimed, in
 
 This increases batch throughput when destinations have different network latencies. It does not increase the claim batch ceiling, alter the five-minute lease, or provide exactly-once provider delivery. A worker interruption after remote acceptance can still cause a retry; receiver/provider idempotency support remains necessary to suppress duplicate side effects.
 
+Each completed invocation emits one structured aggregate log containing the batch size, elapsed duration and settlement counters (claimed, reclaimed, cancelled, succeeded, retrying, dead-lettered and stale settlements). A failed dispatch emits only batch size and elapsed duration before rethrowing the original error so the scheduler can retry it. These logs intentionally exclude delivery payloads, destination URLs, credentials and provider response excerpts.
 
-Notification delivery claims are also workspace-fair: candidates are ranked by their position within each workspace before the bounded global claim batch is selected. This gives each eligible workspace a first claim slot before a busy workspace receives a second slot, while preserving oldest-first ordering within each workspace. The fairness order does not change delivery retry timing, fencing, or the maximum batch size. The selected rows are returned in that same order, making a claimed batch deterministic for dispatch diagnostics and integration assertions. Concurrent workers take exclusive skip-locked locks on delivery rows and shared skip-locked locks on destination rows. This allows different workers to claim separate deliveries for the same destination while still skipping a destination being changed by an operator. A worker skips rows already owned by another transaction and can continue into the remaining eligible batch.
+
+Notification delivery claims are also workspace-fair: candidates are ordered by a correlated count of older eligible deliveries within the same workspace before the bounded global claim batch is selected. This gives each eligible workspace a first claim slot before a busy workspace receives a second slot, while preserving oldest-first ordering within each workspace. The fairness order does not change delivery retry timing, fencing, or the maximum batch size. The selected rows are returned in that same order, making a claimed batch deterministic for dispatch diagnostics and integration assertions. The lockable selection deliberately avoids window functions because PostgreSQL does not permit row-locking queries that contain them, including when ranking is moved into a materialized CTE. Partial indexes support the workspace/availability scan for queued and retrying rows and the claimed-at scan for expired leases, avoiding unnecessary reads of terminal deliveries. Concurrent workers take exclusive skip-locked locks on delivery rows and shared skip-locked locks on destination rows. This allows different workers to claim separate deliveries for the same destination while still skipping a destination being changed by an operator. A worker skips rows already owned by another transaction and can continue into the remaining eligible batch.
+
+## Durable notification attempt history
+
+Every delivery claim now creates a durable attempt row in the same PostgreSQL statement that acquires the delivery lease and rotates its fencing token. The attempt records its lifetime sequence number, retry-budget position, claim token, start/completion timestamps, elapsed duration, HTTP status and bounded error code. It deliberately does not retain destination credentials, request payloads or provider response bodies. Attempt rows are linked to deliveries with a composite workspace/delivery foreign key, so an attempt cannot be attached to another tenant's delivery.
+
+Settlement updates the delivery, its matching started attempt and destination health in one fenced database statement. If a worker lease expires, the next successful claim marks the previous started attempt as abandoned and creates the replacement attempt atomically. An abandoned attempt means the worker did not record a settlement; it does not prove that the remote receiver did not process the request. The receiver may have accepted the request before the worker disappeared, so the existing at-least-once and provider-idempotency caveats still apply.
+
+Operator replay resets the delivery's retry budget but does not reset its lifetime attempt sequence. The operations panel exposes each attempt's state, budget position, start time, duration and bounded HTTP/error diagnostics. Historical attempts remain available for the lifetime of the parent delivery and are removed only when that delivery is deleted through its workspace-owned cascade.
+
+
+## Abandoned notification attempt monitoring
+
+The workspace health snapshot and destination-operations API report abandoned attempts completed in the last hour and last 24 hours, plus the most recent abandoned timestamp. The delivery pipeline panel surfaces the one-hour count and 24-hour total. The read path uses a partial workspace/completion-time index restricted to `status = 'abandoned'` so historical attempt volume does not force a full attempt-table scan.
+
+The alert sweep opens `notification_abandoned_attempts` when the one-hour count reaches `INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD` (default 1; valid range 1–10,000). One threshold crossing is a warning; three times the configured threshold is critical. The signal recovers automatically after the rolling one-hour count drops below threshold, and open/recovery transitions use the existing transactional notification outbox. The 24-hour count is included as diagnostic metadata, not used to keep an alert active after the one-hour window clears.
+
+An abandoned attempt means a worker lease expired before settlement. It does not establish whether the remote endpoint processed the request. Investigate the matching delivery's provider idempotency key and receiver logs before assuming the side effect did or did not occur.
+
+
+## Notification attempt-history integrity
+
+The workspace worker-health snapshot also checks the relationship between active delivery claims and durable attempt rows. Every `claimed` delivery must have a matching `started` attempt with the same workspace, delivery ID and fencing token. Conversely, a `started` attempt must still correspond to the delivery's current active claim. A mismatch is a critical `notification_attempt_history_inconsistent` alert and is routed through the existing transactional notification outbox.
+
+This is a reconciliation diagnostic, not an automatic repair. It deliberately does not fabricate attempt history, settle deliveries, or replay external requests. Operators should inspect the delivery and attempt records, then use the existing audited delivery controls only after determining whether a remote side effect may already have occurred. The health query runs inside the existing repeatable-read snapshot and uses partial workspace-scoped indexes over started attempts and active delivery claims.
+
+
+## Worker process interruption drill
+
+The PostgreSQL integration suite includes a process-level crash drill for notification delivery. A child worker claims a delivery through the production claim transaction, writes its claim/attempt identity to the test process, and remains alive without settling. The test sends `SIGKILL` to that worker, confirms the delivery and started-attempt rows remain durable, advances the lease timestamp deterministically, and lets a replacement worker reclaim the delivery through the same production claim SQL.
+
+The drill verifies that recovery marks the original attempt abandoned, creates a new attempt with a different fencing token, rejects settlement from the former worker, and allows the replacement attempt to settle successfully. It uses a controlled transport and does not contact a real receiver. The CI PostgreSQL run proves process interruption and database recovery behavior in the test environment; a separate isolated Neon Preview drill and live receiver verification remain release gates.
+
+
+## Worker invocation history retention
+
+The worker pipeline prunes completed invocation metadata after the configured retention window. `AUTOMATION_WORKER_RUN_RETENTION_DAYS` defaults to 90 days and accepts 30–365 days; invalid values fall back to the default. Each pass deletes at most 500 rows, ordered by oldest start time, and uses `FOR UPDATE SKIP LOCKED` so it does not wait behind a concurrent finalizer or another cleanup worker.
+
+Rows still in `running` state are never eligible, regardless of age. The active invocation is therefore preserved when the retention stage runs inside its own worker tick. Repeated ticks drain old history in bounded batches rather than issuing one large delete. A partial index over completed invocation rows supports the retention scan without indexing active worker rows.
+
+Retention applies only to `automation_worker_runs` invocation summaries. It does not delete automation signals, dispatches, agent runs, workflow steps, approvals, checkpoints, audit events, notification deliveries or notification attempt history; those records have separate lifecycle and retention requirements.
+
+
+## Invocation retention observability
+
+The owner/admin worker-health response includes a `retention` snapshot alongside queue and alert-sweep health:
+
+- `retentionDays`: effective configured retention window (90 days by default).
+- `batchSize`: maximum completed invocation summaries removed by one pass (500).
+- `expiredCompletedCount`: completed invocation summaries older than the retention window that remain eligible for cleanup.
+- `oldestExpiredCompletedAt`: oldest eligible completed invocation timestamp, or null when the backlog is empty.
+- `oldRunningCount`: old invocations still marked running. These are deliberately excluded from cleanup and surfaced separately so an abandoned invocation is not silently hidden by retention.
+
+The read model uses the same retention policy as cleanup and is evaluated in the health snapshot's repeatable-read transaction. The count is diagnostic, not a reservation: another worker may prune rows immediately after the snapshot. A nonzero expired count means cleanup has not yet drained the backlog; it does not by itself mean the cleanup stage is failing. The bounded worker pass drains at most 500 rows per invocation.
+
+## Worker execution performance and reliability
+
+The owner/admin worker-health snapshot includes a rolling 24-hour execution summary alongside queue depth and scheduler liveness. It reports invocation volume, succeeded/partial-failure/failed/running counts, success percentage across terminal invocations, and p50/p95 completed invocation duration. The percentile values are calculated from durable invocation records in the same repeatable-read snapshot; missing duration samples remain null rather than being represented as zero.
+
+These metrics help distinguish a worker that is running on schedule but taking progressively longer from one that is failing or not being invoked. They are descriptive signals, not an SLO guarantee: the current daily Hobby cron cadence still bounds freshness, and a higher-frequency scheduler must be independently configured and verified before using these values for real-time operations.
+
+
+## Worker stage-level performance diagnostics
+
+The owner/admin worker-health snapshot also groups the stage results recorded by completed and in-progress invocation summaries over the rolling 24-hour window. Each stage reports its observed run count, failed count, average duration and p95 duration. This makes slow or failure-prone stages visible without requiring operators to infer bottlenecks from whole-invocation duration alone.
+
+Stage metrics are derived from the durable `stage_results` JSON recorded for each invocation and share the health snapshot's repeatable-read transaction. A stage absent from an invocation is not counted as a zero-duration success. Percentiles remain null when no duration samples exist. These aggregates are diagnostic only; they do not change retry behavior, scheduler cadence or stage execution policy.

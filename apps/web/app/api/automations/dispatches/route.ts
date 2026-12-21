@@ -1,5 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import {
+  parseAutomationDispatchReplaySelection,
+  replayAutomationDispatchBatch,
+} from "@/lib/agent/automation-dispatch-operations";
 import { getDb } from "@/lib/db";
 import { getAutomationDispatchQueueSnapshot } from "@/lib/agent/automation-dispatch-read-model";
 import { activityEvents, workspaceAutomationDispatches } from "@/lib/db/schema";
@@ -37,6 +41,36 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const id = typeof input.id === "number" && Number.isSafeInteger(input.id) && input.id > 0 ? input.id : null;
   const action = input.action;
+  if (action === "replay_many") {
+    const selection = parseAutomationDispatchReplaySelection(input.ids);
+    if (!selection.valid) {
+      const messages = {
+        empty: "Select at least one dead-lettered dispatch to replay.",
+        too_many: "A single replay operation is limited to 25 dispatches.",
+        invalid_id: "Every dispatch ID must be a positive safe integer.",
+        duplicate_id: "A dispatch may only appear once in a replay batch.",
+      };
+      return NextResponse.json({ error: messages[selection.reason], code: selection.reason }, { status: 400 });
+    }
+
+    const result = await replayAutomationDispatchBatch({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      ids: selection.ids,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_selection: { message: "The replay selection is invalid.", status: 400 },
+        invalid_scope: { message: "The replay operation requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "One or more selected dispatches were not found in this workspace.", status: 404 },
+        not_replayable: { message: "The batch was not replayed because every selected dispatch must still be dead-lettered.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Invalid dispatch replay operation.", status: 400 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ replay: result });
+  }
+
   if (!id || (action !== "replay" && action !== "cancel")) {
     return NextResponse.json({ error: "A valid dispatch ID and replay/cancel action are required." }, { status: 400 });
   }

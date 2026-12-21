@@ -11,7 +11,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] shadcn/ui component foundation using Radix primitives, CVA and shared class utility.
 - [x] Reusable Button, Card, Badge, Input, Textarea, Select, ScrollArea, Separator, Avatar, DropdownMenu, Tabs, Dialog and Tooltip components.
 - [x] Shared design tokens with near-black void dark mode and consistent lilac accent.
-- [x] Rebuild the public landing page around a restrained, responsive product-interface preview instead of decorative orbital artwork.
+- [x] Rebuild the public landing page as a premium product narrative with responsive liquid-glass navigation, grouped hover/focus menus, product-interface storytelling, distinct application sections, governance messaging, textured surfaces and reduced-motion-aware scroll/interaction animation.
 - [x] Rebuilt responsive workspace shell and core preview pages.
 - [ ] Generate and commit a pnpm lockfile; make CI use frozen installs.
 - [ ] Add component tests and Playwright smoke tests for navigation, theme, source editing and approval interactions.
@@ -224,7 +224,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Upgrade the recovery scheduler to a higher-frequency service when the deployment platform/plan supports it; current Vercel Hobby fallback runs daily.
 - [ ] Configure Vercel or Cloudflare gateway credentials, select a model and verify a live authenticated request in the deployed environment.
 - [ ] Add per-user BYOK credential management only after encrypted credential storage and consent controls are designed.
-- [ ] Evaluate Vercel eve and Cloudflare Agents/Workflows behind the OX runtime port; keep the OX database authoritative.
+- [x] Evaluate Vercel Eve against the current Workflow SDK and OX durable ledgers; record the compatibility constraints and defer integration until Node 24 Preview and runtime-port proofs are available.
+- [ ] Define a narrow OX agent-runtime port and compare Cloudflare Agents/Workflows against the same contract; keep PostgreSQL authoritative for all OX business state.
 - [x] Add bounded run/tool event records, server-side tool registry and independent authorization policies.
 - [ ] Add streaming run events and expand the read-only tool catalog only after each tool has a reviewed permission and side-effect policy.
 
@@ -581,8 +582,109 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Report stale settlement races separately and count only deliveries whose current claim successfully settled.
 - [x] Add worker-dispatch tests for concurrent progress, reclaimed delivery identity, retryable timeout, permanent/exhausted failures, stale settlement, recovery-only rows and database settlement failure.
 - [x] Add PostgreSQL-backed end-to-end worker dispatch coverage using the real claim, outbound transport and settlement path, including ambiguous timeout/retry idempotency and expired-lease fencing recovery; CI caught and corrected UUID destination fixture typing.
-- [x] Rank due notification claims by per-workspace queue position so each eligible workspace receives a first claim slot before a busy workspace receives a second; preserve FIFO order within each workspace.
+- [x] Order due notification claims by a correlated count of older eligible deliveries per workspace so each eligible workspace receives a first claim slot before a busy workspace receives a second; preserve FIFO order within each workspace without window functions in the lockable query.
 - [x] Add PostgreSQL integration coverage for bounded claim-batch fairness across workspaces and verify that the returned claim batch preserves the fairness order.
 - [x] Add PostgreSQL integration coverage for simultaneous workers claiming disjoint deliveries through the production `SKIP LOCKED` path, including parallel claims against a shared destination.
+- [x] Verify disabled-destination recovery cancels queued/retrying work without consuming attempts while leaving active non-expired claims untouched; verify a locked oldest row is skipped without blocking the next eligible delivery.
+- [x] Emit privacy-safe per-batch worker telemetry with elapsed time and aggregate settlement counters; failure logs omit delivery data and preserve the original error for scheduler retry.
 - [x] Use shared skip-locked destination-row locks so parallel workers do not serialize on a destination while destination-disable operations still exclude new claims.
-- [ ] Run the complete notification worker integration suite on the latest `dev` revision and perform a worker-kill/restart drill against an isolated Neon Preview environment.
+- [x] Add partial PostgreSQL indexes for workspace-fair due-delivery scans and expired-claim recovery; keep Drizzle schema definitions aligned with migration 0079.
+- [x] Persist one durable attempt record for every actual delivery claim, including lifetime attempt sequence, retry-budget position, claim token, start/completion time, duration, HTTP status and bounded error code.
+- [x] Mark a prior started attempt abandoned when its claim lease expires and atomically create the replacement attempt with the new fencing token; preserve the ambiguity of remote acceptance after worker interruption.
+- [x] Settle delivery state, matching attempt history and destination health in one fenced database statement; refuse outbound sends when the durable attempt record is missing.
+- [x] Preserve lifetime attempt numbering across operator replay while resetting only the delivery retry budget.
+- [x] Enforce workspace ownership of attempt history with a composite delivery foreign key and verify cross-workspace attempt injection is rejected in PostgreSQL integration coverage.
+- [x] Expose recent per-delivery attempt history and bounded diagnostics in the owner/admin API and incident operations UI without returning credentials, payloads or provider response bodies.
+- [x] Add an indexed workspace-scoped abandoned-attempt health read model with rolling one-hour and 24-hour counts and latest-abandoned timestamp.
+- [x] Alert on recent abandoned notification attempts with a bounded configurable threshold, warning/critical escalation, automatic recovery and transactional outbox events.
+- [x] Surface abandoned-attempt counts in the destination health API and incident delivery pipeline UI; document the ambiguity of remote acceptance after worker interruption.
+
+
+- [x] Add a process-level PostgreSQL integration drill that kills a real notification worker after claim, verifies durable attempt retention, and recovers through the production claim/settlement path with stale-token fencing.
+- [ ] Run the complete notification worker integration suite and process-kill/restart drill against an isolated Neon Preview environment.
+
+
+## Notification attempt-history integrity (December 2026)
+
+- [x] Reconcile active notification delivery claims against durable started-attempt rows using the same workspace, delivery ID and fencing token.
+- [x] Detect both claimed deliveries missing a matching started attempt and started attempts that no longer own an active claim.
+- [x] Add workspace-scoped partial indexes for started-attempt and active-claim integrity lookups and align the Drizzle schema.
+- [x] Raise a critical workspace alert for attempt-history mismatches, route open/recovery transitions through the transactional notification outbox, and cover policy plus PostgreSQL recovery behavior.
+- [x] Keep unrelated expired-claim alert fixtures internally consistent by persisting and settling their matching attempt rows.
+- [ ] Investigate and repair any historical inconsistencies found in a connected Neon Preview environment before production enablement.
+
+
+## Worker execution performance diagnostics (December 2026)
+
+- [x] Add a repeatable-read rolling 24-hour execution summary to owner/admin worker diagnostics: invocation volume, success/partial-failure/failure/running counts, terminal success rate, and p50/p95 completed duration.
+- [x] Add PostgreSQL integration coverage using persisted invocation fixtures to verify outcome aggregation, percentile ordering and bounded success-rate values.
+- [x] Document the distinction between invocation performance metrics and scheduler freshness/SLO guarantees.
+- [ ] Establish measured queue-throughput and duration baselines against isolated Neon Preview before defining production SLOs.
+- [x] Add 24-hour per-stage run counts, failure counts, average duration and p95 duration to the owner/admin worker-health snapshot.
+- [x] Add PostgreSQL integration coverage for stage aggregation using durable invocation fixtures.
+- [x] Document stage-level diagnostics and their limits.
+
+- [x] Expose 24-hour invocation outcomes, success rate, p50/p95 duration, stage-level failure rates/durations and retention backlog in the owner/admin Automations health panel.
+
+## Worker invocation history retention (December 2026)
+
+- [x] Add a configurable 90-day default retention policy for completed worker invocation summaries, bounded to 30–365 days.
+- [x] Run retention as a worker pipeline stage with a maximum 500-row delete batch; never prune active `running` invocations.
+- [x] Add a partial index for oldest-first completed invocation cleanup and align the Drizzle schema.
+- [x] Extend PostgreSQL integration coverage to hold expired rows under a competing transaction, prove cleanup skips locked rows without blocking, drain remaining rows in later bounded passes, and preserve recent and active invocations.
+- [ ] Verify retention cleanup and query plans against an isolated Neon Preview dataset with representative invocation history before enabling higher-frequency scheduling at scale.
+
+
+## Worker retention operational visibility (December 2026)
+
+- [x] Add retention backlog diagnostics to the repeatable-read owner/admin worker-health snapshot using the same effective retention policy as cleanup.
+- [x] Report expired completed invocation count, oldest eligible timestamp, configured retention/batch bounds, and old-running rows excluded from deletion.
+- [x] Add PostgreSQL integration coverage that observes 503 expired summaries, verifies the count falls after a 500-row pass, verifies the backlog drains on the next pass, and confirms old running invocations remain visible.
+- [x] Document the health response fields and clarify that backlog counts are observational, not cleanup reservations.
+- [ ] Verify the diagnostic query plan and retention backlog against a representative Neon Preview dataset.
+
+
+## Queue pressure and notification attempt diagnostics (December 2026)
+
+- [x] Surface dispatch queue age, due/queued/claimed counts, stale claims and dead-letter state in the owner/admin worker panel.
+- [x] Surface workflow-step lifecycle distribution, oldest pending age, expired leases, blocked work and approval waits.
+- [x] Expose notification abandoned-attempt windows and oldest abandoned age in the operator interface.
+- [x] Surface both notification claim-integrity checks without exposing claim tokens or mutating delivery state.
+- [x] Document the distinction between point-in-time queue age, scheduler cadence, abandoned attempts and integrity anomalies; do not imply historical throughput without persisted time-series data.
+- [ ] Verify the expanded operator panel against migrated Neon Preview fixtures containing stale claims, blocked/approval-waiting steps, abandoned attempts and claim-integrity mismatches.
+
+
+## Automation execution trace diagnostics (December 2026)
+
+- [x] Preserve queue creation, claim, workflow handoff and dead-letter timestamps as distinct chronological run-timeline events; do not infer missing transitions.
+- [x] Return workspace-scoped signal correlation/causation, dispatch, agent-run and Workflow SDK identifiers as a compact trace context.
+- [x] Expose trace context in run history with a copy action while keeping payloads, step inputs, credentials and lease tokens out of the response.
+- [x] Add timeline tests for the full dispatch lifecycle and dead-letter error attribution.
+- [ ] Verify trace correlation and event ordering against Neon Preview fixtures covering dispatch retries, failed handoffs and completed workflow runs.
+
+
+## Automation dispatch recovery operations (December 2026)
+
+- [x] Add bounded selection validation for batch replay (unique positive safe-integer IDs, maximum 25) with unit coverage.
+- [x] Add an owner/admin API operation that locks selected rows in stable order, verifies workspace ownership and dead-lettered state, and replays the complete batch atomically.
+- [x] Record one workspace activity event per replayed dispatch in the same transaction, including prior status, attempt count and batch size.
+- [x] Add operator selection, select-all-dead-lettered, clear and batch replay controls while retaining single-dispatch replay/cancel operations.
+- [x] Add PostgreSQL integration coverage for mixed-status rollback, cross-workspace IDs, concurrent replay attempts and activity-event atomicity; verified against the CI PostgreSQL service.
+- [ ] Verify replay behavior against a Neon Preview workspace with real dead-lettered dispatch fixtures.
+
+
+## Automation step approval operations (December 2026)
+
+- [x] Add owner/admin approval and rejection controls directly to workflow steps awaiting a decision in run history.
+- [x] Bind decisions to the exact automation, immutable run and step identifiers; keep optional comments bounded to 2,000 characters.
+- [x] Refresh persisted run history after a decision and surface server-side authorization, expiry, separation-of-duties and transition conflicts without optimistic status changes.
+- [ ] Add browser-level coverage for approval/rejection interactions, disabled/busy states and separation-of-duties conflict feedback.
+
+
+## Automation run latency diagnostics (December 2026)
+
+- [x] Calculate signal-to-queue, per-dispatch queue wait, claim-to-handoff, run execution and end-to-end durations from persisted timestamps.
+- [x] Keep missing or reversed timestamp intervals unavailable; never substitute current time or infer completion.
+- [x] Display dispatch-level timings separately so retries are not collapsed into a single aggregate.
+- [x] Add unit coverage for valid intervals, missing timestamps and reversed intervals.
+- [ ] Verify latency values against Neon Preview fixtures containing queued, retried, handed-off and completed runs.

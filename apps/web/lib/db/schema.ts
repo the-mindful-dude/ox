@@ -14,6 +14,7 @@ import {
   primaryKey,
   customType,
   foreignKey,
+  check,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -1148,9 +1149,49 @@ export const workspaceNotificationDeliveries = pgTable("workspace_notification_d
 }, (table) => [
   foreignKey({ columns: [table.workspaceId, table.destinationId], foreignColumns: [workspaceNotificationDestinations.workspaceId, workspaceNotificationDestinations.id], name: "workspace_notification_delivery_destination_fk" }).onDelete("cascade"),
   uniqueIndex("workspace_notification_delivery_idempotency_unique").on(table.destinationId, table.idempotencyKey),
+  uniqueIndex("workspace_notification_deliveries_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_notification_deliveries_due_idx").on(table.status, table.availableAt, table.id).where(sql`${table.status} IN ('queued','retrying','claimed')`),
+  index("workspace_notification_deliveries_workspace_fair_claim_idx").on(table.workspaceId, table.availableAt, table.id).where(sql`${table.status} IN ('queued','retrying')`),
+  index("workspace_notification_deliveries_expired_claim_idx").on(table.claimedAt, table.id).where(sql`${table.status} = 'claimed'`),
+  index("workspace_notification_deliveries_workspace_claimed_idx")
+    .on(table.workspaceId, table.id, table.claimToken)
+    .where(sql`${table.status} = 'claimed'`),
   index("workspace_notification_deliveries_workspace_recent_idx").on(table.workspaceId, table.createdAt),
   index("workspace_notification_deliveries_retention_idx").on(table.status, table.createdAt, table.id),
+]);
+
+export const workspaceNotificationDeliveryAttempts = pgTable("workspace_notification_delivery_attempts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  deliveryId: bigint("delivery_id", { mode: "number" }).notNull(),
+  attemptNumber: integer("attempt_number").notNull(),
+  budgetAttemptNumber: integer("budget_attempt_number").notNull(),
+  claimToken: uuid("claim_token").notNull(),
+  status: text("status", { enum: ["started", "succeeded", "retrying", "dead_lettered", "abandoned"] }).notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  durationMs: integer("duration_ms"),
+  statusCode: integer("status_code"),
+  errorCode: text("error_code"),
+}, (table) => [
+  uniqueIndex("workspace_notification_delivery_attempt_number_unique").on(table.deliveryId, table.attemptNumber),
+  uniqueIndex("workspace_notification_delivery_attempt_claim_unique").on(table.deliveryId, table.claimToken),
+  foreignKey({
+    columns: [table.workspaceId, table.deliveryId],
+    foreignColumns: [workspaceNotificationDeliveries.workspaceId, workspaceNotificationDeliveries.id],
+    name: "workspace_notification_delivery_attempt_delivery_workspace_fk",
+  }).onDelete("cascade"),
+  check("workspace_notification_delivery_attempt_status_check", sql`${table.status} IN ('started', 'succeeded', 'retrying', 'dead_lettered', 'abandoned')`),
+  check("workspace_notification_delivery_attempt_duration_check", sql`${table.durationMs} IS NULL OR ${table.durationMs} >= 0`),
+  check("workspace_notification_delivery_attempt_completion_check", sql`(${table.status} = 'started' AND ${table.completedAt} IS NULL AND ${table.durationMs} IS NULL) OR (${table.status} <> 'started' AND ${table.completedAt} IS NOT NULL AND ${table.durationMs} IS NOT NULL)`),
+  index("workspace_notification_delivery_attempts_workspace_delivery_idx").on(table.workspaceId, table.deliveryId, table.attemptNumber),
+  index("workspace_notification_delivery_attempts_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'started'`),
+  index("workspace_notification_delivery_attempts_abandoned_workspace_completed_idx")
+    .on(table.workspaceId, table.completedAt.desc())
+    .where(sql`${table.status} = 'abandoned'`),
+  index("workspace_notification_delivery_attempts_started_workspace_delivery_claim_idx")
+    .on(table.workspaceId, table.deliveryId, table.claimToken)
+    .where(sql`${table.status} = 'started'`),
 ]);
 
 export const workspaceMonitorOnCallRotations = pgTable("workspace_monitor_on_call_rotations", {
@@ -1429,4 +1470,7 @@ export const automationWorkerRuns = pgTable("automation_worker_runs", {
 }, (table) => [
   index("automation_worker_runs_recent_idx").on(table.startedAt),
   index("automation_worker_runs_status_started_idx").on(table.status, table.startedAt),
+  index("automation_worker_runs_completed_retention_idx")
+    .on(table.startedAt, table.id)
+    .where(sql`${table.status} <> 'running'`),
 ]);

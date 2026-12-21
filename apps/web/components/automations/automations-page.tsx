@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowRight, Bot, Clock3, History, Pause, Play, Plus, Radio, RefreshCw, RotateCcw, ShieldCheck, Webhook, Workflow, XCircle } from "lucide-react";
+import { Activity, ArrowRight, Bot, Clock3, Copy, History, Pause, Play, Plus, Radio, RefreshCw, RotateCcw, ShieldCheck, Webhook, Workflow, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +39,7 @@ type AutomationRunCheckpoint = {
 };
 type AutomationRun = {
   id: number; agentRunId: number; version: number; status: string; resultSummary: string | null;
+  traceContext?: { signalId: string | null; correlationId: string | null; causationId: string | null; dispatchIds: number[]; timings: { signalToQueueMs: number | null; dispatches: Array<{ dispatchId: number; queueWaitMs: number | null; claimToHandoffMs: number | null }>; executionMs: number | null; endToEndMs: number | null }; agentRunId: number; workflowRunId: string | null };
   errorCode: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
   events?: AutomationRunEvent[]; timeline?: AutomationRunTimelineItem[];
   steps?: AutomationRunStep[]; approvals?: AutomationRunApproval[]; checkpoints?: AutomationRunCheckpoint[];
@@ -52,7 +53,20 @@ type WorkerAlertSweep = {
   lastWorkspaceCount: number; lastOpenedCount: number; lastRecoveredCount: number; lastUpdatedCount: number;
   lastFailedWorkspaceCount: number; consecutiveFailures: number; leaseExpirationsTotal: number; lastErrorCode: string | null;
 };
-type WorkerHealth = { health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null }; alertSweep: WorkerAlertSweep; queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> } };
+type WorkerHealth = {
+  health: { status: string; alertStatus: string; activeAlerts: WorkerAlert[]; expectedIntervalSeconds: number; latestRun: { invokedBy: string; status: string; startedAt: string; durationMs: number | null; failedStages: string[]; stages: Array<{ name: string; status: string; durationMs: number }> } | null; lastSuccessfulAt: string | null };
+  alertSweep: WorkerAlertSweep;
+  execution: {
+    invocations_last_24_hours: number | string; succeeded_last_24_hours: number | string;
+    partial_failures_last_24_hours: number | string; failed_last_24_hours: number | string;
+    still_running_last_24_hours: number | string; success_rate_percent: number | string;
+    p50_duration_ms: number | string | null; p95_duration_ms: number | string | null;
+    last_success_at: string | null; last_failure_at: string | null;
+  };
+  stagePerformance: Array<{ name: string; runs: number; failed: number; average_duration_ms: number | null; p95_duration_ms: number | null }>;
+  retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
+  queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
+};
 
 const triggerLabels: Record<TriggerType, string> = {
   manual: "Manual", schedule: "Schedule", webhook: "Webhook", integration_event: "Integration event",
@@ -62,6 +76,13 @@ const triggerIcons: Record<TriggerType, typeof Workflow> = {
   manual: Workflow, schedule: Clock3, webhook: Webhook, integration_event: Radio,
   monitor_condition: Activity, internal_event: Bot,
 };
+
+function formatDuration(milliseconds: number | null) {
+  if (milliseconds == null) return "—";
+  if (milliseconds < 1000) return `${Math.round(milliseconds)}ms`;
+  if (milliseconds < 60_000) return `${(milliseconds / 1000).toFixed(1)}s`;
+  return `${(milliseconds / 60_000).toFixed(1)}m`;
+}
 
 export function AutomationsPage({ role }: { role: string }) {
   const [items, setItems] = useState<Automation[]>([]);
@@ -76,6 +97,10 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
+  const [bulkReplayBusy, setBulkReplayBusy] = useState(false);
+  const [approvalComments, setApprovalComments] = useState<Record<string, string>>({});
+  const [approvalActionKey, setApprovalActionKey] = useState<string | null>(null);
   const [workerHealth, setWorkerHealth] = useState<WorkerHealth | null>(null);
   const canOperateQueue = ["owner", "admin"].includes(role);
   const [loading, setLoading] = useState(true);
@@ -389,6 +414,60 @@ export function AutomationsPage({ role }: { role: string }) {
     } finally { setDispatchActionId(null); }
   }
 
+  async function replaySelectedDispatches() {
+    const ids = [...new Set(selectedDispatchIds)].filter((id) => dispatches.some((dispatch) => dispatch.id === id && dispatch.status === "dead_lettered"));
+    if (ids.length === 0) { setSelectedDispatchIds([]); return; }
+    setBulkReplayBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "replay_many", ids }) });
+      const payload = await response.json() as { replay?: { count: number }; error?: string };
+      if (!response.ok || !payload.replay) throw new Error(payload.error || "Unable to replay the selected dispatches.");
+      setSelectedDispatchIds([]); await refresh();
+      setNotice(`${payload.replay.count} dead-lettered dispatches returned to the queue. Each replay was recorded in the workspace activity log.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to replay the selected dispatches."); }
+    finally { setBulkReplayBusy(false); }
+  }
+
+  function toggleDispatchSelection(id: number) {
+    setSelectedDispatchIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+
+  async function decideAutomationStepApproval(
+    automationId: string,
+    runId: number,
+    stepId: string,
+    decision: "approved" | "rejected",
+  ) {
+    const actionKey = `${runId}:${stepId}`;
+    setApprovalActionKey(actionKey); setError(""); setNotice("");
+    try {
+      const response = await fetch(
+        `/api/automations/${automationId}/runs/${runId}/steps/${stepId}/approval`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision, comment: approvalComments[actionKey]?.trim() || undefined }),
+        },
+      );
+      const payload = await response.json() as { approval?: AutomationRunApproval; error?: string; code?: string };
+      if (!response.ok || !payload.approval) {
+        throw new Error(payload.error || "Unable to record the approval decision.");
+      }
+      setApprovalComments((current) => { const next = { ...current }; delete next[actionKey]; return next; });
+      const historyResponse = await fetch(`/api/automations/${automationId}/runs`, { cache: "no-store" });
+      const historyPayload = await historyResponse.json() as { runs?: AutomationRun[]; error?: string };
+      if (!historyResponse.ok) throw new Error(historyPayload.error || "Decision recorded, but run history could not be refreshed.");
+      setHistoryByAutomation((current) => ({ ...current, [automationId]: historyPayload.runs ?? [] }));
+      setNotice(decision === "approved"
+        ? `Step approval recorded for run #${runId}. The worker may resume it when eligible.`
+        : `Step rejection recorded for run #${runId}. The workflow will not execute this step.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to record the approval decision.");
+    } finally {
+      setApprovalActionKey(null);
+    }
+  }
+
   async function changeWorkspaceExecution(enabled: boolean) {
     setWorkspaceExecutionBusy(true); setError(""); setNotice("");
     try {
@@ -508,12 +587,73 @@ export function AutomationsPage({ role }: { role: string }) {
       <CardContent>
         {!workerHealth ? <p className="connection-muted">Worker diagnostics are not available yet.</p> : <>
           <div className="automation-dispatch-metrics">
-            <div><span>Dispatch due</span><strong>{workerHealth.queues.dispatch.due ?? 0}</strong></div>
-            <div><span>Stale dispatch claims</span><strong>{workerHealth.queues.dispatch.stale_claims ?? 0}</strong></div>
-            <div><span>Pending steps</span><strong>{workerHealth.queues.steps.pending ?? 0}</strong></div>
-            <div><span>Expired step leases</span><strong>{workerHealth.queues.steps.stale_leases ?? 0}</strong></div>
-            <div><span>Dead-lettered</span><strong>{workerHealth.queues.dispatch.dead_lettered ?? 0}</strong></div>
-            <div><span>Failed steps</span><strong>{workerHealth.queues.steps.failed ?? 0}</strong></div>
+            <div><span>Invocations · 24h</span><strong>{Number(workerHealth.execution.invocations_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Success rate · 24h</span><strong>{Number(workerHealth.execution.success_rate_percent ?? 0).toFixed(1)}%</strong></div>
+            <div><span>Succeeded</span><strong>{Number(workerHealth.execution.succeeded_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Partial failures</span><strong>{Number(workerHealth.execution.partial_failures_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Failed</span><strong>{Number(workerHealth.execution.failed_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>Still running</span><strong>{Number(workerHealth.execution.still_running_last_24_hours ?? 0).toLocaleString()}</strong></div>
+            <div><span>P50 duration</span><strong>{workerHealth.execution.p50_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p50_duration_ms)).toLocaleString() + "ms"}</strong></div>
+            <div><span>P95 duration</span><strong>{workerHealth.execution.p95_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p95_duration_ms)).toLocaleString() + "ms"}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Execution window · last 24 hours</strong>
+                <span>
+                  {workerHealth.execution.last_success_at
+                    ? `Last successful invocation ${new Date(workerHealth.execution.last_success_at).toLocaleString()}`
+                    : "No successful invocation in this window"}
+                  {" · "}
+                  {workerHealth.execution.last_failure_at
+                    ? `Last failed invocation ${new Date(workerHealth.execution.last_failure_at).toLocaleString()}`
+                    : "No failed invocation in this window"}
+                </span>
+                <small>Percentiles use completed invocations with recorded durations. Running invocations are excluded from the success-rate denominator.</small>
+              </div>
+            </div>
+          </div>
+          {workerHealth.stagePerformance.length > 0 ? <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Stage performance · 24 hours</strong>
+                <span>Aggregated from durable worker stage results; stages are ordered by name.</span>
+              </div>
+              <Badge variant="outline">{workerHealth.stagePerformance.length} stages</Badge>
+            </div>
+            {workerHealth.stagePerformance.map((stage) => <div className="automation-dispatch-row" key={stage.name}>
+              <div className="automation-dispatch-main">
+                <strong>{stage.name.replaceAll("_", " ")}</strong>
+                <span>{stage.runs.toLocaleString()} runs · {stage.failed.toLocaleString()} failed · {stage.runs > 0 ? ((stage.failed / stage.runs) * 100).toFixed(1) : "0.0"}% failure rate</span>
+                <small>Average {stage.average_duration_ms == null ? "—" : Math.round(stage.average_duration_ms).toLocaleString() + "ms"} · P95 {stage.p95_duration_ms == null ? "—" : Math.round(stage.p95_duration_ms).toLocaleString() + "ms"}</small>
+              </div>
+              <Badge variant={stage.failed > 0 ? "warning" : "success"}>{stage.failed > 0 ? "Failures observed" : "No failures"}</Badge>
+            </div>)}
+          </div> : <p className="automation-dispatch-empty">Stage performance will appear after the next invocation records stage results.</p>}
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Invocation retention</strong>
+                <span>{workerHealth.retention.expiredCompletedCount.toLocaleString()} expired completed records awaiting cleanup · {workerHealth.retention.oldRunningCount.toLocaleString()} old running records preserved</span>
+                <small>{workerHealth.retention.retentionDays}-day retention · {workerHealth.retention.batchSize.toLocaleString()} records maximum per cleanup pass</small>
+                {workerHealth.retention.oldestExpiredCompletedAt ? <small>Oldest expired record {new Date(workerHealth.retention.oldestExpiredCompletedAt).toLocaleString()}</small> : null}
+              </div>
+              <Badge variant={workerHealth.retention.expiredCompletedCount > workerHealth.retention.batchSize ? "warning" : "outline"}>{workerHealth.retention.expiredCompletedCount > workerHealth.retention.batchSize ? "Cleanup backlog" : "Within batch"}</Badge>
+            </div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Dispatch and workflow-step pressure</strong>
+                <span>Dispatches: {workerHealth.queues.dispatch.queued ?? 0} queued · {workerHealth.queues.dispatch.due ?? 0} due · {workerHealth.queues.dispatch.claimed ?? 0} claimed · {workerHealth.queues.dispatch.dead_lettered ?? 0} dead-lettered</span>
+                <small>Oldest queued {workerHealth.queues.dispatch.oldest_queued_age_seconds ?? 0}s · oldest due {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · stale claims {workerHealth.queues.dispatch.stale_claims ?? 0}</small>
+                <span>Workflow steps: {workerHealth.queues.steps.pending ?? 0} pending · {workerHealth.queues.steps.running ?? 0} running · {workerHealth.queues.steps.awaiting_approval ?? 0} awaiting approval · {workerHealth.queues.steps.blocked ?? 0} blocked</span>
+                <small>Oldest pending {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s · expired leases {workerHealth.queues.steps.stale_leases ?? 0} · failed steps {workerHealth.queues.steps.failed ?? 0}</small>
+              </div>
+              <Badge variant={Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 || Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "warning" : "outline"}>
+                {Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 ? "Lease recovery needed" : Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "Dead letters present" : "Queue state recorded"}
+              </Badge>
+            </div>
           </div>
           <div className="automation-dispatch-metrics">
             <div><span>Notifications due</span><strong>{workerHealth.queues.notifications.due ?? 0}</strong></div>
@@ -522,6 +662,20 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><span>Expired claims</span><strong>{workerHealth.queues.notifications.expired_claims ?? 0}</strong></div>
             <div><span>Dead-lettered</span><strong>{workerHealth.queues.notifications.dead_lettered ?? 0}</strong></div>
             <div><span>Lease exhaustion</span><strong>{workerHealth.queues.notifications.exhausted_worker_leases ?? 0}</strong></div>
+            <div><span>Abandoned attempts · 24h</span><strong>{workerHealth.queues.notifications.abandoned_last_24_hours ?? 0}</strong></div>
+            <div><span>Claim integrity anomalies</span><strong>{Number(workerHealth.queues.notifications.claimed_without_started_attempt ?? 0) + Number(workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0)}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Notification attempt integrity</strong>
+                <span>{workerHealth.queues.notifications.claimed_without_started_attempt ?? 0} claimed deliveries without a matching started attempt · {workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0} started attempts without a matching active claim</span>
+                <small>Abandoned attempts: {workerHealth.queues.notifications.abandoned_last_hour ?? 0} in the last hour · {workerHealth.queues.notifications.abandoned_last_24_hours ?? 0} in 24 hours · oldest abandoned {workerHealth.queues.notifications.oldest_abandoned_age_seconds ?? 0}s</small>
+              </div>
+              <Badge variant={Number(workerHealth.queues.notifications.claimed_without_started_attempt ?? 0) + Number(workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0) > 0 ? "destructive" : Number(workerHealth.queues.notifications.abandoned_last_24_hours ?? 0) > 0 ? "warning" : "success"}>
+                {Number(workerHealth.queues.notifications.claimed_without_started_attempt ?? 0) + Number(workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0) > 0 ? "Integrity mismatch" : Number(workerHealth.queues.notifications.abandoned_last_24_hours ?? 0) > 0 ? "Abandoned attempts recorded" : "Claims consistent"}
+              </Badge>
+            </div>
           </div>
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row">
@@ -608,17 +762,27 @@ export function AutomationsPage({ role }: { role: string }) {
         <div className="automation-dispatch-metrics">
           {["queued", "held", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status === "held" ? "held (subset)" : status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
         </div>
-        {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <div className="automation-dispatch-list">
+        {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <>
+          {canOperateQueue && dispatches.some((dispatch) => dispatch.status === "dead_lettered") && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+            <div className="text-sm text-muted-foreground">Select failed dispatches and replay them as one atomic operation. Maximum 25 per batch.</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="ghost" disabled={bulkReplayBusy} onClick={() => setSelectedDispatchIds(dispatches.filter((dispatch) => dispatch.status === "dead_lettered").slice(0, 25).map((dispatch) => dispatch.id))}>Select dead-lettered</Button>
+              <Button size="sm" variant="ghost" disabled={bulkReplayBusy || selectedDispatchIds.length === 0} onClick={() => setSelectedDispatchIds([])}>Clear</Button>
+              <Button size="sm" disabled={bulkReplayBusy || selectedDispatchIds.length === 0 || selectedDispatchIds.length > 25} onClick={() => void replaySelectedDispatches()}><RotateCcw size={12} /> {bulkReplayBusy ? "Replaying…" : `Replay selected (${selectedDispatchIds.length})`}</Button>
+            </div>
+          </div>}
+          <div className="automation-dispatch-list">
           {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
             <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
             <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
-            {canOperateQueue && <div className="automation-dispatch-actions">
+            {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
               {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
             </div>}
           </div>)}
-        </div>}
+          </div>
+        </>}
         <p className="automation-dispatch-footnote">Held is an overlay on queued/claimed work, not a new persisted dispatch status. Schedules, research monitors and internal events are evaluated on the configured daily worker cadence. Signed webhook and integration deliveries also attempt immediate queue dispatch.</p>
       </CardContent>
     </Card>
@@ -682,8 +846,18 @@ export function AutomationsPage({ role }: { role: string }) {
                 {(historyByAutomation[item.id] ?? []).length === 0
                   ? <span>No runs recorded yet.</span>
                   : (historyByAutomation[item.id] ?? []).map((run) => <div key={run.id}>
-                    <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}</small></span>
+                    <span><strong>Run #{run.id}</strong><small>Version {run.version} · {new Date(run.createdAt).toLocaleString()}{run.startedAt ? ` · started ${new Date(run.startedAt).toLocaleTimeString()}` : ""}{run.finishedAt ? ` · finished ${new Date(run.finishedAt).toLocaleTimeString()}` : ""}</small></span>
                     <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "destructive" : "outline"}>{run.status.replaceAll("_", " ")}</Badge>
+                    {run.traceContext && <div className="automation-run-trace">
+                      <div><small>Correlation</small><code>{run.traceContext.correlationId ?? "Unavailable"}</code></div>
+                      <div><small>Causation</small><code>{run.traceContext.causationId ?? "Root event"}</code></div>
+                      <div><small>Signal / dispatch</small><code>{run.traceContext.signalId ?? "No signal"}{run.traceContext.dispatchIds.length ? ` · #${run.traceContext.dispatchIds.join(", #")}` : ""}</code></div>
+                      <div><small>Agent / workflow</small><code>{run.traceContext.agentRunId}{run.traceContext.workflowRunId ? ` · ${run.traceContext.workflowRunId}` : " · no workflow ID"}</code></div>
+                      <div><small>Signal to queue</small><code>{formatDuration(run.traceContext.timings.signalToQueueMs)}</code></div>
+                      <div><small>Execution / end-to-end</small><code>{formatDuration(run.traceContext.timings.executionMs)} / {formatDuration(run.traceContext.timings.endToEndMs)}</code></div>
+                      {run.traceContext.timings.dispatches.map((timing) => <div key={timing.dispatchId}><small>Dispatch #{timing.dispatchId} · queue / handoff</small><code>{formatDuration(timing.queueWaitMs)} / {formatDuration(timing.claimToHandoffMs)}</code></div>)}
+                      <Button type="button" size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(JSON.stringify(run.traceContext, null, 2))}><Copy size={12} /> Copy trace context</Button>
+                    </div>}
                     {run.resultSummary && <p>{run.resultSummary}</p>}
                     {run.errorCode && <small>{run.errorCode}</small>}
                     {(run.steps ?? []).length > 0 && <div className="automation-run-timeline">
@@ -698,6 +872,30 @@ export function AutomationsPage({ role }: { role: string }) {
                           </span>
                           <small>v{step.actionVersion} · {step.actionClass.replaceAll("_", " ")} · attempt {step.attemptCount} · input {step.inputHash.slice(0, 12)}</small>
                           {step.approvalRequired && <small>Approval required{approval ? ` · ${approval.decision}` : ""}</small>}
+                          {step.status === "awaiting_approval" && !approval && canOperateQueue && (() => {
+                            const actionKey = `${run.id}:${step.stepId}`;
+                            const busy = approvalActionKey === actionKey;
+                            return <div className="space-y-2 rounded-md border p-3">
+                              <p className="text-sm font-medium">Review this exact workflow-step input</p>
+                              <p className="text-xs text-muted-foreground">Approval is bound to the immutable run version and input hash. The server enforces requester separation-of-duties and rechecks eligibility when the decision is submitted.</p>
+                              <Textarea
+                                value={approvalComments[actionKey] ?? ""}
+                                onChange={(event) => setApprovalComments((current) => ({ ...current, [actionKey]: event.target.value.slice(0, 2000) }))}
+                                placeholder="Optional decision note (max 2,000 characters)"
+                                maxLength={2000}
+                                rows={2}
+                                disabled={busy}
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" disabled={busy} onClick={() => void decideAutomationStepApproval(item.id, run.id, step.stepId, "approved")}>
+                                  {busy ? "Saving…" : "Approve step"}
+                                </Button>
+                                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void decideAutomationStepApproval(item.id, run.id, step.stepId, "rejected")}>
+                                  Reject step
+                                </Button>
+                              </div>
+                            </div>;
+                          })()}
                           {checkpoint && <small>Checkpoint {checkpoint.outcome}{checkpoint.errorCode ? " · " + checkpoint.errorCode : ""}</small>}
                           {step.errorCode && <small className="text-destructive">{step.errorCode}</small>}
                         </div>;

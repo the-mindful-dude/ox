@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
+import { activityEvents, workspaceNotificationDeliveryAttempts, workspaceNotificationDeliveries, workspaceNotificationDestinations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -78,6 +78,33 @@ export async function GET() {
     ))
     .where(eq(workspaceNotificationDeliveries.workspaceId, auth.workspace.id))
     .orderBy(desc(workspaceNotificationDeliveries.createdAt)).limit(30);
+  const attemptHistory = deliveries.length ? await db.select({
+    id: workspaceNotificationDeliveryAttempts.id,
+    deliveryId: workspaceNotificationDeliveryAttempts.deliveryId,
+    attemptNumber: workspaceNotificationDeliveryAttempts.attemptNumber,
+    budgetAttemptNumber: workspaceNotificationDeliveryAttempts.budgetAttemptNumber,
+    status: workspaceNotificationDeliveryAttempts.status,
+    startedAt: workspaceNotificationDeliveryAttempts.startedAt,
+    completedAt: workspaceNotificationDeliveryAttempts.completedAt,
+    durationMs: workspaceNotificationDeliveryAttempts.durationMs,
+    statusCode: workspaceNotificationDeliveryAttempts.statusCode,
+    errorCode: workspaceNotificationDeliveryAttempts.errorCode,
+  }).from(workspaceNotificationDeliveryAttempts)
+    .where(and(
+      eq(workspaceNotificationDeliveryAttempts.workspaceId, auth.workspace.id),
+      inArray(workspaceNotificationDeliveryAttempts.deliveryId, deliveries.map((delivery) => delivery.id)),
+    ))
+    .orderBy(asc(workspaceNotificationDeliveryAttempts.attemptNumber)) : [];
+  const attemptsByDelivery = new Map<number, typeof attemptHistory>();
+  for (const attempt of attemptHistory) {
+    const current = attemptsByDelivery.get(attempt.deliveryId) ?? [];
+    current.push(attempt);
+    attemptsByDelivery.set(attempt.deliveryId, current);
+  }
+  const deliveriesWithAttempts = deliveries.map((delivery) => ({
+    ...delivery,
+    attempts: attemptsByDelivery.get(delivery.id) ?? [],
+  }));
   const healthResult = await db.execute(sql`
     SELECT
       count(*)::int AS total,
@@ -90,12 +117,25 @@ export async function GET() {
       count(*) FILTER (WHERE status IN ('queued','retrying') AND available_at <= now())::int AS due,
       count(*) FILTER (WHERE status='claimed' AND claimed_at < now() - interval '5 minutes')::int AS expired_claims,
       min(available_at) FILTER (WHERE status IN ('queued','retrying')) AS next_or_overdue_at,
-      min(claimed_at) FILTER (WHERE status='claimed') AS oldest_claimed_at
+      min(claimed_at) FILTER (WHERE status='claimed') AS oldest_claimed_at,
+      COALESCE(MAX(attempt_health.abandoned_last_hour), 0)::int AS abandoned_last_hour,
+      COALESCE(MAX(attempt_health.abandoned_last_24_hours), 0)::int AS abandoned_last_24_hours,
+      MAX(attempt_health.last_abandoned_at) AS last_abandoned_at
     FROM workspace_notification_deliveries
+    LEFT JOIN LATERAL (
+      SELECT
+        count(*) FILTER (WHERE completed_at >= now() - interval '1 hour')::int AS abandoned_last_hour,
+        count(*)::int AS abandoned_last_24_hours,
+        max(completed_at) AS last_abandoned_at
+      FROM workspace_notification_delivery_attempts
+      WHERE workspace_id = ${auth.workspace.id}
+        AND status = 'abandoned'
+        AND completed_at >= now() - interval '24 hours'
+    ) attempt_health ON true
     WHERE workspace_id=${auth.workspace.id}
   `);
   const health = healthResult.rows[0] ?? {};
-  return NextResponse.json({ destinations, deliveries, deliveryHealth: health }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ destinations, deliveries: deliveriesWithAttempts, deliveryHealth: health }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {

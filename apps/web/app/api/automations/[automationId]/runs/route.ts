@@ -29,7 +29,7 @@ import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 import { validateAutomationDispatchSnapshot } from "@/lib/agent/automation-dispatch-snapshot";
 import { buildAutomationStepRecords } from "@/lib/agent/automation-execution";
-import { buildAutomationRunTimeline } from "@/lib/agent/automation-run-timeline";
+import { buildAutomationRunTimeline, buildAutomationRunTimingSummary } from "@/lib/agent/automation-run-timeline";
 import type { AutomationWorkflow } from "@/lib/agent/automation-actions";
 
 export const runtime = "nodejs";
@@ -117,6 +117,7 @@ export async function GET(_request: Request, context: RouteContext) {
     stepId: workspaceAutomationStepApprovals.stepId,
     actionId: workspaceAutomationStepApprovals.actionId,
     decision: workspaceAutomationStepApprovals.decision,
+    comment: workspaceAutomationStepApprovals.comment,
     expiresAt: workspaceAutomationStepApprovals.expiresAt,
     createdAt: workspaceAutomationStepApprovals.createdAt,
   }).from(workspaceAutomationStepApprovals).where(and(
@@ -159,8 +160,8 @@ export async function GET(_request: Request, context: RouteContext) {
     id: workspaceAutomationDispatches.id, signalId: workspaceAutomationDispatches.signalId,
     status: workspaceAutomationDispatches.status, attemptCount: workspaceAutomationDispatches.attemptCount,
     maxAttempts: workspaceAutomationDispatches.maxAttempts, lastErrorCode: workspaceAutomationDispatches.lastErrorCode,
-    createdAt: workspaceAutomationDispatches.createdAt, dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
-    deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
+    createdAt: workspaceAutomationDispatches.createdAt, claimedAt: workspaceAutomationDispatches.claimedAt,
+    dispatchedAt: workspaceAutomationDispatches.dispatchedAt, deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
   }).from(workspaceAutomationDispatches).where(and(
     eq(workspaceAutomationDispatches.workspaceId, workspace.id),
     inArray(workspaceAutomationDispatches.signalId, signalIds),
@@ -192,8 +193,8 @@ export async function GET(_request: Request, context: RouteContext) {
       dispatches: (run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : []).map((dispatch) => ({
         id: dispatch.id, status: dispatch.status, attemptCount: dispatch.attemptCount,
         maxAttempts: dispatch.maxAttempts, lastErrorCode: dispatch.lastErrorCode,
-        createdAt: dispatch.createdAt, dispatchedAt: dispatch.dispatchedAt,
-        deadLetteredAt: dispatch.deadLetteredAt,
+        createdAt: dispatch.createdAt, claimedAt: dispatch.claimedAt,
+        dispatchedAt: dispatch.dispatchedAt, deadLetteredAt: dispatch.deadLetteredAt,
       })),
       events: (eventsByRun.get(run.agentRunId) ?? []).map((event) => ({
         sequence: event.sequence, eventType: event.eventType,
@@ -203,8 +204,28 @@ export async function GET(_request: Request, context: RouteContext) {
       approvals: runApprovals,
       checkpoints: runCheckpoints,
     });
+    const runDispatches = run.signalId ? dispatchesBySignal.get(run.signalId) ?? [] : [];
     return {
       ...run,
+      traceContext: {
+        signalId: run.signalId,
+        correlationId: signal?.correlationId ?? null,
+        causationId: signal?.causationId ?? null,
+        dispatchIds: runDispatches.map((dispatch) => dispatch.id),
+        timings: buildAutomationRunTimingSummary({
+          signalReceivedAt: signal?.receivedAt,
+          dispatches: runDispatches.map((dispatch) => ({
+            id: dispatch.id,
+            createdAt: dispatch.createdAt,
+            claimedAt: dispatch.claimedAt,
+            dispatchedAt: dispatch.dispatchedAt,
+          })),
+          runStartedAt: run.startedAt,
+          runFinishedAt: run.finishedAt,
+        }),
+        agentRunId: run.agentRunId,
+        workflowRunId: run.workflowRunId,
+      },
       steps: runSteps,
       approvals: runApprovals,
       checkpoints: runCheckpoints,
