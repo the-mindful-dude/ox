@@ -1,0 +1,16 @@
+# HTTP endpoint monitor behavior
+
+HTTP endpoint monitors evaluate one bounded HTTPS probe per configured interval. Targets must be public hostnames; DNS answers are validated and pinned, redirects are refused, response bodies are limited to 64 KiB, and probes time out after five seconds.
+
+## Consecutive-check hysteresis
+
+Each monitor can configure two independent thresholds:
+
+- **Failures before incident** (failureThreshold): consecutive unhealthy observations required before the monitor enters the unhealthy state.
+- **Healthy checks before recovery** (recoveryThreshold): consecutive healthy observations required before an unhealthy monitor returns to healthy.
+
+Both values are integers from 1 to 10 and default to 1, preserving the prior immediate-transition behavior. A failed observation increments the failure streak and resets the recovery streak. A healthy observation increments the recovery streak and resets the failure streak. The effective monitor state changes only after the relevant threshold is reached.
+
+Raw probe observations remain in workspace_http_monitor_history; the monitor state row stores the effective condition and current streaks. This separates diagnostic evidence from incident lifecycle transitions and prevents transient failures or one-off recoveries from repeatedly opening and resolving incidents.
+
+The current implementation applies hysteresis to HTTP endpoint monitors. DNS/TLS monitors, quiet-period notification suppression, stale-monitor detection and live Neon Preview verification are tracked separately in TODO.md. The worker cadence is determined by the configured scheduler; a five-minute monitor interval does not make the daily Vercel Hobby cron run every five minutes.
