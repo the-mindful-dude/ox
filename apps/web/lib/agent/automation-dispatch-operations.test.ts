@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_AUTOMATION_DISPATCH_REPLAY_BATCH,
   parseAutomationDispatchReplaySelection,
+  replayAutomationDispatchBatch,
 } from "./automation-dispatch-operations";
 
 describe("parseAutomationDispatchReplaySelection", () => {
@@ -25,5 +26,20 @@ describe("parseAutomationDispatchReplaySelection", () => {
 
   it("rejects duplicate IDs so the operator's batch intent is unambiguous", () => {
     expect(parseAutomationDispatchReplaySelection([4, 4])).toEqual({ valid: false, reason: "duplicate_id" });
+  });
+});
+
+
+describe("replayAutomationDispatchBatch boundary validation", () => {
+  it("rejects invalid workspace and actor scope before opening a database transaction", async () => {
+    await expect(replayAutomationDispatchBatch({ workspaceId: 0, actorUserId: "operator", ids: [1] }))
+      .resolves.toEqual({ error: "invalid_scope" });
+    await expect(replayAutomationDispatchBatch({ workspaceId: 1, actorUserId: "  ", ids: [1] }))
+      .resolves.toEqual({ error: "invalid_scope" });
+  });
+
+  it("rejects malformed replay selections before opening a database transaction", async () => {
+    await expect(replayAutomationDispatchBatch({ workspaceId: 1, actorUserId: "operator", ids: [] }))
+      .resolves.toEqual({ error: "invalid_selection" });
   });
 });
