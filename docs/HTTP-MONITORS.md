@@ -14,3 +14,8 @@ Both values are integers from 1 to 10 and default to 1, preserving the prior imm
 Raw probe observations remain in workspace_http_monitor_history; the monitor state row stores the effective condition and current streaks. This separates diagnostic evidence from incident lifecycle transitions and prevents transient failures or one-off recoveries from repeatedly opening and resolving incidents.
 
 The current implementation applies hysteresis to HTTP endpoint monitors. DNS/TLS monitors, quiet-period notification suppression, stale-monitor detection and live Neon Preview verification are tracked separately in TODO.md. The worker cadence is determined by the configured scheduler; a five-minute monitor interval does not make the daily Vercel Hobby cron run every five minutes.
+
+
+## DNS and TLS monitors
+
+DNS record and TLS certificate monitors use the same persisted consecutive-check hysteresis as HTTP monitors. Each supports independent `failureThreshold` and `recoveryThreshold` values from 1 to 10, both defaulting to 1 for existing definitions. Probe errors count as unhealthy observations; TLS certificates inside the warning window are unhealthy observations. A DNS record fingerprint change emits its own change event and does not, by itself, mark the DNS health check unhealthy. Raw observations are retained in monitor history while the monitor state and incident lifecycle use the effective hysteresis state.
