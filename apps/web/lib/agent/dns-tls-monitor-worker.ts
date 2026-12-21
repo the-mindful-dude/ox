@@ -74,7 +74,7 @@ export async function processDnsTlsMonitors(limit=5,workspaceId?:number){
 }
  THEN (${workspaceAutomations.triggerConfig}->>'intervalMinutes')::int ELSE 60 END)
    )`,
-   ...(workspaceId===undefined?[]:[eq(workspaceAutomations.workspaceId,workspaceId)]),
+   workspaceId===undefined?undefined:eq(workspaceAutomations.workspaceId,workspaceId),
   ))
   .orderBy(asc(workspaceAutomations.updatedAt)).limit(Math.max(1,Math.min(limit,5))) as MonitorRow[];
  let checked=0,enqueued=0,skipped=0;
