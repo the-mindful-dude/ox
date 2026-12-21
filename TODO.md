@@ -663,6 +663,16 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Verify trace correlation and event ordering against Neon Preview fixtures covering dispatch retries, failed handoffs and completed workflow runs.
 
 
+## Automation dispatch recovery operations (December 2026)
+
+- [x] Add bounded selection validation for batch replay (unique positive safe-integer IDs, maximum 25) with unit coverage.
+- [x] Add an owner/admin API operation that locks selected rows in stable order, verifies workspace ownership and dead-lettered state, and replays the complete batch atomically.
+- [x] Record one workspace activity event per replayed dispatch in the same transaction, including prior status, attempt count and batch size.
+- [x] Add operator selection, select-all-dead-lettered, clear and batch replay controls while retaining single-dispatch replay/cancel operations.
+- [ ] Add PostgreSQL integration coverage for mixed-status rollback, cross-workspace IDs, concurrent replay attempts and activity-event atomicity.
+- [ ] Verify replay behavior against a Neon Preview workspace with real dead-lettered dispatch fixtures.
+
+
 ## Automation step approval operations (December 2026)
 
 - [x] Add owner/admin approval and rejection controls directly to workflow steps awaiting a decision in run history.
