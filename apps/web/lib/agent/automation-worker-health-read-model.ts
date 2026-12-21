@@ -53,6 +53,41 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       FROM automation_worker_runs
       WHERE started_at >= now() - interval '24 hours'
     `) as unknown as { rows: Array<Record<string, unknown>> };
+    const stagePerformanceResult = await tx.execute(sql`
+      SELECT COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'name', name,
+            'runs', runs,
+            'failed', failed,
+            'average_duration_ms', round(average_duration_ms)::int,
+            'p95_duration_ms', p95_duration_ms
+          ) ORDER BY name
+        ),
+        '[]'::jsonb
+      ) AS stages
+      FROM (
+        SELECT
+          stage.value->>'name' AS name,
+          count(*)::int AS runs,
+          count(*) FILTER (WHERE stage.value->>'status' = 'failed')::int AS failed,
+          avg(NULLIF(stage.value->>'durationMs', '')::numeric) AS average_duration_ms,
+          percentile_cont(0.95) WITHIN GROUP (
+            ORDER BY NULLIF(stage.value->>'durationMs', '')::numeric
+          ) FILTER (WHERE NULLIF(stage.value->>'durationMs', '') IS NOT NULL)::int AS p95_duration_ms
+        FROM automation_worker_runs run
+        CROSS JOIN LATERAL jsonb_array_elements(run.stage_results) AS stage(value)
+        WHERE run.started_at >= now() - interval '24 hours'
+          AND stage.value->>'name' IS NOT NULL
+        GROUP BY stage.value->>'name'
+      ) AS stage_stats
+    `) as unknown as { rows: Array<{ stages: Array<{
+      name: string;
+      runs: number;
+      failed: number;
+      average_duration_ms: number | null;
+      p95_duration_ms: number | null;
+    }> }> };
     const dispatchResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE status = 'queued')::int AS queued,
@@ -212,6 +247,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       },
       alertSweep,
       execution: executionResult.rows[0] ?? {},
+      stagePerformance: stagePerformanceResult.rows[0]?.stages ?? [],
       health: {
         ...health,
         latestRun: latestRun ? {
