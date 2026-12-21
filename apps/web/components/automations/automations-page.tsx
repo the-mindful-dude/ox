@@ -575,13 +575,19 @@ export function AutomationsPage({ role }: { role: string }) {
               <Badge variant={workerHealth.retention.expiredCompletedCount > workerHealth.retention.batchSize ? "warning" : "outline"}>{workerHealth.retention.expiredCompletedCount > workerHealth.retention.batchSize ? "Cleanup backlog" : "Within batch"}</Badge>
             </div>
           </div>
-          <div className="automation-dispatch-metrics">
-            <div><span>Dispatch due</span><strong>{workerHealth.queues.dispatch.due ?? 0}</strong></div>
-            <div><span>Stale dispatch claims</span><strong>{workerHealth.queues.dispatch.stale_claims ?? 0}</strong></div>
-            <div><span>Pending steps</span><strong>{workerHealth.queues.steps.pending ?? 0}</strong></div>
-            <div><span>Expired step leases</span><strong>{workerHealth.queues.steps.stale_leases ?? 0}</strong></div>
-            <div><span>Dead-lettered</span><strong>{workerHealth.queues.dispatch.dead_lettered ?? 0}</strong></div>
-            <div><span>Failed steps</span><strong>{workerHealth.queues.steps.failed ?? 0}</strong></div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Dispatch and workflow-step pressure</strong>
+                <span>Dispatches: {workerHealth.queues.dispatch.queued ?? 0} queued · {workerHealth.queues.dispatch.due ?? 0} due · {workerHealth.queues.dispatch.claimed ?? 0} claimed · {workerHealth.queues.dispatch.dead_lettered ?? 0} dead-lettered</span>
+                <small>Oldest queued {workerHealth.queues.dispatch.oldest_queued_age_seconds ?? 0}s · oldest due {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · stale claims {workerHealth.queues.dispatch.stale_claims ?? 0}</small>
+                <span>Workflow steps: {workerHealth.queues.steps.pending ?? 0} pending · {workerHealth.queues.steps.running ?? 0} running · {workerHealth.queues.steps.awaiting_approval ?? 0} awaiting approval · {workerHealth.queues.steps.blocked ?? 0} blocked</span>
+                <small>Oldest pending {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s · expired leases {workerHealth.queues.steps.stale_leases ?? 0} · failed steps {workerHealth.queues.steps.failed ?? 0}</small>
+              </div>
+              <Badge variant={Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 || Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "warning" : "outline"}>
+                {Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 ? "Lease recovery needed" : Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "Dead letters present" : "Queue state recorded"}
+              </Badge>
+            </div>
           </div>
           <div className="automation-dispatch-metrics">
             <div><span>Notifications due</span><strong>{workerHealth.queues.notifications.due ?? 0}</strong></div>
@@ -590,6 +596,20 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><span>Expired claims</span><strong>{workerHealth.queues.notifications.expired_claims ?? 0}</strong></div>
             <div><span>Dead-lettered</span><strong>{workerHealth.queues.notifications.dead_lettered ?? 0}</strong></div>
             <div><span>Lease exhaustion</span><strong>{workerHealth.queues.notifications.exhausted_worker_leases ?? 0}</strong></div>
+            <div><span>Abandoned attempts · 24h</span><strong>{workerHealth.queues.notifications.abandoned_last_24_hours ?? 0}</strong></div>
+            <div><span>Claim integrity anomalies</span><strong>{Number(workerHealth.queues.notifications.claimed_without_started_attempt ?? 0) + Number(workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0)}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Notification attempt integrity</strong>
+                <span>{workerHealth.queues.notifications.claimed_without_started_attempt ?? 0} claimed deliveries without a matching started attempt · {workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0} started attempts without a matching active claim</span>
+                <small>Abandoned attempts: {workerHealth.queues.notifications.abandoned_last_hour ?? 0} in the last hour · {workerHealth.queues.notifications.abandoned_last_24_hours ?? 0} in 24 hours · oldest abandoned {workerHealth.queues.notifications.oldest_abandoned_age_seconds ?? 0}s</small>
+              </div>
+              <Badge variant={Number(workerHealth.queues.notifications.claimed_without_started_attempt ?? 0) + Number(workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0) > 0 ? "destructive" : Number(workerHealth.queues.notifications.abandoned_last_24_hours ?? 0) > 0 ? "warning" : "success"}>
+                {Number(workerHealth.queues.notifications.claimed_without_started_attempt ?? 0) + Number(workerHealth.queues.notifications.started_attempts_without_active_claim ?? 0) > 0 ? "Integrity mismatch" : Number(workerHealth.queues.notifications.abandoned_last_24_hours ?? 0) > 0 ? "Abandoned attempts recorded" : "Claims consistent"}
+              </Badge>
+            </div>
           </div>
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row">
