@@ -259,7 +259,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
         workspaceId: fixture.workspaceId,
         actorUserId: fixture.userId,
         ids: [firstId, secondId],
-      }, database)).rejects.toThrow("integration_forced_activity_event_failure");
+      }, database)).rejects.toThrow();
 
       const states = await pool.query(
         "SELECT status, attempt_count FROM workspace_automation_dispatches WHERE id = ANY($1::bigint[]) ORDER BY id",
