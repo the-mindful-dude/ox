@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAutomationRunTimeline } from "./automation-run-timeline";
+import { buildAutomationRunTimeline, buildAutomationRunTimingSummary } from "./automation-run-timeline";
 
 const step = {
   stepId: "step-alpha", stepOrder: 0, actionId: "research.search_saved_evidence",
@@ -73,5 +73,36 @@ describe("buildAutomationRunTimeline", () => {
     expect(timeline).toHaveLength(2);
     expect(timeline[0].key).toBe("agent-1");
     expect(timeline[1].key).toBe("step-step-alpha-created");
+  });
+});
+
+describe("buildAutomationRunTimingSummary", () => {
+  it("calculates queue, handoff, execution and end-to-end durations from persisted timestamps", () => {
+    const timings = buildAutomationRunTimingSummary({
+      signalReceivedAt: "2026-12-13T10:00:00.000Z",
+      dispatches: [{
+        id: 8, createdAt: "2026-12-13T10:00:02.000Z",
+        claimedAt: "2026-12-13T10:00:05.000Z", dispatchedAt: "2026-12-13T10:00:07.000Z",
+      }],
+      runStartedAt: "2026-12-13T10:00:08.000Z", runFinishedAt: "2026-12-13T10:00:18.000Z",
+    });
+    expect(timings).toEqual({
+      signalToQueueMs: 2000,
+      dispatches: [{ dispatchId: 8, queueWaitMs: 3000, claimToHandoffMs: 2000 }],
+      executionMs: 10000,
+      endToEndMs: 18000,
+    });
+  });
+
+  it("keeps missing and reversed timestamp intervals unavailable instead of estimating them", () => {
+    const timings = buildAutomationRunTimingSummary({
+      signalReceivedAt: "2026-12-13T10:00:05.000Z",
+      dispatches: [{ id: 9, createdAt: "2026-12-13T10:00:02.000Z", claimedAt: null, dispatchedAt: "2026-12-13T10:00:01.000Z" }],
+      runStartedAt: "2026-12-13T10:00:10.000Z", runFinishedAt: null,
+    });
+    expect(timings.signalToQueueMs).toBeNull();
+    expect(timings.dispatches[0]).toEqual({ dispatchId: 9, queueWaitMs: null, claimToHandoffMs: null });
+    expect(timings.executionMs).toBeNull();
+    expect(timings.endToEndMs).toBeNull();
   });
 });
