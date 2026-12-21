@@ -24,3 +24,8 @@ DNS record and TLS certificate monitors use the same persisted consecutive-check
 ## Monitor freshness diagnostics
 
 The owner/admin worker-health endpoint reports active monitor counts, never-checked monitors and overdue checks. A check is considered stale only after the greater of twice its configured interval or twice the expected worker scheduler cadence; this avoids misreporting five-minute monitor configurations as stale when the deployed scheduler currently runs daily. The details list is capped at 20 records and is read-only. It does not yet open incidents or send notifications; operational alerting remains gated on Preview validation.
+
+
+## Monitor freshness diagnostics
+
+The owner/admin worker-health endpoint reports active monitor counts, never-checked monitors and overdue checks. A check is considered stale only after the greater of twice its configured interval or twice the expected worker scheduler cadence; this avoids misreporting five-minute monitor configurations as stale when the deployed scheduler currently runs daily. The details list is capped at 20 records and is read-only. It does not yet open incidents or send notifications; operational alerting remains gated on Preview validation.
