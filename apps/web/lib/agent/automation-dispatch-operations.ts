@@ -20,3 +20,72 @@ export function parseAutomationDispatchReplaySelection(value: unknown): Automati
   }
   return { valid: true, ids: ids.sort((a, b) => a - b) };
 }
+
+import { and, eq, inArray } from "drizzle-orm";
+import { getDb } from "../db";
+import { activityEvents, workspaceAutomationDispatches } from "../db/schema";
+
+export type AutomationDispatchBatchReplayResult =
+  | { error: "invalid_selection" | "not_found" | "not_replayable" }
+  | { ids: number[]; count: number; status: "queued" };
+
+/**
+ * Atomically requeues a bounded batch of dead-lettered dispatches and records
+ * one audit event per dispatch. The caller must pass the authenticated
+ * workspace and actor; the optional database argument exists for integration
+ * tests that exercise real concurrent PostgreSQL transactions.
+ */
+export async function replayAutomationDispatchBatch(
+  input: { workspaceId: number; actorUserId: string; ids: unknown },
+  database: ReturnType<typeof getDb> = getDb(),
+): Promise<AutomationDispatchBatchReplayResult> {
+  const selection = parseAutomationDispatchReplaySelection(input.ids);
+  if (!selection.valid) return { error: "invalid_selection" };
+
+  return database.transaction(async (tx) => {
+    const selected = await tx.select({
+      id: workspaceAutomationDispatches.id,
+      automationId: workspaceAutomationDispatches.automationId,
+      status: workspaceAutomationDispatches.status,
+      attemptCount: workspaceAutomationDispatches.attemptCount,
+    }).from(workspaceAutomationDispatches).where(and(
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+      inArray(workspaceAutomationDispatches.id, selection.ids),
+    )).orderBy(workspaceAutomationDispatches.id).for("update");
+
+    if (selected.length !== selection.ids.length) return { error: "not_found" as const };
+    if (selected.some((dispatch) => dispatch.status !== "dead_lettered")) {
+      return { error: "not_replayable" as const };
+    }
+
+    const now = new Date();
+    await tx.update(workspaceAutomationDispatches).set({
+      status: "queued",
+      availableAt: now,
+      claimedAt: null,
+      claimToken: null,
+      attemptCount: 0,
+      lastErrorCode: null,
+      deadLetteredAt: null,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+      inArray(workspaceAutomationDispatches.id, selection.ids),
+    ));
+    await tx.insert(activityEvents).values(selected.map((dispatch) => ({
+      workspaceId: input.workspaceId,
+      actorUserId: input.actorUserId,
+      eventType: "automation.dispatch.replayed",
+      entityType: "automation_dispatch",
+      entityId: String(dispatch.id),
+      summary: "Dead-lettered automation dispatch replayed in batch",
+      metadata: {
+        automationId: dispatch.automationId,
+        previousStatus: dispatch.status,
+        previousAttemptCount: dispatch.attemptCount,
+        replayBatchSize: selected.length,
+      },
+    })));
+    return { ids: selection.ids, count: selected.length, status: "queued" as const };
+  });
+}
