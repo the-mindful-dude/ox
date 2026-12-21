@@ -5,7 +5,7 @@ import { workspaceAutomations, workspaceHttpMonitorHistory } from "@/lib/db/sche
 import { applyMonitorIncidentState } from "./monitor-incidents";
 import { classifyMonitorSeverity } from "./monitor-incident-policy";
 import { evaluateMonitorHysteresis } from "./monitor-hysteresis";
-import { inspectDnsRecords, inspectTlsCertificate, parseDnsMonitorConfig, parseTlsMonitorConfig } from "./dns-tls-monitor";
+import { getDnsTlsMonitorEvents, inspectDnsRecords, inspectTlsCertificate, parseDnsMonitorConfig, parseTlsMonitorConfig } from "./dns-tls-monitor";
 
 type MonitorRow={id:string;name:string;workspaceId:number;currentVersion:number;triggerConfig:Record<string,unknown>};
 export async function processDnsTlsMonitors(limit=5){
@@ -43,8 +43,7 @@ export async function processDnsTlsMonitors(limit=5){
   const hysteresis=evaluateMonitorHysteresis({previousConditionMet:previous.previous_condition_met,consecutiveFailureCount:previous.consecutive_failure_count,consecutiveRecoveryCount:previous.consecutive_recovery_count,observedConditionMet,failureThreshold:dns?.failureThreshold??tls!.failureThreshold,recoveryThreshold:dns?.recoveryThreshold??tls!.recoveryThreshold});
   const conditionMet=hysteresis.conditionMet;
   const changed=Boolean(dns&&previous.previous_content_hash&&fingerprint&&previous.previous_content_hash!==fingerprint);
-  const transitioned=previous.previous_condition_met!==null&&previous.previous_condition_met!==conditionMet;
-  const eventType=changed?"monitor.dns_changed":transitioned?(conditionMet?"monitor.condition_met":"monitor.condition_cleared"):previous.previous_condition_met===null&&conditionMet?"monitor.condition_met":null;
+  const eventTypes=getDnsTlsMonitorEvents({dnsRecordsChanged:changed,previousConditionMet:previous.previous_condition_met,conditionMet});
   await db.transaction(async tx=>{
    await tx.execute(sql`UPDATE workspace_http_monitor_states SET last_condition_met=${conditionMet},consecutive_failure_count=${hysteresis.consecutiveFailureCount},consecutive_recovery_count=${hysteresis.consecutiveRecoveryCount},last_status_code=NULL,last_latency_ms=${latency},last_content_hash=${fingerprint},last_error_code=${errorCode},updated_at=now() WHERE workspace_id=${row.workspaceId} AND automation_id=${row.id}`);
    await tx.insert(workspaceHttpMonitorHistory).values({workspaceId:row.workspaceId,automationId:row.id,conditionMet:observedConditionMet,statusCode:null,latencyMs:latency,errorCode});
@@ -56,20 +55,21 @@ export async function processDnsTlsMonitors(limit=5){
     description:errorCode?"Monitor probe failed: "+errorCode:tls&&conditionMet?"TLS certificate is expired or within its configured warning window.":conditionMet?"The monitor condition is not healthy.":"The monitor condition returned to normal.",
     payload:{...payload,conditionMet,observedConditionMet,consecutiveFailureCount:hysteresis.consecutiveFailureCount,consecutiveRecoveryCount:hysteresis.consecutiveRecoveryCount,errorCode,latencyMs:latency},
    });
-   if(!eventType)return;
-   const key=`dns-tls-monitor:${eventType}:${fingerprint??errorCode??"condition"}:${randomUUID()}`;
-   await tx.execute(sql`
-    WITH current_version AS (SELECT v.snapshot FROM workspace_automation_versions v JOIN workspace_automations a ON a.workspace_id=v.workspace_id AND a.id=v.automation_id
-     WHERE v.workspace_id=${row.workspaceId} AND v.automation_id=${row.id} AND v.version=${row.currentVersion} AND a.current_version=${row.currentVersion} AND a.status='active' LIMIT 1),
-    inserted AS (INSERT INTO workspace_automation_signals(workspace_id,automation_id,trigger_id,trigger_type,event_type,source_id,occurred_at,deduplication_key,provenance,payload,status)
-     SELECT ${row.workspaceId},${row.id},${row.id},'monitor_condition',${eventType},${dns?.hostname??tls?.hostname},now(),${key},'monitor_adapter',${JSON.stringify({...payload,eventType,conditionMet,observedConditionMet,consecutiveFailureCount:hysteresis.consecutiveFailureCount,consecutiveRecoveryCount:hysteresis.consecutiveRecoveryCount,errorCode,latencyMs:latency})}::jsonb,'matched' FROM current_version
-     ON CONFLICT(workspace_id,trigger_id,deduplication_key) DO NOTHING RETURNING id)
-    INSERT INTO workspace_automation_dispatches(workspace_id,signal_id,automation_id,automation_version,idempotency_key,definition_snapshot,status,available_at)
-     SELECT ${row.workspaceId},inserted.id,${row.id},${row.currentVersion},${key},current_version.snapshot,'queued',now() FROM inserted CROSS JOIN current_version
-     ON CONFLICT(workspace_id,automation_id,idempotency_key) DO NOTHING
-   `);
+   for(const eventType of eventTypes){
+    const key=`dns-tls-monitor:${eventType}:${fingerprint??errorCode??"condition"}:${randomUUID()}`;
+    await tx.execute(sql`
+     WITH current_version AS (SELECT v.snapshot FROM workspace_automation_versions v JOIN workspace_automations a ON a.workspace_id=v.workspace_id AND a.id=v.automation_id
+      WHERE v.workspace_id=${row.workspaceId} AND v.automation_id=${row.id} AND v.version=${row.currentVersion} AND a.current_version=${row.currentVersion} AND a.status='active' LIMIT 1),
+     inserted AS (INSERT INTO workspace_automation_signals(workspace_id,automation_id,trigger_id,trigger_type,event_type,source_id,occurred_at,deduplication_key,provenance,payload,status)
+      SELECT ${row.workspaceId},${row.id},${row.id},'monitor_condition',${eventType},${dns?.hostname??tls?.hostname},now(),${key},'monitor_adapter',${JSON.stringify({...payload,eventType,conditionMet,observedConditionMet,consecutiveFailureCount:hysteresis.consecutiveFailureCount,consecutiveRecoveryCount:hysteresis.consecutiveRecoveryCount,errorCode,latencyMs:latency})}::jsonb,'matched' FROM current_version
+      ON CONFLICT(workspace_id,trigger_id,deduplication_key) DO NOTHING RETURNING id)
+     INSERT INTO workspace_automation_dispatches(workspace_id,signal_id,automation_id,automation_version,idempotency_key,definition_snapshot,status,available_at)
+      SELECT ${row.workspaceId},inserted.id,${row.id},${row.currentVersion},${key},current_version.snapshot,'queued',now() FROM inserted CROSS JOIN current_version
+      ON CONFLICT(workspace_id,automation_id,idempotency_key) DO NOTHING
+    `);
+   }
   });
-  checked++;if(eventType)enqueued++;
+  checked++;enqueued+=eventTypes.length;
  }
  return {checked,enqueued,skipped};
 }
