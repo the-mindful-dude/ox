@@ -663,6 +663,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [ ] Verify trace correlation and event ordering against Neon Preview fixtures covering dispatch retries, failed handoffs and completed workflow runs.
 
 
+## Automation step approval operations (December 2026)
+
+- [x] Add owner/admin approval and rejection controls directly to workflow steps awaiting a decision in run history.
+- [x] Bind decisions to the exact automation, immutable run and step identifiers; keep optional comments bounded to 2,000 characters.
+- [x] Refresh persisted run history after a decision and surface server-side authorization, expiry, separation-of-duties and transition conflicts without optimistic status changes.
+- [ ] Add browser-level coverage for approval/rejection interactions, disabled/busy states and separation-of-duties conflict feedback.
+
+
 ## Automation run latency diagnostics (December 2026)
 
 - [x] Calculate signal-to-queue, per-dispatch queue wait, claim-to-handoff, run execution and end-to-end durations from persisted timestamps.
