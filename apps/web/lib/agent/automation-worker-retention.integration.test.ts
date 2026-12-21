@@ -71,12 +71,20 @@ integration("automation worker invocation retention PostgreSQL integration", () 
     const fixtures = await insertRetentionFixtures();
     const executionFixtures = await pool.query(
       `INSERT INTO automation_worker_runs
-        (invoked_by, status, started_at, completed_at, duration_ms)
+        (invoked_by, status, started_at, completed_at, duration_ms, stage_results)
        VALUES
-        ('external_scheduler', 'succeeded', now() - interval '55 minutes', now() - interval '54 minutes', 100),
-        ('external_scheduler', 'succeeded', now() - interval '45 minutes', now() - interval '44 minutes', 200),
-        ('external_scheduler', 'partial_failure', now() - interval '35 minutes', now() - interval '34 minutes', 300),
-        ('external_scheduler', 'failed', now() - interval '25 minutes', now() - interval '24 minutes', 400)
+        ('external_scheduler', 'succeeded', now() - interval '55 minutes', now() - interval '54 minutes', 100,
+          jsonb_build_array(jsonb_build_object('name', 'dispatch', 'status', 'succeeded', 'durationMs', 40),
+            jsonb_build_object('name', 'notifications', 'status', 'succeeded', 'durationMs', 60))),
+        ('external_scheduler', 'succeeded', now() - interval '45 minutes', now() - interval '44 minutes', 200,
+          jsonb_build_array(jsonb_build_object('name', 'dispatch', 'status', 'succeeded', 'durationMs', 80),
+            jsonb_build_object('name', 'notifications', 'status', 'succeeded', 'durationMs', 120))),
+        ('external_scheduler', 'partial_failure', now() - interval '35 minutes', now() - interval '34 minutes', 300,
+          jsonb_build_array(jsonb_build_object('name', 'dispatch', 'status', 'succeeded', 'durationMs', 100),
+            jsonb_build_object('name', 'notifications', 'status', 'failed', 'durationMs', 200))),
+        ('external_scheduler', 'failed', now() - interval '25 minutes', now() - interval '24 minutes', 400,
+          jsonb_build_array(jsonb_build_object('name', 'dispatch', 'status', 'failed', 'durationMs', 150),
+            jsonb_build_object('name', 'notifications', 'status', 'failed', 'durationMs', 250)))
        RETURNING id`,
     );
     runIds.push(...executionFixtures.rows.map((row) => String(row.id)));
@@ -113,6 +121,14 @@ integration("automation worker invocation retention PostgreSQL integration", () 
     expect(Number(before.execution.p95_duration_ms)).toBeGreaterThanOrEqual(Number(before.execution.p50_duration_ms));
     expect(Number(before.execution.success_rate_percent)).toBeGreaterThanOrEqual(0);
     expect(Number(before.execution.success_rate_percent)).toBeLessThanOrEqual(100);
+    expect(before.stagePerformance).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "dispatch", runs: expect.any(Number), failed: expect.any(Number) }),
+      expect.objectContaining({ name: "notifications", runs: expect.any(Number), failed: expect.any(Number) }),
+    ]));
+    const notificationStage = before.stagePerformance.find((stage) => stage.name === "notifications");
+    expect(notificationStage?.runs).toBeGreaterThanOrEqual(4);
+    expect(notificationStage?.failed).toBeGreaterThanOrEqual(2);
+    expect(notificationStage?.p95_duration_ms).toBeGreaterThan(0);
 
     await pruneAutomationWorkerRuns();
     const afterFirstBatch = await getAutomationWorkerHealthSnapshot(workspaceId);
