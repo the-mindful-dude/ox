@@ -143,3 +143,41 @@ export function buildAutomationRunTimeline(input: {
     .sort((a, b) => a.milliseconds - b.milliseconds || a.ordinal - b.ordinal)
     .map(({ milliseconds: _milliseconds, ordinal: _ordinal, ...entry }) => entry);
 }
+export type AutomationRunTimingSummary = {
+  signalToQueueMs: number | null;
+  dispatches: Array<{ dispatchId: number; queueWaitMs: number | null; claimToHandoffMs: number | null }>;
+  executionMs: number | null;
+  endToEndMs: number | null;
+};
+
+function elapsedMilliseconds(start: Timestamp, end: Timestamp) {
+  const from = timestamp(start)?.milliseconds;
+  const to = timestamp(end)?.milliseconds;
+  if (from == null || to == null || to < from) return null;
+  return to - from;
+}
+
+/** Calculate durations only from persisted lifecycle timestamps; missing or reversed intervals stay null. */
+export function buildAutomationRunTimingSummary(input: {
+  signalReceivedAt?: Timestamp;
+  dispatches?: Array<{ id: number; createdAt: Timestamp; claimedAt: Timestamp; dispatchedAt: Timestamp }>;
+  runStartedAt?: Timestamp;
+  runFinishedAt?: Timestamp;
+}): AutomationRunTimingSummary {
+  const dispatches = [...(input.dispatches ?? [])].sort((a, b) => {
+    const left = timestamp(a.createdAt)?.milliseconds ?? Number.MAX_SAFE_INTEGER;
+    const right = timestamp(b.createdAt)?.milliseconds ?? Number.MAX_SAFE_INTEGER;
+    return left - right || a.id - b.id;
+  });
+  const firstQueuedAt = dispatches.find((dispatch) => timestamp(dispatch.createdAt))?.createdAt;
+  return {
+    signalToQueueMs: elapsedMilliseconds(input.signalReceivedAt, firstQueuedAt),
+    dispatches: dispatches.map((dispatch) => ({
+      dispatchId: dispatch.id,
+      queueWaitMs: elapsedMilliseconds(dispatch.createdAt, dispatch.claimedAt),
+      claimToHandoffMs: elapsedMilliseconds(dispatch.claimedAt, dispatch.dispatchedAt),
+    })),
+    executionMs: elapsedMilliseconds(input.runStartedAt, input.runFinishedAt),
+    endToEndMs: elapsedMilliseconds(input.signalReceivedAt, input.runFinishedAt),
+  };
+}
