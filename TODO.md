@@ -165,7 +165,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
 - [x] Add one-time and recurring schedule definitions with IANA timezone, DST and configurable missed-run policies; one-time local times resolve to stable UTC instants and reject nonexistent DST wall times.
-- [ ] Complete monitor definitions with durable cursors/baselines, quiet periods and stale-monitor detection. HTTP endpoint monitors now persist consecutive failure/recovery streaks and expose configurable hysteresis; DNS/TLS monitors and monitor quiet-period/staleness handling remain outstanding.
+- [ ] Complete monitor definitions with durable cursors/baselines, quiet periods and stale-monitor detection. HTTP, DNS and TLS monitors now persist consecutive failure/recovery streaks and expose configurable hysteresis; monitor quiet-period/staleness handling remains outstanding.
 - [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
@@ -701,3 +701,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Apply hysteresis to incident transitions while retaining raw observations in monitor history and exposing effective state/streaks in signal payloads.
 - [x] Add unit coverage for threshold crossing, recovery confirmation, flapping and invalid persisted/configured values.
 - [ ] Extend the same state machine to DNS/TLS monitors and verify transition behavior against a migrated Neon Preview database.
+
+
+## DNS/TLS monitor hysteresis (December 2026)
+
+- [x] Apply the persisted consecutive failure/recovery state machine to DNS and TLS probes.
+- [x] Expose independent 1–10 failure and recovery thresholds in DNS/TLS automation configuration, retaining immediate-transition defaults for existing definitions.
+- [x] Preserve raw probe observations in monitor history and publish effective state plus streak counters in incident and signal payloads.
+- [x] Keep DNS record-change events independent from DNS probe-health incidents.
+- [x] Extend DNS/TLS parser tests for backward-compatible defaults, threshold bounds and record-type normalization.
+- [ ] Add PostgreSQL-backed worker integration coverage for DNS/TLS threshold transitions and verify against Neon Preview.
+- [ ] Implement stale-monitor detection and operational notification suppression reporting.
