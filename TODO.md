@@ -710,9 +710,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Preserve raw probe observations in monitor history and publish effective state plus streak counters in incident and signal payloads.
 - [x] Keep DNS record-change events independent from DNS probe-health incidents.
 - [x] Extend DNS/TLS parser tests for backward-compatible defaults, threshold bounds and record-type normalization.
-- [ ] Add PostgreSQL-backed worker integration coverage for DNS/TLS threshold transitions and verify against Neon Preview.
+- [x] Add PostgreSQL-backed DNS/TLS worker integration coverage for persisted state, incident open/recovery, raw history, durable signals and dispatches.
+- [ ] Verify DNS/TLS probe transitions against an isolated migrated database fixture; no hosted preview environment is required for the local/CI integration suite.
 - [x] Implement stale-monitor detection and operational alert lifecycle with recovery using the existing worker-alert reconciliation and notification outbox.
-- [ ] Add explicit maintenance-window/quiet-period suppression diagnostics for worker alerts.
+- [ ] Add explicit maintenance-window/quiet-period suppression diagnostics for worker alerts, including the active suppression reason and scope in operator health output.
 
 
 ## Monitor freshness diagnostics (December 2026)

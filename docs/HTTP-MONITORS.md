@@ -29,3 +29,8 @@ The owner/admin worker-health endpoint reports active monitor counts, never-chec
 ## Monitor freshness diagnostics
 
 The owner/admin worker-health endpoint reports active monitor counts, never-checked monitors and overdue checks. A check is considered stale only after the greater of twice its configured interval or twice the expected worker scheduler cadence; this avoids misreporting five-minute monitor configurations as stale when the deployed scheduler currently runs daily. The details list is capped at 20 records. The worker-alert reconciliation stage opens or updates one workspace-scoped `stale_monitors` alert when overdue monitors exist, includes bounded monitor diagnostics, and resolves the alert after all monitors return within their freshness windows. Alert transitions and notification outbox writes use the existing transactional, idempotent worker-alert lifecycle. Never-checked monitors remain visible as diagnostics but are not alerted until a last-check timestamp exists; the current scheduler cadence is included in the stale threshold.
+
+
+### DNS/TLS worker persistence and recovery
+
+The DNS/TLS worker keeps the last successful DNS record fingerprint when a probe fails. This preserves the comparison baseline across resolver outages, allowing the first successful post-outage probe to emit both a DNS-content-change event and a health-recovery event when both conditions apply. A workspace-scoped worker option supports isolated operational processing and deterministic PostgreSQL integration coverage; the default scheduler path remains global and bounded.

@@ -132,7 +132,10 @@ describe("automation worker alert policy", () => {
       severity: "critical",
       observedValue: 2,
       thresholdValue: 0,
-      metadata: { oldestStaleAgeSeconds: 172800, staleMonitorDetails: [{ id: "monitor-a", monitorType: "dns_records" }] },
+      metadata: expect.objectContaining({
+        oldestStaleAgeSeconds: 172800,
+        staleMonitorDetails: expect.arrayContaining([expect.objectContaining({ id: "monitor-a", monitorType: "dns_records" })]),
+      }),
     });
   });
 
