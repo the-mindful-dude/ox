@@ -1,13 +1,11 @@
-"use client";
-
-import { useState } from "react";
 import Link from "next/link";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BellRing,
-  Check, CheckCircle2, ChevronDown, Clock3, GitBranch, Layers3, LockKeyhole,
+  Check, CheckCircle2, Clock3, GitBranch, Layers3, LockKeyhole,
   RadioTower, Search, ShieldCheck, Sparkles, Workflow, Zap,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { LandingNavigation } from "./landing-navigation";
+import { LandingOperatingModel } from "./landing-operating-model";
 import "./landing.css";
 
 const capabilities = [
@@ -29,59 +27,10 @@ const principles = [
   { icon: GitBranch, title: "Execution stays inspectable", copy: "Signals, runs, steps, attempts and outcomes retain durable history for operators to understand." },
 ];
 
-const modules = [
-  { icon: RadioTower, title: "Signals", copy: "Schedules, signed webhooks, monitors and events.", detail: "Schedules, signed webhooks, integration events and service checks give OX a reason to begin. Each event enters a bounded intake path with workspace context and replay protection.", kicker: "INTAKE & OBSERVATION", outputs: ["Scheduled work", "Verified webhook", "Monitor condition"] },
-  { icon: Sparkles, title: "Agents", copy: "Bounded reasoning with workspace context.", detail: "Agents bring saved research, workspace knowledge and previous outcomes together. They can reason and prepare work, while access to tools remains explicitly scoped.", kicker: "CONTEXT & REASONING", outputs: ["Relevant evidence", "Workspace context", "Allowed tool access"] },
-  { icon: Workflow, title: "Automations", copy: "Versioned workflows that keep moving.", detail: "Automations turn incoming signals into versioned steps with durable execution state. Retries, checkpoints and run history make progress recoverable and inspectable.", kicker: "DURABLE EXECUTION", outputs: ["Version pinned runs", "Recoverable steps", "Execution history"] },
-  { icon: ShieldCheck, title: "Governance", copy: "Permissions, approvals and audit history.", detail: "Workspace roles and action policies define what can happen. Approval gates keep consequential decisions with people, and the audit trail records what was authorized and what followed.", kicker: "AUTHORITY & ACCOUNTABILITY", outputs: ["Server checked permissions", "Explicit approvals", "Auditable decisions"] },
-];
-
 export function LandingPage() {
-  const [activeModule, setActiveModule] = useState(0);
-  const activeModuleItem = modules[activeModule] ?? modules[0]!;
-  const ActiveModuleIcon = activeModuleItem.icon;
   return (
     <main className="ox-landing" id="top" onPointerDownCapture={(event) => { if (!(event.target as HTMLElement).closest(".nav-group")) event.currentTarget.querySelectorAll<HTMLDetailsElement>(".nav-group[open]").forEach((menu) => { menu.open = false; }); }}>
       <div className="landing-grain" aria-hidden="true" />
-      <header className="landing-header">
-        <Link className="landing-brand" href="/" aria-label="OX home">
-          <span className="landing-brand-symbol" aria-hidden="true"><span /></span>
-          <span>ox<span className="brand-period">.</span></span>
-        </Link>
-
-        <nav className="landing-nav" aria-label="Main navigation">
-          <details className="nav-group" onMouseEnter={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = true; }} onMouseLeave={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
-            <summary>Platform <ChevronDown size={13} /></summary>
-            <div className="nav-dropdown" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; } }}>
-              <a href="#platform"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Platform overview</strong><small>One operating layer, connected.</small></span></a>
-              <a href="#how-it-works"><span className="nav-drop-icon"><Workflow size={15} /></span><span><strong>How it works</strong><small>From signal to verified outcome.</small></span></a>
-              <a href="#capabilities"><span className="nav-drop-icon"><Zap size={15} /></span><span><strong>Core capabilities</strong><small>Observe, understand, coordinate.</small></span></a>
-            </div>
-          </details>
-          <details className="nav-group" onMouseEnter={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = true; }} onMouseLeave={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
-            <summary>Solutions <ChevronDown size={13} /></summary>
-            <div className="nav-dropdown" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; } }}>
-              <a href="#applications"><span className="nav-drop-icon"><Search size={15} /></span><span><strong>Research & intelligence</strong><small>Monitor change with evidence.</small></span></a>
-              <a href="#applications"><span className="nav-drop-icon"><Activity size={15} /></span><span><strong>Service operations</strong><small>Detect, coordinate, resolve.</small></span></a>
-              <a href="#applications"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Brand & communications</strong><small>Prepare work with oversight.</small></span></a>
-            </div>
-          </details>
-          <details className="nav-group nav-group-resources" onMouseEnter={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = true; }} onMouseLeave={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
-            <summary>Explore <ChevronDown size={13} /></summary>
-            <div className="nav-dropdown" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; } }}>
-              <a href="#how-it-works"><span className="nav-drop-icon"><Workflow size={15} /></span><span><strong>Operating model</strong><small>Follow work from signal to outcome.</small></span></a>
-              <a href="#modules-title"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Platform architecture</strong><small>See how the system fits together.</small></span></a>
-              <a href="#principles"><span className="nav-drop-icon"><ShieldCheck size={15} /></span><span><strong>Trust & governance</strong><small>Permissions, approvals and evidence.</small></span></a>
-            </div>
-          </details>
-          <a className="nav-direct" href="#principles">Trust & control</a>
-          <a className="nav-direct" href="#about">About OX</a>
-        </nav>
-
-        <div className="landing-header-actions">
-          <Link className="landing-signin" href="/sign-in">Sign in</Link>
-          <Link className="landing-header-cta" href="/sign-in">Get started <ArrowUpRight size={14} /></Link>
-        </div>
       </header>
 
       <section className="landing-hero" aria-labelledby="hero-title">
@@ -204,49 +153,6 @@ export function LandingPage() {
         <p className="applications-note">OX is a horizontal platform. Each connector and external action is enabled only when its integration, permissions and operating policy are in place.</p>
       </section>
 
-      <section className="landing-modules" aria-labelledby="modules-title">
-        <div className="modules-heading">
-          <span className="section-index">05 / THE OX ENGINE</span>
-          <h2 id="modules-title">One system.<br /><em>Work in motion.</em></h2>
-          <p>OX connects distinct capabilities through one operating model. Select a layer to see the responsibility it handles and the record it leaves behind.</p>
-          <div className="module-model-caption"><span className="eyebrow-pulse" /> A CONNECTED OPERATING MODEL</div>
-        </div>
-        <div className="module-experience">
-          <div className="module-tabs" aria-label="Explore the OX operating model">
-            {modules.map((item, index) => {
-              const Icon = item.icon;
-              return <Button key={item.title} type="button" variant="ghost" className={`module-tab ${activeModule === index ? "is-active" : ""}`} aria-pressed={activeModule === index} onClick={() => setActiveModule(index)}>
-                <span className="module-tab-icon"><Icon size={17} /></span>
-                <span className="module-tab-copy"><small>0{index + 1}</small><strong>{item.title}</strong><em>{item.copy}</em></span>
-                <ArrowUpRight size={14} className="module-tab-arrow" />
-              </Button>;
-            })}
-          </div>
-          <div className="module-detail" key={activeModule}>
-            <div className="module-detail-visual" aria-hidden="true">
-              <div className="module-visual-orbit orbit-a" />
-              <div className="module-visual-orbit orbit-b" />
-              <div className="module-visual-core"><ActiveModuleIcon size={34} strokeWidth={1.35} /></div>
-              <span className="module-visual-node node-a" />
-              <span className="module-visual-node node-b" />
-              <span className="module-visual-node node-c" />
-              <span className="module-visual-line line-a" />
-              <span className="module-visual-line line-b" />
-              <span className="module-visual-line line-c" />
-              <span className="module-visual-caption">OX / 0{activeModule + 1}</span>
-            </div>
-            <div className="module-detail-copy">
-              <span className="module-detail-kicker">0{activeModule + 1} / {activeModuleItem.kicker}</span>
-              <h3>{activeModuleItem.title}</h3>
-              <p>{activeModuleItem.detail}</p>
-              <div className="module-output-list">
-                <span>WHAT THIS LAYER PRODUCES</span>
-                {activeModuleItem.outputs.map((output) => <div key={output}><CheckCircle2 size={14} /><strong>{output}</strong></div>)}
-              </div>
-            </div>
-          </div>
-          <div className="module-experience-foot"><span>ONE WORKSPACE</span><span className="module-foot-line" /><span>SHARED CONTEXT</span><span className="module-foot-line" /><span>TRACEABLE OUTCOMES</span></div>
-        </div>
       </section>
 
       <section className="landing-principles" id="principles">
