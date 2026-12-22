@@ -19,12 +19,12 @@ const capabilities = [
 
 const applications = [
   { number: "01", code: "INTELLIGENCE", icon: Search, eyebrow: "Research & intelligence", title: "Know what changed. Understand why it matters.", copy: "Monitor publications, competitors and selected sources. Keep evidence attached to findings and turn meaningful developments into useful, reviewable briefs.", tags: ["Source monitoring", "Evidence", "Briefings"] },
-  { number: "02", code: "OPERATIONS", icon: Activity, eyebrow: "Service & operations", title: "Catch the signal. Coordinate the response.", copy: "Watch service health and operational conditions. Route incidents, gather context, coordinate follow-through and make recovery visible.", tags: ["Health checks", "Incidents", "Runbooks"] },
+  { number: "02", code: "OPERATIONS", icon: Activity, eyebrow: "Service & operations", title: "Catch the signal. Coordinate the response.", copy: "Watch service health and operational conditions. Route incidents, gather context, coordinate follow through and make recovery visible.", tags: ["Health checks", "Incidents", "Runbooks"] },
   { number: "03", code: "COMMUNICATIONS", icon: Layers3, eyebrow: "Brand & communications", title: "Make every response deliberate.", copy: "Bring brand context and research into content workflows. Prepare drafts tailored to each platform, preserve revisions and route consequential publishing through review.", tags: ["Brand context", "Content", "Approval"] },
 ];
 
 const principles = [
-  { icon: LockKeyhole, title: "Authority is explicit", copy: "Workspace roles, server-side permissions and action policies determine what an agent can access or execute." },
+  { icon: LockKeyhole, title: "Authority is explicit", copy: "Workspace roles, enforced workspace permissions and action policies determine what an agent can access or execute." },
   { icon: CheckCircle2, title: "People remain accountable", copy: "Approval requirements are enforced by the application, bound to the exact work being authorized." },
   { icon: GitBranch, title: "Execution stays inspectable", copy: "Signals, runs, steps, attempts and outcomes retain durable history for operators to understand." },
 ];
@@ -58,9 +58,9 @@ export function LandingPage() {
               <a href="#capabilities"><span className="nav-drop-icon"><Zap size={15} /></span><span><strong>Core capabilities</strong><small>Observe, understand, coordinate.</small></span></a>
             </div>
           </details>
-          <details className="nav-group">
+          <details className="nav-group" onMouseEnter={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = true; }} onMouseLeave={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
             <summary>Solutions <ChevronDown size={13} /></summary>
-            <div className="nav-dropdown">
+            <div className="nav-dropdown" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; } }}>
               <a href="#applications"><span className="nav-drop-icon"><Search size={15} /></span><span><strong>Research & intelligence</strong><small>Monitor change with evidence.</small></span></a>
               <a href="#applications"><span className="nav-drop-icon"><Activity size={15} /></span><span><strong>Service operations</strong><small>Detect, coordinate, resolve.</small></span></a>
               <a href="#applications"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Brand & communications</strong><small>Prepare work with oversight.</small></span></a>
@@ -157,10 +157,10 @@ export function LandingPage() {
       </section>
 
       <section className="landing-positioning" id="platform">
-        <div className="positioning-label"><span className="section-index">01 / THE OX APPROACH</span><span className="positioning-mark">O<span>.</span></span><span className="positioning-side-note">BUILT FOR THE<br />IN-BETWEEN</span></div>
+        <div className="positioning-label"><span className="section-index">01 / THE OX APPROACH</span><span className="positioning-mark">O<span>.</span></span><span className="positioning-side-note">BUILT FOR WHAT<br />HAPPENS NEXT</span></div>
         <div className="positioning-copy">
           <p className="positioning-intro">Most software waits for someone to open it.</p>
-          <h2>OX works across<br /><em>the in-between.</em></h2>
+          <h2>OX works between<br /><em>the moments that matter.</em></h2>
           <p className="positioning-detail">The recurring checks. The quiet monitoring. The follow through after a decision. OX gives these overlooked parts of running an organisation a shared operating system with context, permissions and a durable record of what happened.</p>
           <div className="positioning-proof"><span><Check size={13} /> Not just another chat interface</span><span><Check size={13} /> Not an unrestricted autonomous agent</span></div>
         </div>
