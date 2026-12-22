@@ -611,8 +611,9 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
   .module-detail { grid-template-columns: minmax(180px,.8fr) minmax(0,1.2fr); gap: 24px; }
 }
 @media(max-width:640px) {
-  .landing-nav { position: relative; }
-  .nav-group { position: relative; }
+  .landing-nav { position: static; }
+  .nav-group { position: static; }
+  .nav-group::after { display: none; }
   .nav-dropdown,.nav-group-resources .nav-dropdown {
     position: absolute;
     top: calc(100% + 8px);
