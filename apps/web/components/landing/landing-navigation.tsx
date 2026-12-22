@@ -1,11 +1,23 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Activity, ArrowUpRight, ChevronDown, Layers3, RadioTower, Search, ShieldCheck, Workflow, Zap } from "lucide-react";
 
 export function LandingNavigation() {
+  const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const dismissMenus = (event: PointerEvent) => {
+      if ((event.target as HTMLElement | null)?.closest(".nav-group")) return;
+      headerRef.current?.querySelectorAll<HTMLDetailsElement>(".nav-group[open]").forEach((menu) => { menu.open = false; });
+    };
+    document.addEventListener("pointerdown", dismissMenus);
+    return () => document.removeEventListener("pointerdown", dismissMenus);
+  }, []);
+
   return (
-<header className="landing-header">
+<header ref={headerRef} className="landing-header">
         <Link className="landing-brand" href="/" aria-label="OX home">
           <span className="landing-brand-symbol" aria-hidden="true"><span /></span>
           <span>ox<span className="brand-period">.</span></span>
