@@ -38,7 +38,7 @@ const modules = [
 
 export function LandingPage() {
   const [activeModule, setActiveModule] = useState(0);
-  const activeModuleItem = modules[activeModule];
+  const activeModuleItem = modules[activeModule] ?? modules[0]!;
   const ActiveModuleIcon = activeModuleItem.icon;
   return (
     <main className="ox-landing" id="top">
