@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import type { MonitorSeverity } from "@/lib/agent/monitor-escalation-policy";
+import type { MonitorSeverity } from "./monitor-escalation-policy";
 
 export type IncidentSuppressionContext = {
   workspaceId: number;
