@@ -816,7 +816,7 @@
 [data-theme="dark"] .app-shell .ui-card { box-shadow: 0 14px 40px rgba(0,0,0,.13); }
 .app-shell .ui-button--outline { border-color: var(--ox-border); }
 .app-shell .ui-button--outline:hover { border-color: color-mix(in srgb,var(--ox-accent) 32%,var(--ox-border)); }
-.app-shell .ui-menu-content {
+.ui-menu-content {
   border-color: color-mix(in srgb,var(--ox-border-strong) 72%,transparent);
   border-radius: 14px;
   background: color-mix(in srgb,var(--ox-surface-raised) 91%,transparent);
@@ -947,7 +947,7 @@
 .app-shell .ui-input:hover,.app-shell .ui-textarea:hover,.app-shell .ui-select-trigger:hover {
   border-color: color-mix(in srgb,var(--ox-border-strong) 72%,transparent);
 }
-.app-shell .ui-select-content {
+.ui-select-content {
   border-color: color-mix(in srgb,var(--ox-border) 78%,transparent);
   border-radius: 14px;
   background: color-mix(in srgb,var(--ox-surface-raised) 92%,transparent);
