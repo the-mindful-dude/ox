@@ -911,3 +911,29 @@
   .workspace-header-actions > .ui-button--ghost { width: 31px; height: 31px; }
   .profile-menu,.workspace-menu { width: min(250px,calc(100vw - 20px)); min-width: min(210px,calc(100vw - 20px)); max-width: calc(100vw - 20px); }
 }
+
+
+.profile-menu-identity {
+  display: grid;
+  gap: 4px;
+  padding: 11px 10px 13px;
+  color: var(--ox-muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.profile-menu-identity strong {
+  overflow-wrap: anywhere;
+  color: var(--ox-fg);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-transform: none;
+}
+.profile-menu-identity small {
+  overflow-wrap: anywhere;
+  color: var(--ox-muted);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-transform: none;
+}
