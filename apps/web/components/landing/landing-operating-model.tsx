@@ -59,5 +59,6 @@ export function LandingOperatingModel() {
           </div>
           <div className="module-experience-foot"><span>ONE WORKSPACE</span><span className="module-foot-line" /><span>SHARED CONTEXT</span><span className="module-foot-line" /><span>TRACEABLE OUTCOMES</span></div>
         </div>
+      </section>
   );
 }
