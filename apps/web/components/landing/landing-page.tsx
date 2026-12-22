@@ -29,7 +29,7 @@ const principles = [
 
 export function LandingPage() {
   return (
-    <main className="ox-landing" id="top" onPointerDownCapture={(event) => { if (!(event.target as HTMLElement).closest(".nav-group")) event.currentTarget.querySelectorAll<HTMLDetailsElement>(".nav-group[open]").forEach((menu) => { menu.open = false; }); }}>
+    <main className="ox-landing" id="top">
       <div className="landing-grain" aria-hidden="true" />
       <LandingNavigation />
 
