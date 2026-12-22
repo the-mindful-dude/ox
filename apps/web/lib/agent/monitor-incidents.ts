@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { enqueueIncidentNotification } from "@/lib/agent/incident-notifications";
-import { deriveIncidentCorrelationKey } from "@/lib/agent/incident-operations-policy";
-import { correlateActiveMonitorIncidents, getIncidentSuppressionState } from "@/lib/agent/incident-operations";
+import { getDb } from "../db";
+import { enqueueIncidentNotification } from "./incident-notifications";
+import { deriveIncidentCorrelationKey } from "./incident-operations-policy";
+import { correlateActiveMonitorIncidents, getIncidentSuppressionState } from "./incident-operations";
 
 type DatabaseTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
