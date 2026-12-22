@@ -1,10 +1,10 @@
  
 import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
-import { getIncidentSuppressionState } from "@/lib/agent/incident-operations";
+import { getDb } from "../db";
+import { getIncidentSuppressionState } from "./incident-operations";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
-import { decryptCredential } from "@/lib/integrations/credential-vault";
+import { decryptCredential } from "../integrations/credential-vault";
 import { postPinnedIncidentNotification, type IncidentNotificationDestinationConfig } from "./incident-notification-transport";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 
