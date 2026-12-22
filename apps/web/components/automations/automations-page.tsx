@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MonitorHealthSummary } from "./monitor-health-summary";
 import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
 import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
+import { instantToLocalDateTime, localDateTimeToInstant } from "@/lib/agent/automation-schedule";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
@@ -64,6 +65,11 @@ type WorkerHealth = {
     last_success_at: string | null; last_failure_at: string | null;
   };
   stagePerformance: Array<{ name: string; runs: number; failed: number; average_duration_ms: number | null; p95_duration_ms: number | null }>;
+  monitoring: {
+    activeMonitors: number; staleMonitors: number; neverChecked: number; oldestStaleAgeSeconds: number;
+    staleMonitorDetails: Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>;
+    notificationSuppressions: { activeCount: number; workspaceWideCount: number; automationScopedCount: number; details: Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string }> };
+  };
   retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
   queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
 };
@@ -128,8 +134,12 @@ export function AutomationsPage({ role }: { role: string }) {
   const [description, setDescription] = useState("");
   const [triggerType, setTriggerType] = useState<TriggerType>("manual");
   const [autonomy, setAutonomy] = useState("observe");
+  const [scheduleMode, setScheduleMode] = useState<"once" | "recurring">("recurring");
+  const [scheduleRunAtLocal, setScheduleRunAtLocal] = useState("");
   const [scheduleExpression, setScheduleExpression] = useState("0 9 * * *");
   const [schedulePreset, setSchedulePreset] = useState("daily");
+  const [scheduleMissedRunPolicy, setScheduleMissedRunPolicy] = useState<"run_once" | "latest_due_slot" | "skip">("latest_due_slot");
+  const [scheduleGracePeriodMinutes, setScheduleGracePeriodMinutes] = useState("1440");
   const [triggerTimezone, setTriggerTimezone] = useState("UTC");
   const [connectorId, setConnectorId] = useState("");
   const [eventTypes, setEventTypes] = useState("");
@@ -147,6 +157,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [httpJsonPath, setHttpJsonPath] = useState("");
   const [httpJsonExpected, setHttpJsonExpected] = useState("");
   const [httpAlertOnChange, setHttpAlertOnChange] = useState(false);
+  const [httpFailureThreshold, setHttpFailureThreshold] = useState("1");
+  const [httpRecoveryThreshold, setHttpRecoveryThreshold] = useState("1");
   const canManage = ["owner", "admin", "editor"].includes(role);
 
   const refresh = useCallback(async () => {
@@ -275,7 +287,8 @@ export function AutomationsPage({ role }: { role: string }) {
       setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setWorkflowSteps([]);
       setMonitorMode("research"); setHttpMonitorUrl(""); setHttpMonitorInterval("60");
       setHttpExpectedStatus("200"); setTlsWarningDays("30"); setMonitorId(""); setConditionId("");
-      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setSchedulePreset("daily");
+      setScheduleMode("recurring"); setScheduleRunAtLocal(""); setScheduleExpression("0 9 * * *");
+      setTriggerTimezone("UTC"); setSchedulePreset("daily"); setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440");
       setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
       setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
       return;
@@ -286,7 +299,9 @@ export function AutomationsPage({ role }: { role: string }) {
     setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
     setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
     setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
+    setScheduleMode("recurring"); setScheduleRunAtLocal("");
     setScheduleExpression(template.scheduleExpression ?? "0 9 * * *"); setTriggerTimezone(template.scheduleTimezone ?? "UTC");
+    setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440");
     setEventTypes(template.eventTypes ?? ""); setSchedulePreset(template.scheduleExpression === "0 9 * * 1-5" ? "weekdays" : "custom");
     setNotice("Template applied. Review its settings and required workspace-specific values before saving.");
   }
@@ -300,7 +315,12 @@ export function AutomationsPage({ role }: { role: string }) {
       setName(item.name); setDescription(item.description); setTriggerType(item.triggerType); setAutonomy(item.autonomy);
       const config = item.triggerConfig ?? {};
       if (item.triggerType === "schedule") {
-        setScheduleExpression(String(config.expression ?? "0 9 * * *")); setTriggerTimezone(String(config.timezone ?? "UTC"));
+        const timezone = String(config.timezone ?? "UTC");
+        const mode = config.mode === "once" ? "once" : "recurring";
+        setScheduleMode(mode); setScheduleRunAtLocal(typeof config.runAt === "string" ? instantToLocalDateTime(new Date(config.runAt), timezone) : "");
+        setScheduleExpression(String(config.expression ?? "0 9 * * *")); setTriggerTimezone(timezone);
+        setScheduleMissedRunPolicy(config.missedRunPolicy === "skip" ? "skip" : mode === "once" ? "run_once" : "latest_due_slot");
+        setScheduleGracePeriodMinutes(String(config.gracePeriodMinutes ?? (mode === "once" ? 60 : 1440)));
         setSchedulePreset("custom");
       } else if (item.triggerType === "integration_event") {
         setConnectorId(String(config.connectorId ?? "")); setEventTypes(Array.isArray(config.eventTypes) ? config.eventTypes.join(", ") : "");
@@ -321,6 +341,8 @@ export function AutomationsPage({ role }: { role: string }) {
         setHttpContainsText(String(config.containsText ?? ""));
         setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
         setHttpAlertOnChange(config.alertOnContentChange === true);
+        setHttpFailureThreshold(String(config.failureThreshold ?? 1));
+        setHttpRecoveryThreshold(String(config.recoveryThreshold ?? 1));
       }
     }
     setError(""); setDialogOpen(true);
@@ -346,14 +368,27 @@ export function AutomationsPage({ role }: { role: string }) {
     setSaving(true); setError(""); setNotice("");
     try {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
-      const triggerConfig = triggerType === "schedule" ? { expression: scheduleExpression.trim(), timezone: triggerTimezone.trim() }
+      const triggerConfig = triggerType === "schedule" ? (() => {
+        const timezone = triggerTimezone.trim();
+        const gracePeriodMinutes = Number(scheduleGracePeriodMinutes);
+        if (!Number.isInteger(gracePeriodMinutes) || gracePeriodMinutes < 1 || gracePeriodMinutes > 10080) {
+          throw new Error("Grace period must be between 1 minute and 7 days.");
+        }
+        if (scheduleMode === "once") {
+          const runAt = localDateTimeToInstant(scheduleRunAtLocal, timezone);
+          if (!runAt) throw new Error("Choose a valid local date and time. Times skipped by daylight-saving changes are not valid.");
+          if (runAt.getTime() <= Date.now()) throw new Error("The one-time schedule must be in the future.");
+          return { mode: "once", runAt: runAt.toISOString(), timezone, missedRunPolicy: scheduleMissedRunPolicy === "skip" ? "skip" : "run_once", gracePeriodMinutes };
+        }
+        return { mode: "recurring", expression: scheduleExpression.trim(), timezone, missedRunPolicy: scheduleMissedRunPolicy === "skip" ? "skip" : "latest_due_slot", gracePeriodMinutes };
+      })()
         : triggerType === "integration_event" ? { connectorId: connectorId.trim(), eventTypes: eventTypeList }
         : triggerType === "monitor_condition" ? monitorMode === "http" ? {
           monitorType: "http_endpoint", url: httpMonitorUrl.trim(), intervalMinutes: Number(httpMonitorInterval),
-          expectedStatus: Number(httpExpectedStatus), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
+          expectedStatus: Number(httpExpectedStatus), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold), ...(httpMaxLatency.trim() ? { maxLatencyMs: Number(httpMaxLatency) } : {}),
           ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
-        } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval) }
-        : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval) }
+        } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
+        : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
         : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
@@ -365,8 +400,9 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
       if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
-      setScheduleExpression("0 9 * * *"); setTriggerTimezone("UTC"); setConnectorId("");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any");
+      setScheduleMode("recurring"); setScheduleRunAtLocal(""); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
+      setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
       setDialogOpen(false); setEditingAutomation(null); setNotice(editingAutomation ? "A new immutable automation version was saved." : "Automation definition saved as a draft.");
     } catch (cause) {
@@ -595,6 +631,41 @@ export function AutomationsPage({ role }: { role: string }) {
             <div><span>Still running</span><strong>{Number(workerHealth.execution.still_running_last_24_hours ?? 0).toLocaleString()}</strong></div>
             <div><span>P50 duration</span><strong>{workerHealth.execution.p50_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p50_duration_ms)).toLocaleString() + "ms"}</strong></div>
             <div><span>P95 duration</span><strong>{workerHealth.execution.p95_duration_ms == null ? "—" : Math.round(Number(workerHealth.execution.p95_duration_ms)).toLocaleString() + "ms"}</strong></div>
+          </div>
+          <div className="automation-dispatch-list">
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Monitor freshness</strong>
+                <span>{workerHealth.monitoring.activeMonitors.toLocaleString()} active · {workerHealth.monitoring.staleMonitors.toLocaleString()} overdue · {workerHealth.monitoring.neverChecked.toLocaleString()} never checked</span>
+                <small>Freshness threshold is the greater of twice the configured check interval or twice the scheduler cadence, accounting for the current daily worker schedule.</small>
+                {workerHealth.monitoring.oldestStaleAgeSeconds > 0 ? <small>Oldest overdue check: {Math.floor(workerHealth.monitoring.oldestStaleAgeSeconds / 3600)}h {Math.floor((workerHealth.monitoring.oldestStaleAgeSeconds % 3600) / 60)}m</small> : null}
+              </div>
+              <Badge variant={workerHealth.monitoring.staleMonitors + workerHealth.monitoring.neverChecked > 0 ? "warning" : "success"}>{workerHealth.monitoring.staleMonitors + workerHealth.monitoring.neverChecked > 0 ? "Checks need attention" : "Checks current"}</Badge>
+            </div>
+            {workerHealth.monitoring.notificationSuppressions.activeCount > 0 ? <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Active notification quiet periods</strong>
+                <span>{workerHealth.monitoring.notificationSuppressions.activeCount.toLocaleString()} active · {workerHealth.monitoring.notificationSuppressions.workspaceWideCount.toLocaleString()} workspace-wide · {workerHealth.monitoring.notificationSuppressions.automationScopedCount.toLocaleString()} automation-scoped</span>
+                <small>These rules suppress monitor notification delivery only; monitor checks and incident state transitions continue normally.</small>
+              </div>
+              <Badge variant="warning">Notifications suppressed</Badge>
+            </div> : null}
+            {workerHealth.monitoring.notificationSuppressions.details.map((suppression) => <div className="automation-dispatch-row" key={suppression.source + ":" + suppression.id}>
+              <div className="automation-dispatch-main">
+                <strong>{suppression.name}</strong>
+                <span>{suppression.source.replaceAll("_", " ")} · {suppression.automationId ? "Automation-specific" : "Workspace-wide"}{suppression.severity ? " · " + suppression.severity + " only" : ""}</span>
+                <small>{suppression.reason || "No reason supplied"} · Ends {new Date(suppression.endsAt).toLocaleString()}</small>
+              </div>
+              <Badge variant="outline">Quiet period</Badge>
+            </div>)}
+            {workerHealth.monitoring.staleMonitorDetails.map((monitor) => <div className="automation-dispatch-row" key={monitor.id}>
+              <div className="automation-dispatch-main">
+                <strong>{monitor.name}</strong>
+                <span>{monitor.monitorType.replaceAll("_", " ")} · {monitor.lastCheckedAt ? "Last check " + new Date(monitor.lastCheckedAt).toLocaleString() : "Never checked"}</span>
+                <small>{monitor.ageSeconds === null ? "No successful check has been recorded." : "Last check " + Math.floor(monitor.ageSeconds / 3600) + "h " + Math.floor((monitor.ageSeconds % 3600) / 60) + "m ago · stale after " + Math.floor(monitor.staleAfterSeconds / 3600) + "h " + Math.floor((monitor.staleAfterSeconds % 3600) / 60) + "m"}</small>
+              </div>
+              <Badge variant="warning">{monitor.ageSeconds === null ? "Unobserved" : "Overdue"}</Badge>
+            </div>)}
           </div>
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row">
@@ -935,10 +1006,24 @@ export function AutomationsPage({ role }: { role: string }) {
           <div><Label htmlFor="automation-description">Purpose</Label><Textarea id="automation-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="What should OX observe or prepare, and why?" /></div>
           <div><Label>Trigger type</Label><Select value={triggerType} onValueChange={(value) => setTriggerType(value as TriggerType)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(triggerLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
           {triggerType === "schedule" && <>
-            <div><Label>Schedule preset</Label><Select value={schedulePreset} onValueChange={(value) => { setSchedulePreset(value); const expressions: Record<string, string> = { daily: "0 9 * * *", weekdays: "0 9 * * 1-5", weekly: "0 9 * * 1", hourly: "0 * * * *" }; if (expressions[value]) setScheduleExpression(expressions[value]); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Daily at 09:00</SelectItem><SelectItem value="weekdays">Weekdays at 09:00</SelectItem><SelectItem value="weekly">Weekly on Monday at 09:00</SelectItem><SelectItem value="hourly">Hourly</SelectItem><SelectItem value="custom">Custom cron expression</SelectItem></SelectContent></Select></div>
-            <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => { setSchedulePreset("custom"); setScheduleExpression(event.target.value); }} placeholder="0 9 * * *" /></div>
+            <div><Label>Schedule type</Label><Select value={scheduleMode} onValueChange={(value) => {
+              const mode = value as "once" | "recurring";
+              setScheduleMode(mode);
+              setScheduleMissedRunPolicy(mode === "once" ? "run_once" : "latest_due_slot");
+              setScheduleGracePeriodMinutes(mode === "once" ? "60" : "1440");
+            }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="once">One-time schedule</SelectItem><SelectItem value="recurring">Recurring schedule</SelectItem></SelectContent></Select></div>
+            {scheduleMode === "once" ? <>
+              <div><Label htmlFor="automation-schedule-once">Run at (selected timezone)</Label><Input id="automation-schedule-once" type="datetime-local" value={scheduleRunAtLocal} onChange={(event) => setScheduleRunAtLocal(event.target.value)} /></div>
+            </> : <>
+              <div><Label>Schedule preset</Label><Select value={schedulePreset} onValueChange={(value) => { setSchedulePreset(value); const expressions: Record<string, string> = { daily: "0 9 * * *", weekdays: "0 9 * * 1-5", weekly: "0 9 * * 1", hourly: "0 * * * *" }; if (expressions[value]) setScheduleExpression(expressions[value]); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Daily at 09:00</SelectItem><SelectItem value="weekdays">Weekdays at 09:00</SelectItem><SelectItem value="weekly">Weekly on Monday at 09:00</SelectItem><SelectItem value="hourly">Hourly</SelectItem><SelectItem value="custom">Custom cron expression</SelectItem></SelectContent></Select></div>
+              <div><Label htmlFor="automation-schedule">Cron expression</Label><Input id="automation-schedule" value={scheduleExpression} onChange={(event) => { setSchedulePreset("custom"); setScheduleExpression(event.target.value); }} placeholder="0 9 * * *" /></div>
+            </>}
             <div><Label htmlFor="automation-timezone">IANA timezone</Label><Input id="automation-timezone" value={triggerTimezone} onChange={(event) => setTriggerTimezone(event.target.value)} placeholder="Africa/Lagos" /></div>
-            <p className="automation-form-note">Schedule evaluation currently runs on the daily worker. If several slots are missed, OX queues only the latest due slot. Configure an external worker scheduler for higher-frequency execution.</p>
+            <div><Label>Missed-run policy</Label><Select value={scheduleMissedRunPolicy} onValueChange={(value) => setScheduleMissedRunPolicy(value as "run_once" | "latest_due_slot" | "skip")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{scheduleMode === "once" ? <><SelectItem value="run_once">Run once on the next worker tick</SelectItem><SelectItem value="skip">Skip after the grace period</SelectItem></> : <><SelectItem value="latest_due_slot">Queue only the latest due slot</SelectItem><SelectItem value="skip">Skip when the latest slot is too late</SelectItem></>}</SelectContent></Select></div>
+            {scheduleMissedRunPolicy === "skip" && <div><Label htmlFor="automation-schedule-grace">Maximum lateness (minutes)</Label><Input id="automation-schedule-grace" type="number" min="1" max="10080" value={scheduleGracePeriodMinutes} onChange={(event) => setScheduleGracePeriodMinutes(event.target.value)} /></div>}
+            <p className="automation-form-note">{scheduleMode === "once"
+              ? "The selected wall-clock time is converted using this IANA timezone. Ambiguous fall-back times use the earlier occurrence; nonexistent spring-forward times are rejected. Run-once catch-up is evaluated on the next worker tick."
+              : "Recurring schedules follow the IANA timezone across daylight-saving changes. The worker queues the latest due occurrence, or records it as missed when it exceeds the configured grace period."} The current worker cadence is daily; use an external higher-frequency scheduler when punctual delivery is required.</p>
           </>}
           {triggerType === "integration_event" && <>
             <div><Label htmlFor="automation-connector">Connector ID</Label><Input id="automation-connector" value={connectorId} onChange={(event) => setConnectorId(event.target.value)} placeholder="Connector identifier" /></div>
@@ -954,12 +1039,12 @@ export function AutomationsPage({ role }: { role: string }) {
               <div><Label htmlFor="http-monitor-url">Public hostname</Label><Input id="http-monitor-url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="status.example.com" /></div>
               <div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div>
               {monitorMode === "dns" ? <div><Label htmlFor="dns-record-types">Record types</Label><Input id="dns-record-types" value={dnsRecordTypes} onChange={(event) => setDnsRecordTypes(event.target.value)} placeholder="A,AAAA,CNAME,MX,TXT" /></div> : <div><Label htmlFor="tls-warning-days">Certificate warning threshold (days)</Label><Input id="tls-warning-days" type="number" min="1" max="365" value={tlsWarningDays} onChange={(event) => setTlsWarningDays(event.target.value)} /></div>}
-              <p className="automation-form-note">Public hostnames only, standard HTTPS port. DNS checks compare normalized record snapshots; TLS checks validate the certificate chain and alert when expiry enters the configured warning window. The current worker runs daily unless an external scheduler is configured.</p>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="dns-tls-failure-threshold">Failures before incident</Label><Input id="dns-tls-failure-threshold" type="number" min="1" max="10" value={httpFailureThreshold} onChange={(event) => setHttpFailureThreshold(event.target.value)} /></div><div><Label htmlFor="dns-tls-recovery-threshold">Healthy checks before recovery</Label><Input id="dns-tls-recovery-threshold" type="number" min="1" max="10" value={httpRecoveryThreshold} onChange={(event) => setHttpRecoveryThreshold(event.target.value)} /></div></div><p className="automation-form-note">Consecutive failed probes open incidents; consecutive healthy probes resolve them. DNS record-change events remain independent of health incidents. Public hostnames only, standard HTTPS port. The current worker runs daily unless an external scheduler is configured.</p>
             </> : <>
               <div><Label htmlFor="http-monitor-url">HTTPS endpoint URL</Label><Input id="http-monitor-url" type="url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="https://status.example.com/health" /></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div><div><Label htmlFor="http-monitor-status">Expected HTTP status</Label><Input id="http-monitor-status" type="number" min="100" max="599" value={httpExpectedStatus} onChange={(event) => setHttpExpectedStatus(event.target.value)} /></div></div>
               <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-monitor-latency">Maximum latency (ms, optional)</Label><Input id="http-monitor-latency" type="number" min="100" max="30000" value={httpMaxLatency} onChange={(event) => setHttpMaxLatency(event.target.value)} placeholder="e.g. 2000" /></div><div><Label htmlFor="http-monitor-text">Required response text (optional)</Label><Input id="http-monitor-text" value={httpContainsText} onChange={(event) => setHttpContainsText(event.target.value)} placeholder="healthy" /></div></div>
-              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-json-path">JSONPath (optional)</Label><Input id="http-json-path" value={httpJsonPath} onChange={(event) => setHttpJsonPath(event.target.value)} placeholder="$.status" /></div><div><Label htmlFor="http-json-expected">Expected JSON value</Label><Input id="http-json-expected" value={httpJsonExpected} onChange={(event) => setHttpJsonExpected(event.target.value)} placeholder='"healthy"' /></div></div><div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div>
+              <div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-json-path">JSONPath (optional)</Label><Input id="http-json-path" value={httpJsonPath} onChange={(event) => setHttpJsonPath(event.target.value)} placeholder="$.status" /></div><div><Label htmlFor="http-json-expected">Expected JSON value</Label><Input id="http-json-expected" value={httpJsonExpected} onChange={(event) => setHttpJsonExpected(event.target.value)} placeholder='"healthy"' /></div></div><div className="grid grid-cols-2 gap-3"><div><Label htmlFor="http-failure-threshold">Failures before incident</Label><Input id="http-failure-threshold" type="number" min="1" max="10" value={httpFailureThreshold} onChange={(event) => setHttpFailureThreshold(event.target.value)} /></div><div><Label htmlFor="http-recovery-threshold">Healthy checks before recovery</Label><Input id="http-recovery-threshold" type="number" min="1" max="10" value={httpRecoveryThreshold} onChange={(event) => setHttpRecoveryThreshold(event.target.value)} /></div></div><div className="flex items-center"><Button type="button" size="sm" variant={httpAlertOnChange ? "secondary" : "outline"} aria-pressed={httpAlertOnChange} onClick={() => setHttpAlertOnChange((current) => !current)}>Alert when response content changes: {httpAlertOnChange ? "On" : "Off"}</Button></div><p className="automation-form-note">Hysteresis uses consecutive checks. A failed check increments the failure streak and resets recovery; a healthy check does the reverse. Existing monitors default to one check for both transitions.</p>
               <p className="automation-form-note">HTTPS only. OX blocks private, loopback and link-local destinations, resolves and pins public DNS addresses, refuses redirects, limits response bodies to 64 KiB and applies a 5-second timeout. Minimum interval is 5 minutes when a higher-frequency worker is configured; the current Vercel cron runs daily.</p>
             </>}
           </>}

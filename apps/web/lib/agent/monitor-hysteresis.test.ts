@@ -1,0 +1,9 @@
+import {describe,expect,it} from "vitest";
+import {evaluateMonitorHysteresis} from "./monitor-hysteresis";
+describe("monitor hysteresis",()=>{
+ const base={previousConditionMet:false,consecutiveFailureCount:0,consecutiveRecoveryCount:0,failureThreshold:3,recoveryThreshold:2};
+ it("waits for the configured consecutive failures before opening",()=>{const a=evaluateMonitorHysteresis({...base,observedConditionMet:true});expect(a).toMatchObject({conditionMet:false,consecutiveFailureCount:1,transitioned:false});const b=evaluateMonitorHysteresis({...base,observedConditionMet:true,consecutiveFailureCount:a.consecutiveFailureCount});expect(b).toMatchObject({conditionMet:false,consecutiveFailureCount:2});const c=evaluateMonitorHysteresis({...base,observedConditionMet:true,consecutiveFailureCount:b.consecutiveFailureCount});expect(c).toMatchObject({conditionMet:true,consecutiveFailureCount:3,transitioned:true});});
+ it("requires consecutive healthy observations before resolving",()=>{const a=evaluateMonitorHysteresis({...base,previousConditionMet:true,consecutiveFailureCount:3,observedConditionMet:false});expect(a).toMatchObject({conditionMet:true,consecutiveRecoveryCount:1,transitioned:false});const b=evaluateMonitorHysteresis({...base,previousConditionMet:true,consecutiveFailureCount:3,consecutiveRecoveryCount:1,observedConditionMet:false});expect(b).toMatchObject({conditionMet:false,consecutiveRecoveryCount:2,transitioned:true});});
+ it("resets the opposite streak and preserves state through flapping",()=>expect(evaluateMonitorHysteresis({...base,previousConditionMet:true,consecutiveRecoveryCount:1,observedConditionMet:true})).toMatchObject({conditionMet:true,consecutiveFailureCount:1,consecutiveRecoveryCount:0}));
+ it("rejects invalid thresholds and persisted counters",()=>expect(()=>evaluateMonitorHysteresis({...base,failureThreshold:0,observedConditionMet:true})).toThrow("invalid_monitor_hysteresis_config"));
+});

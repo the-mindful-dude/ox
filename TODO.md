@@ -164,8 +164,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Restrict internal-event subscription configuration to event types emitted by connected trusted producers.
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
-- [ ] Add one-time and recurring schedule definitions with IANA timezone, DST and missed-run policies.
-- [ ] Add monitor definitions with cursors/baselines, check state, change detection, hysteresis, quiet periods and stale-monitor detection.
+- [x] Add one-time and recurring schedule definitions with IANA timezone, DST and configurable missed-run policies; one-time local times resolve to stable UTC instants and reject nonexistent DST wall times.
+- [ ] Complete monitor definitions with durable cursors/baselines, quiet periods and stale-monitor detection. HTTP, DNS and TLS monitors now persist consecutive failure/recovery streaks and expose configurable hysteresis; monitor quiet-period/staleness handling remains outstanding.
 - [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
 - [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
 - [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
@@ -236,6 +236,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Match five-field cron expressions in configured IANA timezones with DST-safe UTC slot identity.
 - [x] Persist normalized schedule signals and immutable version-pinned dispatch rows transactionally.
 - [x] Document latest-due-slot catch-up while the worker remains on daily Vercel Hobby cron cadence.
+- [x] Support one-time absolute run instants with timezone-aware editor conversion, explicit run-once/skip policies, grace periods and stable deduplication.
+- [x] Support recurring latest-due-slot or skip policies with bounded grace periods; record missed occurrences as ignored signal-ledger entries.
+- [x] Fix first-tick recurring catch-up by evaluating a bounded seven-day window when no cursor exists; retain UTC slot identity and DST-safe cron matching.
+- [x] Add PostgreSQL integration coverage for one-time due/not-due, duplicate suppression, missed schedules, first-tick recurring catch-up and concurrent ticks.
 - [ ] Move dispatch to a higher-frequency worker before promising punctual recurring schedules.
 - [ ] Add signed webhook intake, connector event subscriptions and monitor-condition polling after their credential, replay and cursor contracts are reviewed.
 
@@ -688,3 +692,43 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Display dispatch-level timings separately so retries are not collapsed into a single aggregate.
 - [x] Add unit coverage for valid intervals, missing timestamps and reversed intervals.
 - [ ] Verify latency values against Neon Preview fixtures containing queued, retried, handed-off and completed runs.
+
+
+## HTTP monitor hysteresis (December 2026)
+
+- [x] Add persisted consecutive failure and recovery counters to HTTP monitor state, with database bounds and Drizzle schema alignment.
+- [x] Add configurable failure/recovery thresholds (1–10 consecutive checks) to the automation editor; preserve existing behavior with a default threshold of one.
+- [x] Apply hysteresis to incident transitions while retaining raw observations in monitor history and exposing effective state/streaks in signal payloads.
+- [x] Add unit coverage for threshold crossing, recovery confirmation, flapping and invalid persisted/configured values.
+- [ ] Extend the same state machine to DNS/TLS monitors and verify transition behavior against a migrated Neon Preview database.
+
+
+## DNS/TLS monitor hysteresis (December 2026)
+
+- [x] Apply the persisted consecutive failure/recovery state machine to DNS and TLS probes.
+- [x] Expose independent 1–10 failure and recovery thresholds in DNS/TLS automation configuration, retaining immediate-transition defaults for existing definitions.
+- [x] Preserve raw probe observations in monitor history and publish effective state plus streak counters in incident and signal payloads.
+- [x] Keep DNS record-change events independent from DNS probe-health incidents.
+- [x] Extend DNS/TLS parser tests for backward-compatible defaults, threshold bounds and record-type normalization.
+- [x] Add PostgreSQL-backed DNS/TLS worker integration coverage for persisted state, incident open/recovery, raw history, durable signals and dispatches.
+- [ ] Verify DNS/TLS probe transitions against an isolated migrated database fixture; no hosted preview environment is required for the local/CI integration suite.
+- [x] Implement stale-monitor detection and operational alert lifecycle with recovery using the existing worker-alert reconciliation and notification outbox.
+- [ ] Add explicit maintenance-window/quiet-period suppression diagnostics for worker alerts, including the active suppression reason and scope in operator health output.
+
+
+## Monitor freshness diagnostics (December 2026)
+
+- [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
+- [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
+- [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
+- [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
+- [x] Cover active suppression scope and expiry in the PostgreSQL-backed worker-health integration test; stale thresholds continue to incorporate the configured scheduler cadence.
+
+
+## Monitor freshness diagnostics (December 2026)
+
+- [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
+- [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
+- [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
+- [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
+- [ ] Verify stale-monitor alert severity and notification suppression behavior against an isolated Neon Preview workspace; the current threshold intentionally incorporates the deployed scheduler cadence.

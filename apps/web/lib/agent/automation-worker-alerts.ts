@@ -14,7 +14,7 @@ const ALERT_KEYS = [
   "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
   "notification_delivery_queue_age", "notification_expired_claims", "notification_dead_lettered",
   "notification_worker_lease_exhaustion", "notification_abandoned_attempts",
-  "notification_attempt_history_inconsistent",
+  "notification_attempt_history_inconsistent", "stale_monitors",
 ] as const;
 
 type AlertRow = {
@@ -289,6 +289,7 @@ export async function reconcileAutomationWorkerAlerts() {
       const snapshot = await getAutomationWorkerHealthSnapshot(workspaceId);
       const signals = deriveAutomationWorkerAlertSignals({
         workerStatus: snapshot.health.alertStatus ?? snapshot.health.status,
+        monitoring: snapshot.monitoring,
         dispatch: snapshot.queues.dispatch,
         steps: snapshot.queues.steps,
         notifications: {

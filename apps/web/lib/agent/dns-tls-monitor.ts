@@ -14,17 +14,19 @@ export function normalizeMonitorHostname(input:string):string|null{
 async function publicAnswers(host:string){const rows=await lookup(host,{all:true,verbatim:true});if(!rows.length||rows.some(x=>!isPublicMonitorAddress(x.address,x.family)))throw new Error("blocked_address");return rows;}
 export type DnsRecordType="A"|"AAAA"|"CNAME"|"MX"|"TXT";
 
-export type DnsMonitorConfig={monitorType:"dns_records";hostname:string;recordTypes:DnsRecordType[];intervalMinutes:number};
-export type TlsMonitorConfig={monitorType:"tls_certificate";hostname:string;warningDays:number;intervalMinutes:number};
+export type DnsMonitorConfig={monitorType:"dns_records";hostname:string;recordTypes:DnsRecordType[];intervalMinutes:number;failureThreshold:number;recoveryThreshold:number};
+export type TlsMonitorConfig={monitorType:"tls_certificate";hostname:string;warningDays:number;intervalMinutes:number;failureThreshold:number;recoveryThreshold:number};
 export function parseDnsMonitorConfig(value:unknown):DnsMonitorConfig|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;const v=value as Record<string,unknown>;
- if(v.monitorType!=="dns_records"||typeof v.hostname!=="string"||!normalizeMonitorHostname(v.hostname)||!Array.isArray(v.recordTypes)||v.recordTypes.length<1||v.recordTypes.length>5||!v.recordTypes.every(x=>["A","AAAA","CNAME","MX","TXT"].includes(String(x)))||!Number.isInteger(v.intervalMinutes)||Number(v.intervalMinutes)<5||Number(v.intervalMinutes)>1440)return null;
- return {monitorType:"dns_records",hostname:v.hostname,recordTypes:v.recordTypes as DnsRecordType[],intervalMinutes:Number(v.intervalMinutes)};
+ const failureThreshold=v.failureThreshold??1,recoveryThreshold=v.recoveryThreshold??1;
+ if(v.monitorType!=="dns_records"||typeof v.hostname!=="string"||!normalizeMonitorHostname(v.hostname)||!Array.isArray(v.recordTypes)||v.recordTypes.length<1||v.recordTypes.length>5||!v.recordTypes.every(x=>["A","AAAA","CNAME","MX","TXT"].includes(String(x)))||!Number.isInteger(v.intervalMinutes)||Number(v.intervalMinutes)<5||Number(v.intervalMinutes)>1440||!Number.isInteger(failureThreshold)||Number(failureThreshold)<1||Number(failureThreshold)>10||!Number.isInteger(recoveryThreshold)||Number(recoveryThreshold)<1||Number(recoveryThreshold)>10)return null;
+ return {monitorType:"dns_records",hostname:v.hostname,recordTypes:[...new Set(v.recordTypes as DnsRecordType[])],intervalMinutes:Number(v.intervalMinutes),failureThreshold:Number(failureThreshold),recoveryThreshold:Number(recoveryThreshold)};
 }
 export function parseTlsMonitorConfig(value:unknown):TlsMonitorConfig|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;const v=value as Record<string,unknown>;
- if(v.monitorType!=="tls_certificate"||typeof v.hostname!=="string"||!normalizeMonitorHostname(v.hostname)||!Number.isInteger(v.warningDays)||Number(v.warningDays)<1||Number(v.warningDays)>365||!Number.isInteger(v.intervalMinutes)||Number(v.intervalMinutes)<5||Number(v.intervalMinutes)>1440)return null;
- return {monitorType:"tls_certificate",hostname:v.hostname,warningDays:Number(v.warningDays),intervalMinutes:Number(v.intervalMinutes)};
+ const failureThreshold=v.failureThreshold??1,recoveryThreshold=v.recoveryThreshold??1;
+ if(v.monitorType!=="tls_certificate"||typeof v.hostname!=="string"||!normalizeMonitorHostname(v.hostname)||!Number.isInteger(v.warningDays)||Number(v.warningDays)<1||Number(v.warningDays)>365||!Number.isInteger(v.intervalMinutes)||Number(v.intervalMinutes)<5||Number(v.intervalMinutes)>1440||!Number.isInteger(failureThreshold)||Number(failureThreshold)<1||Number(failureThreshold)>10||!Number.isInteger(recoveryThreshold)||Number(recoveryThreshold)<1||Number(recoveryThreshold)>10)return null;
+ return {monitorType:"tls_certificate",hostname:v.hostname,warningDays:Number(v.warningDays),intervalMinutes:Number(v.intervalMinutes),failureThreshold:Number(failureThreshold),recoveryThreshold:Number(recoveryThreshold)};
 }
 
 export async function inspectDnsRecords(hostInput:string,types:DnsRecordType[]){
@@ -51,4 +53,14 @@ export async function inspectTlsCertificate(hostInput:string,warningDays=30){
   socket.once("secureConnect",()=>{const cert=socket.getPeerCertificate();if(!cert.valid_to||!cert.valid_from||!cert.fingerprint256)return finish(new Error("certificate_unavailable"));const expiry=Date.parse(cert.valid_to);const daysRemaining=Math.floor((expiry-Date.now())/86_400_000);finish(undefined,{hostname:host,validFrom:cert.valid_from,validTo:cert.valid_to,daysRemaining,expired:daysRemaining<0,warning:daysRemaining<=warningDays,fingerprint:cert.fingerprint256});});
   socket.once("error",()=>finish(new Error("tls_validation_failed")));
  });
+}
+
+export type DnsTlsMonitorEvent = "monitor.dns_changed" | "monitor.condition_met" | "monitor.condition_cleared";
+/** Keep DNS content changes distinct from health-state transitions. */
+export function getDnsTlsMonitorEvents(input:{dnsRecordsChanged:boolean;previousConditionMet:boolean|null;conditionMet:boolean}):DnsTlsMonitorEvent[]{
+ const events:DnsTlsMonitorEvent[]=[];
+ if(input.dnsRecordsChanged)events.push("monitor.dns_changed");
+ if(input.previousConditionMet===null){if(input.conditionMet)events.push("monitor.condition_met");}
+ else if(input.previousConditionMet!==input.conditionMet)events.push(input.conditionMet?"monitor.condition_met":"monitor.condition_cleared");
+ return events;
 }

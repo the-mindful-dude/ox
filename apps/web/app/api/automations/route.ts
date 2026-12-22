@@ -6,7 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { TRUSTED_INTERNAL_EVENT_PRODUCERS } from "../../../../../packages/agent-runtime/src/internal-event-producers";
-import { isValidCronExpression } from "@/lib/agent/automation-schedule";
+import { parseAutomationScheduleConfig } from "@/lib/agent/automation-schedule";
 import { parseHttpMonitorConfig, validateHttpMonitorUrl } from "@/lib/agent/http-monitor";
 import { parseDnsMonitorConfig, parseTlsMonitorConfig } from "@/lib/agent/dns-tls-monitor";
 import { validateAutomationWorkflow } from "@/lib/agent/automation-actions";
@@ -30,10 +30,12 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
   const keys = Object.keys(value);
   if (type === "manual" && keys.length === 0) return {};
   if (type === "schedule") {
-    if (typeof value.timezone !== "string" || value.timezone.length > 80
-      || typeof value.expression !== "string" || !isValidCronExpression(value.expression)) return null;
-    try { new Intl.DateTimeFormat("en-US", { timeZone: value.timezone }); } catch { return null; }
-    return value;
+    const schedule = parseAutomationScheduleConfig(value);
+    if (!schedule) return null;
+    // A one-time trigger must be scheduled in the future at definition time.
+    // The worker still accepts the timestamp after it becomes due.
+    if (schedule.mode === "once" && new Date(schedule.runAt).getTime() <= Date.now()) return null;
+    return schedule;
   }
   if (type === "webhook") return Object.keys(value).length === 0 ? {} : null;
   if (type === "integration_event") {
@@ -114,14 +116,14 @@ export async function GET() {
       webhooks: { enabled: true, signature: "HMAC-SHA256", timestampToleranceSeconds: 300, maxPayloadBytes: 65536 },
       integrationEvents: { enabled: true, transport: "signed_webhook", eventAllowlistEnforced: true },
       monitors: { enabled: true, source: ["research_sources", "https_endpoint", "dns_records", "tls_certificate"], matchModes: ["any", "all"], cadence: "daily_worker" },
-      schedules: { enabled: true, cadence: "daily_worker", missedRunPolicy: "latest_due_slot" },
+      schedules: { enabled: true, cadence: "daily_worker", modes: ["once", "recurring"], missedRunPolicies: ["run_once", "latest_due_slot", "skip"], maximumGracePeriodMinutes: 10080 },
       internalEvents: {
         enabled: true,
         deliveryCadence: "daily_cron",
         producers: ["content.created", "content.revised", "content.approved", "content.rejected", "content.revision_requested", "content.scheduled", "content.unscheduled", "research.ingested", "research.failed", "agent.run.succeeded", "agent.run.failed", "agent.run.cancelled", "publishing.succeeded", "publishing.retry_scheduled", "publishing.failed", "publishing.uncertain"],
       },
       unavailableTriggers: [],
-      reason: "Manual, signed webhook, generic signed integration-event, schedule, research, HTTPS, DNS record and TLS certificate monitors and internal lifecycle triggers are available. Webhook and integration deliveries attempt immediate dispatch; schedules, monitor matches and internal events use the daily worker/research-refresh cadence unless an external scheduler is configured. Provider-native subscription handshakes and DNS and TLS monitors use bounded public-hostname inspection; provider-native subscription handshakes remain unimplemented.",
+      reason: "Manual, signed webhook, generic signed integration-event, one-time and recurring schedules, research, HTTPS, DNS record and TLS certificate monitors and internal lifecycle triggers are available. Webhook and integration deliveries attempt immediate dispatch; schedules, monitor matches and internal events use the daily worker/research-refresh cadence unless an external scheduler is configured. Recurring schedules use IANA timezone matching with UTC slot identity; missed runs follow each definition policy. Provider-native subscription handshakes and DNS and TLS monitors use bounded public-hostname inspection; provider-native subscription handshakes remain unimplemented.",
     },
   }, { headers: { "Cache-Control": "no-store" } });
 }

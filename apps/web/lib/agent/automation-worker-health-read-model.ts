@@ -145,6 +145,82 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         AND status = 'abandoned'
         AND completed_at >= now() - interval '24 hours'
     `) as unknown as { rows: Array<Record<string, unknown>> };
+    const monitorFreshnessResult = await tx.execute(sql`
+      WITH active_monitors AS (
+        SELECT automation.id, automation.name,
+          automation.trigger_config->>'monitorType' AS monitor_type,
+          CASE
+            WHEN length(COALESCE(automation.trigger_config->>'intervalMinutes', '')) BETWEEN 1 AND 4
+              AND translate(automation.trigger_config->>'intervalMinutes', '0123456789', '') = ''
+            THEN (automation.trigger_config->>'intervalMinutes')::int
+            ELSE 60
+          END AS interval_minutes,
+          state.last_checked_at
+        FROM workspace_automations automation
+        LEFT JOIN workspace_http_monitor_states state
+          ON state.workspace_id = automation.workspace_id AND state.automation_id = automation.id
+        WHERE automation.workspace_id = ${workspaceId} AND automation.status = 'active'
+          AND automation.trigger_type = 'monitor_condition'
+          AND automation.trigger_config->>'monitorType' IN ('http_endpoint','dns_records','tls_certificate')
+      ), scored AS (
+        SELECT *,
+          GREATEST(interval_minutes * 120, ${Math.max(120, schedulerPolicy.expectedIntervalSeconds * 2)})::int AS stale_after_seconds,
+          CASE WHEN last_checked_at IS NULL THEN NULL
+            ELSE GREATEST(0, EXTRACT(EPOCH FROM (now() - last_checked_at))::int) END AS age_seconds
+        FROM active_monitors
+      )
+      SELECT count(*)::int AS active_monitors,
+        count(*) FILTER (WHERE last_checked_at IS NULL)::int AS never_checked,
+        count(*) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds)::int AS stale_monitors,
+        COALESCE(max(age_seconds) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds),0)::int AS oldest_stale_age_seconds,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id', detail.id, 'name', detail.name,
+          'monitorType', detail.monitor_type, 'lastCheckedAt', detail.last_checked_at,
+          'ageSeconds', detail.age_seconds, 'staleAfterSeconds', detail.stale_after_seconds)
+          ORDER BY detail.age_seconds DESC NULLS FIRST)
+          FROM (SELECT * FROM scored WHERE last_checked_at IS NULL OR age_seconds > stale_after_seconds
+            ORDER BY age_seconds DESC NULLS FIRST LIMIT 20) detail), '[]'::jsonb) AS stale_monitor_details
+      FROM scored
+    `) as unknown as { rows: Array<Record<string, unknown>> };
+    const monitorSuppressionResult = await tx.execute(sql`
+      WITH active_suppressions AS (
+        SELECT 'maintenance_window'::text AS source, maintenance.id::text AS id, maintenance.name,
+          maintenance.reason, maintenance.automation_id::text AS automation_id, NULL::text AS severity,
+          maintenance.starts_at, maintenance.ends_at
+        FROM workspace_monitor_maintenance_windows maintenance
+        WHERE maintenance.workspace_id = ${workspaceId} AND maintenance.enabled = true
+          AND maintenance.suppress_notifications = true
+          AND maintenance.starts_at <= now() AND maintenance.ends_at > now()
+        UNION ALL
+        SELECT 'alert_suppression'::text, rule.id::text, 'Alert suppression',
+          rule.reason, rule.automation_id::text, rule.severity,
+          rule.starts_at, rule.ends_at
+        FROM workspace_monitor_alert_suppressions rule
+        WHERE rule.workspace_id = ${workspaceId} AND rule.enabled = true
+          AND rule.starts_at <= now() AND rule.ends_at > now()
+        UNION ALL
+        SELECT 'maintenance_schedule'::text, schedule.id::text, schedule.name,
+          schedule.reason, schedule.automation_id::text, NULL::text,
+          occurrence.starts_at, occurrence.ends_at
+        FROM workspace_monitor_maintenance_occurrences occurrence
+        JOIN workspace_monitor_maintenance_schedules schedule
+          ON schedule.workspace_id = occurrence.workspace_id AND schedule.id = occurrence.schedule_id
+        WHERE schedule.workspace_id = ${workspaceId} AND schedule.enabled = true
+          AND schedule.suppress_notifications = true
+          AND occurrence.starts_at <= now() AND occurrence.ends_at > now()
+      )
+      SELECT count(*)::int AS active_count,
+        count(*) FILTER (WHERE automation_id IS NULL)::int AS workspace_wide_count,
+        count(*) FILTER (WHERE automation_id IS NOT NULL)::int AS automation_scoped_count,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object(
+            'id', detail.id, 'source', detail.source, 'name', detail.name, 'reason', detail.reason,
+            'automationId', detail.automation_id, 'severity', detail.severity,
+            'startsAt', detail.starts_at, 'endsAt', detail.ends_at
+          ) ORDER BY detail.ends_at ASC)
+          FROM (SELECT * FROM active_suppressions ORDER BY ends_at ASC, source ASC LIMIT 10) detail
+        ), '[]'::jsonb) AS details
+      FROM active_suppressions
+    `) as unknown as { rows: Array<Record<string, unknown>> };
     const attemptIntegrityResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE delivery.status = 'claimed' AND NOT EXISTS (
@@ -238,6 +314,17 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       staleRunningCount, expectedIntervalSeconds: schedulerPolicy.expectedIntervalSeconds,
     });
     return {
+      monitoring: (() => { const row = monitorFreshnessResult.rows[0] ?? {}; return {
+        activeMonitors: Number(row.active_monitors ?? 0), staleMonitors: Number(row.stale_monitors ?? 0),
+        neverChecked: Number(row.never_checked ?? 0), oldestStaleAgeSeconds: Number(row.oldest_stale_age_seconds ?? 0),
+        staleMonitorDetails: (row.stale_monitor_details ?? []) as Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>,
+        notificationSuppressions: (() => { const suppression = monitorSuppressionResult.rows[0] ?? {}; return {
+          activeCount: Number(suppression.active_count ?? 0),
+          workspaceWideCount: Number(suppression.workspace_wide_count ?? 0),
+          automationScopedCount: Number(suppression.automation_scoped_count ?? 0),
+          details: (suppression.details ?? []) as Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string }>,
+        }; })(),
+      }; })(),
       retention: {
         retentionDays: retentionPolicy.retentionDays,
         batchSize: retentionPolicy.batchSize,

@@ -41,6 +41,11 @@ export function deriveAutomationWorkerAlertSignals(input: {
   dispatch: Record<string, number>;
   steps: Record<string, number>;
   notifications?: Record<string, number | string | null>;
+  monitoring?: {
+    staleMonitors: number;
+    oldestStaleAgeSeconds: number;
+    staleMonitorDetails: Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>;
+  };
   policy: ReturnType<typeof getAutomationWorkerAlertPolicy>;
 }): AutomationWorkerAlertSignal[] {
   const signals: AutomationWorkerAlertSignal[] = [];
@@ -61,6 +66,10 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const startedAttemptsWithoutActiveClaim = Number(notifications.started_attempts_without_active_claim ?? 0);
   const abandonedNotificationAttemptsLastHour = Number(notifications.abandoned_last_hour ?? 0);
   const abandonedNotificationAttemptsLast24Hours = Number(notifications.abandoned_last_24_hours ?? 0);
+
+  const monitoring = input.monitoring;
+  const staleMonitorCount = Math.max(0, Number(monitoring?.staleMonitors ?? 0));
+  const oldestStaleAgeSeconds = Math.max(0, Number(monitoring?.oldestStaleAgeSeconds ?? 0));
 
   if (["degraded", "stale", "overdue"].includes(input.workerStatus)) {
     const critical = input.workerStatus === "stale" || input.workerStatus === "overdue";
@@ -159,6 +168,22 @@ export function deriveAutomationWorkerAlertSignals(input: {
     severity: "critical", observedValue: exhaustedNotificationLeases, thresholdValue: 0, metadata: {},
   });
   const attemptHistoryViolations = claimedWithoutStartedAttempt + startedAttemptsWithoutActiveClaim;
+  if (staleMonitorCount > 0) {
+    const oldestCheckedMonitor = monitoring?.staleMonitorDetails.find((monitor) => monitor.ageSeconds !== null);
+    const oldestThreshold = Number(oldestCheckedMonitor?.staleAfterSeconds ?? 0);
+    signals.push({
+      key: "stale_monitors",
+      title: "Automation monitors are overdue",
+      summary: `${staleMonitorCount} active monitor(s) have not completed a check within the allowed freshness window.`,
+      severity: oldestThreshold > 0 && oldestStaleAgeSeconds >= oldestThreshold * 2 ? "critical" : "warning",
+      observedValue: staleMonitorCount,
+      thresholdValue: 0,
+      metadata: {
+        oldestStaleAgeSeconds,
+        staleMonitorDetails: (monitoring?.staleMonitorDetails ?? []).slice(0, 20),
+      },
+    });
+  }
   if (attemptHistoryViolations > 0) signals.push({
     key: "notification_attempt_history_inconsistent",
     title: "Notification attempt history does not match active claims",
