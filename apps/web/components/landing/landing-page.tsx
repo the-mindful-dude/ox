@@ -31,7 +31,7 @@ export function LandingPage() {
   return (
     <main className="ox-landing" id="top" onPointerDownCapture={(event) => { if (!(event.target as HTMLElement).closest(".nav-group")) event.currentTarget.querySelectorAll<HTMLDetailsElement>(".nav-group[open]").forEach((menu) => { menu.open = false; }); }}>
       <div className="landing-grain" aria-hidden="true" />
-      </header>
+      <LandingNavigation />
 
       <section className="landing-hero" aria-labelledby="hero-title">
         <div className="hero-copy">
@@ -153,7 +153,7 @@ export function LandingPage() {
         <p className="applications-note">OX is a horizontal platform. Each connector and external action is enabled only when its integration, permissions and operating policy are in place.</p>
       </section>
 
-      </section>
+      <LandingOperatingModel />
 
       <section className="landing-principles" id="principles">
         <div className="principles-heading"><span className="section-index">06 / TRUST & CONTROL</span><h2>More capability.<br /><em>Never less control.</em></h2><p>Automation should make an organisation more dependable, not harder to understand.</p></div>
