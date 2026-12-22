@@ -41,7 +41,7 @@ export function LandingPage() {
   const activeModuleItem = modules[activeModule] ?? modules[0]!;
   const ActiveModuleIcon = activeModuleItem.icon;
   return (
-    <main className="ox-landing" id="top">
+    <main className="ox-landing" id="top" onPointerDownCapture={(event) => { if (!(event.target as HTMLElement).closest(".nav-group")) event.currentTarget.querySelectorAll<HTMLDetailsElement>(".nav-group[open]").forEach((menu) => { menu.open = false; }); }}>
       <div className="landing-grain" aria-hidden="true" />
       <header className="landing-header">
         <Link className="landing-brand" href="/" aria-label="OX home">
@@ -68,7 +68,7 @@ export function LandingPage() {
           </details>
           <details className="nav-group nav-group-resources" onMouseEnter={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = true; }} onMouseLeave={(event) => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
             <summary>Explore <ChevronDown size={13} /></summary>
-            <div className="nav-dropdown">
+            <div className="nav-dropdown" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; } }}>
               <a href="#how-it-works"><span className="nav-drop-icon"><Workflow size={15} /></span><span><strong>Operating model</strong><small>Follow work from signal to outcome.</small></span></a>
               <a href="#modules-title"><span className="nav-drop-icon"><Layers3 size={15} /></span><span><strong>Platform architecture</strong><small>See how the system fits together.</small></span></a>
               <a href="#principles"><span className="nav-drop-icon"><ShieldCheck size={15} /></span><span><strong>Trust & governance</strong><small>Permissions, approvals and evidence.</small></span></a>
