@@ -741,6 +741,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Strengthen the landing navigation glass treatment and align dropdowns with their trigger across desktop and mobile layouts.
 - [x] Replace the static platform module card grid with an interactive Signals, Agents, Automations and Governance walkthrough that explains each capability and its operational outputs.
 - [x] Add directional scroll reveals for alternating sections and workflow steps, with reduced motion support.
+- [x] Keep the marketing page server rendered and isolate navigation and operating model interactions into focused client components.
 - [x] Refine the authenticated workspace header, grouped navigation and shared surface contrast.
 - [x] Constrain account and workspace menus to the viewport and enable Radix collision padding.
 - [x] Fix DNS/TLS worker integration import resolution and the recurring maintenance fixture date type exposed by CI.
