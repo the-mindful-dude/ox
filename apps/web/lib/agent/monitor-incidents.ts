@@ -45,11 +45,11 @@ async function publishIncidentActivity(
     WHERE members.workspace_id = ${input.workspaceId}
       AND COALESCE(preferences.monitoring, true) = true
       AND NOT EXISTS (
-        SELECT 1 FROM workspace_monitor_maintenance_windows window
-        WHERE window.workspace_id = ${input.workspaceId} AND window.enabled = true
-          AND window.starts_at <= now() AND window.ends_at > now()
-          AND window.suppress_notifications = true
-          AND (window.automation_id IS NULL OR window.automation_id = ${input.automationId})
+        SELECT 1 FROM workspace_monitor_maintenance_windows maintenance
+        WHERE maintenance.workspace_id = ${input.workspaceId} AND maintenance.enabled = true
+          AND maintenance.starts_at <= now() AND maintenance.ends_at > now()
+          AND maintenance.suppress_notifications = true
+          AND (maintenance.automation_id IS NULL OR maintenance.automation_id = ${input.automationId})
       )
       AND NOT EXISTS (
         SELECT 1 FROM workspace_monitor_alert_suppressions rule
