@@ -732,3 +732,16 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
 - [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
 - [ ] Verify stale-monitor alert severity and notification suppression behavior against an isolated Neon Preview workspace; the current threshold intentionally incorporates the deployed scheduler cadence.
+
+
+## Interface refinement (December 2026)
+
+- [x] Preserve the current landing hero composition while tightening its copy and removing dash based phrasing.
+- [x] Make landing navigation open on hover for pointer devices, remain click operable on touch, close on pointer exit and Escape, and close after section navigation.
+- [x] Strengthen the landing navigation glass treatment and align dropdowns with their trigger across desktop and mobile layouts.
+- [x] Replace the static platform module card grid with an interactive Signals, Agents, Automations and Governance walkthrough that explains each capability and its operational outputs.
+- [x] Add directional scroll reveals for alternating sections and workflow steps, with reduced motion support.
+- [x] Refine the authenticated workspace header, grouped navigation and shared surface contrast.
+- [x] Constrain account and workspace menus to the viewport and enable Radix collision padding.
+- [x] Fix DNS/TLS worker integration import resolution and the recurring maintenance fixture date type exposed by CI.
+- [ ] Verify landing navigation, module selection, account menus and responsive layouts in a real browser at desktop, tablet and mobile widths.
