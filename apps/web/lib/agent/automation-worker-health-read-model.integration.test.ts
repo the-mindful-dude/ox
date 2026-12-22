@@ -85,11 +85,11 @@ integration("automation worker health read model PostgreSQL integration", () => 
 
     await pool.query(
       `INSERT INTO workspace_monitor_maintenance_schedules
-        (id, workspace_id, name, reason, timezone, recurrence, days_of_week, local_start_time,
+        (id, workspace_id, automation_id, name, reason, timezone, recurrence, days_of_week, local_start_time,
          duration_minutes, starts_on, suppress_notifications, enabled, created_by)
-       VALUES ($1, $2, 'Recurring maintenance', 'Weekly certificate rotation',
-         'UTC', 'weekly', ARRAY[1]::integer[], '23:00', 30, CURRENT_DATE, true, true, $3)`,
-      [scheduleId, fixture.workspaceId, fixture.userId],
+       VALUES ($1, $2, $3, 'Recurring maintenance', 'Weekly certificate rotation',
+         'UTC', 'weekly', ARRAY[1]::integer[], '23:00', 30, CURRENT_DATE, true, true, $4)`,
+      [scheduleId, fixture.workspaceId, fixture.automationId, fixture.userId],
     );
     await pool.query(
       `INSERT INTO workspace_monitor_maintenance_occurrences
