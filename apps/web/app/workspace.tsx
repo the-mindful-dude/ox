@@ -603,7 +603,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" sideOffset={10} collisionPadding={12} className="profile-menu">
-                  <DropdownMenuLabel>{user.name}</DropdownMenuLabel>
+                  <DropdownMenuLabel className="profile-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></DropdownMenuLabel>
                   <DropdownMenuItem onSelect={() => setSection("settings")}><Settings2 size={14} /> Workspace settings</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setSection("settings")}><Bell size={14} /> Notification preferences</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setSection("settings")}><ShieldCheck size={14} /> Security & access</DropdownMenuItem>
