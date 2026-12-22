@@ -88,7 +88,7 @@ integration("automation worker health read model PostgreSQL integration", () => 
         (id, workspace_id, name, reason, timezone, recurrence, local_start_time,
          duration_minutes, starts_on, suppress_notifications, enabled, created_by)
        VALUES ($1, $2, 'Recurring maintenance', 'Weekly certificate rotation',
-         'UTC', 'weekly', '23:00', 30, CURRENT_DATE::text, true, true, $3)`,
+         'UTC', 'weekly', '23:00', 30, CURRENT_DATE, true, true, $3)`,
       [scheduleId, fixture.workspaceId, fixture.userId],
     );
     await pool.query(
