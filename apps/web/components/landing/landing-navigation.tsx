@@ -44,5 +44,6 @@ export function LandingNavigation() {
           <Link className="landing-signin" href="/sign-in">Sign in</Link>
           <Link className="landing-header-cta" href="/sign-in">Get started <ArrowUpRight size={14} /></Link>
         </div>
+      </header>
   );
 }
