@@ -713,7 +713,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL-backed DNS/TLS worker integration coverage for persisted state, incident open/recovery, raw history, durable signals and dispatches.
 - [ ] Verify DNS/TLS probe transitions against an isolated migrated database fixture; no hosted preview environment is required for the local/CI integration suite.
 - [x] Implement stale-monitor detection and operational alert lifecycle with recovery using the existing worker-alert reconciliation and notification outbox.
-- [ ] Add explicit maintenance-window/quiet-period suppression diagnostics for worker alerts, including the active suppression reason and scope in operator health output.
+- [x] Add maintenance-window and quiet-period diagnostics with active reasons, workspace/automation scope, expiry and separate notification/escalation effects in operator health output.
 
 
 ## Monitor freshness diagnostics (December 2026)
