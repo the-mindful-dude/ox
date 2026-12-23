@@ -644,11 +644,11 @@ export function AutomationsPage({ role }: { role: string }) {
             </div>
             {workerHealth.monitoring.notificationSuppressions.activeCount > 0 ? <div className="automation-dispatch-row">
               <div className="automation-dispatch-main">
-                <strong>Active notification quiet periods</strong>
+                <strong>Active maintenance and alert suppressions</strong>
                 <span>{workerHealth.monitoring.notificationSuppressions.activeCount.toLocaleString()} active · {workerHealth.monitoring.notificationSuppressions.workspaceWideCount.toLocaleString()} workspace-wide · {workerHealth.monitoring.notificationSuppressions.automationScopedCount.toLocaleString()} automation-scoped</span>
                 <small>{workerHealth.monitoring.notificationSuppressions.notificationSuppressionCount.toLocaleString()} suppress notification delivery · {workerHealth.monitoring.notificationSuppressions.escalationSuppressionCount.toLocaleString()} pause escalation. Monitor checks and incident state transitions continue normally.</small>
               </div>
-              <Badge variant="warning">Notifications suppressed</Badge>
+              <Badge variant="warning">Suppression active</Badge>
             </div> : null}
             {workerHealth.monitoring.notificationSuppressions.details.map((suppression) => <div className="automation-dispatch-row" key={suppression.source + ":" + suppression.id}>
               <div className="automation-dispatch-main">
