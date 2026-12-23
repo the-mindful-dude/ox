@@ -750,7 +750,7 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
 .stage-detail-popover>div>small { color: #77788b; font-size: 6px; letter-spacing: .05em; }
 .stage-detail-popover>strong { display: block; margin-top: 8px; color: #f0eef8; font-size: 11px; }
 .stage-detail-popover p { margin: 6px 0 0; color: #aaa9bb; font-size: 8px; line-height: 1.65; }
-@keyframes float-card-enter { from { opacity: 0; transform: translate3d(0,22px,0) scale(.82); filter: blur(5px); } to { opacity: 1; transform: translate3d(0,0,0) scale(1); filter: blur(0); } }
+@keyframes float-card-enter { from { opacity: 0; transform: scale(.94); filter: blur(3px); } to { opacity: 1; transform: scale(1); filter: blur(0); } }
 @keyframes float-card { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
 @keyframes sparkline-rise { from { transform: scaleY(.18); opacity: .25; } to { transform: scaleY(1); opacity: 1; } }
 @keyframes timeline-pulse { from { opacity: .45; transform: scaleY(.65); } to { opacity: 1; transform: scaleY(1); } }
