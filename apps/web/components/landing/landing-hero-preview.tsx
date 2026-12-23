@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState, type PointerEvent } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Activity, ArrowRight, ArrowUpRight, BellRing, Check, CheckCircle2,
   Clock3, GitBranch, LockKeyhole, RadioTower, ShieldCheck, Workflow,
@@ -42,7 +43,7 @@ export function LandingHeroPreview() {
   const dragOrigin = useRef<DragOrigin | null>(null);
   const suppressClick = useRef(false);
 
-  const handlePointerDown = useCallback((id: FloatingCardId, event: PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = useCallback((id: FloatingCardId, event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragOrigin.current = {
@@ -139,10 +140,11 @@ export function LandingHeroPreview() {
             className={`floating-card-position ${card.className} ${isDragging ? "is-dragging" : ""}`}
             style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`, zIndex: isDragging ? 9 : isSelected ? 8 : 4 }}
           >
-            <div
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               className={`stage-floating-card tone-${card.tone} ${isSelected ? "is-selected" : ""}`}
-              role="button"
-              tabIndex={0}
               aria-label={`${card.title}. ${card.description}. Drag to move, release to return. Press Enter for details.`}
               aria-pressed={isSelected}
               onPointerDown={(event) => handlePointerDown(card.id, event)}
@@ -164,7 +166,7 @@ export function LandingHeroPreview() {
               <span className="float-card-status">{card.status}</span>
               {card.id === "execution" ? <span className="float-progress"><i /></span> : null}
               {card.id === "approval" ? <span className="float-card-pulse" /> : null}
-            </div>
+            </Button>
           </div>
         );
       })}
