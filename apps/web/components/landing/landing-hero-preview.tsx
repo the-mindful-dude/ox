@@ -28,6 +28,16 @@ const floatingCards: Array<{
   { id: "monitor", className: "stage-card-monitor", title: "Monitor recovered", description: "Production API · Healthy", detail: "A previously unhealthy monitor recovered. OX recorded the cleared condition and retained the underlying probe history.", icon: Activity, tone: "green", status: "RECOVERED" },
 ];
 
+export function getFloatingCardDragOffset(
+  origin: Pick<DragOrigin, "x" | "y" | "offset">,
+  pointer: { x: number; y: number },
+): Offset {
+  return {
+    x: Math.max(-110, Math.min(110, origin.offset.x + pointer.x - origin.x)),
+    y: Math.max(-86, Math.min(86, origin.offset.y + pointer.y - origin.y)),
+  };
+}
+
 const initialOffsets: Record<FloatingCardId, Offset> = {
   signal: { x: 0, y: 0 },
   execution: { x: 0, y: 0 },
@@ -61,9 +71,8 @@ export function LandingHeroPreview() {
     const origin = dragOrigin.current;
     if (!origin || origin.pointerId !== event.pointerId) return;
     if (Math.abs(event.clientX - origin.x) + Math.abs(event.clientY - origin.y) > 4) origin.moved = true;
-    const x = Math.max(-110, Math.min(110, origin.offset.x + event.clientX - origin.x));
-    const y = Math.max(-86, Math.min(86, origin.offset.y + event.clientY - origin.y));
-    setOffsets((current) => ({ ...current, [origin.id]: { x, y } }));
+    const offset = getFloatingCardDragOffset(origin, { x: event.clientX, y: event.clientY });
+    setOffsets((current) => ({ ...current, [origin.id]: offset }));
   }, []);
 
   const handlePointerUp = useCallback((event: PointerEvent<HTMLButtonElement>) => {
