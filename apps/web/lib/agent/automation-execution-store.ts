@@ -2,8 +2,8 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
 import { canApproveAutomationStep, hashAutomationStepInput, isAutomationApprovalBoundToStep } from "./automation-execution";
-import { getAutomationAction, isAutomationAutonomyMode, validateAutomationActionOutput } from "./automation-actions";
-import { capabilitiesForAutomationRole, evaluateAutomationActionPolicy } from "./automation-policy";
+import { getAutomationAction, validateAutomationActionOutput } from "./automation-actions";
+import { capabilitiesForAutomationRole, evaluateAutomationActionPolicy, isAutomationAutonomyMode } from "./automation-policy";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { getAutomationStepAdapter } from "./automation-step-adapters";
 import {
