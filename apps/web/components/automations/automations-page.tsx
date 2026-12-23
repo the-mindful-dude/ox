@@ -68,7 +68,7 @@ type WorkerHealth = {
   monitoring: {
     activeMonitors: number; staleMonitors: number; neverChecked: number; oldestStaleAgeSeconds: number;
     staleMonitorDetails: Array<{ id: string; name: string; monitorType: string; lastCheckedAt: string | null; ageSeconds: number | null; staleAfterSeconds: number }>;
-    notificationSuppressions: { activeCount: number; workspaceWideCount: number; automationScopedCount: number; details: Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string }> };
+    notificationSuppressions: { activeCount: number; workspaceWideCount: number; automationScopedCount: number; notificationSuppressionCount: number; escalationSuppressionCount: number; details: Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean }> };
   };
   retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
   queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
@@ -646,7 +646,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-dispatch-main">
                 <strong>Active notification quiet periods</strong>
                 <span>{workerHealth.monitoring.notificationSuppressions.activeCount.toLocaleString()} active · {workerHealth.monitoring.notificationSuppressions.workspaceWideCount.toLocaleString()} workspace-wide · {workerHealth.monitoring.notificationSuppressions.automationScopedCount.toLocaleString()} automation-scoped</span>
-                <small>These rules suppress monitor notification delivery only; monitor checks and incident state transitions continue normally.</small>
+                <small>{workerHealth.monitoring.notificationSuppressions.notificationSuppressionCount.toLocaleString()} suppress notification delivery · {workerHealth.monitoring.notificationSuppressions.escalationSuppressionCount.toLocaleString()} pause escalation. Monitor checks and incident state transitions continue normally.</small>
               </div>
               <Badge variant="warning">Notifications suppressed</Badge>
             </div> : null}
@@ -654,7 +654,7 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-dispatch-main">
                 <strong>{suppression.name}</strong>
                 <span>{suppression.source.replaceAll("_", " ")} · {suppression.automationId ? "Automation-specific" : "Workspace-wide"}{suppression.severity ? " · " + suppression.severity + " only" : ""}</span>
-                <small>{suppression.reason || "No reason supplied"} · Ends {new Date(suppression.endsAt).toLocaleString()}</small>
+                <small>{suppression.reason || "No reason supplied"} · {suppression.suppressNotifications ? "Notifications paused" : "Notifications continue"} · {suppression.suppressEscalations ? "Escalations paused" : "Escalations continue"} · Ends {new Date(suppression.endsAt).toLocaleString()}</small>
               </div>
               <Badge variant="outline">Quiet period</Badge>
             </div>)}
