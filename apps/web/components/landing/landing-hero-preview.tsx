@@ -97,7 +97,6 @@ export function LandingHeroPreview() {
     <div className="product-stage" role="region" aria-label="Illustrative OX workspace preview" onKeyDownCapture={(event) => { if (event.key === "Escape") setSelected(null); }}>
       <div className="stage-orbit stage-orbit-one" aria-hidden="true" />
       <div className="stage-orbit stage-orbit-two" aria-hidden="true" />
-      <div className="stage-caption"><span>INTERFACE PREVIEW · ILLUSTRATIVE DATA</span></div>
       <div className="product-window">
         <div className="window-topbar">
           <div className="window-brand"><span className="mini-mark">o</span><strong>ox</strong><span className="window-separator">/</span><span>Northstar workspace</span></div>
@@ -182,7 +181,6 @@ export function LandingHeroPreview() {
           <p>{activeCard.detail}</p>
         </div>
       ) : null}
-      <span className="sr-only">Drag any floating activity item to explore it. Release to return it to its original position. Select an item to read more.</span>
     </div>
   );
 }
