@@ -68,6 +68,16 @@ integration("automation worker health read model PostgreSQL integration", () => 
         ($5, $2, NULL, 'Workspace quiet period', 'Incident review meeting', now() - interval '2 minutes', now() + interval '20 minutes', true, true, $4)`,
       [scopedWindowId, fixture.workspaceId, fixture.automationId, fixture.userId, globalWindowId],
     );
+    const escalationOnlyWindowId = randomUUID();
+    await pool.query(
+      `INSERT INTO workspace_monitor_maintenance_windows
+        (id, workspace_id, automation_id, name, reason, starts_at, ends_at,
+         suppress_notifications, suppress_escalations, enabled, created_by)
+       VALUES ($1, $2, $3, 'Escalation pause', 'On-call handover in progress',
+         now() - interval '1 minute', now() + interval '15 minutes', false, true, true, $4)`,
+      [escalationOnlyWindowId, fixture.workspaceId, fixture.automationId, fixture.userId],
+    );
+
     await pool.query(
       `INSERT INTO workspace_monitor_alert_suppressions
         (id, workspace_id, automation_id, severity, reason, starts_at, ends_at, enabled, created_by)
@@ -100,9 +110,11 @@ integration("automation worker health read model PostgreSQL integration", () => 
 
     const snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
     expect(snapshot.monitoring.notificationSuppressions).toMatchObject({
-      activeCount: 4,
+      activeCount: 5,
       workspaceWideCount: 1,
-      automationScopedCount: 3,
+      automationScopedCount: 4,
+      notificationSuppressionCount: 4,
+      escalationSuppressionCount: 5,
     });
     expect(snapshot.monitoring.notificationSuppressions.details).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -122,6 +134,12 @@ integration("automation worker health read model PostgreSQL integration", () => 
       expect.objectContaining({
         id: scheduleId, source: "maintenance_schedule",
         name: "Recurring maintenance", reason: "Weekly certificate rotation",
+        suppressNotifications: true, suppressEscalations: true,
+      }),
+      expect.objectContaining({
+        id: escalationOnlyWindowId, source: "maintenance_window",
+        name: "Escalation pause", reason: "On-call handover in progress",
+        suppressNotifications: false, suppressEscalations: true,
       }),
     ]));
   });
