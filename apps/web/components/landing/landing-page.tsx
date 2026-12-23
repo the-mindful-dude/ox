@@ -1,8 +1,7 @@
 import Link from "next/link";
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BellRing,
-  Check, CheckCircle2, Clock3, GitBranch, Layers3, LockKeyhole,
-  RadioTower, Search, ShieldCheck, Sparkles, Workflow, Zap,
+  Activity, ArrowDownRight, ArrowUpRight, CheckCircle2, GitBranch,
+  Layers3, LockKeyhole, RadioTower, Search, ShieldCheck, Sparkles, Workflow,
 } from "lucide-react";
 import { LandingNavigation } from "./landing-navigation";
 import { LandingHeroPreview } from "./landing-hero-preview";
@@ -17,9 +16,9 @@ const capabilities = [
 ];
 
 const applications = [
-  { number: "01", code: "INTELLIGENCE", icon: Search, eyebrow: "Research & intelligence", title: "Know what changed. Understand why it matters.", copy: "Monitor publications, competitors and selected sources. Keep evidence attached to findings and turn meaningful developments into useful, reviewable briefs.", tags: ["Source monitoring", "Evidence", "Briefings"] },
-  { number: "02", code: "OPERATIONS", icon: Activity, eyebrow: "Service & operations", title: "Catch the signal. Coordinate the response.", copy: "Watch service health and operational conditions. Route incidents, gather context, coordinate follow through and make recovery visible.", tags: ["Health checks", "Incidents", "Runbooks"] },
-  { number: "03", code: "COMMUNICATIONS", icon: Layers3, eyebrow: "Brand & communications", title: "Make every response deliberate.", copy: "Bring brand context and research into content workflows. Prepare drafts tailored to each platform, preserve revisions and route consequential publishing through review.", tags: ["Brand context", "Content", "Approval"] },
+  { number: "01", icon: Search, eyebrow: "Research & intelligence", title: "Know what changed. Understand why it matters.", copy: "Monitor publications, competitors and selected sources. Keep evidence attached to findings and turn meaningful developments into useful, reviewable briefs.", tags: ["Source monitoring", "Evidence", "Briefings"] },
+  { number: "02", icon: Activity, eyebrow: "Service & operations", title: "Catch the signal. Coordinate the response.", copy: "Watch service health and operational conditions. Route incidents, gather context, coordinate follow through and make recovery visible.", tags: ["Health checks", "Incidents", "Runbooks"] },
+  { number: "03", icon: Layers3, eyebrow: "Brand & communications", title: "Make every response deliberate.", copy: "Bring brand context and research into content workflows. Prepare drafts tailored to each platform, preserve revisions and route consequential publishing through review.", tags: ["Brand context", "Content", "Approval"] },
 ];
 
 const principles = [
