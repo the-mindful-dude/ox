@@ -806,3 +806,164 @@
   .workspace-member-row { flex-wrap:wrap; }
   .workspace-member-role { width:100px; }
 }
+
+
+/* Unified workspace chrome: calmer surfaces, clearer grouping and safe menus */
+.app-shell .ui-card {
+  border-color: color-mix(in srgb,var(--ox-border) 78%,transparent);
+  box-shadow: 0 10px 32px rgba(0,0,0,.045);
+}
+[data-theme="dark"] .app-shell .ui-card { box-shadow: 0 14px 40px rgba(0,0,0,.13); }
+.app-shell .ui-button--outline { border-color: var(--ox-border); }
+.app-shell .ui-button--outline:hover { border-color: color-mix(in srgb,var(--ox-accent) 32%,var(--ox-border)); }
+.ui-menu-content {
+  border-color: color-mix(in srgb,var(--ox-border-strong) 72%,transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb,var(--ox-surface-raised) 91%,transparent);
+  box-shadow: 0 22px 65px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.035);
+  backdrop-filter: blur(26px) saturate(145%);
+  -webkit-backdrop-filter: blur(26px) saturate(145%);
+}
+.workspace-header {
+  background: color-mix(in srgb,var(--ox-bg) 80%,transparent);
+  border-bottom-color: color-mix(in srgb,var(--ox-border) 72%,transparent);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+}
+.workspace-header-brand { min-width: 0; }
+.workspace-header-brand .brand-lockup { gap: 7px; }
+.workspace-switch {
+  border-color: color-mix(in srgb,var(--ox-border) 82%,transparent);
+  border-radius: 13px;
+  background: color-mix(in srgb,var(--ox-surface-raised) 70%,transparent);
+  transition: background .2s ease,border-color .2s ease,transform .2s ease;
+}
+.workspace-switch:hover { border-color: color-mix(in srgb,var(--ox-accent) 28%,var(--ox-border)); background: var(--ox-surface-hover); }
+.workspace-header-actions {
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb,var(--ox-border) 72%,transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb,var(--ox-surface) 66%,transparent);
+}
+.workspace-header-actions > .ui-button--ghost { border-radius: 999px; }
+.account-trigger {
+  max-width: 205px;
+  min-width: 0;
+  border-radius: 999px;
+  transition: background .2s ease,color .2s ease;
+}
+.account-trigger:hover { background: var(--ox-surface-hover); color: var(--ox-fg); }
+.account-trigger-copy { min-width: 0; max-width: clamp(84px,9vw,132px); }
+.account-trigger-copy strong,.account-trigger-copy small { display: block; width: 100%; }
+.workspace-menu,.profile-menu {
+  box-sizing: border-box;
+  width: min(270px,calc(100vw - 24px));
+  min-width: min(220px,calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
+}
+.profile-menu .ui-menu-label { overflow-wrap: anywhere; white-space: normal; }
+.profile-menu .ui-menu-item { min-height: 38px; border-radius: 9px; }
+.workspace-menu .ui-menu-item { min-height: 38px; border-radius: 9px; }
+.workspace-tabs {
+  min-height: 62px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  border-bottom-color: color-mix(in srgb,var(--ox-border) 60%,transparent);
+  background: color-mix(in srgb,var(--ox-bg) 88%,transparent);
+}
+.workspace-tab-group {
+  gap: 3px;
+  padding: 6px 9px 0 0;
+  margin-right: 8px;
+  border-right-color: color-mix(in srgb,var(--ox-border) 45%,transparent);
+}
+.workspace-tab-label { padding-left: 8px; font-size: 7px; letter-spacing: .13em; }
+.workspace-tab-label:before { opacity: .48; }
+.workspace-tab-items { gap: 4px; }
+.workspace-tab {
+  height: 35px;
+  min-height: 35px;
+  border-radius: 10px;
+  padding: 0 11px;
+  transition: background .2s ease,color .2s ease,transform .2s ease;
+}
+.workspace-tab:hover { transform: translateY(-1px); }
+.workspace-tab-active,.workspace-tab-active:hover {
+  background: color-mix(in srgb,var(--ox-accent) 12%,var(--ox-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--ox-accent) 13%,transparent);
+}
+.workspace-tab-active:after { display: none; }
+.workspace-tab-active svg { color: var(--ox-accent); }
+@media(max-width:1100px) {
+  .workspace-header-actions { gap: 2px; }
+  .account-trigger { max-width: 42px; }
+}
+@media(max-width:760px) {
+  .workspace-header-actions { padding: 3px; border: 0; background: transparent; }
+  .workspace-tabs { min-height: 58px; padding-top: 3px; padding-bottom: 3px; }
+  .workspace-tab-group { border-right: 0; }
+  .workspace-tab-active,.workspace-tab-active:hover { border-radius: 9px; }
+}
+@media(max-width:420px) {
+  .workspace-header-actions { gap: 0; }
+  .workspace-header-actions > .ui-button--ghost { width: 31px; height: 31px; }
+  .profile-menu,.workspace-menu { width: min(250px,calc(100vw - 20px)); min-width: min(210px,calc(100vw - 20px)); max-width: calc(100vw - 20px); }
+}
+
+
+.profile-menu-identity {
+  display: grid;
+  gap: 4px;
+  padding: 11px 10px 13px;
+  color: var(--ox-muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.profile-menu-identity strong {
+  overflow-wrap: anywhere;
+  color: var(--ox-fg);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-transform: none;
+}
+.profile-menu-identity small {
+  overflow-wrap: anywhere;
+  color: var(--ox-muted);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-transform: none;
+}
+
+
+/* Keep shared controls in the same restrained visual language as the shell */
+.app-shell .ui-input,.app-shell .ui-textarea,.app-shell .ui-select-trigger {
+  border-color: color-mix(in srgb,var(--ox-border) 84%,transparent);
+  background: color-mix(in srgb,var(--ox-surface) 86%,transparent);
+}
+.app-shell .ui-input:hover,.app-shell .ui-textarea:hover,.app-shell .ui-select-trigger:hover {
+  border-color: color-mix(in srgb,var(--ox-border-strong) 72%,transparent);
+}
+.ui-select-content {
+  border-color: color-mix(in srgb,var(--ox-border) 78%,transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb,var(--ox-surface-raised) 92%,transparent);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+}
+.app-shell .ui-badge--outline { border-color: var(--ox-border); }
+.app-shell .ui-badge--secondary { border-color: color-mix(in srgb,var(--ox-border) 76%,transparent); }
+.app-shell .ui-tabs-list {
+  border-color: color-mix(in srgb,var(--ox-border) 78%,transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb,var(--ox-surface-raised) 78%,transparent);
+}
+.app-shell .ui-tabs-trigger { border-radius: 8px; }
+.app-shell .ui-tabs-trigger[data-state="active"] {
+  background: color-mix(in srgb,var(--ox-accent) 10%,var(--ox-surface));
+  color: var(--ox-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--ox-accent) 10%,transparent);
+}
