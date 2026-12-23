@@ -791,3 +791,10 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
   }
   .stage-floating-card { opacity: 1; transform: none; }
 }
+
+.stage-card-a .stage-floating-card { animation-delay: 90ms,940ms; }
+.stage-card-execution .stage-floating-card { animation-delay: 210ms,1060ms; }
+.stage-card-approval .stage-floating-card { animation-delay: 330ms,1180ms; }
+.stage-card-b .stage-floating-card { animation-delay: 450ms,1300ms; }
+.stage-card-monitor .stage-floating-card { animation-delay: 570ms,1420ms; }
+.floating-card-position.is-dragging .stage-floating-card { animation-play-state: paused; scale: 1.035; }
