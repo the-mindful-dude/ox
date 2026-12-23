@@ -779,4 +779,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Lower the reveal threshold for reliable partial viewport entry and add a bounded recovery path for browsers that expose but fail to deliver IntersectionObserver callbacks.
 - [x] Move navbar glass treatment to a dedicated pseudo-element layer with its own translucent surface, backdrop blur and saturation, keeping navigation content above the glass layer.
 - [x] Extend the operating-model server-render regression test to assert the section and its exact heading are present in rendered markup.
+- [x] Keep manual pause state independent from the operating-system reduced-motion preference, and expose the system-disabled state without allowing a misleading resume action.
 - [ ] Verify navbar blur and operating-model visibility in a real browser at desktop, tablet and mobile widths.
