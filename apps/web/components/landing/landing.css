@@ -511,7 +511,7 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
   border-radius: 999px;
   background: linear-gradient(90deg, #a99aeb, #d5ccff);
   transform-origin: left center;
-  animation: module-tab-progress 4.2s linear both;
+  animation: module-tab-progress 3.6s linear both;
 }
 .module-experience:is(:hover,:focus-within) .module-tab-progress,
 .module-experience.rotation-paused .module-tab-progress { animation-play-state: paused; }
