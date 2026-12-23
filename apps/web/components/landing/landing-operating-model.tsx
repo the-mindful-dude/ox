@@ -18,10 +18,8 @@ export function LandingOperatingModel() {
   return (
 <section className="landing-modules" aria-labelledby="modules-title">
         <div className="modules-heading">
-          <span className="section-index">05 / THE OX ENGINE</span>
           <h2 id="modules-title">One system.<br /><em>Work in motion.</em></h2>
           <p>OX connects distinct capabilities through one operating model. Select a layer to see the responsibility it handles and the record it leaves behind.</p>
-          <div className="module-model-caption"><span className="eyebrow-pulse" /> A CONNECTED OPERATING MODEL</div>
         </div>
         <div className="module-experience">
           <div className="module-tabs" aria-label="Explore the OX operating model">
@@ -57,7 +55,6 @@ export function LandingOperatingModel() {
               </div>
             </div>
           </div>
-          <div className="module-experience-foot"><span>ONE WORKSPACE</span><span className="module-foot-line" /><span>SHARED CONTEXT</span><span className="module-foot-line" /><span>TRACEABLE OUTCOMES</span></div>
         </div>
       </section>
   );
