@@ -490,6 +490,7 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
 .module-controls { display: flex; justify-content: flex-end; padding: 10px 12px 0; }
 .module-rotation-control.ui-button { min-height: 28px; gap: 7px; border: 1px solid rgba(236,232,255,.1); border-radius: 999px; background: rgba(255,255,255,.025); padding: 0 10px; color: #a9a6bb; font-size: 8px; transition: color .2s,border-color .2s,background .2s; }
 .module-rotation-control.ui-button:hover { border-color: rgba(196,181,253,.28); background: rgba(196,181,253,.07); color: #eeeaf9; }
+.module-rotation-control.ui-button:disabled { cursor: not-allowed; opacity: .58; }
 .module-tabs {
   display: grid;
   grid-template-columns: repeat(4,minmax(0,1fr));
