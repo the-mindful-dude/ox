@@ -41,6 +41,7 @@ export function LandingMotion() {
     ));
     if (!targets.length) return;
 
+    targets.forEach((target) => target.setAttribute("data-motion-reveal", ""));
     if (!("IntersectionObserver" in window)) {
       targets.forEach((target) => target.classList.add("is-in-view"));
       return;
