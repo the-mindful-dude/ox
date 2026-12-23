@@ -185,37 +185,44 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       WITH active_suppressions AS (
         SELECT 'maintenance_window'::text AS source, maintenance.id::text AS id, maintenance.name,
           maintenance.reason, maintenance.automation_id::text AS automation_id, NULL::text AS severity,
-          maintenance.starts_at, maintenance.ends_at
+          maintenance.starts_at, maintenance.ends_at,
+          maintenance.suppress_notifications AS suppress_notifications,
+          maintenance.suppress_escalations AS suppress_escalations
         FROM workspace_monitor_maintenance_windows maintenance
         WHERE maintenance.workspace_id = ${workspaceId} AND maintenance.enabled = true
-          AND maintenance.suppress_notifications = true
+          AND (maintenance.suppress_notifications = true OR maintenance.suppress_escalations = true)
           AND maintenance.starts_at <= now() AND maintenance.ends_at > now()
         UNION ALL
         SELECT 'alert_suppression'::text, rule.id::text, 'Alert suppression',
           rule.reason, rule.automation_id::text, rule.severity,
-          rule.starts_at, rule.ends_at
+          rule.starts_at, rule.ends_at, true, true
         FROM workspace_monitor_alert_suppressions rule
         WHERE rule.workspace_id = ${workspaceId} AND rule.enabled = true
           AND rule.starts_at <= now() AND rule.ends_at > now()
         UNION ALL
         SELECT 'maintenance_schedule'::text, schedule.id::text, schedule.name,
           schedule.reason, schedule.automation_id::text, NULL::text,
-          occurrence.starts_at, occurrence.ends_at
+          occurrence.starts_at, occurrence.ends_at,
+          schedule.suppress_notifications, schedule.suppress_escalations
         FROM workspace_monitor_maintenance_occurrences occurrence
         JOIN workspace_monitor_maintenance_schedules schedule
           ON schedule.workspace_id = occurrence.workspace_id AND schedule.id = occurrence.schedule_id
         WHERE schedule.workspace_id = ${workspaceId} AND schedule.enabled = true
-          AND schedule.suppress_notifications = true
+          AND (schedule.suppress_notifications = true OR schedule.suppress_escalations = true)
           AND occurrence.starts_at <= now() AND occurrence.ends_at > now()
       )
       SELECT count(*)::int AS active_count,
         count(*) FILTER (WHERE automation_id IS NULL)::int AS workspace_wide_count,
         count(*) FILTER (WHERE automation_id IS NOT NULL)::int AS automation_scoped_count,
+        count(*) FILTER (WHERE suppress_notifications)::int AS notification_suppression_count,
+        count(*) FILTER (WHERE suppress_escalations)::int AS escalation_suppression_count,
         COALESCE((
           SELECT jsonb_agg(jsonb_build_object(
             'id', detail.id, 'source', detail.source, 'name', detail.name, 'reason', detail.reason,
             'automationId', detail.automation_id, 'severity', detail.severity,
-            'startsAt', detail.starts_at, 'endsAt', detail.ends_at
+            'startsAt', detail.starts_at, 'endsAt', detail.ends_at,
+            'suppressNotifications', detail.suppress_notifications,
+            'suppressEscalations', detail.suppress_escalations
           ) ORDER BY detail.ends_at ASC)
           FROM (SELECT * FROM active_suppressions ORDER BY ends_at ASC, source ASC LIMIT 10) detail
         ), '[]'::jsonb) AS details
@@ -322,7 +329,9 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
           activeCount: Number(suppression.active_count ?? 0),
           workspaceWideCount: Number(suppression.workspace_wide_count ?? 0),
           automationScopedCount: Number(suppression.automation_scoped_count ?? 0),
-          details: (suppression.details ?? []) as Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string }>,
+          notificationSuppressionCount: Number(suppression.notification_suppression_count ?? 0),
+          escalationSuppressionCount: Number(suppression.escalation_suppression_count ?? 0),
+          details: (suppression.details ?? []) as Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean }>,
         }; })(),
       }; })(),
       retention: {
