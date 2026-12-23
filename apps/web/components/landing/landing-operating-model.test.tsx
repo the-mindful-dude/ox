@@ -12,6 +12,8 @@ describe("landing operating model", () => {
   it("renders a controllable automatic-rotation control and all operating layers", () => {
     const markup = renderToStaticMarkup(createElement(LandingOperatingModel));
 
+    expect(markup).toContain('class="landing-modules"');
+    expect(markup).toContain('<h2 id="modules-title">One system.<br/><em>Work in motion.</em></h2>');
     expect(markup).toContain('aria-label="Pause automatic rotation"');
     expect(markup).toContain("Signals");
     expect(markup).toContain("Agents");
