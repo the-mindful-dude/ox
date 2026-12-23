@@ -9,7 +9,8 @@ describe("landing hero workspace preview", () => {
     const cards = markup.match(/class="[^"]*stage-floating-card/g) ?? [];
 
     expect(cards).toHaveLength(5);
-    expect(markup).toContain("INTERFACE PREVIEW · ILLUSTRATIVE DATA");
+    expect(markup).not.toContain("INTERFACE PREVIEW · ILLUSTRATIVE DATA");
+    expect(markup).not.toContain("Drag any floating activity item to explore it.");
     expect(markup).toContain("Signal received");
     expect(markup).toContain("Execution activity");
     expect(markup).toContain("Approval required");
