@@ -154,10 +154,6 @@ export function LandingHeroPreview() {
               onLostPointerCapture={() => { if (dragOrigin.current?.id === card.id) resetCard(card.id); }}
               onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } setSelected((current) => current === card.id ? null : card.id); }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setSelected((current) => current === card.id ? null : card.id);
-                }
                 if (event.key === "Escape") setSelected(null);
               }}
             >
