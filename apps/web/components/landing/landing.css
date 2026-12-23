@@ -513,6 +513,7 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
   transform-origin: left center;
   animation: module-tab-progress 3.6s linear both;
 }
+.module-experience:not(.is-visible) .module-tab-progress,
 .module-experience:is(:hover,:focus-within) .module-tab-progress,
 .module-experience.rotation-paused .module-tab-progress { animation-play-state: paused; }
 @keyframes module-tab-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
