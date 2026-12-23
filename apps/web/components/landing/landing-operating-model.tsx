@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ArrowUpRight, CheckCircle2, RadioTower, ShieldCheck, Sparkles, Workflow } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Pause, Play, RadioTower, ShieldCheck, Sparkles, Workflow } from "lucide-react";
 
 const modules = [
   { icon: RadioTower, title: "Signals", copy: "Schedules, signed webhooks, monitors and events.", detail: "Schedules, signed webhooks, integration events and service checks give OX a reason to begin. Each event enters a bounded intake path with workspace context and replay protection.", kicker: "INTAKE & OBSERVATION", outputs: ["Scheduled work", "Verified webhook", "Monitor condition"] },
@@ -13,6 +13,26 @@ const modules = [
 
 export function LandingOperatingModel() {
   const [activeModule, setActiveModule] = useState(0);
+  const [rotationPaused, setRotationPaused] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const syncPreference = () => setRotationPaused(preference.matches);
+    syncPreference();
+    preference.addEventListener("change", syncPreference);
+    return () => preference.removeEventListener("change", syncPreference);
+  }, []);
+
+  useEffect(() => {
+    if (rotationPaused || isHovered || hasFocus) return;
+    const interval = window.setInterval(() => {
+      setActiveModule((current) => (current + 1) % modules.length);
+    }, 4200);
+    return () => window.clearInterval(interval);
+  }, [rotationPaused, isHovered, hasFocus]);
+
   const activeModuleItem = modules[activeModule] ?? modules[0]!;
   const ActiveModuleIcon = activeModuleItem.icon;
   return (
@@ -21,7 +41,29 @@ export function LandingOperatingModel() {
           <h2 id="modules-title">One system.<br /><em>Work in motion.</em></h2>
           <p>OX connects distinct capabilities through one operating model. Select a layer to see the responsibility it handles and the record it leaves behind.</p>
         </div>
-        <div className="module-experience">
+        <div
+          className="module-experience"
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => setIsHovered(false)}
+          onFocusCapture={() => setHasFocus(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHasFocus(false);
+          }}
+        >
+          <div className="module-controls">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="module-rotation-control"
+              aria-label={rotationPaused ? "Resume automatic rotation" : "Pause automatic rotation"}
+              title={rotationPaused ? "Resume automatic rotation" : "Pause automatic rotation"}
+              onClick={() => setRotationPaused((paused) => !paused)}
+            >
+              {rotationPaused ? <Play size={13} /> : <Pause size={13} />}
+              <span>{rotationPaused ? "Resume" : "Pause"}</span>
+            </Button>
+          </div>
           <div className="module-tabs" aria-label="Explore the OX operating model">
             {modules.map((item, index) => {
               const Icon = item.icon;
@@ -29,6 +71,7 @@ export function LandingOperatingModel() {
                 <span className="module-tab-icon"><Icon size={17} /></span>
                 <span className="module-tab-copy"><small>0{index + 1}</small><strong>{item.title}</strong><em>{item.copy}</em></span>
                 <ArrowUpRight size={14} className="module-tab-arrow" />
+                {activeModule === index ? <span className="module-tab-progress" aria-hidden="true" key={activeModule} /> : null}
               </Button>;
             })}
           </div>
