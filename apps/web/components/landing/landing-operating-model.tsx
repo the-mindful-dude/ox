@@ -27,11 +27,11 @@ export function LandingOperatingModel() {
 
   useEffect(() => {
     if (rotationPaused || isHovered || hasFocus) return;
-    const interval = window.setInterval(() => {
+    const timeout = window.setTimeout(() => {
       setActiveModule((current) => (current + 1) % modules.length);
-    }, 4200);
-    return () => window.clearInterval(interval);
-  }, [rotationPaused, isHovered, hasFocus]);
+    }, 3600);
+    return () => window.clearTimeout(timeout);
+  }, [rotationPaused, isHovered, hasFocus, activeModule]);
 
   const activeModuleItem = modules[activeModule] ?? modules[0]!;
   const ActiveModuleIcon = activeModuleItem.icon;
@@ -45,7 +45,7 @@ export function LandingOperatingModel() {
           className={`module-experience ${rotationPaused ? "rotation-paused" : ""}`}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
-          onFocusCapture={() => setHasFocus(true)}
+          onFocusCapture={(event) => setHasFocus(!(event.target as HTMLElement).closest(".module-rotation-control"))}
           onBlurCapture={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHasFocus(false);
           }}
