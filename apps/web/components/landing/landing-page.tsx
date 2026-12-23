@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {
-  Activity, ArrowDownRight, ArrowUpRight, CheckCircle2, GitBranch,
+  Activity, ArrowDownRight, ArrowUpRight, Check, CheckCircle2, GitBranch,
   Layers3, LockKeyhole, RadioTower, Search, ShieldCheck, Sparkles, Workflow,
 } from "lucide-react";
 import { LandingNavigation } from "./landing-navigation";
