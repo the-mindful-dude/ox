@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-const revealSelectors = [
+export const landingRevealSelectors = [
   ".marquee-track",
   ".positioning-label",
   ".positioning-copy",
@@ -30,12 +30,12 @@ export function LandingMotion() {
     if (!root) return;
 
     const targets = Array.from(new Set(
-      revealSelectors.flatMap((selector) => Array.from(root.querySelectorAll<HTMLElement>(selector))),
+      landingRevealSelectors.flatMap((selector) => Array.from(root.querySelectorAll<HTMLElement>(selector))),
     ));
     if (!targets.length) return;
 
     targets.forEach((target) => target.setAttribute("data-motion-reveal", ""));
-    if (!( "IntersectionObserver" in window)) {
+    if (!("IntersectionObserver" in window)) {
       targets.forEach((target) => target.classList.add("is-in-view"));
       return;
     }
