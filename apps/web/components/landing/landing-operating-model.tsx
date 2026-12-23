@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowUpRight, CheckCircle2, Pause, Play, RadioTower, ShieldCheck, Sparkles, Workflow } from "lucide-react";
 
@@ -16,6 +16,22 @@ export function LandingOperatingModel() {
   const [rotationPaused, setRotationPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
+  const experienceRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const node = experienceRef.current;
+    if (!node) return;
+    if (!("IntersectionObserver" in window)) {
+      setIsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      setIsVisible(entry?.isIntersecting === true);
+    }, { threshold: 0.2 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -26,12 +42,12 @@ export function LandingOperatingModel() {
   }, []);
 
   useEffect(() => {
-    if (rotationPaused || isHovered || hasFocus) return;
+    if (rotationPaused || isHovered || hasFocus || !isVisible) return;
     const timeout = window.setTimeout(() => {
       setActiveModule((current) => (current + 1) % modules.length);
     }, 3600);
     return () => window.clearTimeout(timeout);
-  }, [rotationPaused, isHovered, hasFocus, activeModule]);
+  }, [rotationPaused, isHovered, hasFocus, isVisible, activeModule]);
 
   const activeModuleItem = modules[activeModule] ?? modules[0]!;
   const ActiveModuleIcon = activeModuleItem.icon;
@@ -42,7 +58,8 @@ export function LandingOperatingModel() {
           <p>OX connects distinct capabilities through one operating model. Select a layer to see the responsibility it handles and the record it leaves behind.</p>
         </div>
         <div
-          className={`module-experience ${rotationPaused ? "rotation-paused" : ""}`}
+          ref={experienceRef}
+          className={`module-experience ${rotationPaused ? "rotation-paused" : ""} ${isVisible ? "is-visible" : ""}`}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
           onFocusCapture={(event) => setHasFocus(!(event.target as HTMLElement).closest(".module-rotation-control"))}
