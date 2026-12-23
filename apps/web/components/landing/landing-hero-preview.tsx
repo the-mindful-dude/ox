@@ -57,7 +57,7 @@ export function LandingHeroPreview() {
     setDragging(id);
   }, [offsets]);
 
-  const handlePointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
+  const handlePointerMove = useCallback((event: PointerEvent<HTMLButtonElement>) => {
     const origin = dragOrigin.current;
     if (!origin || origin.pointerId !== event.pointerId) return;
     if (Math.abs(event.clientX - origin.x) + Math.abs(event.clientY - origin.y) > 4) origin.moved = true;
@@ -66,7 +66,7 @@ export function LandingHeroPreview() {
     setOffsets((current) => ({ ...current, [origin.id]: { x, y } }));
   }, []);
 
-  const handlePointerUp = useCallback((event: PointerEvent<HTMLDivElement>) => {
+  const handlePointerUp = useCallback((event: PointerEvent<HTMLButtonElement>) => {
     const origin = dragOrigin.current;
     if (!origin || origin.pointerId !== event.pointerId) return;
     suppressClick.current = origin.moved;
