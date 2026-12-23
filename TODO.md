@@ -167,8 +167,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add one-time and recurring schedule definitions with IANA timezone, DST and configurable missed-run policies; one-time local times resolve to stable UTC instants and reject nonexistent DST wall times.
 - [ ] Complete monitor definitions with durable cursors/baselines, quiet periods and stale-monitor detection. HTTP, DNS and TLS monitors now persist consecutive failure/recovery streaks and expose configurable hysteresis; monitor quiet-period/staleness handling remains outstanding.
 - [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
-- [ ] Add a typed workflow/action catalog with input/output schemas, capability requirements, side-effect classification, idempotency and approval policy.
-- [ ] Add automation-level autonomy policies: observe, prepare, execute-approved, bounded-autonomous and restricted.
+- [x] Add a typed workflow/action catalog with versioned input/output contracts, explicit role capabilities, side-effect classes, idempotency guarantees and approval policy; runtime output validation and capability checks fail closed.
+- [x] Add explicit autonomy evaluation for observe, prepare, execute-approved, bounded-autonomous and restricted modes; higher-risk modes remain unavailable until their required runtime and external-effect controls are independently enabled.
 - [x] Add owner/admin-only workspace background-execution pause/resume with durable audit events, advisory-lock serialization, dispatch/manual-run/step-claim enforcement, and retained queued work. This is a pause gate, not a force-cancellation mechanism for in-flight workflows.
 - [x] Add a durable workspace-scoped automation dispatch queue with immutable version-pinned snapshots, idempotency, lease/claim fields, bounded attempts and dead-letter states; add bounded exponential retry policy tests.
 - [x] Implement a skip-locked, lease-reclaiming dispatch worker with claim-token-fenced completion, durable agent workflow handoff, observe/prepare enforcement, workspace budgets, retry/dead-letter policy, workspace queue inspection and audited dead-letter replay/cancel controls.
@@ -781,3 +781,15 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend the operating-model server-render regression test to assert the section and its exact heading are present in rendered markup.
 - [x] Keep manual pause state independent from the operating-system reduced-motion preference, and expose the system-disabled state without allowing a misleading resume action.
 - [ ] Verify navbar blur and operating-model visibility in a real browser at desktop, tablet and mobile widths.
+
+
+## Automation action contracts and autonomy enforcement (December 2026)
+
+- [x] Extend each registered action with required workspace capabilities, versioned input/output schemas, approval policy and idempotency classification.
+- [x] Validate adapter outputs against strict action-specific contracts before durable checkpoints are written; reject undeclared fields, invalid counts, unexpected states and malformed identifiers.
+- [x] Validate optional research evidence references for positive safe integers and uniqueness before a workflow definition can be persisted.
+- [x] Centralize role-to-capability mapping and action policy evaluation for autonomy mode, capability grants, approval state, runtime adapter availability and idempotency guarantees.
+- [x] Apply the policy evaluator inside the locked step-claim transaction so persisted workflow metadata cannot grant capabilities or bypass runtime policy.
+- [x] Keep external publishing reserved and fail closed; do not enable bounded-autonomous or restricted execution merely because their policy modes are representable.
+- [x] Add unit coverage for role capabilities, autonomy decisions, approval requirements, adapter availability, catalog immutability and strict output contracts.
+- [ ] Verify the expanded catalog and policy enforcement against a migrated Neon Preview dataset with read, write, rejected approval, expired approval and cross-role fixtures.
