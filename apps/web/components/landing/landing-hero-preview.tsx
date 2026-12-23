@@ -8,7 +8,7 @@ import {
 
 type FloatingCardId = "signal" | "execution" | "approval" | "outcome" | "monitor";
 type Offset = { x: number; y: number };
-type DragOrigin = { id: FloatingCardId; pointerId: number; x: number; y: number; offset: Offset };
+type DragOrigin = { id: FloatingCardId; pointerId: number; x: number; y: number; offset: Offset; moved: boolean };
 
 const floatingCards: Array<{
   id: FloatingCardId;
@@ -40,6 +40,7 @@ export function LandingHeroPreview() {
   const [dragging, setDragging] = useState<FloatingCardId | null>(null);
   const [selected, setSelected] = useState<FloatingCardId | null>(null);
   const dragOrigin = useRef<DragOrigin | null>(null);
+  const suppressClick = useRef(false);
 
   const handlePointerDown = useCallback((id: FloatingCardId, event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -51,14 +52,15 @@ export function LandingHeroPreview() {
       x: event.clientX,
       y: event.clientY,
       offset: offsets[id],
+      moved: false,
     };
     setDragging(id);
-    setSelected(id);
   }, [offsets]);
 
   const handlePointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const origin = dragOrigin.current;
     if (!origin || origin.pointerId !== event.pointerId) return;
+    if (Math.abs(event.clientX - origin.x) + Math.abs(event.clientY - origin.y) > 4) origin.moved = true;
     const x = Math.max(-110, Math.min(110, origin.offset.x + event.clientX - origin.x));
     const y = Math.max(-86, Math.min(86, origin.offset.y + event.clientY - origin.y));
     setOffsets((current) => ({ ...current, [origin.id]: { x, y } }));
@@ -67,6 +69,7 @@ export function LandingHeroPreview() {
   const handlePointerUp = useCallback((event: PointerEvent<HTMLDivElement>) => {
     const origin = dragOrigin.current;
     if (!origin || origin.pointerId !== event.pointerId) return;
+    suppressClick.current = origin.moved;
     dragOrigin.current = null;
     setDragging(null);
     setOffsets((current) => ({ ...current, [origin.id]: { x: 0, y: 0 } }));
@@ -81,10 +84,10 @@ export function LandingHeroPreview() {
   const activeCard = floatingCards.find((card) => card.id === selected);
 
   return (
-    <div className="product-stage" aria-label="Illustrative OX workspace preview">
+    <div className="product-stage" role="region" aria-label="Illustrative OX workspace preview" onKeyDownCapture={(event) => { if (event.key === "Escape") setSelected(null); }}>
       <div className="stage-orbit stage-orbit-one" aria-hidden="true" />
       <div className="stage-orbit stage-orbit-two" aria-hidden="true" />
-      <div className="stage-caption"><span>INTERFACE PREVIEW · ILLUSTRATIVE DATA</span><span>LIVE WORKSPACE MODEL</span></div>
+      <div className="stage-caption"><span>INTERFACE PREVIEW · ILLUSTRATIVE DATA</span></div>
       <div className="product-window">
         <div className="window-topbar">
           <div className="window-brand"><span className="mini-mark">o</span><strong>ox</strong><span className="window-separator">/</span><span>Northstar workspace</span></div>
@@ -125,7 +128,7 @@ export function LandingHeroPreview() {
           </div>
         </div>
       </div>
-      {floatingCards.map((card, index) => {
+      {floatingCards.map((card) => {
         const Icon = card.icon;
         const offset = offsets[card.id];
         const isDragging = dragging === card.id;
@@ -147,7 +150,7 @@ export function LandingHeroPreview() {
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               onLostPointerCapture={() => { if (dragOrigin.current?.id === card.id) resetCard(card.id); }}
-              onClick={() => setSelected((current) => current === card.id ? null : card.id)}
+              onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } setSelected((current) => current === card.id ? null : card.id); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -155,7 +158,6 @@ export function LandingHeroPreview() {
                 }
                 if (event.key === "Escape") setSelected(null);
               }}
-              style={{ animationDelay: `${850 + index * 145}ms` }}
             >
               <span className="float-icon"><Icon size={14} /></span>
               <span className="float-card-copy"><strong>{card.title}</strong><small>{card.description}</small></span>
@@ -168,7 +170,7 @@ export function LandingHeroPreview() {
       })}
       {activeCard ? (
         <div className="stage-detail-popover" role="status" aria-live="polite">
-          <div><span>{activeCard.status}</span><button type="button" aria-label="Close preview detail" onClick={() => setSelected(null)}>×</button></div>
+          <div><span>{activeCard.status}</span><small>SELECT THE CARD AGAIN TO DISMISS</small></div>
           <strong>{activeCard.title}</strong>
           <p>{activeCard.detail}</p>
         </div>
