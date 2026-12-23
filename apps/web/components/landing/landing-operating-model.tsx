@@ -11,6 +11,10 @@ const modules = [
   { icon: ShieldCheck, title: "Governance", copy: "Permissions, approvals and audit history.", detail: "Workspace roles and action policies define what can happen. Approval gates keep consequential decisions with people, and the audit trail records what was authorized and what followed.", kicker: "AUTHORITY & ACCOUNTABILITY", outputs: ["Server checked permissions", "Explicit approvals", "Auditable decisions"] },
 ];
 
+export function getNextOperatingModuleIndex(currentIndex: number) {
+  return (currentIndex + 1) % modules.length;
+}
+
 export function LandingOperatingModel() {
   const [activeModule, setActiveModule] = useState(0);
   const [rotationPaused, setRotationPaused] = useState(false);
@@ -27,7 +31,7 @@ export function LandingOperatingModel() {
       return;
     }
     const observer = new IntersectionObserver(([entry]) => {
-      setIsVisible(entry?.isIntersecting === true);
+      setIsVisible((entry?.intersectionRatio ?? 0) >= 0.2);
     }, { threshold: 0.2 });
     observer.observe(node);
     return () => observer.disconnect();
@@ -44,7 +48,7 @@ export function LandingOperatingModel() {
   useEffect(() => {
     if (rotationPaused || isHovered || hasFocus || !isVisible) return;
     const timeout = window.setTimeout(() => {
-      setActiveModule((current) => (current + 1) % modules.length);
+      setActiveModule(getNextOperatingModuleIndex);
     }, 3600);
     return () => window.clearTimeout(timeout);
   }, [rotationPaused, isHovered, hasFocus, isVisible, activeModule]);
