@@ -740,13 +740,26 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Make landing navigation open on hover for pointer devices, remain click operable on touch, close on pointer exit and Escape, and close after section navigation.
 - [x] Strengthen the landing navigation glass treatment and align dropdowns with their trigger across desktop and mobile layouts.
 - [x] Replace the static platform module card grid with an interactive Signals, Agents, Automations and Governance walkthrough that explains each capability and its operational outputs.
-- [x] Add directional scroll reveals for alternating sections and workflow steps, with reduced motion support.
+- [x] Trigger section and workflow-step reveals once on actual viewport entry through IntersectionObserver, with reduced-motion support and no pre-entry view-timeline progress.
 - [x] Keep the marketing page server rendered and isolate navigation and operating model interactions into focused client components.
 - [x] Refine the authenticated workspace header, grouped navigation and shared surface contrast.
 - [x] Constrain account and workspace menus to the viewport and enable Radix collision padding.
 - [x] Fix DNS/TLS worker integration import resolution and the recurring maintenance fixture date type exposed by CI.
 - [ ] Verify landing navigation, module selection, account menus and responsive layouts in a real browser at desktop, tablet and mobile widths.
 
+
+
+## Landing interaction refinement (December 2026)
+
+- [x] Remove the illustrative-data chip and visible/screen-reader drag instruction from the hero preview without removing the interactive cards or their individual accessible labels.
+- [x] Reduce the hero headline scale and weight to improve proportion and readability.
+- [x] Expand the shared landing content width from 1320px to 1440px while preserving responsive gutters.
+- [x] Increase navigation translucency and backdrop blur so the sticky glass surface visibly separates from scrolling content.
+- [x] Replace view-timeline progress effects with one-time IntersectionObserver entry transitions; content remains visible after entering and reduced-motion preferences are respected.
+- [x] Automatically cycle the Signals, Agents, Automations and Governance tabs every 3.6 seconds, reset the timer after manual selection, and provide pause/resume controls.
+- [x] Pause automatic tab rotation while the operating model is hovered or keyboard-focused; honor the system reduced-motion preference.
+- [x] Add regression coverage for removed hero labels and the operating-model rotation control.
+- [ ] Verify the landing page visually in a real browser at desktop, tablet and mobile widths, including glass blur, section entry timing and automatic tab rotation.
 
 ## Landing hero interaction and visual refinement (December 2026)
 

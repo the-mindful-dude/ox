@@ -6,6 +6,7 @@ import {
 import { LandingNavigation } from "./landing-navigation";
 import { LandingHeroPreview } from "./landing-hero-preview";
 import { LandingOperatingModel } from "./landing-operating-model";
+import { LandingMotion } from "./landing-motion";
 import "./landing.css";
 
 const capabilities = [
@@ -31,6 +32,7 @@ export function LandingPage() {
   return (
     <main className="ox-landing" id="top">
       <div className="landing-grain" aria-hidden="true" />
+      <LandingMotion />
       <LandingNavigation />
 
       <section className="landing-hero" aria-labelledby="hero-title">
