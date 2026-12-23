@@ -434,6 +434,7 @@ export async function claimAutomationStep(input: {
       return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
     }
 
+    let approvalGranted = !step.approvalRequired;
     if (step.approvalRequired) {
       const [approvalRow] = await tx.select().from(workspaceAutomationStepApprovals).where(and(
         eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
@@ -470,26 +471,14 @@ export async function claimAutomationStep(input: {
         }).where(eq(workspaceAutomationSteps.id, step.id));
         return { status, reason };
       }
+      approvalGranted = true;
     }
 
     const policyDecision = evaluateAutomationActionPolicy({
       actionId: step.actionId,
       autonomy,
       capabilities: capabilitiesForAutomationRole(principal.role),
-      approvalGranted: !step.approvalRequired || Boolean(approvalRow && isAutomationApprovalBoundToStep({
-        workspaceId: approvalRow.workspaceId,
-        automationRunId: approvalRow.automationRunId,
-        automationId: approvalRow.automationId,
-        automationVersion: approvalRow.automationVersion,
-        definitionDigest: approvalRow.definitionDigest,
-        stepId: approvalRow.stepId,
-        actionId: approvalRow.actionId,
-        actionVersion: approvalRow.actionVersion,
-        inputHash: approvalRow.inputHash,
-        decision: approvalRow.decision,
-        actorUserId: approvalRow.actorUserId,
-        expiresAt: approvalRow.expiresAt,
-      }, step, now)),
+      approvalGranted,
       adapterRegistered: Boolean(adapter),
     });
     if (!policyDecision.allowed) {
