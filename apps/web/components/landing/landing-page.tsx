@@ -5,6 +5,7 @@ import {
   RadioTower, Search, ShieldCheck, Sparkles, Workflow, Zap,
 } from "lucide-react";
 import { LandingNavigation } from "./landing-navigation";
+import { LandingHeroPreview } from "./landing-hero-preview";
 import { LandingOperatingModel } from "./landing-operating-model";
 import "./landing.css";
 
@@ -49,56 +50,9 @@ export function LandingPage() {
             <i />
             <span>Built around your workspace</span>
           </div>
-          <div className="hero-index"><span>01</span><span className="hero-index-line" /><span>THE BIGGER PICTURE</span></div>
         </div>
 
-        <div className="product-stage" aria-label="Illustrative OX workspace preview">
-          <div className="stage-orbit stage-orbit-one" aria-hidden="true" />
-          <div className="stage-orbit stage-orbit-two" aria-hidden="true" />
-          <div className="stage-caption"><span>OX / LIVE OPERATIONS VIEW</span><span>INTERFACE PREVIEW · ILLUSTRATIVE DATA</span></div>
-          <div className="product-window">
-            <div className="window-topbar">
-              <div className="window-brand"><span className="mini-mark">o</span><strong>ox</strong><span className="window-separator">/</span><span>Northstar workspace</span></div>
-              <div className="window-top-actions"><span className="window-status"><i /> Operational</span><span className="window-avatar">N</span></div>
-            </div>
-            <div className="window-body">
-              <aside className="window-sidebar">
-                <span className="sidebar-label">WORKSPACE</span>
-                <span className="sidebar-item active"><Activity size={13} /> Overview</span>
-                <span className="sidebar-item"><Workflow size={13} /> Automations</span>
-                <span className="sidebar-item"><RadioTower size={13} /> Monitors</span>
-                <span className="sidebar-item"><CheckCircle2 size={13} /> Approvals <b>2</b></span>
-                <div className="sidebar-bottom"><span className="sidebar-label">GOVERNANCE</span><span className="sidebar-item"><LockKeyhole size={13} /> Policies</span></div>
-              </aside>
-              <div className="window-main">
-                <div className="window-greeting"><div><span className="window-kicker">MONDAY / OPERATIONS</span><h2>Good morning.</h2><p>Your work, in context.</p></div><span className="window-date">Workspace overview <ArrowUpRight size={12} /></span></div>
-                <div className="overview-stats">
-                  <div><span>Signals observed</span><strong>18</strong><small><i /> Across monitored sources</small></div>
-                  <div><span>Runs completed</span><strong>06</strong><small><Check size={11} /> Last 24 hours</small></div>
-                  <div className="stat-attention"><span>Awaiting decision</span><strong>02</strong><small><BellRing size={11} /> Human review</small></div>
-                </div>
-                <div className="window-content-grid">
-                  <section className="activity-panel">
-                    <div className="panel-heading"><strong>Execution activity</strong><span>Run history <ArrowRight size={11} /></span></div>
-                    <div className="activity-row"><span className="activity-icon violet"><RadioTower size={13} /></span><div><strong>Research source changed</strong><small>Evidence matched a saved topic</small></div><span className="activity-time">4m</span></div>
-                    <div className="activity-row"><span className="activity-icon green"><CheckCircle2 size={13} /></span><div><strong>Service check verified</strong><small>HTTP monitor · Production API</small></div><span className="activity-time">18m</span></div>
-                    <div className="activity-row"><span className="activity-icon amber"><GitBranch size={13} /></span><div><strong>Workflow ready for review</strong><small>Weekly operations briefing</small></div><span className="activity-time">32m</span></div>
-                  </section>
-                  <aside className="attention-panel">
-                    <div className="panel-heading"><strong>Needs your attention</strong><span className="attention-count">02</span></div>
-                    <div className="attention-item"><span className="attention-dot" /><div><strong>Brief approval</strong><small>Research / Draft ready</small></div><ArrowUpRight size={12} /></div>
-                    <div className="attention-item"><span className="attention-dot muted" /><div><strong>Review monitor rule</strong><small>Operations / Configuration</small></div><ArrowUpRight size={12} /></div>
-                    <div className="attention-footer"><Clock3 size={11} /> Decisions stay with your team</div>
-                  </aside>
-                </div>
-                <div className="window-foot"><span><span className="foot-pulse" /> Execution history is up to date</span><span>POLICY CONTROL ACTIVE</span></div>
-              </div>
-            </div>
-          </div>
-          <div className="stage-floating-card stage-card-a"><span className="float-icon"><RadioTower size={14} /></span><span><strong>Signal received</strong><small>Source change detected</small></span><i /></div>
-          <div className="stage-floating-card stage-card-b"><span className="float-icon float-icon-green"><CheckCircle2 size={14} /></span><span><strong>Outcome recorded</strong><small>Run completed · verified</small></span></div>
-          <div className="stage-footnote"><span>01</span><span className="stage-footnote-rule" /><span>A clearer view of work in motion</span></div>
-        </div>
+        <LandingHeroPreview />
       </section>
 
       <section className="landing-marquee" aria-label="OX operating model">
@@ -106,7 +60,7 @@ export function LandingPage() {
       </section>
 
       <section className="landing-positioning" id="platform">
-        <div className="positioning-label"><span className="section-index">01 / THE OX APPROACH</span><span className="positioning-mark">O<span>.</span></span><span className="positioning-side-note">BUILT FOR WHAT<br />HAPPENS NEXT</span></div>
+        <div className="positioning-label"><span className="positioning-mark">O<span>.</span></span></div>
         <div className="positioning-copy">
           <p className="positioning-intro">Most software waits for someone to open it.</p>
           <h2>OX works between<br /><em>the moments that matter.</em></h2>
@@ -116,7 +70,7 @@ export function LandingPage() {
       </section>
 
       <section className="landing-how" id="how-it-works">
-        <div className="how-intro"><span className="section-index">02 / HOW OX WORKS</span><h2>A connected loop.<br /><em>One clear operating model.</em></h2><p>OX turns incoming events and recurring responsibilities into work that can be understood, coordinated and verified.</p></div>
+        <div className="how-intro"><h2>A connected loop.<br /><em>One clear operating model.</em></h2><p>OX turns incoming events and recurring responsibilities into work that can be understood, coordinated and verified.</p></div>
         <div className="how-flow">
           <article className="flow-step"><span className="flow-index">01</span><span className="flow-icon"><RadioTower size={19} /></span><div><h3>Signals arrive</h3><p>A schedule, webhook, monitor, integration event or person starts the work.</p></div><span className="flow-connector" /></article>
           <article className="flow-step"><span className="flow-index">02</span><span className="flow-icon"><Search size={19} /></span><div><h3>Context is assembled</h3><p>OX brings together workspace knowledge, source evidence and previous outcomes.</p></div><span className="flow-connector" /></article>
@@ -128,7 +82,7 @@ export function LandingPage() {
 
       <section className="landing-capabilities" id="capabilities">
         <div className="section-heading">
-          <div><span className="section-index">03 / CORE CAPABILITIES</span><h2>From first signal<br />to <em>verified outcome.</em></h2></div>
+          <div><h2>From first signal<br />to <em>verified outcome.</em></h2></div>
           <p>A governed workflow carries work forward and shows what happened at every step.</p>
         </div>
         <div className="capability-list">
@@ -141,13 +95,13 @@ export function LandingPage() {
 
       <section className="landing-applications" id="applications">
         <div className="section-heading">
-          <div><span className="section-index">04 / WHERE OX FITS</span><h2>One foundation.<br /><em>Many kinds of work.</em></h2></div>
+          <div><h2>One foundation.<br /><em>Many kinds of work.</em></h2></div>
           <p>Start with a single operational need. Extend into the connected workflows around it as your organisation grows.</p>
         </div>
         <div className="application-grid">
           {applications.map((item) => {
             const Icon = item.icon;
-            return <article className="application-card" key={item.number}><div className="application-top"><span>{item.number} / 03 · {item.code}</span><Icon size={17} /></div><span className="application-eyebrow">{item.eyebrow}</span><h3>{item.title}</h3><p>{item.copy}</p><div className="application-tags">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</div></article>;
+            return <article className="application-card" key={item.number}><span className="application-eyebrow"><Icon size={15} /> {item.eyebrow}</span><h3>{item.title}</h3><p>{item.copy}</p><div className="application-tags">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</div></article>;
           })}
         </div>
         <p className="applications-note">OX is a horizontal platform. Each connector and external action is enabled only when its integration, permissions and operating policy are in place.</p>
@@ -156,7 +110,7 @@ export function LandingPage() {
       <LandingOperatingModel />
 
       <section className="landing-principles" id="principles">
-        <div className="principles-heading"><span className="section-index">06 / TRUST & CONTROL</span><h2>More capability.<br /><em>Never less control.</em></h2><p>Automation should make an organisation more dependable, not harder to understand.</p></div>
+        <div className="principles-heading"><h2>More capability.<br /><em>Never less control.</em></h2><p>Automation should make an organisation more dependable, not harder to understand.</p></div>
         <div className="principle-list">
           {principles.map((item) => {
             const Icon = item.icon;
@@ -167,7 +121,6 @@ export function LandingPage() {
 
       <section className="landing-cta" id="about">
         <div className="cta-ambient" aria-hidden="true" />
-        <span className="section-index">07 / THE NEXT STEP</span>
         <h2>Let the important work<br />keep <em>moving.</em></h2>
         <p>Bring your signals, your context and your standards. OX gives them a place to work together.</p>
         <Link className="button-primary" href="/sign-in">Open OX <ArrowUpRight size={16} /></Link>
