@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getFloatingCardDragOffset, LandingHeroPreview } from "./landing-hero-preview";
 
 describe("landing hero workspace preview", () => {
   it("renders the five distinct operational activity cards", () => {
-    const markup = renderToStaticMarkup(<LandingHeroPreview />);
+    const markup = renderToStaticMarkup(createElement(LandingHeroPreview));
     const cards = markup.match(/class="[^"]*stage-floating-card/g) ?? [];
 
     expect(cards).toHaveLength(5);
