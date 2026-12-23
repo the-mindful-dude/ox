@@ -746,3 +746,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Constrain account and workspace menus to the viewport and enable Radix collision padding.
 - [x] Fix DNS/TLS worker integration import resolution and the recurring maintenance fixture date type exposed by CI.
 - [ ] Verify landing navigation, module selection, account menus and responsive layouts in a real browser at desktop, tablet and mobile widths.
+
+
+## Landing hero interaction and visual refinement (December 2026)
+
+- [x] Preserve the existing hero composition and replace the static preview with a more detailed illustrative workspace view, including operational metrics, sparkline trends, execution history and review states.
+- [x] Animate five floating workspace events into their resting positions on page load, then transition into a restrained floating motion.
+- [x] Make floating events directly draggable with pointer capture, bounded movement and animated snapback on release.
+- [x] Add hover, focus and selected states with scale, contrast, depth and contextual detail for each floating event.
+- [x] Make the execution activity, approval state, source signal, verified outcome and monitor recovery independently explorable.
+- [x] Remove editorial section numbering and decorative section labels from the landing page while retaining meaningful product and workflow labels.
+- [ ] Verify drag, snapback, hover, keyboard interaction and responsive card placement in a real browser at desktop, tablet and mobile widths.
