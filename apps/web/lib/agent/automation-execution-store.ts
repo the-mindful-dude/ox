@@ -609,10 +609,6 @@ export async function completeAutomationStep(input: {
       eq(workspaceAutomationSteps.stepId, input.stepId),
     )).for("update").limit(1);
     if (!step) throw new Error("automation_step_not_found");
-    if (input.outcome === "succeeded"
-      && (!getAutomationAction(step.actionId) || !validateAutomationActionOutput(step.actionId, output))) {
-      throw new Error("automation_step_output_contract_invalid");
-    }
 
 
     const [existing] = await tx.select().from(workspaceAutomationStepCheckpoints).where(and(
@@ -672,6 +668,14 @@ export async function completeAutomationStep(input: {
     }
     if ((lockedRun.status === "cancelled" || lockedRun.cancelRequestedAt) && !effectCommittedUnderValidLease) {
       throw new Error("automation_step_run_cancelled");
+    }
+
+    // Preserve lease and cancellation error precedence before enforcing the
+    // action contract. A stale worker must not mask its fencing failure with
+    // an unrelated output-shape error.
+    if (input.outcome === "succeeded"
+      && (!getAutomationAction(step.actionId) || !validateAutomationActionOutput(step.actionId, output))) {
+      throw new Error("automation_step_output_contract_invalid");
     }
 
     await tx.insert(workspaceAutomationStepCheckpoints).values({
