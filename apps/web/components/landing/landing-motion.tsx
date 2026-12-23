@@ -41,7 +41,6 @@ export function LandingMotion() {
     }
 
     let fallbackTimer: number | undefined;
-    let remaining = targets.length;
     let observer: IntersectionObserver;
 
     const reveal = (target: Element) => {
@@ -49,13 +48,15 @@ export function LandingMotion() {
       if (element.classList.contains("is-in-view")) return;
       element.classList.add("is-in-view");
       observer.unobserve(element);
-      remaining -= 1;
-      if (remaining === 0 && fallbackTimer !== undefined) {
-        window.clearTimeout(fallbackTimer);
-      }
     };
 
     observer = new IntersectionObserver((entries) => {
+      // The first callback confirms that the browser's observer is operating;
+      // the recovery timer is only needed when no callback arrives at all.
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = undefined;
+      }
       for (const entry of entries) {
         if (entry.isIntersecting) reveal(entry.target);
       }
@@ -64,8 +65,8 @@ export function LandingMotion() {
     targets.forEach((target) => observer.observe(target));
     root.classList.add("landing-motion-ready");
 
-    // Defensive recovery for browsers/extensions that expose but fail to
-    // deliver IntersectionObserver callbacks. Content must never stay hidden.
+    // Defensive recovery only when the browser exposes IntersectionObserver
+    // but never delivers its initial callback. Normal viewport timing is intact.
     fallbackTimer = window.setTimeout(() => {
       targets.forEach((target) => reveal(target));
     }, 2200);
