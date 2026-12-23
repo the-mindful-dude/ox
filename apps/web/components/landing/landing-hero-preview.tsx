@@ -44,7 +44,6 @@ export function LandingHeroPreview() {
 
   const handlePointerDown = useCallback((id: FloatingCardId, event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragOrigin.current = {
       id,
@@ -70,6 +69,7 @@ export function LandingHeroPreview() {
     const origin = dragOrigin.current;
     if (!origin || origin.pointerId !== event.pointerId) return;
     suppressClick.current = origin.moved;
+    if (origin.moved) window.setTimeout(() => { suppressClick.current = false; }, 0);
     dragOrigin.current = null;
     setDragging(null);
     setOffsets((current) => ({ ...current, [origin.id]: { x: 0, y: 0 } }));
