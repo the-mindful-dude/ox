@@ -798,3 +798,13 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
 .stage-card-b .stage-floating-card { animation-delay: 450ms,1300ms; }
 .stage-card-monitor .stage-floating-card { animation-delay: 570ms,1420ms; }
 .floating-card-position.is-dragging .stage-floating-card { animation-play-state: paused; scale: 1.035; }
+
+.stage-floating-card.ui-button {
+  height: auto;
+  min-height: 0;
+  justify-content: initial;
+  font: inherit;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
