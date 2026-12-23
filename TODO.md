@@ -753,6 +753,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Preserve the existing hero composition and replace the static preview with a more detailed illustrative workspace view, including operational metrics, sparkline trends, execution history and review states.
 - [x] Animate five floating workspace events into their resting positions on page load, then transition into a restrained floating motion.
 - [x] Make floating events directly draggable with pointer capture, bounded movement and animated snapback on release.
+- [x] Add unit coverage for rendered activity cards, drag origin preservation and movement bounds.
 - [x] Add hover, focus and selected states with scale, contrast, depth and contextual detail for each floating event.
 - [x] Make the execution activity, approval state, source signal, verified outcome and monitor recovery independently explorable.
 - [x] Remove editorial section numbering and decorative section labels from the landing page while retaining meaningful product and workflow labels.
