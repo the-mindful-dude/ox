@@ -15,9 +15,15 @@ export function getNextOperatingModuleIndex(currentIndex: number) {
   return (currentIndex + 1) % modules.length;
 }
 
+export function isOperatingModelRotationPaused(userPaused: boolean, prefersReducedMotion: boolean) {
+  return userPaused || prefersReducedMotion;
+}
+
 export function LandingOperatingModel() {
   const [activeModule, setActiveModule] = useState(0);
-  const [rotationPaused, setRotationPaused] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const rotationPaused = isOperatingModelRotationPaused(userPaused, prefersReducedMotion);
   const [isHovered, setIsHovered] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -39,7 +45,7 @@ export function LandingOperatingModel() {
 
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const syncPreference = () => setRotationPaused(preference.matches);
+    const syncPreference = () => setPrefersReducedMotion(preference.matches);
     syncPreference();
     preference.addEventListener("change", syncPreference);
     return () => preference.removeEventListener("change", syncPreference);
@@ -77,12 +83,13 @@ export function LandingOperatingModel() {
               variant="ghost"
               size="sm"
               className="module-rotation-control"
-              aria-label={rotationPaused ? "Resume automatic rotation" : "Pause automatic rotation"}
-              title={rotationPaused ? "Resume automatic rotation" : "Pause automatic rotation"}
-              onClick={() => setRotationPaused((paused) => !paused)}
+              disabled={prefersReducedMotion}
+              aria-label={prefersReducedMotion ? "Automatic rotation disabled by reduced-motion preference" : userPaused ? "Resume automatic rotation" : "Pause automatic rotation"}
+              title={prefersReducedMotion ? "Automatic rotation disabled by reduced-motion preference" : userPaused ? "Resume automatic rotation" : "Pause automatic rotation"}
+              onClick={() => setUserPaused((paused) => !paused)}
             >
               {rotationPaused ? <Play size={13} /> : <Pause size={13} />}
-              <span>{rotationPaused ? "Resume" : "Pause"}</span>
+              <span>{prefersReducedMotion ? "Reduced motion" : userPaused ? "Resume" : "Pause"}</span>
             </Button>
           </div>
           <div className="module-tabs" aria-label="Explore the OX operating model">

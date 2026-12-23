@@ -420,13 +420,32 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
 }
 
 
-/* Navigation behavior and layered glass surface */
+/* Navbar glass is rendered on its own layer so the backdrop filter is
+   applied to the page behind the sticky header, not to the header's children. */
 .landing-header {
-  background: linear-gradient(115deg, rgba(20,21,30,.38), rgba(10,11,18,.24));
-  border-color: rgba(238,236,255,.15);
-  backdrop-filter: blur(42px) saturate(195%);
-  -webkit-backdrop-filter: blur(42px) saturate(195%);
-  box-shadow: 0 18px 58px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.1);
+  isolation: isolate;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.landing-header::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border: 1px solid rgba(238,236,255,.18);
+  border-radius: inherit;
+  background: linear-gradient(115deg, rgba(29,30,44,.34), rgba(10,11,19,.22));
+  box-shadow: 0 18px 58px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.12);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  backdrop-filter: blur(32px) saturate(190%);
+  content: "";
+  pointer-events: none;
+}
+.landing-header > * {
+  position: relative;
+  z-index: 1;
 }
 .nav-group { padding-bottom: 12px; margin-bottom: -12px; }
 .nav-group::after {
@@ -471,6 +490,7 @@ html:has(.ox-landing) { scroll-behavior: smooth; }
 .module-controls { display: flex; justify-content: flex-end; padding: 10px 12px 0; }
 .module-rotation-control.ui-button { min-height: 28px; gap: 7px; border: 1px solid rgba(236,232,255,.1); border-radius: 999px; background: rgba(255,255,255,.025); padding: 0 10px; color: #a9a6bb; font-size: 8px; transition: color .2s,border-color .2s,background .2s; }
 .module-rotation-control.ui-button:hover { border-color: rgba(196,181,253,.28); background: rgba(196,181,253,.07); color: #eeeaf9; }
+.module-rotation-control.ui-button:disabled { cursor: not-allowed; opacity: .58; }
 .module-tabs {
   display: grid;
   grid-template-columns: repeat(4,minmax(0,1fr));
