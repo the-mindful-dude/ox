@@ -42,7 +42,7 @@ export function LandingOperatingModel() {
           <p>OX connects distinct capabilities through one operating model. Select a layer to see the responsibility it handles and the record it leaves behind.</p>
         </div>
         <div
-          className="module-experience"
+          className={`module-experience ${rotationPaused ? "rotation-paused" : ""}`}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
           onFocusCapture={() => setHasFocus(true)}
