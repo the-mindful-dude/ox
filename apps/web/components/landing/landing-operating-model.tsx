@@ -43,10 +43,10 @@ export function LandingOperatingModel() {
               <span className="module-visual-line line-a" />
               <span className="module-visual-line line-b" />
               <span className="module-visual-line line-c" />
-              <span className="module-visual-caption">OX / 0{activeModule + 1}</span>
+              <span className="module-visual-caption">OX / OPERATING LAYER</span>
             </div>
             <div className="module-detail-copy">
-              <span className="module-detail-kicker">0{activeModule + 1} / {activeModuleItem.kicker}</span>
+              <span className="module-detail-kicker">{activeModuleItem.kicker}</span>
               <h3>{activeModuleItem.title}</h3>
               <p>{activeModuleItem.detail}</p>
               <div className="module-output-list">
