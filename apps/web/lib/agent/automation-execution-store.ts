@@ -2,7 +2,8 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db";
 import { canApproveAutomationStep, hashAutomationStepInput, isAutomationApprovalBoundToStep } from "./automation-execution";
-import { getAutomationAction } from "./automation-actions";
+import { getAutomationAction, validateAutomationActionOutput } from "./automation-actions";
+import { capabilitiesForAutomationRole, evaluateAutomationActionPolicy, isAutomationAutonomyMode } from "./automation-policy";
 import { validateAutomationDispatchSnapshot } from "./automation-dispatch-snapshot";
 import { getAutomationStepAdapter } from "./automation-step-adapters";
 import {
@@ -120,6 +121,7 @@ export async function recordAutomationStepApproval(input: {
     if (!validatedRun.valid || validatedRun.digest !== step.definitionDigest
       || expectedInputHash !== step.inputHash
       || !action || action.status !== "available" || !action.approvalRequired
+      || action.approvalPolicy !== "independent_reviewer"
       || action.version !== step.actionVersion || action.actionClass !== step.actionClass) {
       throw new Error("automation_approval_binding_invalid");
     }
@@ -397,9 +399,11 @@ export async function claimAutomationStep(input: {
       return { status: "failed" as const, reason: "attempt_limit" as const };
     }
 
+    const autonomy = validatedRun.snapshot.autonomy;
     const action = getAutomationAction(step.actionId);
-    if (!action || action.status !== "available" || action.version !== step.actionVersion
-      || action.actionClass !== step.actionClass || !action.allowedAutonomy.includes(validatedRun.snapshot.autonomy as "observe" | "prepare")) {
+    if (!isAutomationAutonomyMode(autonomy) || !action || action.status !== "available"
+      || action.version !== step.actionVersion || action.actionClass !== step.actionClass
+      || !action.allowedAutonomy.includes(autonomy)) {
       await tx.update(workspaceAutomationSteps).set({
         status: "blocked", errorCode: "automation_step_action_unavailable", updatedAt: now,
       }).where(eq(workspaceAutomationSteps.id, step.id));
@@ -430,6 +434,7 @@ export async function claimAutomationStep(input: {
       return { status: "blocked" as const, reason: "runtime_adapter_unavailable" as const };
     }
 
+    let approvalGranted = !step.approvalRequired;
     if (step.approvalRequired) {
       const [approvalRow] = await tx.select().from(workspaceAutomationStepApprovals).where(and(
         eq(workspaceAutomationStepApprovals.workspaceId, input.workspaceId),
@@ -466,6 +471,26 @@ export async function claimAutomationStep(input: {
         }).where(eq(workspaceAutomationSteps.id, step.id));
         return { status, reason };
       }
+      approvalGranted = true;
+    }
+
+    const policyDecision = evaluateAutomationActionPolicy({
+      actionId: step.actionId,
+      autonomy,
+      capabilities: capabilitiesForAutomationRole(principal.role),
+      approvalGranted,
+      adapterRegistered: Boolean(adapter),
+    });
+    if (!policyDecision.allowed) {
+      await tx.update(workspaceAutomationSteps).set({
+        status: "blocked",
+        errorCode: `automation_policy_${policyDecision.reason}`,
+        claimToken: null,
+        claimedAt: null,
+        leaseExpiresAt: null,
+        updatedAt: now,
+      }).where(eq(workspaceAutomationSteps.id, step.id));
+      return { status: "blocked" as const, reason: policyDecision.reason };
     }
 
     const claimToken = randomUUID();
@@ -585,6 +610,7 @@ export async function completeAutomationStep(input: {
     )).for("update").limit(1);
     if (!step) throw new Error("automation_step_not_found");
 
+
     const [existing] = await tx.select().from(workspaceAutomationStepCheckpoints).where(and(
       eq(workspaceAutomationStepCheckpoints.workspaceId, input.workspaceId),
       eq(workspaceAutomationStepCheckpoints.automationRunId, input.automationRunId),
@@ -642,6 +668,14 @@ export async function completeAutomationStep(input: {
     }
     if ((lockedRun.status === "cancelled" || lockedRun.cancelRequestedAt) && !effectCommittedUnderValidLease) {
       throw new Error("automation_step_run_cancelled");
+    }
+
+    // Preserve lease and cancellation error precedence before enforcing the
+    // action contract. A stale worker must not mask its fencing failure with
+    // an unrelated output-shape error.
+    if (input.outcome === "succeeded"
+      && (!getAutomationAction(step.actionId) || !validateAutomationActionOutput(step.actionId, output))) {
+      throw new Error("automation_step_output_contract_invalid");
     }
 
     await tx.insert(workspaceAutomationStepCheckpoints).values({

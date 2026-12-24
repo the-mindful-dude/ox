@@ -1057,7 +1057,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
         stepId: step.stepId,
         claimToken: step.claimToken!,
         outcome: "succeeded",
-        output: { result: "completed-before-cancellation" },
+        output: { briefId: 123, title: "Integration brief", status: "draft", linkedEvidenceCount: 0 },
       });
       await waitForAdvisoryLockState(fixture.runId, (state) => state.granted >= 1);
 
@@ -1122,7 +1122,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
         stepId: step.stepId,
         claimToken: step.claimToken!,
         outcome: "succeeded",
-        output: { result: "must-not-be-checkpointed" },
+        output: { briefId: 123, title: "Integration brief", status: "draft", linkedEvidenceCount: 0 },
       });
       await waitForAdvisoryLockState(fixture.runId, (state) => state.waiting >= 1);
       await cancellationClient.query("COMMIT");
@@ -1188,7 +1188,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       stepId: step.stepId,
       claimToken: step.claimToken!,
       outcome: "succeeded",
-      output: { result: "parent-status-is-not-cancellation" },
+      output: { briefId: 123, title: "Integration brief", status: "draft", linkedEvidenceCount: 0 },
     })).resolves.toMatchObject({ status: "succeeded", replayed: false });
   });
 
@@ -1223,7 +1223,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       stepId: step.stepId,
       claimToken: step.claimToken!,
       outcome: "succeeded" as const,
-      output: { briefId: 123, status: "created" },
+      output: { briefId: 123, title: "Integration brief", status: "draft", linkedEvidenceCount: 0 },
     };
 
     const completionLocker = await pool.connect();

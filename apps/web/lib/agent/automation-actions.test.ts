@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areAutomationWorkflowActionsExecutable, getAutomationAction, listAutomationActions, validateAutomationWorkflow } from "./automation-actions";
+import { areAutomationWorkflowActionsExecutable, getAutomationAction, listAutomationActions, validateAutomationActionOutput, validateAutomationWorkflow } from "./automation-actions";
 
 function step(id: string, actionId: string, input: Record<string, unknown>) {
   const action = getAutomationAction(actionId)!;
@@ -62,6 +62,49 @@ describe("automation action catalogue", () => {
     }, "prepare");
     expect(contentDraftWorkflow.valid).toBe(true);
     if (contentDraftWorkflow.valid) expect(areAutomationWorkflowActionsExecutable(contentDraftWorkflow.value)).toBe(true);
+  });
+
+
+  it("validates exact adapter output contracts and rejects undeclared fields", () => {
+    expect(validateAutomationActionOutput("research.search_saved_evidence", {
+      query: "release", count: 1, items: [{ id: 12, title: "Release" }],
+    })).toBe(true);
+    expect(validateAutomationActionOutput("research.search_saved_evidence", {
+      query: "release", count: 2, items: [{ id: 12, title: "Release" }],
+    })).toBe(false);
+    expect(validateAutomationActionOutput("research.search_saved_evidence", {
+      query: "release", count: 1, items: [], tenantId: 42,
+    })).toBe(false);
+    expect(validateAutomationActionOutput("research.create_brief", {
+      briefId: 10, title: "Brief", status: "draft", linkedEvidenceCount: 2,
+    })).toBe(true);
+    expect(validateAutomationActionOutput("research.create_brief", {
+      briefId: 10, title: "Brief", status: "published", linkedEvidenceCount: 2,
+    })).toBe(false);
+    expect(validateAutomationActionOutput("content.create_draft", {
+      draftId: 20, platform: "x", status: "needs_review", revision: 1, characterCount: 12,
+    })).toBe(true);
+    expect(validateAutomationActionOutput("content.create_draft", {
+      draftId: 20, platform: "x", status: "published", revision: 1, characterCount: 12,
+    })).toBe(false);
+    expect(validateAutomationActionOutput("publishing.publish_content", {
+      providerPostId: "provider-1",
+    })).toBe(false);
+  });
+
+  it("rejects duplicate and malformed evidence item references in brief inputs", () => {
+    expect(validateAutomationWorkflow({
+      version: 1,
+      steps: [step("brief", "research.create_brief", {
+        title: "Brief", researchQuestion: "What changed?", evidenceItemIds: [1, 1],
+      })],
+    }, "prepare")).toMatchObject({ valid: false, reason: "invalid_evidence_ids" });
+    expect(validateAutomationWorkflow({
+      version: 1,
+      steps: [step("brief", "research.create_brief", {
+        title: "Brief", researchQuestion: "What changed?", evidenceItemIds: [1, 0],
+      })],
+    }, "prepare")).toMatchObject({ valid: false, reason: "invalid_evidence_ids" });
   });
 
   it("keeps the catalogue versioned and deterministic", () => {
