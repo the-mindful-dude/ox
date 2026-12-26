@@ -799,10 +799,12 @@ export function AutomationsPage({ role }: { role: string }) {
                 <strong>Dispatch and workflow-step pressure</strong>
                 <span>Dispatches: {workerHealth.queues.dispatch.queued ?? 0} queued · {workerHealth.queues.dispatch.due ?? 0} due · {workerHealth.queues.dispatch.claimed ?? 0} claimed · {workerHealth.queues.dispatch.dead_lettered ?? 0} dead-lettered</span>
                 <small>Oldest queued {workerHealth.queues.dispatch.oldest_queued_age_seconds ?? 0}s · oldest due {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · stale claims {workerHealth.queues.dispatch.stale_claims ?? 0}</small>
+                <small>Dispatch claim integrity: {workerHealth.queues.dispatch.claimed_without_started_attempt ?? 0} claimed without a matching started attempt · {workerHealth.queues.dispatch.started_attempts_without_active_claim ?? 0} started attempts without an active claim</small>
+                <small>Abandoned dispatch attempts: {workerHealth.queues.dispatch.abandoned_last_hour ?? 0} in the last hour · {workerHealth.queues.dispatch.abandoned_last_24_hours ?? 0} in 24 hours · oldest {workerHealth.queues.dispatch.oldest_abandoned_age_seconds ?? 0}s</small>
                 <span>Workflow steps: {workerHealth.queues.steps.pending ?? 0} pending · {workerHealth.queues.steps.running ?? 0} running · {workerHealth.queues.steps.awaiting_approval ?? 0} awaiting approval · {workerHealth.queues.steps.blocked ?? 0} blocked</span>
                 <small>Oldest pending {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s · expired leases {workerHealth.queues.steps.stale_leases ?? 0} · failed steps {workerHealth.queues.steps.failed ?? 0}</small>
               </div>
-              <Badge variant={Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 || Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "warning" : "outline"}>
+              <Badge variant={Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.dispatch.claimed_without_started_attempt ?? 0) > 0 || Number(workerHealth.queues.dispatch.started_attempts_without_active_claim ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 || Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "warning" : "outline"}>
                 {Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 ? "Lease recovery needed" : Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "Dead letters present" : "Queue state recorded"}
               </Badge>
             </div>
