@@ -466,8 +466,9 @@ export function AutomationsPage({ role }: { role: string }) {
   async function loadOlderMonitorActivity(item: Automation) {
     const current = monitorActivityByAutomation[item.id];
     const initialEvents = item.monitorState?.recentSignals ?? [];
-    const cursor = current?.nextCursor ?? (current?.events.length ? null : initialEvents.length
-      ? { before: new Date(initialEvents[initialEvents.length - 1].receivedAt).toISOString(), beforeId: initialEvents[initialEvents.length - 1].id }
+    const oldestInitialEvent = initialEvents[initialEvents.length - 1];
+    const cursor = current?.nextCursor ?? (current?.events.length ? null : oldestInitialEvent
+      ? { before: new Date(oldestInitialEvent.receivedAt).toISOString(), beforeId: oldestInitialEvent.id }
       : null);
     if (!cursor || monitorActivityBusyId === item.id || current?.hasMore === false) return;
 
