@@ -22,7 +22,7 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
-type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null } | null; execution?: { automationRunId: number; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null } | null };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null } | null; execution?: { automationRunId: number; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null } | null };
 type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
@@ -999,6 +999,15 @@ export function AutomationsPage({ role }: { role: string }) {
                         <div><dt className="text-muted-foreground">Content fingerprint</dt><dd className="break-all font-mono">{signal.contentHash ?? "Unavailable"}</dd></div>
                         <div><dt className="text-muted-foreground">Condition matched</dt><dd>{signal.matched ? "Yes" : "No"}</dd></div>
                         <div><dt className="text-muted-foreground">Decision reason</dt><dd>{signal.reason ?? (signal.matched ? "Condition matched and emitted" : "Condition did not match")}</dd></div>
+                        <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
+                          <dt className="font-medium">Research ingestion</dt>
+                          {signal.ingestion ? <dd className="mt-1 space-y-1">
+                            <p>Ingestion run #{signal.ingestion.id} · {signal.ingestion.status} · {signal.ingestion.itemsFound} items found</p>
+                            {signal.ingestion.errorCode && <p className="text-destructive">Ingestion error: {signal.ingestion.errorCode}</p>}
+                            <p className="text-muted-foreground">Started {new Date(signal.ingestion.startedAt).toLocaleString()}{signal.ingestion.finishedAt ? ` · Finished ${new Date(signal.ingestion.finishedAt).toLocaleString()}` : ""}</p>
+                            {signal.ingestion.workflowRunId && <p className="break-all font-mono text-muted-foreground">Workflow run: {signal.ingestion.workflowRunId}</p>}
+                          </dd> : <dd className="mt-1 text-muted-foreground">{signal.runId ? `Ingestion run #${signal.runId} is not available in this workspace or has been removed.` : "No ingestion run was attached to this lifecycle event."}</dd>}
+                        </div>
                         <div><dt className="text-muted-foreground">Correlation ID</dt><dd className="break-all font-mono">{signal.correlationId ?? "Unavailable"}</dd></div>
                         <div><dt className="text-muted-foreground">Causation ID</dt><dd className="break-all font-mono">{signal.causationId ?? "None"}</dd></div>
                         <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
