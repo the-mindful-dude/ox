@@ -172,6 +172,10 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       budgetNumber: 1,
       errorCode: "provider_timeout",
     });
+    expect(queue.queueHealth.dueQueued).toBeGreaterThanOrEqual(2);
+    expect(queue.queueHealth.scheduledQueued).toBe(0);
+    expect(queue.queueHealth.oldestQueuedAt).not.toBeNull();
+    expect(queue.queueHealth.oldestDeadLetteredAt).toBeNull();
   });
 
   it("rejects a mixed-state batch without changing any dispatch or writing audit events", async () => {
