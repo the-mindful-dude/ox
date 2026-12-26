@@ -15,12 +15,17 @@ CREATE TABLE workspace_automation_dispatch_attempts (
   duration_ms INTEGER,
   error_code TEXT,
   workflow_run_id TEXT,
+  agent_run_id BIGINT,
   CONSTRAINT workspace_automation_dispatch_attempt_number_unique UNIQUE (dispatch_id, attempt_number),
   CONSTRAINT workspace_automation_dispatch_attempt_claim_unique UNIQUE (dispatch_id, claim_token),
   CONSTRAINT workspace_automation_dispatch_attempt_dispatch_workspace_fk
     FOREIGN KEY (workspace_id, dispatch_id)
     REFERENCES workspace_automation_dispatches (workspace_id, id)
     ON DELETE CASCADE,
+  CONSTRAINT workspace_automation_dispatch_attempt_agent_run_workspace_fk
+    FOREIGN KEY (workspace_id, agent_run_id)
+    REFERENCES workspace_agent_runs (workspace_id, id)
+    ON DELETE SET NULL,
   CONSTRAINT workspace_automation_dispatch_attempt_duration_check
     CHECK (duration_ms IS NULL OR duration_ms >= 0),
   CONSTRAINT workspace_automation_dispatch_attempt_completion_check
