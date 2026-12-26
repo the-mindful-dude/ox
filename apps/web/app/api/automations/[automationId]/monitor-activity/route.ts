@@ -5,6 +5,7 @@ import { researchRuns, workspaceAgentRunEvents, workspaceAgentRuns, workspaceAut
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { elapsedMilliseconds } from "@/lib/agent/automation-monitor-timing";
+import { summarizeDispatchAttemptTrajectory } from "@/lib/agent/automation-dispatch-trajectory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -235,6 +236,7 @@ export async function GET(request: Request, context: RouteContext) {
         availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
         dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
         createdAt: signal.dispatchCreatedAt, updatedAt: signal.dispatchUpdatedAt,
+        attemptTrajectory: summarizeDispatchAttemptTrajectory(attemptsByDispatch.get(signal.dispatchId) ?? []),
         attempts: (attemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
           id: attempt.id,
           number: attempt.attemptNumber,
@@ -284,6 +286,22 @@ export async function GET(request: Request, context: RouteContext) {
             0, elapsedMilliseconds(ingestion.startedAt, ingestion.finishedAt));
         }
         if (signal.dispatchId !== null) {
+          const attempts = attemptsByDispatch.get(signal.dispatchId) ?? [];
+          const trajectory = summarizeDispatchAttemptTrajectory(attempts);
+          if (attempts.length > 0) {
+            const truncated = signal.dispatchAttemptCount > trajectory.sampledAttempts;
+            const detail = [
+              trajectory.sampledAttempts + (truncated ? " recent" : "") + " attempts",
+              trajectory.retryCount + " retries",
+              trajectory.failedCount + " failed",
+              trajectory.abandonedCount + " abandoned",
+              trajectory.totalAttemptDurationMs + " ms active attempt time",
+              trajectory.scheduledBackoffMs + " ms scheduled backoff",
+              trajectory.observedRetryWaitMs + " ms observed retry wait",
+              trajectory.lastFailureCode ? "last failure " + trajectory.lastFailureCode : null,
+            ].filter(Boolean).join(" · ");
+            add("dispatch-trajectory", "diagnostic", "Dispatch retry trajectory", signal.dispatchUpdatedAt, detail);
+          }
           add("dispatch-queued", "dispatch", "Dispatch queued", signal.dispatchCreatedAt, `Dispatch #${signal.dispatchId}`, 0,
             elapsedMilliseconds(signal.receivedAt, signal.dispatchCreatedAt));
           add("dispatch-claimed", "dispatch", "Dispatch claimed", signal.dispatchClaimedAt, null, 0,
