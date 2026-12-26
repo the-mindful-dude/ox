@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAutomationMonitorCursors, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -103,7 +103,38 @@ export async function GET() {
     cursorReceivedAt: sql<string>`${workspaceAutomationSignals.receivedAt}::text`,
     status: workspaceAutomationSignals.status,
     eventType: workspaceAutomationSignals.eventType,
-  }).from(workspaceAutomationSignals).where(and(
+    correlationId: workspaceAutomationSignals.correlationId,
+    causationId: workspaceAutomationSignals.causationId,
+    dispatchId: workspaceAutomationDispatches.id,
+    dispatchStatus: workspaceAutomationDispatches.status,
+    dispatchAttemptCount: workspaceAutomationDispatches.attemptCount,
+    dispatchMaxAttempts: workspaceAutomationDispatches.maxAttempts,
+    dispatchLastErrorCode: workspaceAutomationDispatches.lastErrorCode,
+    dispatchAvailableAt: workspaceAutomationDispatches.availableAt,
+    dispatchClaimedAt: workspaceAutomationDispatches.claimedAt,
+    dispatchDispatchedAt: workspaceAutomationDispatches.dispatchedAt,
+    dispatchDeadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
+    automationRunId: workspaceAutomationRuns.id,
+    agentRunId: workspaceAutomationRuns.agentRunId,
+    agentRunStatus: workspaceAgentRuns.status,
+    agentWorkflowRunId: workspaceAgentRuns.workflowRunId,
+    agentRunErrorCode: workspaceAgentRuns.errorCode,
+  }).from(workspaceAutomationSignals)
+    .leftJoin(workspaceAutomationDispatches, and(
+      eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+      eq(workspaceAutomationDispatches.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationDispatches.automationId, workspaceAutomationSignals.automationId),
+    ))
+    .leftJoin(workspaceAutomationRuns, and(
+      eq(workspaceAutomationRuns.workspaceId, workspace.id),
+      eq(workspaceAutomationRuns.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationRuns.automationId, workspaceAutomationSignals.automationId),
+    ))
+    .leftJoin(workspaceAgentRuns, and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ))
+    .where(and(
     eq(workspaceAutomationSignals.workspaceId, workspace.id),
     eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
     inArray(workspaceAutomationSignals.automationId, automations.map((item) => item.id)),
@@ -179,6 +210,19 @@ export async function GET() {
         externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId : null,
         contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash : null,
         matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
+        correlationId: signal.correlationId,
+        causationId: signal.causationId,
+        dispatch: signal.dispatchId === null ? null : {
+          id: signal.dispatchId, status: signal.dispatchStatus, attemptCount: signal.dispatchAttemptCount,
+          maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
+          availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
+          dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+        },
+        execution: signal.automationRunId === null ? null : {
+          automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
+          status: signal.agentRunStatus, workflowRunId: signal.agentWorkflowRunId,
+          errorCode: signal.agentRunErrorCode,
+        },
       })),
     } : null;
     return { ...item, workflow, allowedActionIds, monitorState };
