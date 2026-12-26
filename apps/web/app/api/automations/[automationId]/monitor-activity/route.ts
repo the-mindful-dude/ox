@@ -1,0 +1,100 @@
+import { and, desc, eq, lt, or } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
+import { getCurrentSession } from "@/lib/session";
+import { ensurePersonalWorkspace } from "@/lib/workspaces";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const PAGE_SIZE = 25;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type RouteContext = { params: Promise<{ automationId: string }> };
+
+function parseCursor(request: Request) {
+  const url = new URL(request.url);
+  const before = url.searchParams.get("before");
+  const beforeId = url.searchParams.get("beforeId");
+  if (before === null && beforeId === null) return { cursor: null, error: null };
+  if (!before || !beforeId || !UUID_PATTERN.test(beforeId)) {
+    return { cursor: null, error: "Invalid activity cursor." };
+  }
+  const receivedAt = new Date(before);
+  if (!Number.isFinite(receivedAt.getTime()) || receivedAt.toISOString() !== before) {
+    return { cursor: null, error: "Invalid activity cursor." };
+  }
+  return { cursor: { receivedAt, id: beforeId }, error: null };
+}
+
+export async function GET(request: Request, context: RouteContext) {
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { automationId } = await context.params;
+  if (!UUID_PATTERN.test(automationId)) {
+    return NextResponse.json({ error: "Invalid automation ID." }, { status: 400 });
+  }
+  const parsed = parseCursor(request);
+  if (parsed.error) return NextResponse.json({ error: parsed.error }, { status: 400 });
+
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  const [automation] = await getDb().select({
+    id: workspaceAutomations.id,
+    triggerType: workspaceAutomations.triggerType,
+  }).from(workspaceAutomations).where(and(
+    eq(workspaceAutomations.id, automationId),
+    eq(workspaceAutomations.workspaceId, workspace.id),
+  )).limit(1);
+
+  if (!automation || automation.triggerType !== "monitor_condition") {
+    return NextResponse.json({ error: "Research monitor not found." }, { status: 404 });
+  }
+
+  const conditions = [
+    eq(workspaceAutomationSignals.workspaceId, workspace.id),
+    eq(workspaceAutomationSignals.automationId, automation.id),
+    eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
+  ];
+  if (parsed.cursor) {
+    conditions.push(or(
+      lt(workspaceAutomationSignals.receivedAt, parsed.cursor.receivedAt),
+      and(
+        eq(workspaceAutomationSignals.receivedAt, parsed.cursor.receivedAt),
+        lt(workspaceAutomationSignals.id, parsed.cursor.id),
+      ),
+    )!);
+  }
+
+  const rows = await getDb().select({
+    id: workspaceAutomationSignals.id,
+    payload: workspaceAutomationSignals.payload,
+    receivedAt: workspaceAutomationSignals.receivedAt,
+    status: workspaceAutomationSignals.status,
+    eventType: workspaceAutomationSignals.eventType,
+  }).from(workspaceAutomationSignals).where(and(...conditions))
+    .orderBy(desc(workspaceAutomationSignals.receivedAt), desc(workspaceAutomationSignals.id))
+    .limit(PAGE_SIZE + 1);
+
+  const hasMore = rows.length > PAGE_SIZE;
+  const events = rows.slice(0, PAGE_SIZE);
+  const last = events.at(-1);
+  return NextResponse.json({
+    events: events.map((signal) => ({
+      id: signal.id,
+      title: typeof signal.payload.title === "string" ? signal.payload.title.slice(0, 300) : "Research match detected",
+      runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
+      receivedAt: signal.receivedAt,
+      status: signal.status,
+      eventType: signal.eventType,
+      reason: typeof signal.payload.reason === "string" ? signal.payload.reason.slice(0, 160) : null,
+      sourceId: typeof signal.payload.sourceId === "number" ? signal.payload.sourceId : null,
+      externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId.slice(0, 500) : null,
+      contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash.slice(0, 128) : null,
+      matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
+    })),
+    nextCursor: hasMore && last ? { before: last.receivedAt.toISOString(), beforeId: last.id } : null,
+    hasMore,
+  });
+}
