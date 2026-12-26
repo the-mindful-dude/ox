@@ -872,6 +872,8 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
   index("workspace_automation_dispatch_attempts_workspace_dispatch_idx").on(table.workspaceId, table.dispatchId, table.attemptNumber),
   index("workspace_automation_dispatch_attempts_agent_run_idx").on(table.workspaceId, table.agentRunId).where(sql`${table.agentRunId} IS NOT NULL`),
   index("workspace_automation_dispatch_attempts_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'started'`),
+  index("workspace_automation_dispatch_attempts_workspace_started_idx").on(table.workspaceId, table.dispatchId, table.claimToken).where(sql`${table.status} = 'started'`),
+  index("workspace_automation_dispatch_attempts_workspace_abandoned_idx").on(table.workspaceId, table.completedAt).where(sql`${table.status} = 'abandoned'`),
 ]);
 
 export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states", {
