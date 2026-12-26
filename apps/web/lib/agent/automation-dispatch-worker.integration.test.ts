@@ -38,6 +38,7 @@ type Fixture = {
 async function createFixture(input: {
   agentRunStatus?: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   workflowRunId?: string | null;
+  automationStatus?: "active" | "paused";
 } = {}): Promise<Fixture> {
   const userId = `dispatch_replay_${randomUUID().replaceAll("-", "")}`;
   await pool.query(
@@ -56,9 +57,9 @@ async function createFixture(input: {
   const automation = await pool.query(
     `INSERT INTO workspace_automations
       (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
-     VALUES ($1, $2, 'Dispatch replay integration', '', 'active', 'manual', 'observe', 1)
+     VALUES ($1, $2, 'Dispatch replay integration', '', $3, 'manual', 'observe', 1)
      RETURNING id`,
-    [workspaceId, userId],
+    [workspaceId, userId, input.automationStatus ?? "active"],
   );
   const automationId = String(automation.rows[0].id);
   const snapshot = {
@@ -180,6 +181,22 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       claim_token: null,
       workflow_run_id: "workflow-already-started",
     });
+    const attempts = await pool.query(
+      `SELECT attempt_number, status, error_code, workflow_run_id,
+              completed_at IS NOT NULL AS completed, duration_ms >= 0 AS duration_valid
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toHaveLength(1);
+    expect(attempts.rows[0]).toMatchObject({
+      attempt_number: 1,
+      status: "succeeded",
+      error_code: null,
+      workflow_run_id: "workflow-already-started",
+      completed: true,
+      duration_valid: true,
+    });
   });
 
   it("starts a workflow with a stable retained hook token and persists its run ID", async () => {
@@ -208,6 +225,52 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       [fixture.agentRunId],
     );
     expect(persisted.rows[0].workflow_run_id).toBe("wrun_automation_handoff_created");
+  });
+
+  it("records retryable workflow enqueue failures and their error codes", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: null });
+    fixtures.push(fixture);
+    workflowMock.start.mockRejectedValue(new Error("workflow_enqueue_failed"));
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 1, deadLettered: 0 });
+    const attempts = await pool.query(
+      `SELECT status, error_code, completed_at IS NOT NULL AS completed
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([{
+      status: "retrying",
+      error_code: "workflow_enqueue_failed",
+      completed: true,
+    }]);
+    const dispatch = await pool.query(
+      "SELECT status, last_error_code, attempt_count FROM workspace_automation_dispatches WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    expect(dispatch.rows[0]).toMatchObject({ status: "queued", last_error_code: "workflow_enqueue_failed", attempt_count: 2 });
+  });
+
+  it("records non-retryable dispatch failures as dead-lettered attempts", async () => {
+    const fixture = await createFixture({ automationStatus: "paused" });
+    fixtures.push(fixture);
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 1 });
+    const attempts = await pool.query(
+      `SELECT status, error_code, completed_at IS NOT NULL AS completed
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([{
+      status: "dead_lettered",
+      error_code: "dispatch_automation_inactive",
+      completed: true,
+    }]);
   });
 
   it("recovers the original workflow ID from an atomic start-hook conflict", async () => {
