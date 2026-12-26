@@ -190,7 +190,14 @@ export async function GET(request: Request, context: RouteContext) {
     createdAt: workspaceAgentRunEvents.createdAt,
   }).from(workspaceAgentRunEvents).where(and(
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
-    inArray(workspaceAgentRunEvents.runId, agentRunIds),
+    sql`${workspaceAgentRunEvents.id} IN (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY run_id ORDER BY sequence DESC) AS event_rank
+        FROM workspace_agent_run_events
+        WHERE workspace_id = ${workspace.id}
+          AND run_id IN (${sql.join(agentRunIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_agent_events WHERE event_rank <= 100
+    )`,
   )).orderBy(workspaceAgentRunEvents.runId, workspaceAgentRunEvents.sequence) : [];
   const agentEventsByRun = new Map<number, typeof agentEvents>();
   for (const event of agentEvents) {
