@@ -861,3 +861,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose the latest bounded attempt history in research-monitor event inspection, including timing, failure reason and Workflow linkage.
 - [x] Add PostgreSQL integration coverage for successful handoff, retryable enqueue failure, non-retryable dead-lettering and expired-lease recovery.
 - [ ] Verify attempt history and query performance against a populated Neon Preview workspace.
+
+- [x] Persist the workspace-scoped agent run ID on each dispatch attempt as soon as the run is found or created, so failed workflow handoffs remain traceable to the exact agent execution.
+- [x] Enforce the dispatch-attempt-to-agent-run relationship with a composite workspace foreign key and add an index for execution trace lookups.
+- [x] Expose the linked agent run ID alongside workflow run IDs in initial and paginated monitor history; cover both successful and failed handoff correlation in PostgreSQL integration tests.
