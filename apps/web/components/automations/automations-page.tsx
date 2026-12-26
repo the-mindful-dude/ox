@@ -21,6 +21,8 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean };
+type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
   baselineStatus: "established" | "awaiting_first_scan";
@@ -34,7 +36,7 @@ type MonitorState = {
   quietPeriodSuppressedCount: number;
   lastObservedAt: string | null;
   lastSuppressedAt: string | null;
-  recentSignals: Array<{ id: string; title: string; runId: number | null; receivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean }>;
+  recentSignals: MonitorActivityEvent[];
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
@@ -136,6 +138,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
   const [monitorHistoryOpenId, setMonitorHistoryOpenId] = useState<string | null>(null);
   const [expandedMonitorEventId, setExpandedMonitorEventId] = useState<string | null>(null);
+  const [monitorActivityByAutomation, setMonitorActivityByAutomation] = useState<Record<string, MonitorActivityPage>>({});
+  const [monitorActivityBusyId, setMonitorActivityBusyId] = useState<string | null>(null);
   const [monitorHistoryByAutomation, setMonitorHistoryByAutomation] = useState<Record<string, MonitorCheck[]>>({});
   const [monitorHistoryBusyId, setMonitorHistoryBusyId] = useState<string | null>(null);
   const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
@@ -456,6 +460,41 @@ export function AutomationsPage({ role }: { role: string }) {
       setHistoryByAutomation((current) => ({ ...current, [item.id]: payload.runs ?? [] }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load run history.");
+    }
+  }
+
+  async function loadOlderMonitorActivity(item: Automation) {
+    const current = monitorActivityByAutomation[item.id];
+    const initialEvents = item.monitorState?.recentSignals ?? [];
+    const cursor = current?.nextCursor ?? (current?.events.length ? null : initialEvents.length
+      ? { before: new Date(initialEvents[initialEvents.length - 1].receivedAt).toISOString(), beforeId: initialEvents[initialEvents.length - 1].id }
+      : null);
+    if (!cursor || monitorActivityBusyId === item.id || current?.hasMore === false) return;
+
+    setMonitorActivityBusyId(item.id);
+    setError("");
+    try {
+      const query = new URLSearchParams({ before: cursor.before, beforeId: cursor.beforeId });
+      const response = await fetch(`/api/automations/${item.id}/monitor-activity?${query.toString()}`, { cache: "no-store" });
+      const payload = await response.json() as { events?: MonitorActivityEvent[]; nextCursor?: MonitorActivityPage["nextCursor"]; hasMore?: boolean; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load older monitor activity.");
+      setMonitorActivityByAutomation((previous) => {
+        const existing = previous[item.id];
+        const knownIds = new Set([...(existing?.events ?? []), ...initialEvents].map((event) => event.id));
+        const appended = (payload.events ?? []).filter((event) => !knownIds.has(event.id));
+        return {
+          ...previous,
+          [item.id]: {
+            events: [...(existing?.events ?? []), ...appended],
+            nextCursor: payload.nextCursor ?? null,
+            hasMore: payload.hasMore === true,
+          },
+        };
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load older monitor activity.");
+    } finally {
+      setMonitorActivityBusyId(null);
     }
   }
 
@@ -934,7 +973,7 @@ export function AutomationsPage({ role }: { role: string }) {
                   </div>
                   {item.monitorState.recentSignals.length > 0 && <div className="mt-3 space-y-2 border-t pt-3">
                     <p className="text-xs font-medium text-muted-foreground">Recent monitor activity</p>
-                    {item.monitorState.recentSignals.map((signal) => <div key={signal.id} className="rounded-lg border p-3">
+                    {[...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].map((signal) => <div key={signal.id} className="rounded-lg border p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <span className="min-w-0 flex-1 truncate font-medium">{signal.title}</span>
                         <Badge variant={signal.reason === "quiet_period" ? "secondary" : signal.reason === "baseline" ? "outline" : "success"}>
@@ -957,6 +996,12 @@ export function AutomationsPage({ role }: { role: string }) {
                         <div><dt className="text-muted-foreground">Decision reason</dt><dd>{signal.reason ?? (signal.matched ? "Condition matched and emitted" : "Condition did not match")}</dd></div>
                       </dl>}
                     </div>)}
+                    {monitorActivityByAutomation[item.id]?.hasMore !== false && <div className="flex justify-center pt-1">
+                      <Button size="sm" variant="outline" disabled={monitorActivityBusyId === item.id}
+                        onClick={() => void loadOlderMonitorActivity(item)}>
+                        {monitorActivityBusyId === item.id ? "Loading activity…" : "Load older activity"}
+                      </Button>
+                    </div>}
                   </div>}
                 </div>}
               </div>
