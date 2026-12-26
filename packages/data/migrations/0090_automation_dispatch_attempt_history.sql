@@ -24,8 +24,7 @@ CREATE TABLE workspace_automation_dispatch_attempts (
     ON DELETE CASCADE,
   CONSTRAINT workspace_automation_dispatch_attempt_agent_run_workspace_fk
     FOREIGN KEY (workspace_id, agent_run_id)
-    REFERENCES workspace_agent_runs (workspace_id, id)
-    ON DELETE SET NULL,
+    REFERENCES workspace_agent_runs (workspace_id, id),
   CONSTRAINT workspace_automation_dispatch_attempt_duration_check
     CHECK (duration_ms IS NULL OR duration_ms >= 0),
   CONSTRAINT workspace_automation_dispatch_attempt_completion_check
