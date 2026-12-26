@@ -833,6 +833,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Correlate research lifecycle signals with their durable dispatch records and automation/agent execution records in both the initial monitor summary and paginated activity API.
 - [x] Show dispatch state, attempts, handoff/dead-letter timestamps, execution status and correlation/causation IDs in event inspection; explain baseline and quiet-period events that correctly have no dispatch.
 - [x] Extend PostgreSQL integration coverage to assert baseline events have no dispatch, detected events link to a queued dispatch, and the dispatch signal can be followed through an automation run to its agent run.
+- [x] Fingerprint the adapter body hash together with title, description and summary so metadata-only changes to matcher inputs are detected.
+- [x] Restore the 20-dispatch-per-automation-per-ingestion-scan admission bound and leave overflow entries unobserved so later scans can process them.
+- [x] Persist quiet-period denial events even when an entry fingerprint is unchanged, so version-reset and newly qualifying matches remain auditable.
+- [x] Preserve exclusion terms losslessly with one term per line, including literal commas, and reject more than 20 terms without truncation.
+- [x] Keep source cursor selection keyed by automation and configured source; suppress stale quiet-period state when the definition version changes.
+- [x] Refresh enriched automation state after definition/status mutations and reset paginated activity when the recent-event window is refreshed.
+- [x] Reject impossible calendar dates, invalid clock times and invalid UTC offsets in activity cursors before issuing timestamp casts.
 - [x] Add a composite activity-history index aligned with workspace, automation, trigger type and descending timestamp/ID pagination.
 - [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
