@@ -274,7 +274,6 @@ export async function GET() {
             id: attempt.id, number: attempt.attemptNumber, budgetNumber: attempt.budgetAttemptNumber, status: attempt.status,
             startedAt: attempt.startedAt, completedAt: attempt.completedAt, durationMs: attempt.durationMs,
             errorCode: attempt.errorCode, workflowRunId: attempt.workflowRunId, agentRunId: attempt.agentRunId,
-          agentRunId: attempt.agentRunId,
           })),
         },
         execution: signal.automationRunId === null ? null : {
