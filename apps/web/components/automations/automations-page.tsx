@@ -467,16 +467,16 @@ export function AutomationsPage({ role }: { role: string }) {
     const current = monitorActivityByAutomation[item.id];
     const initialEvents = item.monitorState?.recentSignals ?? [];
     const oldestInitialEvent = initialEvents[initialEvents.length - 1];
-    const cursor = current?.nextCursor ?? (current?.events.length ? null : oldestInitialEvent
+    const cursor = current ? current.nextCursor : oldestInitialEvent
       ? { before: oldestInitialEvent.cursorReceivedAt, beforeId: oldestInitialEvent.id }
-      : null);
-    if (!cursor || monitorActivityBusyId === item.id || current?.hasMore === false) return;
+      : null;
+    if (monitorActivityBusyId === item.id || current?.hasMore === false) return;
 
     setMonitorActivityBusyId(item.id);
     setError("");
     try {
-      const query = new URLSearchParams({ before: cursor.before, beforeId: cursor.beforeId });
-      const response = await fetch(`/api/automations/${item.id}/monitor-activity?${query.toString()}`, { cache: "no-store" });
+      const query = cursor ? `?${new URLSearchParams({ before: cursor.before, beforeId: cursor.beforeId }).toString()}` : "";
+      const response = await fetch(`/api/automations/${item.id}/monitor-activity${query}`, { cache: "no-store" });
       const payload = await response.json() as { events?: MonitorActivityEvent[]; nextCursor?: MonitorActivityPage["nextCursor"]; hasMore?: boolean; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to load older monitor activity.");
       setMonitorActivityByAutomation((previous) => {
@@ -972,9 +972,11 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span>{item.monitorState.lastSignalAt ? `Last signal ${new Date(item.monitorState.lastSignalAt).toLocaleString()}` : "No signal emitted"}</span>
                     <span>{item.monitorState.lastSuppressedAt ? `Last suppression ${new Date(item.monitorState.lastSuppressedAt).toLocaleString()}` : "No quiet-period suppression"}</span>
                   </div>
-                  {item.monitorState.recentSignals.length > 0 && <div className="mt-3 space-y-2 border-t pt-3">
+                  <div className="mt-3 space-y-2 border-t pt-3">
                     <p className="text-xs font-medium text-muted-foreground">Recent monitor activity</p>
-                    {[...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].map((signal) => <div key={signal.id} className="rounded-lg border p-3">
+                    {[...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].length === 0
+                      ? <p className="text-xs text-muted-foreground">No activity has been loaded yet.</p>
+                      : [...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].map((signal) => <div key={signal.id} className="rounded-lg border p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <span className="min-w-0 flex-1 truncate font-medium">{signal.title}</span>
                         <Badge variant={signal.reason === "quiet_period" ? "secondary" : signal.reason === "baseline" ? "outline" : "success"}>
@@ -1000,10 +1002,10 @@ export function AutomationsPage({ role }: { role: string }) {
                     {monitorActivityByAutomation[item.id]?.hasMore !== false && <div className="flex justify-center pt-1">
                       <Button size="sm" variant="outline" disabled={monitorActivityBusyId === item.id}
                         onClick={() => void loadOlderMonitorActivity(item)}>
-                        {monitorActivityBusyId === item.id ? "Loading activity…" : "Load older activity"}
+                        {monitorActivityBusyId === item.id ? "Loading activity…" : item.monitorState.recentSignals.length === 0 && !monitorActivityByAutomation[item.id] ? "Load activity" : "Load older activity"}
                       </Button>
                     </div>}
-                  </div>}
+                  </div>
                 </div>}
               </div>
               <div className="automation-row-actions"><Button size="sm" variant="outline" disabled={!canManage || item.status === "archived"} onClick={() => openEditor(item)}>Edit definition</Button>
