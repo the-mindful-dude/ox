@@ -102,6 +102,11 @@ integration("research automation monitor PostgreSQL integration", () => {
       [fixture.workspaceId, fixture.automationId],
     );
     expect(counts.rows[0]).toEqual({ signals: 1, dispatches: 1 });
+    const recentSignals = await pool.query(
+      "SELECT jsonb_extract_path_text(payload, $3) AS title, jsonb_extract_path_text(payload, $4)::int AS run_id, status FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 ORDER BY received_at DESC LIMIT 5",
+      [fixture.workspaceId, fixture.automationId, "title", "runId"],
+    );
+    expect(recentSignals.rows).toEqual([{ title: "Major outage reported", run_id: 103, status: "matched" }]);
   });
 
   it("suppresses changed entries during quiet time but resumes after expiry", async () => {
