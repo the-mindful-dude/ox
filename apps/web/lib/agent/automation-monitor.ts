@@ -109,10 +109,31 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
       if (!shouldEmitMonitorSignal({
         matched, changed: isChanged, needsBaseline, baselineMode, quietPeriodActive,
       })) {
-        if (matched && quietPeriodActive && isChanged) {
-          quietPeriodSuppressed += 1;
-          suppressedThisRun += 1;
-          lastSuppressedAt = new Date();
+        const suppressionReason = needsBaseline && baselineMode === "suppress_existing"
+          ? "baseline" : matched && quietPeriodActive && isChanged ? "quiet_period" : null;
+        if (suppressionReason) {
+          const occurredAt = new Date();
+          const deduplicationKey = "monitor-observation:" + createHash("sha256")
+            .update([automation.id, input.sourceId, input.runId, entry.externalId, fingerprint, suppressionReason].join(":"))
+            .digest("hex");
+          await tx.insert(workspaceAutomationSignals).values({
+            workspaceId: input.workspaceId, automationId: automation.id, triggerId: automation.id,
+            triggerType: "monitor_condition", schemaVersion: 1,
+            eventType: suppressionReason === "baseline" ? "monitor.baseline_observed" : "monitor.quiet_period_suppressed",
+            sourceId: "research-item:" + entry.externalId.slice(0, 120), occurredAt,
+            deduplicationKey, provenance: "trusted_monitor",
+            payload: {
+              sourceId: input.sourceId, runId: input.runId, externalId: entry.externalId,
+              title: entry.title.slice(0, 500), contentHash: fingerprint,
+              reason: suppressionReason, matched,
+            },
+            status: "ignored",
+          }).onConflictDoNothing();
+          if (suppressionReason === "quiet_period") {
+            quietPeriodSuppressed += 1;
+            suppressedThisRun += 1;
+            lastSuppressedAt = occurredAt;
+          }
         }
         continue;
       }
