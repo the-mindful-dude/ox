@@ -850,6 +850,7 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
   errorCode: text("error_code"),
   workflowRunId: text("workflow_run_id"),
   agentRunId: bigint("agent_run_id", { mode: "number" }),
+  retryAvailableAt: timestamp("retry_available_at", { withTimezone: true }),
 }, (table) => [
   uniqueIndex("workspace_automation_dispatch_attempt_number_unique").on(table.dispatchId, table.attemptNumber),
   uniqueIndex("workspace_automation_dispatch_attempt_claim_unique").on(table.dispatchId, table.claimToken),
