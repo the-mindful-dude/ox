@@ -1,6 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
+import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
 
 export async function getAutomationDispatchQueueSnapshot(
   workspaceId: number,
@@ -51,6 +51,35 @@ export async function getAutomationDispatchQueueSnapshot(
       .where(eq(workspaceAutomationDispatches.workspaceId, workspaceId))
       .orderBy(desc(workspaceAutomationDispatches.createdAt)).limit(100);
 
+    const dispatchIds = dispatches.map((dispatch) => dispatch.id);
+    const attempts = dispatchIds.length ? await tx.select({
+      id: workspaceAutomationDispatchAttempts.id,
+      dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
+      attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+      budgetAttemptNumber: workspaceAutomationDispatchAttempts.budgetAttemptNumber,
+      status: workspaceAutomationDispatchAttempts.status,
+      startedAt: workspaceAutomationDispatchAttempts.startedAt,
+      completedAt: workspaceAutomationDispatchAttempts.completedAt,
+      durationMs: workspaceAutomationDispatchAttempts.durationMs,
+      errorCode: workspaceAutomationDispatchAttempts.errorCode,
+      workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+      agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      retryAvailableAt: workspaceAutomationDispatchAttempts.retryAvailableAt,
+    }).from(workspaceAutomationDispatchAttempts).where(sql`${workspaceAutomationDispatchAttempts.id} IN (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY dispatch_id ORDER BY attempt_number DESC, id DESC) AS attempt_rank
+        FROM workspace_automation_dispatch_attempts
+        WHERE workspace_id = ${workspaceId}
+          AND dispatch_id IN (${sql.join(dispatchIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_attempts WHERE attempt_rank <= 5
+    )`).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+    const attemptsByDispatch = new Map<number, typeof attempts>();
+    for (const attempt of attempts) {
+      const existing = attemptsByDispatch.get(attempt.dispatchId) ?? [];
+      existing.push(attempt);
+      attemptsByDispatch.set(attempt.dispatchId, existing);
+    }
+
     const countsByStatus = Object.fromEntries(counts.map((item) => [item.status, Number(item.count)]));
     const executionEnabled = workspaceControl?.enabled === true;
     const held = executionEnabled ? 0 : (countsByStatus.queued ?? 0) + (countsByStatus.claimed ?? 0);
@@ -62,7 +91,22 @@ export async function getAutomationDispatchQueueSnapshot(
         updatedAt: workspaceControl?.updatedAt ?? null,
         reason: workspaceControl?.reason ?? null,
       },
-      dispatches,
+      dispatches: dispatches.map((dispatch) => ({
+        ...dispatch,
+        recentAttempts: (attemptsByDispatch.get(dispatch.id) ?? []).map((attempt) => ({
+          id: attempt.id,
+          number: attempt.attemptNumber,
+          budgetNumber: attempt.budgetAttemptNumber,
+          status: attempt.status,
+          startedAt: attempt.startedAt,
+          completedAt: attempt.completedAt,
+          durationMs: attempt.durationMs,
+          errorCode: attempt.errorCode,
+          workflowRunId: attempt.workflowRunId,
+          agentRunId: attempt.agentRunId,
+          retryAvailableAt: attempt.retryAvailableAt,
+        })),
+      })),
     };
   });
 }
