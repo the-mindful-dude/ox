@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { elapsedMilliseconds } from "@/lib/agent/automation-monitor-timing";
 import { summarizeDispatchAttemptTrajectory } from "@/lib/agent/automation-dispatch-trajectory";
+import { attributeDispatchFailure } from "@/lib/agent/automation-dispatch-failure-attribution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -237,6 +238,7 @@ export async function GET(request: Request, context: RouteContext) {
         dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
         createdAt: signal.dispatchCreatedAt, updatedAt: signal.dispatchUpdatedAt,
         attemptTrajectory: summarizeDispatchAttemptTrajectory(attemptsByDispatch.get(signal.dispatchId) ?? []),
+        failureAttribution: attributeDispatchFailure(signal.dispatchLastErrorCode),
         attempts: (attemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
           id: attempt.id,
           number: attempt.attemptNumber,
@@ -246,6 +248,7 @@ export async function GET(request: Request, context: RouteContext) {
           completedAt: attempt.completedAt,
           durationMs: attempt.durationMs,
           errorCode: attempt.errorCode,
+          failureAttribution: attributeDispatchFailure(attempt.errorCode),
           workflowRunId: attempt.workflowRunId,
           agentRunId: attempt.agentRunId,
           retryAvailableAt: attempt.retryAvailableAt,
