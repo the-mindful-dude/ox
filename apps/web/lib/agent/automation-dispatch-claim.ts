@@ -106,6 +106,13 @@ export async function claimAutomationDispatchBatch(
           eq(workspaceAutomationDispatchAttempts.status, "started"),
         ));
       }
+      const [lastAttempt] = await tx.select({
+        attemptNumber: sql<number>`coalesce(max(${workspaceAutomationDispatchAttempts.attemptNumber}), 0)::int`,
+      }).from(workspaceAutomationDispatchAttempts).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, item.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, item.id),
+      ));
+      const attemptNumber = Number(lastAttempt?.attemptNumber ?? 0) + 1;
       const claimToken = randomUUID();
       const [updated] = await tx.update(workspaceAutomationDispatches).set({
         status: "claimed",
@@ -127,7 +134,8 @@ export async function claimAutomationDispatchBatch(
         await tx.insert(workspaceAutomationDispatchAttempts).values({
           workspaceId: item.workspaceId,
           dispatchId: item.id,
-          attemptNumber: item.attemptCount + 1,
+          attemptNumber,
+          budgetAttemptNumber: item.attemptCount + 1,
           claimToken,
           status: "started",
           startedAt: now,
