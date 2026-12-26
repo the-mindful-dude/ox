@@ -195,6 +195,7 @@ export function AutomationsPage({ role }: { role: string }) {
     };
     if (!response.ok) throw new Error(payload.error || "Unable to load automation definitions.");
     setItems(payload.automations ?? []);
+    setMonitorActivityByAutomation({});
     setSignalCounts(payload.signalCounts ?? {});
     setExecutionEnabled(payload.execution?.enabled === true);
     setExecutionReason(payload.execution?.reason ?? "");
@@ -363,7 +364,7 @@ export function AutomationsPage({ role }: { role: string }) {
         setMonitorId(String(config.sourceId ?? ""));
         setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
         setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
-        setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? config.excludeKeywords.join(", ") : "");
+        setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? config.excludeKeywords.join("\n") : "");
         setMonitorExcludeMatchMode(config.excludeMatchMode === "all" ? "all" : "any");
         setMonitorBaselineMode(config.baselineMode === "suppress_existing" ? "suppress_existing" : "emit_existing");
         setMonitorQuietPeriodMinutes(String(Number.isSafeInteger(config.quietPeriodMinutes) ? config.quietPeriodMinutes : 0));
@@ -399,7 +400,7 @@ export function AutomationsPage({ role }: { role: string }) {
     try {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
       const positiveTerms = conditionId.split(",").map((value) => value.trim()).filter(Boolean);
-      const exclusionTerms = monitorExcludedKeywords.split(",").map((value) => value.trim()).filter(Boolean);
+      const exclusionTerms = monitorExcludedKeywords.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
       if (triggerType === "monitor_condition" && monitorMode === "research" && positiveTerms.length > 20) {
         throw new Error("Use no more than 20 matching keywords. No terms were discarded.");
       }
@@ -439,7 +440,7 @@ export function AutomationsPage({ role }: { role: string }) {
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
-      if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
+      await refresh();
       setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setMonitorExcludedKeywords(""); setMonitorExcludeMatchMode("any"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
       setScheduleMode("recurring"); setScheduleRunAtLocal(""); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440"); setTriggerTimezone("UTC"); setConnectorId("");
@@ -637,7 +638,7 @@ export function AutomationsPage({ role }: { role: string }) {
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to update automation.");
-      if (payload.automation) setItems((current) => current.map((entry) => entry.id === item.id ? payload.automation! : entry));
+      await refresh();
       setNotice("Automation definition updated.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update automation.");
@@ -1181,7 +1182,7 @@ export function AutomationsPage({ role }: { role: string }) {
             {monitorMode === "research" ? <>
               <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
               <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
-              <div><Label htmlFor="automation-monitor-exclusions">Exclude entries containing (comma-separated)</Label><Input id="automation-monitor-exclusions" value={monitorExcludedKeywords} onChange={(event) => setMonitorExcludedKeywords(event.target.value)} placeholder="scheduled maintenance, test environment" /><p className="automation-form-note">An entry is ignored when it matches the selected exclusion policy. Exclusions take precedence over positive keyword matches.</p></div>
+              <div><Label htmlFor="automation-monitor-exclusions">Exclude entries containing (one term per line)</Label><Textarea id="automation-monitor-exclusions" rows={3} value={monitorExcludedKeywords} onChange={(event) => setMonitorExcludedKeywords(event.target.value)} placeholder={"scheduled maintenance\ntest environment"} /><p className="automation-form-note">An entry is ignored when it matches the selected exclusion policy. Exclusions take precedence over positive keyword matches.</p></div>
               <div><Label>Exclusion policy</Label><Select value={monitorExcludeMatchMode} onValueChange={(value) => setMonitorExcludeMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Exclude when any term matches</SelectItem><SelectItem value="all">Exclude only when all terms match</SelectItem></SelectContent></Select></div>
               <div><Label>Initial scan</Label><Select value={monitorBaselineMode} onValueChange={(value) => setMonitorBaselineMode(value as "suppress_existing" | "emit_existing")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="suppress_existing">Establish baseline without triggering</SelectItem><SelectItem value="emit_existing">Trigger for existing matches</SelectItem></SelectContent></Select><p className="automation-form-note">Baseline is reset when this automation's definition changes.</p></div>
               <div><Label htmlFor="automation-monitor-quiet-period">Quiet period (minutes)</Label><Input id="automation-monitor-quiet-period" type="number" min="0" max="10080" value={monitorQuietPeriodMinutes} onChange={(event) => setMonitorQuietPeriodMinutes(event.target.value)} /><p className="automation-form-note">After a signal, further changed matches from this source are suppressed for this interval. Use 0 to disable.</p></div>
