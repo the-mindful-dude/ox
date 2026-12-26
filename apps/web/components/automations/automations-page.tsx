@@ -14,6 +14,7 @@ import { MonitorHealthSummary } from "./monitor-health-summary";
 import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
 import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
 import { instantToLocalDateTime, localDateTimeToInstant } from "@/lib/agent/automation-schedule";
+import { parseMonitorExclusionTerms, serializeMonitorExclusionTerms } from "@/lib/agent/automation-monitor-matching";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
@@ -364,7 +365,7 @@ export function AutomationsPage({ role }: { role: string }) {
         setMonitorId(String(config.sourceId ?? ""));
         setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
         setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
-        setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? config.excludeKeywords.join("\n") : "");
+        setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? serializeMonitorExclusionTerms(config.excludeKeywords as string[]) : "");
         setMonitorExcludeMatchMode(config.excludeMatchMode === "all" ? "all" : "any");
         setMonitorBaselineMode(config.baselineMode === "suppress_existing" ? "suppress_existing" : "emit_existing");
         setMonitorQuietPeriodMinutes(String(Number.isSafeInteger(config.quietPeriodMinutes) ? config.quietPeriodMinutes : 0));
@@ -400,7 +401,7 @@ export function AutomationsPage({ role }: { role: string }) {
     try {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
       const positiveTerms = conditionId.split(",").map((value) => value.trim()).filter(Boolean);
-      const exclusionTerms = monitorExcludedKeywords.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+      const exclusionTerms = parseMonitorExclusionTerms(monitorExcludedKeywords);
       if (triggerType === "monitor_condition" && monitorMode === "research" && positiveTerms.length > 20) {
         throw new Error("Use no more than 20 matching keywords. No terms were discarded.");
       }
