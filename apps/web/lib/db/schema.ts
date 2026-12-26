@@ -765,6 +765,7 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
   uniqueIndex("workspace_automation_signals_dedup_unique").on(table.workspaceId, table.triggerId, table.deduplicationKey),
   uniqueIndex("workspace_automation_signals_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
+  index("workspace_automation_signals_monitor_activity_idx").on(table.workspaceId, table.automationId, table.triggerType, table.receivedAt, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_signals_automation_workspace_fk" }),
 ]);
 
