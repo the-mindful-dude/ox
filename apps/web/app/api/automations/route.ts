@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationRuns, researchRuns, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationRuns, researchRuns, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
