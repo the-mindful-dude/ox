@@ -142,7 +142,7 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     await createDispatch(busy, busyAutomation);
     await createDispatch(quiet, quietAutomation);
 
-    const claimed = await claimAutomationDispatchBatch(2);
+    const claimed = await claimAutomationDispatchBatch(2, [busy.workspaceId, quiet.workspaceId]);
     expect(claimed).toHaveLength(2);
     expect(new Set(claimed.map((item) => item.workspaceId))).toEqual(
       new Set([busy.workspaceId, quiet.workspaceId]),
