@@ -22,7 +22,7 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
-type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; automationVersion: number | null; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null; createdAt: string; updatedAt: string; attempts?: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> } | null; execution?: { automationRunId: number; automationRunCreatedAt: string; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null; resultSummary: string | null; attemptCount: number; maxAttempts: number; traceId: string; startedAt: string | null; finishedAt: string | null; durationMs: number | null } | null };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; automationVersion: number | null; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null; createdAt: string; updatedAt: string; attempts?: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> } | null; execution?: { automationRunId: number; automationRunCreatedAt: string; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null; resultSummary: string | null; attemptCount: number; maxAttempts: number; traceId: string; startedAt: string | null; finishedAt: string | null; durationMs: number | null } | null; timeline?: Array<{ key: string; kind: string; label: string; at: string; detail: string | null }> };
 type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
@@ -1049,6 +1049,21 @@ export function AutomationsPage({ role }: { role: string }) {
                             {signal.execution.errorCode && <p className="text-destructive">Execution error: {signal.execution.errorCode}</p>}
                           </dd> : <dd className="mt-1 text-muted-foreground">{signal.dispatch ? "Dispatch has not created an automation execution yet." : "No execution exists because this event has no dispatch."}</dd>}
                         </div>
+                        {(signal.timeline?.length ?? 0) > 0 && <div className="sm:col-span-2 rounded-md border p-3">
+                          <dt className="font-medium">Unified execution timeline</dt>
+                          <dd className="mt-2">
+                            <ol className="space-y-2">
+                              {signal.timeline?.map((entry) => <li key={entry.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-l-2 border-muted pl-3">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium capitalize">{entry.label}</p>
+                                  {entry.detail && <p className="break-words text-xs text-muted-foreground">{entry.detail}</p>}
+                                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{entry.kind}</p>
+                                </div>
+                                <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
+                              </li>)}
+                            </ol>
+                          </dd>
+                        </div>}
                       </dl>}
                     </div>)}
                     {monitorActivityByAutomation[item.id]?.hasMore !== false && <div className="flex justify-center pt-1">
