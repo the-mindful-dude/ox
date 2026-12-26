@@ -45,7 +45,18 @@ export async function claimAutomationDispatchBatch(
     // indefinitely after repeated worker crashes: atomically dead-letter the
     // dispatch and close the final started attempt at the configured cap.
     await tx.execute(sql`
-      WITH exhausted AS MATERIALIZED (
+      WITH exhausted_candidates AS MATERIALIZED (
+        SELECT dispatch.workspace_id, dispatch.id, dispatch.claim_token
+        FROM workspace_automation_dispatches dispatch
+        INNER JOIN workspaces workspace ON workspace.id = dispatch.workspace_id
+        WHERE workspace.automation_execution_enabled = TRUE
+          AND dispatch.status = 'claimed'
+          AND dispatch.claimed_at <= ${expiredBefore}
+          AND dispatch.attempt_count >= dispatch.max_attempts
+          ${workspaceFilter}
+        FOR UPDATE OF dispatch
+      ),
+      exhausted AS (
         UPDATE workspace_automation_dispatches dispatch
         SET status = 'dead_lettered',
             dead_lettered_at = ${now},
@@ -53,14 +64,10 @@ export async function claimAutomationDispatchBatch(
             claimed_at = NULL,
             last_error_code = 'dispatch_max_attempts_exhausted_after_lease_expiry',
             updated_at = ${now}
-        FROM workspaces workspace
-        WHERE workspace.id = dispatch.workspace_id
-          AND workspace.automation_execution_enabled = TRUE
-          AND dispatch.status = 'claimed'
-          AND dispatch.claimed_at <= ${expiredBefore}
-          AND dispatch.attempt_count >= dispatch.max_attempts
-          ${workspaceFilter}
-        RETURNING dispatch.workspace_id, dispatch.id, dispatch.claim_token
+        FROM exhausted_candidates candidate
+        WHERE dispatch.workspace_id = candidate.workspace_id
+          AND dispatch.id = candidate.id
+        RETURNING candidate.workspace_id, candidate.id, candidate.claim_token
       ),
       settled AS (
         UPDATE workspace_automation_dispatch_attempts attempt
