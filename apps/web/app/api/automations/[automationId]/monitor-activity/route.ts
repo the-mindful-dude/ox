@@ -289,6 +289,12 @@ export async function GET(request: Request, context: RouteContext) {
               attempt.attemptNumber * 10 + 1);
             add(`attempt-${attempt.id}-retry`, "retry", "Retry scheduled", attempt.retryAvailableAt,
               attempt.errorCode, attempt.attemptNumber * 10 + 2);
+            if (attempt.workflowRunId) {
+              add(`attempt-${attempt.id}-workflow`, "workflow", `Attempt ${attempt.attemptNumber} workflow handoff`,
+                attempt.completedAt,
+                `Workflow run ${attempt.workflowRunId}${attempt.agentRunId === null ? "" : ` · Agent run #${attempt.agentRunId}`}`,
+                attempt.attemptNumber * 10 + 3);
+            }
           }
         }
         if (signal.automationRunId !== null && signal.agentRunId !== null) {
