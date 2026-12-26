@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, or } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
@@ -21,11 +21,12 @@ function parseCursor(request: Request) {
   if (!before || !beforeId || !UUID_PATTERN.test(beforeId)) {
     return { cursor: null, error: "Invalid activity cursor." };
   }
-  const receivedAt = new Date(before);
-  if (!Number.isFinite(receivedAt.getTime()) || receivedAt.toISOString() !== before) {
+  if (before.length > 64 || !Number.isFinite(Date.parse(before))) {
     return { cursor: null, error: "Invalid activity cursor." };
   }
-  return { cursor: { receivedAt, id: beforeId }, error: null };
+  // Keep the database timestamp as text: converting it to Date would discard
+  // PostgreSQL microseconds and could skip events sharing the same millisecond.
+  return { cursor: { receivedAt: before, id: beforeId }, error: null };
 }
 
 export async function GET(request: Request, context: RouteContext) {
@@ -63,9 +64,9 @@ export async function GET(request: Request, context: RouteContext) {
   ];
   if (parsed.cursor) {
     conditions.push(or(
-      lt(workspaceAutomationSignals.receivedAt, parsed.cursor.receivedAt),
+      sql`${workspaceAutomationSignals.receivedAt} < ${parsed.cursor.receivedAt}::timestamptz`,
       and(
-        eq(workspaceAutomationSignals.receivedAt, parsed.cursor.receivedAt),
+        sql`${workspaceAutomationSignals.receivedAt} = ${parsed.cursor.receivedAt}::timestamptz`,
         lt(workspaceAutomationSignals.id, parsed.cursor.id),
       ),
     )!);
@@ -75,6 +76,7 @@ export async function GET(request: Request, context: RouteContext) {
     id: workspaceAutomationSignals.id,
     payload: workspaceAutomationSignals.payload,
     receivedAt: workspaceAutomationSignals.receivedAt,
+    cursorReceivedAt: sql<string>`${workspaceAutomationSignals.receivedAt}::text`,
     status: workspaceAutomationSignals.status,
     eventType: workspaceAutomationSignals.eventType,
   }).from(workspaceAutomationSignals).where(and(...conditions))
@@ -98,7 +100,7 @@ export async function GET(request: Request, context: RouteContext) {
       contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash.slice(0, 128) : null,
       matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
     })),
-    nextCursor: hasMore && last ? { before: last.receivedAt.toISOString(), beforeId: last.id } : null,
+    nextCursor: hasMore && last ? { before: last.cursorReceivedAt, beforeId: last.id } : null,
     hasMore,
   });
 }
