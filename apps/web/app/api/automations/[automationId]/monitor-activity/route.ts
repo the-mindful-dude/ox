@@ -264,8 +264,10 @@ export async function GET(request: Request, context: RouteContext) {
         const add = (key: string, kind: string, label: string, at: Date | null, detail: string | null = null, sequence = 0) => {
           if (at instanceof Date && Number.isFinite(at.getTime())) items.push({ key, kind, label, at, detail, sequence });
         };
+        const signalReason = typeof signal.payload.reason === "string" ? signal.payload.reason : null;
+        const signalMatched = signal.payload.matched === true || signal.eventType === "monitor.condition_matched";
         add("signal", "signal", signal.eventType.replaceAll(".", " "), signal.receivedAt,
-          signal.reason ?? (signal.matched ? "Monitor condition matched" : "Monitor lifecycle observation"));
+          signalReason ?? (signalMatched ? "Monitor condition matched" : "Monitor lifecycle observation"));
         const ingestion = typeof signal.payload.runId === "number" && typeof signal.payload.sourceId === "number"
           ? ingestionRunByKey.get(`${signal.payload.sourceId}:${signal.payload.runId}`) : undefined;
         if (ingestion) {
