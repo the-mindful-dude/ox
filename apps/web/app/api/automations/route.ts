@@ -162,7 +162,7 @@ export async function GET() {
     eq(workspaceAutomationMonitorCursors.workspaceId, workspace.id),
     inArray(workspaceAutomationMonitorCursors.automationId, automations.map((item) => item.id)),
   )) : [];
-  const monitorCursorByAutomation = new Map(monitorCursors.map((cursor) => [cursor.automationId, cursor]));
+  const monitorCursorByAutomationAndSource = new Map(monitorCursors.map((cursor) => [`${cursor.automationId}:${cursor.sourceId}`, cursor]));
   const versions = automations.length ? await getDb().select({
     automationId: workspaceAutomationVersions.automationId,
     version: workspaceAutomationVersions.version,
@@ -179,24 +179,31 @@ export async function GET() {
       ? snapshot.workflow : { version: 1, steps: [] };
     const allowedActionIds = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
       && "allowedActionIds" in snapshot && Array.isArray(snapshot.allowedActionIds) ? snapshot.allowedActionIds : [];
-    const cursor = monitorCursorByAutomation.get(item.id);
     const config = item.triggerConfig as Record<string, unknown>;
     const isResearchMonitor = item.triggerType === "monitor_condition" && Number.isSafeInteger(config.sourceId);
-    const quietPeriodEndsAt = cursor?.lastSignalAt && cursor.quietPeriodMinutes > 0
-      ? new Date(cursor.lastSignalAt.getTime() + cursor.quietPeriodMinutes * 60_000) : null;
+    const configuredSourceId = Number(config.sourceId);
+    const cursor = isResearchMonitor
+      ? monitorCursorByAutomationAndSource.get(`${item.id}:${configuredSourceId}`)
+      : undefined;
+    const cursorIsCurrent = cursor?.baselineCompletedAt !== null && cursor?.baselineVersion === item.currentVersion;
+    const effectiveQuietPeriodMinutes = cursorIsCurrent
+      ? cursor.quietPeriodMinutes : Number(config.quietPeriodMinutes ?? 0);
+    const effectiveLastSignalAt = cursorIsCurrent ? cursor.lastSignalAt : null;
+    const quietPeriodEndsAt = effectiveLastSignalAt && effectiveQuietPeriodMinutes > 0
+      ? new Date(effectiveLastSignalAt.getTime() + effectiveQuietPeriodMinutes * 60_000) : null;
     const monitorState = isResearchMonitor ? {
-      sourceId: cursor?.sourceId ?? Number(config.sourceId),
+      sourceId: configuredSourceId,
       baselineStatus: cursor?.baselineCompletedAt && cursor.baselineVersion === item.currentVersion ? "established" : "awaiting_first_scan",
       baselineVersion: cursor?.baselineVersion ?? null,
       baselineCompletedAt: cursor?.baselineCompletedAt ?? null,
-      lastSignalAt: cursor?.lastSignalAt ?? null,
-      quietPeriodMinutes: cursor?.quietPeriodMinutes ?? Number(config.quietPeriodMinutes ?? 0),
+      lastSignalAt: effectiveLastSignalAt ?? null,
+      quietPeriodMinutes: effectiveQuietPeriodMinutes,
       quietPeriodEndsAt,
       observedEntryCount: cursor?.observedEntryCount ?? 0,
       baselineEntryCount: cursor?.baselineEntryCount ?? 0,
       quietPeriodSuppressedCount: cursor?.quietPeriodSuppressedCount ?? 0,
       lastObservedAt: cursor?.lastObservedAt ?? null,
-      lastSuppressedAt: cursor?.lastSuppressedAt ?? null,
+      lastSuppressedAt: cursorIsCurrent ? cursor?.lastSuppressedAt ?? null : null,
       recentSignals: (monitorSignalsByAutomation.get(item.id) ?? []).map((signal) => ({
         id: signal.id,
         title: typeof signal.payload.title === "string" ? signal.payload.title : "Research match detected",
