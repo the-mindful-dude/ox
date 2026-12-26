@@ -16,6 +16,7 @@ export type DispatchAttemptTrajectory = {
   succeededCount: number;
   failedCount: number;
   abandonedCount: number;
+  inProgressCount: number;
   totalAttemptDurationMs: number;
   scheduledBackoffMs: number;
   observedRetryWaitMs: number;
@@ -45,6 +46,7 @@ export function summarizeDispatchAttemptTrajectory(
   let succeededCount = 0;
   let failedCount = 0;
   let abandonedCount = 0;
+  let inProgressCount = 0;
 
   for (let index = 0; index < ordered.length; index += 1) {
     const attempt = ordered[index];
@@ -55,6 +57,7 @@ export function summarizeDispatchAttemptTrajectory(
     if (attempt.status === "succeeded") succeededCount += 1;
     if (attempt.status === "retrying" || attempt.status === "dead_lettered") failedCount += 1;
     if (attempt.status === "abandoned") abandonedCount += 1;
+    if (attempt.status === "started") inProgressCount += 1;
     if (attempt.retryAvailableAt !== null) {
       retryCount += 1;
       const completed = timestamp(attempt.completedAt);
@@ -80,6 +83,7 @@ export function summarizeDispatchAttemptTrajectory(
     succeededCount,
     failedCount,
     abandonedCount,
+    inProgressCount,
     totalAttemptDurationMs,
     scheduledBackoffMs,
     observedRetryWaitMs,
