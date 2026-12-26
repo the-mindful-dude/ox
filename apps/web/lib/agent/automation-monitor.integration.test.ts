@@ -158,6 +158,37 @@ integration("research automation monitor PostgreSQL integration", () => {
     expect((await ingest(203, [entry("third", "hash-3")])).enqueued).toBe(1);
   });
 
+  it("paginates monitor lifecycle events with a stable timestamp and ID cursor", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const entries = Array.from({ length: 31 }, (_, index) => entry(`history-${index.toString().padStart(2, "0")}`, `history-hash-${index}`));
+    await database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+      workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 275, entries,
+    }));
+
+    const firstPage = await pool.query(
+      `SELECT id, received_at FROM workspace_automation_signals
+       WHERE workspace_id = $1 AND automation_id = $2 AND trigger_type = 'monitor_condition'
+       ORDER BY received_at DESC, id DESC LIMIT 26`,
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(firstPage.rows).toHaveLength(26);
+    const visibleFirstPage = firstPage.rows.slice(0, 25);
+    const cursor = visibleFirstPage[visibleFirstPage.length - 1];
+
+    const secondPage = await pool.query(
+      `SELECT id, received_at FROM workspace_automation_signals
+       WHERE workspace_id = $1 AND automation_id = $2 AND trigger_type = 'monitor_condition'
+         AND (received_at < $3 OR (received_at = $3 AND id < $4::uuid))
+       ORDER BY received_at DESC, id DESC LIMIT 26`,
+      [fixture.workspaceId, fixture.automationId, cursor.received_at, cursor.id],
+    );
+    expect(secondPage.rows).toHaveLength(6);
+    const firstIds = new Set(visibleFirstPage.map((row: { id: string }) => row.id));
+    expect(secondPage.rows.every((row: { id: string }) => !firstIds.has(row.id))).toBe(true);
+    expect(new Set([...visibleFirstPage, ...secondPage.rows].map((row: { id: string }) => row.id)).size).toBe(31);
+  });
+
   it("prunes old observation fingerprints in bounded batches", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
