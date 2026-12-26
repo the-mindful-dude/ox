@@ -173,6 +173,10 @@ export async function GET() {
         status: signal.status,
         eventType: signal.eventType,
         reason: typeof signal.payload.reason === "string" ? signal.payload.reason : null,
+        sourceId: typeof signal.payload.sourceId === "number" ? signal.payload.sourceId : null,
+        externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId : null,
+        contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash : null,
+        matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
       })),
     } : null;
     return { ...item, workflow, allowedActionIds, monitorState };
