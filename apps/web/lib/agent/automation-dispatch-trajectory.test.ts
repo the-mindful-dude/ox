@@ -10,7 +10,7 @@ describe("summarizeDispatchAttemptTrajectory", () => {
       { number: 1, status: "retrying", startedAt: at("2026-12-26T10:00:00Z"), completedAt: at("2026-12-26T10:00:02Z"), durationMs: 2000, errorCode: "WORKFLOW_ENQUEUE_FAILED", retryAvailableAt: at("2026-12-26T10:00:10Z") },
     ]);
     expect(summary).toEqual({
-      sampledAttempts: 2, retryCount: 1, succeededCount: 1, failedCount: 1,
+      sampledAttempts: 2, firstAttemptNumber: 1, lastAttemptNumber: 2, retryCount: 1, succeededCount: 1, failedCount: 1,
       abandonedCount: 0, totalAttemptDurationMs: 5000, scheduledBackoffMs: 8000,
       observedRetryWaitMs: 2000, lastFailureCode: "WORKFLOW_ENQUEUE_FAILED",
       latestOutcome: "succeeded",
