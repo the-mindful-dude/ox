@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
+import { researchRuns, workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
@@ -93,6 +93,13 @@ export async function GET(request: Request, context: RouteContext) {
     eventType: workspaceAutomationSignals.eventType,
     correlationId: workspaceAutomationSignals.correlationId,
     causationId: workspaceAutomationSignals.causationId,
+    ingestionRunId: researchRuns.id,
+    ingestionStatus: researchRuns.status,
+    ingestionItemsFound: researchRuns.itemsFound,
+    ingestionErrorCode: researchRuns.errorCode,
+    ingestionStartedAt: researchRuns.startedAt,
+    ingestionFinishedAt: researchRuns.finishedAt,
+    ingestionWorkflowRunId: researchRuns.workflowRunId,
     dispatchId: workspaceAutomationDispatches.id,
     dispatchStatus: workspaceAutomationDispatches.status,
     dispatchAttemptCount: workspaceAutomationDispatches.attemptCount,
@@ -108,6 +115,120 @@ export async function GET(request: Request, context: RouteContext) {
     agentWorkflowRunId: workspaceAgentRuns.workflowRunId,
     agentRunErrorCode: workspaceAgentRuns.errorCode,
   }).from(workspaceAutomationSignals)
+    .leftJoin(researchRuns, and(
+      eq(researchRuns.workspaceId, workspace.id),
+      eq(researchRuns.id, sql<number>`CASE WHEN ${workspaceAutomationSignals.payload}->>'runId' ~ '^[0-9]{1,18}      eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+      eq(workspaceAutomationDispatches.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationDispatches.automationId, automation.id),
+    ))
+    .leftJoin(workspaceAutomationRuns, and(
+      eq(workspaceAutomationRuns.workspaceId, workspace.id),
+      eq(workspaceAutomationRuns.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationRuns.automationId, automation.id),
+    ))
+    .leftJoin(workspaceAgentRuns, and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ))
+    .where(and(...conditions))
+    .orderBy(desc(workspaceAutomationSignals.receivedAt), desc(workspaceAutomationSignals.id))
+    .limit(PAGE_SIZE + 1);
+
+  const hasMore = rows.length > PAGE_SIZE;
+  const events = rows.slice(0, PAGE_SIZE);
+  const last = events.at(-1);
+  return NextResponse.json({
+    events: events.map((signal) => ({
+      id: signal.id,
+      title: typeof signal.payload.title === "string" ? signal.payload.title.slice(0, 300) : "Research match detected",
+      runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
+      receivedAt: signal.receivedAt,
+      cursorReceivedAt: signal.cursorReceivedAt,
+      status: signal.status,
+      eventType: signal.eventType,
+      reason: typeof signal.payload.reason === "string" ? signal.payload.reason.slice(0, 160) : null,
+      sourceId: typeof signal.payload.sourceId === "number" ? signal.payload.sourceId : null,
+      externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId.slice(0, 500) : null,
+      contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash.slice(0, 128) : null,
+      matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
+      correlationId: signal.correlationId,
+      causationId: signal.causationId,
+      ingestion: signal.ingestionRunId === null ? null : {
+        id: signal.ingestionRunId, status: signal.ingestionStatus, itemsFound: signal.ingestionItemsFound,
+        errorCode: signal.ingestionErrorCode, startedAt: signal.ingestionStartedAt,
+        finishedAt: signal.ingestionFinishedAt, workflowRunId: signal.ingestionWorkflowRunId,
+      },
+      dispatch: signal.dispatchId === null ? null : {
+        id: signal.dispatchId, status: signal.dispatchStatus, attemptCount: signal.dispatchAttemptCount,
+        maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
+        availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
+        dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+      },
+      execution: signal.automationRunId === null ? null : {
+        automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
+        status: signal.agentRunStatus, workflowRunId: signal.agentWorkflowRunId,
+        errorCode: signal.agentRunErrorCode,
+      },
+    })),
+    nextCursor: hasMore && last ? { before: last.cursorReceivedAt, beforeId: last.id } : null,
+    hasMore,
+  });
+}
+ THEN (${workspaceAutomationSignals.payload}->>'runId')::bigint END`),
+      eq(researchRuns.sourceId, sql<number>`CASE WHEN ${workspaceAutomationSignals.payload}->>'sourceId' ~ '^[0-9]{1,18}      eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+      eq(workspaceAutomationDispatches.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationDispatches.automationId, automation.id),
+    ))
+    .leftJoin(workspaceAutomationRuns, and(
+      eq(workspaceAutomationRuns.workspaceId, workspace.id),
+      eq(workspaceAutomationRuns.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationRuns.automationId, automation.id),
+    ))
+    .leftJoin(workspaceAgentRuns, and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ))
+    .where(and(...conditions))
+    .orderBy(desc(workspaceAutomationSignals.receivedAt), desc(workspaceAutomationSignals.id))
+    .limit(PAGE_SIZE + 1);
+
+  const hasMore = rows.length > PAGE_SIZE;
+  const events = rows.slice(0, PAGE_SIZE);
+  const last = events.at(-1);
+  return NextResponse.json({
+    events: events.map((signal) => ({
+      id: signal.id,
+      title: typeof signal.payload.title === "string" ? signal.payload.title.slice(0, 300) : "Research match detected",
+      runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
+      receivedAt: signal.receivedAt,
+      cursorReceivedAt: signal.cursorReceivedAt,
+      status: signal.status,
+      eventType: signal.eventType,
+      reason: typeof signal.payload.reason === "string" ? signal.payload.reason.slice(0, 160) : null,
+      sourceId: typeof signal.payload.sourceId === "number" ? signal.payload.sourceId : null,
+      externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId.slice(0, 500) : null,
+      contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash.slice(0, 128) : null,
+      matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
+      correlationId: signal.correlationId,
+      causationId: signal.causationId,
+      dispatch: signal.dispatchId === null ? null : {
+        id: signal.dispatchId, status: signal.dispatchStatus, attemptCount: signal.dispatchAttemptCount,
+        maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
+        availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
+        dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+      },
+      execution: signal.automationRunId === null ? null : {
+        automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
+        status: signal.agentRunStatus, workflowRunId: signal.agentWorkflowRunId,
+        errorCode: signal.agentRunErrorCode,
+      },
+    })),
+    nextCursor: hasMore && last ? { before: last.cursorReceivedAt, beforeId: last.id } : null,
+    hasMore,
+  });
+}
+ THEN (${workspaceAutomationSignals.payload}->>'sourceId')::bigint END`),
+    ))
     .leftJoin(workspaceAutomationDispatches, and(
       eq(workspaceAutomationDispatches.workspaceId, workspace.id),
       eq(workspaceAutomationDispatches.signalId, workspaceAutomationSignals.id),
