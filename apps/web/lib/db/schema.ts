@@ -841,6 +841,7 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
   dispatchId: bigint("dispatch_id", { mode: "number" }).notNull(),
   attemptNumber: integer("attempt_number").notNull(),
+  budgetAttemptNumber: integer("budget_attempt_number").notNull(),
   claimToken: uuid("claim_token").notNull(),
   status: text("status", { enum: ["started", "succeeded", "retrying", "dead_lettered", "abandoned"] }).notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
