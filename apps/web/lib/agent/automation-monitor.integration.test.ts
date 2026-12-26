@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "../db/schema";
+import { enqueueMonitorConditionMatches } from "./automation-monitor";
+
+vi.mock("server-only", () => ({}));
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+
+type Fixture = { userId: string; workspaceId: number; sourceId: number; automationId: string };
+
+async function createFixture(options: { baselineMode?: "suppress_existing" | "emit_existing"; quietPeriodMinutes?: number } = {}): Promise<Fixture> {
+  const userId = `monitor_it_${randomUUID().replaceAll("-", "")}`;
+  await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [userId, "Monitor integration", `${userId}@example.test`]);
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    ["Monitor integration", `monitor-it-${randomUUID()}`, userId],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  await pool.query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')", [workspaceId, userId]);
+  const source = await pool.query(
+    `INSERT INTO research_sources (workspace_id, provider, source_type, label, source_url, created_by)
+     VALUES ($1, 'rss', 'rss', 'Monitor fixture', 'https://example.test/feed.xml', $2) RETURNING id`,
+    [workspaceId, userId],
+  );
+  const sourceId = Number(source.rows[0].id);
+  const config = {
+    sourceId, keywords: ["outage"], matchMode: "any", excludeKeywords: [],
+    baselineMode: options.baselineMode ?? "suppress_existing",
+    quietPeriodMinutes: options.quietPeriodMinutes ?? 0,
+  };
+  const automation = await pool.query(
+    `INSERT INTO workspace_automations
+      (workspace_id, created_by, name, description, status, trigger_type, trigger_config, autonomy, current_version)
+     VALUES ($1, $2, 'Monitor baseline integration', '', 'active', 'monitor_condition', $3::jsonb, 'observe', 1)
+     RETURNING id`,
+    [workspaceId, userId, JSON.stringify(config)],
+  );
+  const automationId = automation.rows[0].id as string;
+  await pool.query(
+    `INSERT INTO workspace_automation_versions (workspace_id, automation_id, version, snapshot, created_by)
+     VALUES ($1, $2, 1, $3::jsonb, $4)`,
+    [workspaceId, automationId, JSON.stringify({ id: automationId, workspaceId, version: 1, workflow: { version: 1, steps: [] } }), userId],
+  );
+  return { userId, workspaceId, sourceId, automationId };
+}
+
+async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+const entry = (externalId: string, contentHash: string, title = "Major outage reported") => ({
+  externalId, contentHash, title, description: "Regional service disruption", summary: "Customers affected",
+});
+
+integration("research automation monitor PostgreSQL integration", () => {
+  const fixtures: Fixture[] = [];
+  let database: ReturnType<typeof drizzle<typeof schema>>;
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+    database = drizzle(pool, { schema });
+  });
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+  afterAll(async () => { await pool.end(); });
+
+  it("establishes a quiet initial baseline, ignores unchanged entries and emits changed matches", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const ingest = (runId: number, entries: ReturnType<typeof entry>[]) =>
+      database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+        workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId, entries,
+      }));
+
+    const first = await ingest(101, [entry("existing-1", "hash-1")]);
+    expect(first).toMatchObject({ enqueued: 0, baselined: 1 });
+    const unchanged = await ingest(102, [entry("existing-1", "hash-1")]);
+    expect(unchanged.enqueued).toBe(0);
+    const changed = await ingest(103, [entry("existing-1", "hash-2")]);
+    expect(changed.enqueued).toBe(1);
+
+    const counts = await pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2) AS signals,
+         (SELECT count(*)::int FROM workspace_automation_dispatches WHERE workspace_id = $1 AND automation_id = $2) AS dispatches`,
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(counts.rows[0]).toEqual({ signals: 1, dispatches: 1 });
+  });
+
+  it("suppresses changed entries during quiet time but resumes after expiry", async () => {
+    const fixture = await createFixture({ baselineMode: "emit_existing", quietPeriodMinutes: 30 });
+    fixtures.push(fixture);
+    const ingest = (runId: number, entries: ReturnType<typeof entry>[]) =>
+      database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+        workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId, entries,
+      }));
+
+    expect((await ingest(201, [entry("first", "hash-1")])).enqueued).toBe(1);
+    expect((await ingest(202, [entry("second", "hash-2")])).quietPeriodSuppressed).toBe(1);
+    await pool.query(
+      `UPDATE workspace_automation_monitor_cursors SET last_signal_at = now() - interval '31 minutes'
+       WHERE workspace_id = $1 AND automation_id = $2 AND source_id = $3`,
+      [fixture.workspaceId, fixture.automationId, fixture.sourceId],
+    );
+    expect((await ingest(203, [entry("third", "hash-3")])).enqueued).toBe(1);
+  });
+
+  it("serializes concurrent first scans so a match is dispatched only once", async () => {
+    const fixture = await createFixture({ baselineMode: "emit_existing" });
+    fixtures.push(fixture);
+    const run = () => database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+      workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 301,
+      entries: [entry("concurrent", "same-hash")],
+    }));
+    const results = await Promise.all([run(), run()]);
+    expect(results.reduce((sum, result) => sum + result.enqueued, 0)).toBe(1);
+    const count = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_automation_dispatches WHERE workspace_id = $1 AND automation_id = $2",
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(count.rows[0].count).toBe(1);
+  });
+});
