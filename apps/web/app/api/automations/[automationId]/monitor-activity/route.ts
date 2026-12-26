@@ -282,7 +282,7 @@ export async function GET(request: Request, context: RouteContext) {
               attempt.errorCode, attempt.attemptNumber * 10 + 2);
           }
         }
-        if (signal.automationRunId !== null) {
+        if (signal.automationRunId !== null && signal.agentRunId !== null) {
           add("automation-run-created", "execution", "Automation execution created", signal.automationRunCreatedAt,
             `Automation run #${signal.automationRunId}`);
           add("agent-run-started", "execution", "Agent execution started", signal.agentRunStartedAt,
