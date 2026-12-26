@@ -51,6 +51,15 @@ export async function getAutomationDispatchQueueSnapshot(
       .where(eq(workspaceAutomationDispatches.workspaceId, workspaceId))
       .orderBy(desc(workspaceAutomationDispatches.createdAt)).limit(100);
 
+    const [queueHealth] = await tx.select({
+      dueQueued: sql<number>`count(*) FILTER (WHERE status = 'queued' AND available_at <= now())::int`,
+      scheduledQueued: sql<number>`count(*) FILTER (WHERE status = 'queued' AND available_at > now())::int`,
+      oldestQueuedAt: sql<Date | null>`min(created_at) FILTER (WHERE status = 'queued')`,
+      oldestDueAt: sql<Date | null>`min(available_at) FILTER (WHERE status = 'queued' AND available_at <= now())`,
+      oldestClaimedAt: sql<Date | null>`min(claimed_at) FILTER (WHERE status = 'claimed')`,
+      oldestDeadLetteredAt: sql<Date | null>`min(dead_lettered_at) FILTER (WHERE status = 'dead_lettered')`,
+    }).from(workspaceAutomationDispatches).where(eq(workspaceAutomationDispatches.workspaceId, workspaceId));
+
     const dispatchIds = dispatches.map((dispatch) => dispatch.id);
     const attempts = dispatchIds.length ? await tx.select({
       id: workspaceAutomationDispatchAttempts.id,
@@ -86,6 +95,14 @@ export async function getAutomationDispatchQueueSnapshot(
 
     return {
       counts: { ...countsByStatus, held },
+      queueHealth: {
+        dueQueued: Number(queueHealth?.dueQueued ?? 0),
+        scheduledQueued: Number(queueHealth?.scheduledQueued ?? 0),
+        oldestQueuedAt: queueHealth?.oldestQueuedAt ?? null,
+        oldestDueAt: queueHealth?.oldestDueAt ?? null,
+        oldestClaimedAt: queueHealth?.oldestClaimedAt ?? null,
+        oldestDeadLetteredAt: queueHealth?.oldestDeadLetteredAt ?? null,
+      },
       workspaceControl: {
         enabled: executionEnabled,
         updatedAt: workspaceControl?.updatedAt ?? null,
