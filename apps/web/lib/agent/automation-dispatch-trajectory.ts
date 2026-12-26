@@ -1,5 +1,5 @@
 export type DispatchAttemptSnapshot = {
-  number: number;
+  attemptNumber: number;
   status: string;
   startedAt: Date | string;
   completedAt: Date | string | null;
@@ -31,13 +31,13 @@ function timestamp(value: Date | string | null) {
 
 /**
  * Summarizes the bounded attempt window returned by monitor history.
- * The caller must separately compare sampledAttempts with the dispatch's
- * lifetime attemptCount before presenting this as complete history.
+ * The caller can compare the returned lifetime sequence bounds with the
+ * sampled window to determine whether earlier attempts are omitted.
  */
 export function summarizeDispatchAttemptTrajectory(
   attempts: DispatchAttemptSnapshot[],
 ): DispatchAttemptTrajectory {
-  const ordered = [...attempts].sort((a, b) => a.number - b.number);
+  const ordered = [...attempts].sort((a, b) => a.attemptNumber - b.attemptNumber);
   let totalAttemptDurationMs = 0;
   let scheduledBackoffMs = 0;
   let observedRetryWaitMs = 0;
@@ -48,6 +48,7 @@ export function summarizeDispatchAttemptTrajectory(
 
   for (let index = 0; index < ordered.length; index += 1) {
     const attempt = ordered[index];
+    if (!attempt) continue;
     if (Number.isFinite(attempt.durationMs) && attempt.durationMs !== null) {
       totalAttemptDurationMs += Math.max(0, attempt.durationMs);
     }
@@ -61,7 +62,8 @@ export function summarizeDispatchAttemptTrajectory(
       if (completed !== null && available !== null) {
         scheduledBackoffMs += Math.max(0, available - completed);
       }
-      const nextStarted = ordered[index + 1] ? timestamp(ordered[index + 1].startedAt) : null;
+      const nextAttempt = ordered[index + 1];
+      const nextStarted = nextAttempt ? timestamp(nextAttempt.startedAt) : null;
       if (available !== null && nextStarted !== null) {
         observedRetryWaitMs += Math.max(0, nextStarted - available);
       }
@@ -69,10 +71,11 @@ export function summarizeDispatchAttemptTrajectory(
   }
 
   const lastFailure = [...ordered].reverse().find((attempt) => attempt.errorCode !== null);
+  const latestAttempt = ordered.length > 0 ? ordered[ordered.length - 1] : null;
   return {
     sampledAttempts: ordered.length,
-    firstAttemptNumber: ordered[0]?.number ?? null,
-    lastAttemptNumber: ordered.at(-1)?.number ?? null,
+    firstAttemptNumber: ordered[0]?.attemptNumber ?? null,
+    lastAttemptNumber: ordered.at(-1)?.attemptNumber ?? null,
     retryCount,
     succeededCount,
     failedCount,
@@ -81,6 +84,6 @@ export function summarizeDispatchAttemptTrajectory(
     scheduledBackoffMs,
     observedRetryWaitMs,
     lastFailureCode: lastFailure?.errorCode ?? null,
-    latestOutcome: ordered.at(-1)?.status ?? null,
+    latestOutcome: latestAttempt?.status ?? null,
   };
 }
