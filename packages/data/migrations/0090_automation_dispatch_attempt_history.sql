@@ -7,6 +7,7 @@ CREATE TABLE workspace_automation_dispatch_attempts (
   workspace_id BIGINT NOT NULL,
   dispatch_id BIGINT NOT NULL,
   attempt_number INTEGER NOT NULL,
+  budget_attempt_number INTEGER NOT NULL,
   claim_token UUID NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'retrying', 'dead_lettered', 'abandoned')),
   started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
