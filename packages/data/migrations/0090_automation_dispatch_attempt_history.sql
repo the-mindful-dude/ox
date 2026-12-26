@@ -39,3 +39,7 @@ CREATE INDEX workspace_automation_dispatch_attempts_workspace_dispatch_idx
 CREATE INDEX workspace_automation_dispatch_attempts_started_idx
   ON workspace_automation_dispatch_attempts (started_at, id)
   WHERE status = 'started';
+
+CREATE INDEX workspace_automation_dispatch_attempts_agent_run_idx
+  ON workspace_automation_dispatch_attempts (workspace_id, agent_run_id)
+  WHERE agent_run_id IS NOT NULL;
