@@ -304,7 +304,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
 
     expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 1, deadLettered: 0 });
     const attempts = await pool.query(
-      `SELECT status, error_code, completed_at IS NOT NULL AS completed
+      `SELECT status, error_code, agent_run_id, completed_at IS NOT NULL AS completed
        FROM workspace_automation_dispatch_attempts
        WHERE workspace_id = $1 AND dispatch_id = $2`,
       [fixture.workspaceId, fixture.dispatchId],
@@ -312,6 +312,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     expect(attempts.rows).toEqual([{
       status: "retrying",
       error_code: "workflow_enqueue_failed",
+      agent_run_id: fixture.agentRunId,
       completed: true,
     }]);
     const dispatch = await pool.query(
