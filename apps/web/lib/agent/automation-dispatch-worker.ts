@@ -452,18 +452,7 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
 
 export async function processAutomationDispatchQueue(workspaceIds?: readonly number[]) {
   const claimed = await claimAutomationDispatchBatch(undefined, workspaceIds);
-  const attemptStartedAt = new Map<number, number>();
-  for (const dispatch of claimed) {
-    const startedAt = Date.now();
-    attemptStartedAt.set(dispatch.id, startedAt);
-    await getDb().insert(workspaceAutomationDispatchAttempts).values({
-      workspaceId: dispatch.workspaceId,
-      dispatchId: dispatch.id,
-      attemptNumber: dispatch.attemptCount,
-      claimToken: dispatch.claimToken,
-      status: "started",
-    }).onConflictDoNothing();
-  }
+  const attemptStartedAt = new Map(claimed.map((dispatch) => [dispatch.id, Date.now()]));
   let dispatched = 0;
   let retried = 0;
   let deadLettered = 0;
