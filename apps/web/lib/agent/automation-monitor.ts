@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationMonitorObservations, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
-import { matchesMonitorCondition, type MonitorEntry } from "./automation-monitor-matching";
+import { fingerprintMonitorEntry, matchesMonitorCondition, type MonitorEntry } from "./automation-monitor-matching";
 import { isMonitorQuietPeriodActive, shouldEmitMonitorSignal } from "./automation-monitor-state";
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+const MAX_MONITOR_DISPATCHES_PER_SCAN = 20;
 export async function enqueueMonitorConditionMatches(tx: Transaction, input: { workspaceId: number; sourceId: number; runId: number; entries: MonitorEntry[] }) {
   const automations = await tx.select({ id: workspaceAutomations.id, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig }).from(workspaceAutomations).where(and(eq(workspaceAutomations.workspaceId, input.workspaceId), eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition")));
   let enqueued = 0;
@@ -76,9 +78,12 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
     let baselinedThisRun = 0;
     let suppressedThisRun = 0;
     let lastSuppressedAt: Date | null = null;
+    let dispatchedThisAutomation = 0;
     for (const entry of input.entries) {
+      // Leave unprocessed entries out of the fingerprint ledger so a later scan can admit them.
+      if (dispatchedThisAutomation >= MAX_MONITOR_DISPATCHES_PER_SCAN) break;
       observedThisRun += 1;
-      const fingerprint = entry.contentHash || createHash("sha256").update([entry.title, entry.description, entry.summary].join("\n")).digest("hex");
+      const fingerprint = fingerprintMonitorEntry(entry);
       const [observation] = await tx.select({ contentHash: workspaceAutomationMonitorObservations.contentHash }).from(workspaceAutomationMonitorObservations).where(and(
         eq(workspaceAutomationMonitorObservations.workspaceId, input.workspaceId),
         eq(workspaceAutomationMonitorObservations.automationId, automation.id),
@@ -110,7 +115,7 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
         matched, changed: isChanged, needsBaseline, baselineMode, quietPeriodActive,
       })) {
         const suppressionReason = needsBaseline && baselineMode === "suppress_existing"
-          ? "baseline" : matched && quietPeriodActive && isChanged ? "quiet_period" : null;
+          ? "baseline" : matched && quietPeriodActive ? "quiet_period" : null;
         if (suppressionReason) {
           const occurredAt = new Date();
           const deduplicationKey = "monitor-observation:" + createHash("sha256")
@@ -155,6 +160,7 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
       }).onConflictDoNothing().returning({ id: workspaceAutomationDispatches.id });
       if (dispatch) {
         enqueued += 1;
+        dispatchedThisAutomation += 1;
         lastSignalAt = new Date();
         await tx.update(workspaceAutomationMonitorCursors).set({ lastSignalAt, updatedAt: lastSignalAt }).where(and(
           eq(workspaceAutomationMonitorCursors.workspaceId, input.workspaceId),
