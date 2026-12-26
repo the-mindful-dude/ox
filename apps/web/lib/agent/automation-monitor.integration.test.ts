@@ -166,8 +166,19 @@ integration("research automation monitor PostgreSQL integration", () => {
       workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 275, entries,
     }));
 
+    await pool.query(
+      `WITH ordered AS (
+         SELECT id, row_number() OVER (ORDER BY id) AS position
+         FROM workspace_automation_signals
+         WHERE workspace_id = $1 AND automation_id = $2 AND trigger_type = 'monitor_condition'
+       )
+       UPDATE workspace_automation_signals AS signal
+       SET received_at = TIMESTAMPTZ '2026-12-26 10:00:00+00' + ordered.position * INTERVAL '1 microsecond'
+       FROM ordered WHERE signal.id = ordered.id`,
+      [fixture.workspaceId, fixture.automationId],
+    );
     const firstPage = await pool.query(
-      `SELECT id, received_at FROM workspace_automation_signals
+      `SELECT id, received_at::text AS cursor_received_at FROM workspace_automation_signals
        WHERE workspace_id = $1 AND automation_id = $2 AND trigger_type = 'monitor_condition'
        ORDER BY received_at DESC, id DESC LIMIT 26`,
       [fixture.workspaceId, fixture.automationId],
@@ -177,11 +188,11 @@ integration("research automation monitor PostgreSQL integration", () => {
     const cursor = visibleFirstPage[visibleFirstPage.length - 1];
 
     const secondPage = await pool.query(
-      `SELECT id, received_at FROM workspace_automation_signals
+      `SELECT id, received_at::text AS cursor_received_at FROM workspace_automation_signals
        WHERE workspace_id = $1 AND automation_id = $2 AND trigger_type = 'monitor_condition'
-         AND (received_at < $3 OR (received_at = $3 AND id < $4::uuid))
+         AND (received_at < $3::timestamptz OR (received_at = $3::timestamptz AND id < $4::uuid))
        ORDER BY received_at DESC, id DESC LIMIT 26`,
-      [fixture.workspaceId, fixture.automationId, cursor.received_at, cursor.id],
+      [fixture.workspaceId, fixture.automationId, cursor.cursor_received_at, cursor.id],
     );
     expect(secondPage.rows).toHaveLength(6);
     const firstIds = new Set(visibleFirstPage.map((row: { id: string }) => row.id));
