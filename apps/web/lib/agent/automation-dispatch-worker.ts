@@ -430,7 +430,7 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
     failure: { retryable, code },
     now: new Date(),
   });
-  await getDb().update(workspaceAutomationDispatches).set({
+  const [updated] = await getDb().update(workspaceAutomationDispatches).set({
     status: retry.status,
     availableAt: retry.availableAt ?? new Date(),
     claimToken: null,
@@ -442,8 +442,12 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
     eq(workspaceAutomationDispatches.id, dispatch.id),
     eq(workspaceAutomationDispatches.status, "claimed"),
     eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
-  ));
-  return { status: retry.status === "queued" ? "retrying" as const : "dead_lettered" as const, errorCode: retry.errorCode };
+  )).returning({ id: workspaceAutomationDispatches.id });
+  return {
+    status: retry.status === "queued" ? "retrying" as const : "dead_lettered" as const,
+    errorCode: retry.errorCode,
+    updated: Boolean(updated),
+  };
 }
 
 export async function processAutomationDispatchQueue(workspaceIds?: readonly number[]) {
@@ -556,12 +560,12 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
       const failure = await failClaim(dispatch, error);
       await finishDispatchAttempt({
         dispatch,
-        status: failure.status,
+        status: failure.updated ? failure.status : "abandoned",
         startedAt: attemptStartedAt.get(dispatch.id) ?? Date.now(),
-        errorCode: failure.errorCode,
+        errorCode: failure.updated ? failure.errorCode : "dispatch_claim_lease_lost",
       });
-      if (dispatch.attemptCount >= dispatch.maxAttempts || !(error instanceof Error) ||
-        !["workspace_daily_run_budget_exhausted", "workspace_concurrency_budget_exhausted", "workflow_enqueue_failed"].includes(error.message)) deadLettered += 1;
+      if (!failure.updated) stale += 1;
+      else if (failure.status === "dead_lettered") deadLettered += 1;
       else retried += 1;
     }
   }
