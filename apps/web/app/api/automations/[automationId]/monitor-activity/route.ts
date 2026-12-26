@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { researchRuns, workspaceAgentRunEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
+import { activityEvents, researchRuns, workspaceAgentRunEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { elapsedMilliseconds } from "@/lib/agent/automation-monitor-timing";
@@ -175,6 +175,26 @@ export async function GET(request: Request, context: RouteContext) {
       ) ranked_attempts WHERE attempt_rank <= 8
     )`,
   )).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+  const replayEvents = dispatchIds.length ? await getDb().select({
+    id: activityEvents.id,
+    entityId: activityEvents.entityId,
+    actorUserId: activityEvents.actorUserId,
+    actorNameSnapshot: activityEvents.actorNameSnapshot,
+    metadata: activityEvents.metadata,
+    createdAt: activityEvents.createdAt,
+  }).from(activityEvents).where(and(
+    eq(activityEvents.workspaceId, workspace.id),
+    eq(activityEvents.eventType, "automation.dispatch.replayed"),
+    eq(activityEvents.entityType, "automation_dispatch"),
+    inArray(activityEvents.entityId, dispatchIds.map(String)),
+  )).orderBy(activityEvents.createdAt, activityEvents.id) : [];
+  const replayEventsByDispatch = new Map<number, typeof replayEvents>();
+  for (const event of replayEvents) {
+    const dispatchId = Number(event.entityId);
+    const existing = replayEventsByDispatch.get(dispatchId) ?? [];
+    existing.push(event);
+    replayEventsByDispatch.set(dispatchId, existing);
+  }
   const attemptsByDispatch = new Map<number, typeof dispatchAttempts>();
   for (const attempt of dispatchAttempts) {
     const existing = attemptsByDispatch.get(attempt.dispatchId) ?? [];
@@ -322,6 +342,18 @@ export async function GET(request: Request, context: RouteContext) {
             elapsedMilliseconds(handoffStartedAt, dispatchHandedOffAt));
           add("dispatch-dead-lettered", "dispatch", "Dispatch dead-lettered", signal.dispatchDeadLetteredAt,
             signal.dispatchLastErrorCode);
+          for (const replay of replayEventsByDispatch.get(signal.dispatchId) ?? []) {
+            const metadata = replay.metadata && typeof replay.metadata === "object" ? replay.metadata : {};
+            const previousAttempts = typeof metadata.previousAttemptCount === "number" ? metadata.previousAttemptCount : null;
+            const batchSize = typeof metadata.replayBatchSize === "number" ? metadata.replayBatchSize : null;
+            const actor = replay.actorNameSnapshot ?? replay.actorUserId;
+            const detail = [
+              previousAttempts === null ? null : `Previous attempts: ${previousAttempts}`,
+              batchSize === null ? null : `Batch size: ${batchSize}`,
+              actor ? `Replayed by ${actor}` : "Actor unavailable",
+            ].filter(Boolean).join(" · ");
+            add(`dispatch-replay-${replay.id}`, "replay", "Dispatch replayed", replay.createdAt, detail, replay.id);
+          }
           for (const attempt of attemptsByDispatch.get(signal.dispatchId) ?? []) {
             add(`attempt-${attempt.id}-start`, "attempt", `Attempt ${attempt.attemptNumber} started`,
               attempt.startedAt, `Retry budget ${attempt.budgetAttemptNumber}`, attempt.attemptNumber * 10);
