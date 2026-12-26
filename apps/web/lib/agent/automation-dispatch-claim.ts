@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { workspaceAutomationDispatches, workspaces } from "../db/schema";
+import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaces } from "../db/schema";
 
 const CLAIM_LEASE_MS = 5 * 60 * 1000;
 const MAX_BATCH = 10;
@@ -63,7 +63,8 @@ export async function claimAutomationDispatchBatch(
         dispatch.idempotency_key AS "idempotencyKey",
         dispatch.definition_snapshot AS "definitionSnapshot",
         dispatch.attempt_count AS "attemptCount",
-        dispatch.max_attempts AS "maxAttempts"
+        dispatch.max_attempts AS "maxAttempts",
+        dispatch.claim_token AS "previousClaimToken"
       FROM workspace_automation_dispatches dispatch
       INNER JOIN eligible ON eligible.id = dispatch.id
       ORDER BY eligible.workspace_rank ASC,
@@ -92,6 +93,19 @@ export async function claimAutomationDispatchBatch(
       }).from(workspaces).where(eq(workspaces.id, item.workspaceId)).limit(1);
       if (!executionControl?.enabled) continue;
 
+      if (item.previousClaimToken) {
+        await tx.update(workspaceAutomationDispatchAttempts).set({
+          status: "abandoned",
+          completedAt: now,
+          durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::int)`,
+          errorCode: "dispatch_claim_lease_expired",
+        }).where(and(
+          eq(workspaceAutomationDispatchAttempts.workspaceId, item.workspaceId),
+          eq(workspaceAutomationDispatchAttempts.dispatchId, item.id),
+          eq(workspaceAutomationDispatchAttempts.claimToken, item.previousClaimToken),
+          eq(workspaceAutomationDispatchAttempts.status, "started"),
+        ));
+      }
       const claimToken = randomUUID();
       const [updated] = await tx.update(workspaceAutomationDispatches).set({
         status: "claimed",
