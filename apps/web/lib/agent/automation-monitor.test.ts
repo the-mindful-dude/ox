@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { matchesMonitorCondition } from "./automation-monitor-matching";
+import { fingerprintMonitorEntry, matchesMonitorCondition } from "./automation-monitor-matching";
 describe("research monitor condition matching", () => {
+  it("changes the fingerprint when any matcher input changes, even if the body hash is stable", () => {
+    const original = { externalId: "item-1", title: "Routine update", description: "No incident", summary: "Routine", contentHash: "body-hash" };
+    expect(fingerprintMonitorEntry({ ...original, title: "Major outage update" })).not.toBe(fingerprintMonitorEntry(original));
+    expect(fingerprintMonitorEntry({ ...original, description: "Service outage reported" })).not.toBe(fingerprintMonitorEntry(original));
+    expect(fingerprintMonitorEntry({ ...original, summary: "Outage confirmed" })).not.toBe(fingerprintMonitorEntry(original));
+    expect(fingerprintMonitorEntry({ ...original, contentHash: "changed-body-hash" })).not.toBe(fingerprintMonitorEntry(original));
+  });
   const entry = { externalId: "item-1", title: "Major cloud outage reported", description: "Regional service disruption", summary: "Customers affected", contentHash: "abc" };
   it("matches any configured keyword against normalized research text", () => {
     expect(matchesMonitorCondition({ sourceId: 7, keywords: ["security", "outage"], matchMode: "any" }, 7, entry)).toBe(true);
