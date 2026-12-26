@@ -100,6 +100,7 @@ export async function GET() {
     automationId: workspaceAutomationSignals.automationId,
     payload: workspaceAutomationSignals.payload,
     receivedAt: workspaceAutomationSignals.receivedAt,
+    cursorReceivedAt: sql<string>`${workspaceAutomationSignals.receivedAt}::text`,
     status: workspaceAutomationSignals.status,
     eventType: workspaceAutomationSignals.eventType,
   }).from(workspaceAutomationSignals).where(and(
@@ -170,6 +171,7 @@ export async function GET() {
         title: typeof signal.payload.title === "string" ? signal.payload.title : "Research match detected",
         runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
         receivedAt: signal.receivedAt,
+        cursorReceivedAt: signal.cursorReceivedAt,
         status: signal.status,
         eventType: signal.eventType,
         reason: typeof signal.payload.reason === "string" ? signal.payload.reason : null,
