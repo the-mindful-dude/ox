@@ -867,6 +867,7 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
   check("workspace_automation_dispatch_attempt_status_check", sql`${table.status} IN ('started', 'succeeded', 'retrying', 'dead_lettered', 'abandoned')`),
   check("workspace_automation_dispatch_attempt_duration_check", sql`${table.durationMs} IS NULL OR ${table.durationMs} >= 0`),
   check("workspace_automation_dispatch_attempt_completion_check", sql`(${table.status} = 'started' AND ${table.completedAt} IS NULL AND ${table.durationMs} IS NULL) OR (${table.status} <> 'started' AND ${table.completedAt} IS NOT NULL AND ${table.durationMs} IS NOT NULL)`),
+  check("workspace_automation_dispatch_attempt_retry_schedule_check", sql`(${table.status} = 'retrying' AND ${table.retryAvailableAt} IS NOT NULL) OR (${table.status} <> 'retrying' AND ${table.retryAvailableAt} IS NULL)`),
   index("workspace_automation_dispatch_attempts_workspace_dispatch_idx").on(table.workspaceId, table.dispatchId, table.attemptNumber),
   index("workspace_automation_dispatch_attempts_agent_run_idx").on(table.workspaceId, table.agentRunId).where(sql`${table.agentRunId} IS NOT NULL`),
   index("workspace_automation_dispatch_attempts_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'started'`),
