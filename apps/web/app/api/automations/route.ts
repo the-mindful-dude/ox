@@ -163,6 +163,7 @@ export async function GET() {
     durationMs: workspaceAutomationDispatchAttempts.durationMs,
     errorCode: workspaceAutomationDispatchAttempts.errorCode,
     workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+    agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
   }).from(workspaceAutomationDispatchAttempts).where(and(
     eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
     sql`${workspaceAutomationDispatchAttempts.id} IN (
@@ -272,7 +273,8 @@ export async function GET() {
           attempts: (monitorAttemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
             id: attempt.id, number: attempt.attemptNumber, budgetNumber: attempt.budgetAttemptNumber, status: attempt.status,
             startedAt: attempt.startedAt, completedAt: attempt.completedAt, durationMs: attempt.durationMs,
-            errorCode: attempt.errorCode, workflowRunId: attempt.workflowRunId,
+            errorCode: attempt.errorCode, workflowRunId: attempt.workflowRunId, agentRunId: attempt.agentRunId,
+          agentRunId: attempt.agentRunId,
           })),
         },
         execution: signal.automationRunId === null ? null : {
