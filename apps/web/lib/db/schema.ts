@@ -862,7 +862,7 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
     columns: [table.workspaceId, table.agentRunId],
     foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id],
     name: "workspace_automation_dispatch_attempt_agent_run_workspace_fk",
-  }).onDelete("set null"),
+  }),
   check("workspace_automation_dispatch_attempt_status_check", sql`${table.status} IN ('started', 'succeeded', 'retrying', 'dead_lettered', 'abandoned')`),
   check("workspace_automation_dispatch_attempt_duration_check", sql`${table.durationMs} IS NULL OR ${table.durationMs} >= 0`),
   check("workspace_automation_dispatch_attempt_completion_check", sql`(${table.status} = 'started' AND ${table.completedAt} IS NULL AND ${table.durationMs} IS NULL) OR (${table.status} <> 'started' AND ${table.completedAt} IS NOT NULL AND ${table.durationMs} IS NOT NULL)`),
