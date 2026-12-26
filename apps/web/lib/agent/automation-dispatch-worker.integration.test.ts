@@ -213,7 +213,8 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     });
     const attempts = await pool.query(
       `SELECT attempt_number, status, error_code, workflow_run_id, agent_run_id::integer AS agent_run_id,
-              completed_at IS NOT NULL AS completed, duration_ms >= 0 AS duration_valid
+              completed_at IS NOT NULL AS completed,
+              duration_ms = GREATEST(0, floor(extract(epoch FROM (completed_at - started_at)) * 1000)::bigint) AS duration_matches
        FROM workspace_automation_dispatch_attempts
        WHERE workspace_id = $1 AND dispatch_id = $2`,
       [fixture.workspaceId, fixture.dispatchId],
@@ -226,7 +227,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       workflow_run_id: "workflow-already-started",
       agent_run_id: fixture.agentRunId,
       completed: true,
-      duration_valid: true,
+      duration_matches: true,
     });
   });
 
@@ -296,6 +297,43 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       [fixture.agentRunId],
     );
     expect(persisted.rows[0].workflow_run_id).toBe("wrun_automation_handoff_created");
+  });
+
+  it("retains a created workflow ID when later persistence detects a conflicting run ID", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: null });
+    fixtures.push(fixture);
+    workflowMock.start.mockImplementation(async () => {
+      await pool.query(
+        "UPDATE workspace_agent_runs SET workflow_run_id = $1 WHERE workspace_id = $2 AND id = $3",
+        ["wrun_competing_owner", fixture.workspaceId, fixture.agentRunId],
+      );
+      return { runId: "wrun_handoff_returned" };
+    });
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 1 });
+    const attempt = await pool.query(
+      `SELECT status, error_code, workflow_run_id, completed_at IS NOT NULL AS completed
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempt.rows[0]).toEqual({
+      status: "dead_lettered",
+      error_code: "workflow_run_id_conflict",
+      workflow_run_id: "wrun_handoff_returned",
+      completed: true,
+    });
+    const dispatch = await pool.query(
+      "SELECT status, last_error_code, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    expect(dispatch.rows[0]).toEqual({
+      status: "dead_lettered",
+      last_error_code: "workflow_run_id_conflict",
+      claim_token: null,
+    });
   });
 
   it("records retryable workflow enqueue failures and their error codes", async () => {
