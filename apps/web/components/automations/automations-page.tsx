@@ -34,6 +34,7 @@ type MonitorState = {
   quietPeriodSuppressedCount: number;
   lastObservedAt: string | null;
   lastSuppressedAt: string | null;
+  recentSignals: Array<{ id: string; title: string; runId: number | null; receivedAt: string; status: string }>;
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
@@ -926,6 +927,13 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span>{item.monitorState.lastSignalAt ? `Last signal ${new Date(item.monitorState.lastSignalAt).toLocaleString()}` : "No signal emitted"}</span>
                     <span>{item.monitorState.lastSuppressedAt ? `Last suppression ${new Date(item.monitorState.lastSuppressedAt).toLocaleString()}` : "No quiet-period suppression"}</span>
                   </div>
+                  {item.monitorState.recentSignals.length > 0 && <div className="mt-3 space-y-2 border-t pt-3">
+                    <p className="text-xs font-medium text-muted-foreground">Recent detected matches</p>
+                    {item.monitorState.recentSignals.map((signal) => <div key={signal.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="min-w-0 flex-1 truncate">{signal.title}</span>
+                      <span className="text-xs text-muted-foreground">{new Date(signal.receivedAt).toLocaleString()}</span>
+                    </div>)}
+                  </div>}
                 </div>}
               </div>
               <div className="automation-row-actions"><Button size="sm" variant="outline" disabled={!canManage || item.status === "archived"} onClick={() => openEditor(item)}>Edit definition</Button>
