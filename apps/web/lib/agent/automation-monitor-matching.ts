@@ -1,4 +1,14 @@
+import { createHash } from "node:crypto";
+
 export type MonitorEntry = { externalId: string; title: string; description: string; summary: string; contentHash?: string | null };
+
+export function fingerprintMonitorEntry(entry: MonitorEntry): string {
+  // The adapter content hash can cover only the body. Include every field used
+  // by matching so title/description-only edits are observable as changes.
+  return createHash("sha256").update([
+    entry.contentHash ?? "", entry.title, entry.description, entry.summary,
+  ].join("\n")).digest("hex");
+}
 export function matchesMonitorCondition(config: unknown, sourceId: number, entry: MonitorEntry): boolean {
   if (!config || typeof config !== "object" || Array.isArray(config)) return false;
   const value = config as Record<string, unknown>;
