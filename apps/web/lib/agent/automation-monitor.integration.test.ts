@@ -101,14 +101,22 @@ integration("research automation monitor PostgreSQL integration", () => {
          (SELECT count(*)::int FROM workspace_automation_dispatches WHERE workspace_id = $1 AND automation_id = $2) AS dispatches`,
       [fixture.workspaceId, fixture.automationId],
     );
-    expect(counts.rows[0]).toEqual({ signals: 1, dispatches: 1 });
+    expect(counts.rows[0]).toEqual({ signals: 2, dispatches: 1 });
     const recentSignals = await pool.query(
-      "SELECT event_type, jsonb_extract_path_text(payload, $3) AS title, jsonb_extract_path_text(payload, $4)::int AS run_id, status FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 ORDER BY received_at ASC",
-      [fixture.workspaceId, fixture.automationId, "title", "runId"],
+      `SELECT event_type, payload->>'title' AS title, (payload->>'runId')::int AS run_id,
+              (payload->>'sourceId')::int AS source_id, payload->>'externalId' AS external_id,
+              payload->>'contentHash' AS content_hash, payload->>'reason' AS reason,
+              (payload->>'matched')::boolean AS matched, status
+       FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 ORDER BY received_at ASC`,
+      [fixture.workspaceId, fixture.automationId],
     );
     expect(recentSignals.rows).toEqual([
-      { event_type: "monitor.baseline_observed", title: "Major outage reported", run_id: 101, status: "ignored" },
-      { event_type: "monitor.condition_matched", title: "Major outage reported", run_id: 103, status: "matched" },
+      { event_type: "monitor.baseline_observed", title: "Major outage reported", run_id: 101,
+        source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
+        reason: "baseline", matched: true, status: "ignored" },
+      { event_type: "monitor.condition_matched", title: "Major outage reported", run_id: 103,
+        source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
+        reason: null, matched: null, status: "matched" },
     ]);
   });
 
