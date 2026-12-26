@@ -873,3 +873,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Assemble a unified monitor execution timeline from persisted signal, ingestion, dispatch, attempt, retry and agent lifecycle records, with deterministic timestamp/sequence ordering and bounded per-run event reads.
 - [x] Include the individual attempt's Workflow run and correlated agent run in the timeline, rather than showing only the dispatch's latest handoff.
 - [x] Scope dispatch-claim fairness integration fixtures to their own workspaces so concurrently running PostgreSQL suites cannot claim unrelated queued work.
+
+- [x] Calculate per-stage monitor timeline latency for research ingestion, dispatch queue wait, dispatch claim-to-handoff, individual dispatch attempts and agent execution; keep unavailable or inconsistent intervals from appearing as fabricated negative durations.
+- [x] Display stage durations inline in the monitor execution timeline and include ingestion Workflow correlation in the completion detail.
+- [x] Extract duration handling into a shared utility and cover exact milliseconds, missing boundaries, reversed timestamps and invalid dates.
