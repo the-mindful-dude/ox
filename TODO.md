@@ -911,3 +911,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Reconstruct historical claim and handoff timestamps from persisted attempt records when dispatch lease fields have been cleared.
 - [x] Keep emit-existing monitor baselines incomplete when the per-scan dispatch cap leaves previously observed entries unprocessed; later scans drain the remaining version-specific matches.
 - [x] Add PostgreSQL regression coverage for bigint lease durations, retry-cap exhaustion, workflow-ID retention, persisted attempt duration consistency and capped baseline draining.
+
+
+## Dispatch replay lineage (December 2026)
+
+- [x] Project durable replay audit events into the workspace dispatch queue with replay count, most recent replay timestamp and actor attribution.
+- [x] Add a partial workspace/entity/time index for replay-event lookups so queue lineage remains bounded and indexed as the activity ledger grows.
+- [x] Keep replay lineage derived from immutable workspace-scoped activity events rather than introducing a second mutable replay counter.
+- [x] Extend PostgreSQL integration coverage to verify replay metadata is visible immediately after an atomic batch replay.
