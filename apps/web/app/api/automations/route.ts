@@ -151,6 +151,27 @@ export async function GET() {
     inArray(researchRuns.id, ingestionRunIds),
   )) : [];
   const ingestionRunByKey = new Map(ingestionRuns.map((run) => [`${run.sourceId}:${run.id}`, run]));
+  const monitorDispatchIds = [...new Set(monitorSignals.flatMap((signal) => signal.dispatchId === null ? [] : [signal.dispatchId]))];
+  const monitorDispatchAttempts = monitorDispatchIds.length ? await getDb().select({
+    id: workspaceAutomationDispatchAttempts.id,
+    dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
+    attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+    status: workspaceAutomationDispatchAttempts.status,
+    startedAt: workspaceAutomationDispatchAttempts.startedAt,
+    completedAt: workspaceAutomationDispatchAttempts.completedAt,
+    durationMs: workspaceAutomationDispatchAttempts.durationMs,
+    errorCode: workspaceAutomationDispatchAttempts.errorCode,
+    workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+  }).from(workspaceAutomationDispatchAttempts).where(and(
+    eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
+    inArray(workspaceAutomationDispatchAttempts.dispatchId, monitorDispatchIds),
+  )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+  const monitorAttemptsByDispatch = new Map<number, typeof monitorDispatchAttempts>();
+  for (const attempt of monitorDispatchAttempts) {
+    const current = monitorAttemptsByDispatch.get(attempt.dispatchId) ?? [];
+    if (current.length < 8) current.push(attempt);
+    monitorAttemptsByDispatch.set(attempt.dispatchId, current);
+  }
   const monitorSignalsByAutomation = new Map<string, typeof monitorSignals>();
   for (const signal of monitorSignals) {
     if (!signal.automationId) continue;
@@ -240,6 +261,11 @@ export async function GET() {
           maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
           availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
           dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+          attempts: (monitorAttemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
+            id: attempt.id, number: attempt.attemptNumber, status: attempt.status,
+            startedAt: attempt.startedAt, completedAt: attempt.completedAt, durationMs: attempt.durationMs,
+            errorCode: attempt.errorCode, workflowRunId: attempt.workflowRunId,
+          })),
         },
         execution: signal.automationRunId === null ? null : {
           automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
