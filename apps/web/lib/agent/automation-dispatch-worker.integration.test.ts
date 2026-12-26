@@ -111,12 +111,14 @@ async function createFixture(input: {
   );
   const agentRunId = Number(agentRun.rows[0].id);
   const idempotencyKey = `dispatch-replay:${randomUUID()}`;
-  await pool.query(
-    `INSERT INTO workspace_automation_runs
-      (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
-     VALUES ($1, $2, $3, $4, 1, $5, $6::jsonb, $7)`,
-    [workspaceId, automationId, signal.rows[0].id, agentRunId, idempotencyKey, JSON.stringify(snapshot), userId],
-  );
+  if (input.automationStatus !== "paused") {
+    await pool.query(
+      `INSERT INTO workspace_automation_runs
+        (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+       VALUES ($1, $2, $3, $4, 1, $5, $6::jsonb, $7)`,
+      [workspaceId, automationId, signal.rows[0].id, agentRunId, idempotencyKey, JSON.stringify(snapshot), userId],
+    );
+  }
   const oldClaimToken = randomUUID();
   const dispatch = await pool.query(
     `INSERT INTO workspace_automation_dispatches
