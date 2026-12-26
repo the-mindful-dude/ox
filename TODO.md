@@ -827,6 +827,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Cover baseline and quiet-period lifecycle event persistence in PostgreSQL integration tests.
 - [x] Expose bounded event evidence (source, ingestion run, external entry ID, content fingerprint, match outcome and decision reason) through the workspace-scoped automation API.
 - [x] Add per-event inspection in research monitor cards and verify persisted evidence fields for baseline, detected and quiet-period events.
+- [x] Add workspace-authorized cursor pagination for older research monitor lifecycle events, with a fixed 25-event page size and stable timestamp/UUID ordering.
+- [x] Connect the monitor activity panel to incremental older-event loading and cover multi-page cursor continuity and duplicate-free boundaries in PostgreSQL integration tests.
 - [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
 - [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.
