@@ -239,6 +239,7 @@ export async function GET() {
           maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
           availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
           dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+        },
         execution: signal.automationRunId === null ? null : {
           automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
           status: signal.agentRunStatus, workflowRunId: signal.agentWorkflowRunId,
