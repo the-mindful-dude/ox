@@ -528,7 +528,6 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
         eq(workspaceAutomationDispatchAttempts.status, "started"),
       ));
-      let workflowRunId: string | null = null;
       if ("existing" in result) {
         if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
           workflowRunId = result.existing.workflowRunId;
