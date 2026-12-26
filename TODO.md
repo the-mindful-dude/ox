@@ -895,4 +895,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose dispatch-level and attempt-level failure attribution in monitor activity responses.
 - [x] Display failure phase, summary and suggested investigation beside the relevant dispatch and attempt history.
 - [x] Preserve an explicit unclassified fallback for new or unknown error codes.
+- [x] Extend attribution to agent workflow and provider failures, including lost leases, invalid checkpoints, provider requests and disallowed automation actions.
+- [x] Surface agent-run failure attribution in the execution panel using the same phase taxonomy.
 - [x] Add unit coverage for known categories, unknown codes and absent failures.
