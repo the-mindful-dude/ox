@@ -129,8 +129,8 @@ async function createFixture(input: {
   if (input.priorAttempt) {
     await pool.query(
       `INSERT INTO workspace_automation_dispatch_attempts
-        (workspace_id, dispatch_id, attempt_number, claim_token, status)
-       VALUES ($1, $2, 1, $3, 'started')`,
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status)
+       VALUES ($1, $2, 1, 1, $3, 'started')`,
       [workspaceId, Number(dispatch.rows[0].id), oldClaimToken],
     );
   }
