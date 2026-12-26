@@ -117,7 +117,26 @@ integration("research automation monitor PostgreSQL integration", () => {
       { event_type: "monitor.condition_matched", title: "Major outage reported", run_id: 103,
         source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
         reason: null, matched: null, status: "matched" },
+    const traceSignals = await pool.query(
+      `SELECT signal.event_type, dispatch.id AS dispatch_id, dispatch.status AS dispatch_status, automation_run.id AS automation_run_id, agent_run.id AS agent_run_id
+       FROM workspace_automation_signals AS signal
+       LEFT JOIN workspace_automation_dispatches AS dispatch ON dispatch.workspace_id = signal.workspace_id AND dispatch.signal_id = signal.id
+       LEFT JOIN workspace_automation_runs AS automation_run ON automation_run.workspace_id = signal.workspace_id AND automation_run.signal_id = signal.id
+       LEFT JOIN workspace_agent_runs AS agent_run ON agent_run.workspace_id = automation_run.workspace_id AND agent_run.id = automation_run.agent_run_id
+       WHERE signal.workspace_id = $1 AND signal.automation_id = $2 ORDER BY signal.received_at ASC`,
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(traceSignals.rows).toEqual([
+      { event_type: "monitor.baseline_observed", dispatch_id: null, dispatch_status: null, automation_run_id: null, agent_run_id: null },
+      { event_type: "monitor.condition_matched", dispatch_id: expect.any(Number), dispatch_status: "queued", automation_run_id: null, agent_run_id: null },
     ]);
+
+    const conversation = await pool.query(`INSERT INTO workspace_agent_conversations (workspace_id, created_by, title) VALUES ($1, $2, $3) RETURNING id`, [fixture.workspaceId, fixture.userId, "Monitor trace fixture"]);
+    const agentRun = await pool.query(`INSERT INTO workspace_agent_runs (workspace_id, conversation_id, idempotency_key, status) VALUES ($1, $2, $3, $4) RETURNING id`, [fixture.workspaceId, conversation.rows[0].id, `monitor-trace-${randomUUID()}`, "queued"]);
+    const matchedSignal = await pool.query(`SELECT id FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 AND event_type = $3`, [fixture.workspaceId, fixture.automationId, "monitor.condition_matched"]);
+    await pool.query(`INSERT INTO workspace_automation_runs (workspace_id, automation_id, signal_id, agent_run_id, version, idempotency_key, snapshot) VALUES ($1, $2, $3, $4, 1, $5, $6::jsonb)`, [fixture.workspaceId, fixture.automationId, matchedSignal.rows[0].id, agentRun.rows[0].id, `automation-trace-${randomUUID()}`, "{}"]);
+    const completedTrace = await pool.query(`SELECT dispatch.id AS dispatch_id, dispatch.status AS dispatch_status, automation_run.id AS automation_run_id, agent_run.id AS agent_run_id, agent_run.status AS agent_run_status FROM workspace_automation_signals AS signal LEFT JOIN workspace_automation_dispatches AS dispatch ON dispatch.workspace_id = signal.workspace_id AND dispatch.signal_id = signal.id LEFT JOIN workspace_automation_runs AS automation_run ON automation_run.workspace_id = signal.workspace_id AND automation_run.signal_id = signal.id LEFT JOIN workspace_agent_runs AS agent_run ON agent_run.workspace_id = automation_run.workspace_id AND agent_run.id = automation_run.agent_run_id WHERE signal.id = $1 AND signal.workspace_id = $2`, [matchedSignal.rows[0].id, fixture.workspaceId]);
+    expect(completedTrace.rows[0]).toEqual({ dispatch_id: expect.any(Number), dispatch_status: "queued", automation_run_id: expect.any(Number), agent_run_id: Number(agentRun.rows[0].id), agent_run_status: "queued" });
   });
 
   it("suppresses changed entries during quiet time but resumes after expiry", async () => {
