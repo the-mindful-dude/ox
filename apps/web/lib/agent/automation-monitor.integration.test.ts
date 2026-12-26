@@ -254,6 +254,60 @@ integration("research automation monitor PostgreSQL integration", () => {
     expect(finalCount.rows[0].count).toBe(25);
   });
 
+  it("keeps emit-existing baselines incomplete until capped matches from a new version are drained", async () => {
+    const fixture = await createFixture({ baselineMode: "emit_existing" });
+    fixtures.push(fixture);
+    const entries = Array.from({ length: 25 }, (_, index) =>
+      entry("versioned-existing-" + index, "stable-hash-" + index),
+    );
+    const ingest = (runId: number) => database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+      workspaceId: fixture.workspaceId,
+      sourceId: fixture.sourceId,
+      runId,
+      entries,
+    }));
+
+    expect((await ingest(601)).enqueued).toBe(20);
+    const initialCursor = await pool.query(
+      "SELECT baseline_completed_at FROM workspace_automation_monitor_cursors WHERE workspace_id = $1 AND automation_id = $2",
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(initialCursor.rows[0].baseline_completed_at).toBeNull();
+
+    const nextConfig = {
+      sourceId: fixture.sourceId, keywords: ["outage"], matchMode: "any",
+      excludeKeywords: [], excludeMatchMode: "any", baselineMode: "emit_existing", quietPeriodMinutes: 0,
+    };
+    await pool.query(
+      "UPDATE workspace_automations SET current_version = 2, trigger_config = $3::jsonb WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.automationId, JSON.stringify(nextConfig)],
+    );
+    await pool.query(
+      "INSERT INTO workspace_automation_versions (workspace_id, automation_id, version, snapshot, created_by) VALUES ($1, $2, 2, $3::jsonb, $4)",
+      [fixture.workspaceId, fixture.automationId, JSON.stringify({ id: fixture.automationId, workspaceId: fixture.workspaceId, version: 2, workflow: { version: 1, steps: [] } }), fixture.userId],
+    );
+
+    expect((await ingest(602)).enqueued).toBe(20);
+    const pendingCursor = await pool.query(
+      "SELECT baseline_version, baseline_completed_at FROM workspace_automation_monitor_cursors WHERE workspace_id = $1 AND automation_id = $2",
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(pendingCursor.rows[0]).toMatchObject({ baseline_version: 2, baseline_completed_at: null });
+
+    expect((await ingest(603)).enqueued).toBe(5);
+    const finalCursor = await pool.query(
+      "SELECT baseline_version, baseline_completed_at FROM workspace_automation_monitor_cursors WHERE workspace_id = $1 AND automation_id = $2",
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(finalCursor.rows[0].baseline_version).toBe(2);
+    expect(finalCursor.rows[0].baseline_completed_at).not.toBeNull();
+    const versionTwoDispatches = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_automation_dispatches WHERE workspace_id = $1 AND automation_id = $2 AND automation_version = 2",
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(versionTwoDispatches.rows[0].count).toBe(25);
+  });
+
   it("paginates monitor lifecycle events with a stable timestamp and ID cursor", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
