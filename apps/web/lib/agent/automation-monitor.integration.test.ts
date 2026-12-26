@@ -103,7 +103,7 @@ integration("research automation monitor PostgreSQL integration", () => {
     );
     expect(counts.rows[0]).toEqual({ signals: 2, dispatches: 1 });
     const recentSignals = await pool.query(
-      `SELECT event_type, payload->>'title' AS title, (payload->>'runId')::int AS run_id,
+      `SELECT event_type, payload->>'title' AS title, payload->>'automationVersion' AS automation_version, (payload->>'runId')::int AS run_id,
               (payload->>'sourceId')::int AS source_id, payload->>'externalId' AS external_id,
               payload->>'contentHash' AS content_hash, payload->>'reason' AS reason,
               (payload->>'matched')::boolean AS matched, status
@@ -111,10 +111,10 @@ integration("research automation monitor PostgreSQL integration", () => {
       [fixture.workspaceId, fixture.automationId],
     );
     expect(recentSignals.rows).toEqual([
-      { event_type: "monitor.baseline_observed", title: "Major outage reported", run_id: 101,
+      { event_type: "monitor.baseline_observed", title: "Major outage reported", automation_version: "1", run_id: 101,
         source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
         reason: "baseline", matched: true, status: "ignored" },
-      { event_type: "monitor.condition_matched", title: "Major outage reported", run_id: 103,
+      { event_type: "monitor.condition_matched", title: "Major outage reported", automation_version: "1", run_id: 103,
         source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
         reason: null, matched: null, status: "matched" },
     ]);
