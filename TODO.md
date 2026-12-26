@@ -877,3 +877,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Calculate per-stage monitor timeline latency for signal-to-dispatch queueing, research ingestion, dispatch queue wait, dispatch claim-to-handoff, individual dispatch attempts and agent execution; keep unavailable or inconsistent intervals from appearing as fabricated negative durations.
 - [x] Display stage durations inline in the monitor execution timeline and include ingestion Workflow correlation in the completion detail.
 - [x] Extract duration handling into a shared utility and cover exact milliseconds, missing boundaries, reversed timestamps and invalid dates.
+
+
+## Dispatch retry trajectory diagnostics (December 2026)
+
+- [x] Reconstruct the bounded retry trajectory from immutable attempt records, separating successful deliveries, retryable/terminal failures and abandoned worker leases.
+- [x] Quantify active attempt time, scheduled backoff and observed waiting after retry eligibility without treating missing or inconsistent timestamps as measured time.
+- [x] Expose the retry trajectory in monitor event API responses and the unified execution timeline, including the latest failure code.
+- [x] Clearly label truncated history when a dispatch has more lifetime attempts than the latest eight retained in the monitor detail response.
+- [x] Add unit coverage for successful retry recovery, terminal failure, abandoned leases, backoff/wait calculations, invalid timestamps and empty histories.
