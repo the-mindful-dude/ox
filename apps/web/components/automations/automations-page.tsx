@@ -918,6 +918,7 @@ export function AutomationsPage({ role }: { role: string }) {
                     <span>{item.monitorState.quietPeriodSuppressedCount.toLocaleString()} quiet-period suppressions</span>
                     <span>{item.monitorState.lastObservedAt ? `Last scan ${new Date(item.monitorState.lastObservedAt).toLocaleString()}` : "No scan recorded"}</span>
                     <span>{item.monitorState.lastSignalAt ? `Last signal ${new Date(item.monitorState.lastSignalAt).toLocaleString()}` : "No signal emitted"}</span>
+                    <span>{item.monitorState.lastSuppressedAt ? `Last suppression ${new Date(item.monitorState.lastSuppressedAt).toLocaleString()}` : "No quiet-period suppression"}</span>
                   </div>
                 </div>
               </div>

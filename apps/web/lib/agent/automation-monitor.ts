@@ -147,7 +147,7 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
       observedEntryCount: sql`${workspaceAutomationMonitorCursors.observedEntryCount} + ${observedThisRun}`,
       baselineEntryCount: sql`${workspaceAutomationMonitorCursors.baselineEntryCount} + ${baselinedThisRun}`,
       quietPeriodSuppressedCount: sql`${workspaceAutomationMonitorCursors.quietPeriodSuppressedCount} + ${suppressedThisRun}`,
-      ...(input.entries.length > 0 ? { lastObservedAt: observedAt } : {}),
+      lastObservedAt: observedAt,
       ...(lastSuppressedAt ? { lastSuppressedAt } : {}),
       updatedAt: observedAt,
     }).where(and(
