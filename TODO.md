@@ -919,3 +919,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a partial workspace/entity/time index for replay-event lookups so queue lineage remains bounded and indexed as the activity ledger grows.
 - [x] Keep replay lineage derived from immutable workspace-scoped activity events rather than introducing a second mutable replay counter.
 - [x] Extend PostgreSQL integration coverage to verify replay metadata is visible immediately after an atomic batch replay.
+
+- [x] Include immutable operator dispatch-replay audit events in the monitor execution timeline, with replay timestamp, prior attempt count, batch size and actor attribution.
