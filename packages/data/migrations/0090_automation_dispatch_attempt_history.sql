@@ -16,6 +16,7 @@ CREATE TABLE workspace_automation_dispatch_attempts (
   error_code TEXT,
   workflow_run_id TEXT,
   agent_run_id BIGINT,
+  retry_available_at TIMESTAMPTZ,
   CONSTRAINT workspace_automation_dispatch_attempt_number_unique UNIQUE (dispatch_id, attempt_number),
   CONSTRAINT workspace_automation_dispatch_attempt_claim_unique UNIQUE (dispatch_id, claim_token),
   CONSTRAINT workspace_automation_dispatch_attempt_dispatch_workspace_fk
