@@ -823,6 +823,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Return version-aware baseline state, current quiet-period expiry and monitor counters from the authenticated automation API.
 - [x] Display baseline readiness, quiet-period status, scan volume, suppression totals and last signal/scan timestamps in each research monitor card.
 - [x] Show the five most recent detected research matches in each monitor card using workspace-scoped signal history.
+- [x] Persist baseline observations and quiet-period suppressions as ignored lifecycle signals, with bounded recent activity visible in monitor cards.
+- [x] Cover baseline and quiet-period lifecycle event persistence in PostgreSQL integration tests.
 - [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
 - [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.
