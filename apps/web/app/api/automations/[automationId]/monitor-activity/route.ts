@@ -161,8 +161,15 @@ export async function GET(request: Request, context: RouteContext) {
     workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
   }).from(workspaceAutomationDispatchAttempts).where(and(
     eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
-    inArray(workspaceAutomationDispatchAttempts.dispatchId, dispatchIds),
-  )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+    sql`${workspaceAutomationDispatchAttempts.id} IN (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY dispatch_id ORDER BY attempt_number DESC, id DESC) AS attempt_rank
+        FROM workspace_automation_dispatch_attempts
+        WHERE workspace_id = ${workspace.id}
+          AND dispatch_id IN (${sql.join(dispatchIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_attempts WHERE attempt_rank <= 8
+    )`,
+  )).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
   const attemptsByDispatch = new Map<number, typeof dispatchAttempts>();
   for (const attempt of dispatchAttempts) {
     const existing = attemptsByDispatch.get(attempt.dispatchId) ?? [];
