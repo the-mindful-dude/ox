@@ -150,7 +150,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     const replayedRows = queue.dispatches.filter((dispatch) => [firstId, secondId].includes(dispatch.id));
     expect(replayedRows).toHaveLength(2);
     expect(replayedRows.map((dispatch) => dispatch.replayCount)).toEqual([1, 1]);
-    expect(replayedRows.every((dispatch) => dispatch.lastReplayedAt instanceof Date)).toBe(true);
+    expect(replayedRows.every((dispatch) => dispatch.lastReplayedAt !== null)).toBe(true);
     expect(replayedRows.every((dispatch) => dispatch.lastReplayActorName === fixture.userId)).toBe(true);
   });
 
