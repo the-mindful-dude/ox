@@ -886,3 +886,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose the retry trajectory in monitor event API responses and the unified execution timeline, including the latest failure code.
 - [x] Clearly label truncated history when a dispatch has more lifetime attempts than the latest eight retained in the monitor detail response.
 - [x] Add unit coverage for successful retry recovery, terminal failure, abandoned leases, backoff/wait calculations, invalid timestamps and empty histories.
+
+
+## Dispatch failure phase attribution (December 2026)
+
+- [x] Classify known dispatch error codes into capacity, workflow handoff, automation configuration, persistence and worker-lease failure phases.
+- [x] Provide phase-specific operator investigation guidance without implying that replay is always safe.
+- [x] Expose dispatch-level and attempt-level failure attribution in monitor activity responses.
+- [x] Display failure phase, summary and suggested investigation beside the relevant dispatch and attempt history.
+- [x] Preserve an explicit unclassified fallback for new or unknown error codes.
+- [x] Add unit coverage for known categories, unknown codes and absent failures.
