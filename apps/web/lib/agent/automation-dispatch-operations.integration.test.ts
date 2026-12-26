@@ -205,6 +205,9 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(snapshot.queueHealth.oldestQueuedAt).not.toBeNull();
     expect(snapshot.queueHealth.oldestClaimedAt).not.toBeNull();
     expect(snapshot.queueHealth.oldestDeadLetteredAt).not.toBeNull();
+    expect(Number(snapshot.queueHealth.oldestDueAgeMs)).toBeGreaterThan(0);
+    expect(Number(snapshot.queueHealth.oldestClaimAgeMs)).toBeGreaterThan(0);
+    expect(Number(snapshot.queueHealth.oldestDeadLetterAgeMs)).toBeGreaterThan(0);
     expect(snapshot.counts.claimed).toBe(1);
     expect(snapshot.counts.dead_lettered).toBe(1);
     expect(snapshot.dispatches.map((dispatch) => dispatch.id)).toEqual(
