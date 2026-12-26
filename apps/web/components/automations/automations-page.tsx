@@ -317,7 +317,7 @@ export function AutomationsPage({ role }: { role: string }) {
     if (!template) return;
     setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
     setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
-    setMonitorExcludedKeywords(""); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
+    setMonitorExcludedKeywords(""); setMonitorExcludeMatchMode("any"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
     setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
     setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
     setScheduleMode("recurring"); setScheduleRunAtLocal("");
@@ -393,7 +393,11 @@ export function AutomationsPage({ role }: { role: string }) {
     setSaving(true); setError(""); setNotice("");
     try {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
+      const positiveTerms = conditionId.split(",").map((value) => value.trim()).filter(Boolean);
       const exclusionTerms = monitorExcludedKeywords.split(",").map((value) => value.trim()).filter(Boolean);
+      if (triggerType === "monitor_condition" && monitorMode === "research" && positiveTerms.length > 20) {
+        throw new Error("Use no more than 20 matching keywords. No terms were discarded.");
+      }
       if (triggerType === "monitor_condition" && monitorMode === "research" && exclusionTerms.length > 20) {
         throw new Error("Use no more than 20 exclusion keywords. No terms were discarded.");
       }
@@ -418,7 +422,7 @@ export function AutomationsPage({ role }: { role: string }) {
           ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
         } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
         : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
-        : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode,
+        : { sourceId: Number(monitorId), keywords: positiveTerms, matchMode: monitorMatchMode,
           excludeKeywords: exclusionTerms, excludeMatchMode: monitorExcludeMatchMode,
           baselineMode: monitorBaselineMode, quietPeriodMinutes: Number(monitorQuietPeriodMinutes) }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
