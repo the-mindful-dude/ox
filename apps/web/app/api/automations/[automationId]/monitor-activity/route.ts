@@ -21,7 +21,19 @@ function parseCursor(request: Request) {
   if (!before || !beforeId || !UUID_PATTERN.test(beforeId)) {
     return { cursor: null, error: "Invalid activity cursor." };
   }
-  if (before.length > 64 || !Number.isFinite(Date.parse(before))) {
+  const timestamp = before.match(/^(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,6}))?(?:Z|([+-])(\\d{2})(?::?(\\d{2}))?)$/i);
+  if (before.length > 64 || !timestamp || !Number.isFinite(Date.parse(before))) {
+    return { cursor: null, error: "Invalid activity cursor." };
+  }
+  const [, year, month, day, hour, minute, second, , , offsetHour, offsetMinute] = timestamp;
+  const calendarDate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const validCalendarDate = calendarDate.getUTCFullYear() === Number(year)
+    && calendarDate.getUTCMonth() === Number(month) - 1
+    && calendarDate.getUTCDate() === Number(day);
+  const validClockTime = Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59;
+  const validOffset = offsetHour === undefined || (Number(offsetHour) <= 14
+    && Number(offsetMinute ?? 0) <= 59 && (Number(offsetHour) < 14 || Number(offsetMinute ?? 0) === 0));
+  if (!validCalendarDate || !validClockTime || !validOffset) {
     return { cursor: null, error: "Invalid activity cursor." };
   }
   // Keep the database timestamp as text: converting it to Date would discard
