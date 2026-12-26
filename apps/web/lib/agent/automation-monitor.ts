@@ -128,8 +128,8 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
             sourceId: "research-item:" + entry.externalId.slice(0, 120), occurredAt,
             deduplicationKey, provenance: "trusted_monitor",
             payload: {
-              sourceId: input.sourceId, runId: input.runId, externalId: entry.externalId,
-              title: entry.title.slice(0, 500), contentHash: fingerprint,
+              sourceId: input.sourceId, runId: input.runId, automationVersion: automation.currentVersion,
+              externalId: entry.externalId, title: entry.title.slice(0, 500), contentHash: fingerprint,
               reason: suppressionReason, matched,
             },
             status: "ignored",
