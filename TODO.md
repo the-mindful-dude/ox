@@ -835,6 +835,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add composite indexes for workspace/signal/automation trace joins on dispatch and automation-run records, with migration 0089 aligned to Drizzle schema.
 - [x] Show dispatch state, attempts, handoff/dead-letter timestamps, execution status and correlation/causation IDs in event inspection; explain baseline and quiet-period events that correctly have no dispatch.
 - [x] Extend PostgreSQL integration coverage to assert baseline events have no dispatch, detected events link to a queued dispatch, and the dispatch signal can be followed through an automation run to its agent run.
+- [x] Scope matched-signal idempotency to the immutable automation definition version so `emit_existing` re-evaluates unchanged entries after definition edits; cover version transition and same-version deduplication in PostgreSQL integration tests.
 - [x] Fingerprint the adapter body hash together with title, description and summary so metadata-only changes to matcher inputs are detected.
 - [x] Restore the 20-dispatch-per-automation-per-ingestion-scan admission bound and leave overflow entries unobserved so later scans can process them.
 - [x] Persist quiet-period denial events even when an entry fingerprint is unchanged, so version-reset and newly qualifying matches remain auditable.
