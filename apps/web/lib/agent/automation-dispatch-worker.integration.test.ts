@@ -39,6 +39,7 @@ async function createFixture(input: {
   agentRunStatus?: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   workflowRunId?: string | null;
   automationStatus?: "active" | "paused";
+  priorAttempt?: boolean;
 } = {}): Promise<Fixture> {
   const userId = `dispatch_replay_${randomUUID().replaceAll("-", "")}`;
   await pool.query(
@@ -125,6 +126,14 @@ async function createFixture(input: {
      RETURNING id`,
     [workspaceId, signal.rows[0].id, automationId, idempotencyKey, JSON.stringify(snapshot), oldClaimToken],
   );
+  if (input.priorAttempt) {
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, claim_token, status)
+       VALUES ($1, $2, 1, $3, 'started')`,
+      [workspaceId, Number(dispatch.rows[0].id), oldClaimToken],
+    );
+  }
   return { userId, workspaceId, dispatchId: Number(dispatch.rows[0].id), agentRunId };
 }
 
@@ -197,6 +206,26 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       completed: true,
       duration_valid: true,
     });
+  });
+
+  it("closes an expired worker lease as abandoned before recording its replacement attempt", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: "workflow-already-started", priorAttempt: true });
+    fixtures.push(fixture);
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0 });
+    const attempts = await pool.query(
+      `SELECT attempt_number, status, error_code, completed_at IS NOT NULL AS completed
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2
+       ORDER BY attempt_number`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([
+      { attempt_number: 1, status: "abandoned", error_code: "dispatch_claim_lease_expired", completed: true },
+      { attempt_number: 2, status: "succeeded", error_code: null, completed: true },
+    ]);
   });
 
   it("starts a workflow with a stable retained hook token and persists its run ID", async () => {
