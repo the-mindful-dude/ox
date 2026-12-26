@@ -16,6 +16,7 @@ export type ClaimedDispatch = {
   definitionSnapshot: Record<string, unknown>;
   attemptCount: number;
   maxAttempts: number;
+  previousClaimToken?: string | null;
   claimToken: string;
 };
 
