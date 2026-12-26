@@ -40,6 +40,7 @@ async function createFixture(input: {
   workflowRunId?: string | null;
   automationStatus?: "active" | "paused";
   priorAttempt?: boolean;
+  replayed?: boolean;
 } = {}): Promise<Fixture> {
   const userId = `dispatch_replay_${randomUUID().replaceAll("-", "")}`;
   await pool.query(
@@ -134,6 +135,21 @@ async function createFixture(input: {
       [workspaceId, Number(dispatch.rows[0].id), oldClaimToken],
     );
   }
+  if (input.replayed) {
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status, completed_at, duration_ms)
+       VALUES ($1, $2, 1, 8, $3, 'dead_lettered', now(), 250)`,
+      [workspaceId, Number(dispatch.rows[0].id), oldClaimToken],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'queued', attempt_count = 0, claim_token = NULL, claimed_at = NULL,
+           dead_lettered_at = NULL, available_at = now()
+       WHERE id = $1`,
+      [Number(dispatch.rows[0].id)],
+    );
+  }
   return { userId, workspaceId, dispatchId: Number(dispatch.rows[0].id), agentRunId };
 }
 
@@ -225,6 +241,26 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     expect(attempts.rows).toEqual([
       { attempt_number: 1, status: "abandoned", error_code: "dispatch_claim_lease_expired", completed: true },
       { attempt_number: 2, status: "succeeded", error_code: null, completed: true },
+    ]);
+  });
+
+  it("keeps lifetime attempt numbering monotonic when an operator replay resets the retry budget", async () => {
+    const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: "workflow-already-started", replayed: true });
+    fixtures.push(fixture);
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0 });
+    const attempts = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2
+       ORDER BY attempt_number`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([
+      { attempt_number: 1, budget_attempt_number: 8, status: "dead_lettered" },
+      { attempt_number: 2, budget_attempt_number: 1, status: "succeeded" },
     ]);
   });
 
