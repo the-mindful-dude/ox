@@ -10,6 +10,8 @@ export type DispatchAttemptSnapshot = {
 
 export type DispatchAttemptTrajectory = {
   sampledAttempts: number;
+  firstAttemptNumber: number | null;
+  lastAttemptNumber: number | null;
   retryCount: number;
   succeededCount: number;
   failedCount: number;
@@ -69,6 +71,8 @@ export function summarizeDispatchAttemptTrajectory(
   const lastFailure = [...ordered].reverse().find((attempt) => attempt.errorCode !== null);
   return {
     sampledAttempts: ordered.length,
+    firstAttemptNumber: ordered[0]?.number ?? null,
+    lastAttemptNumber: ordered.at(-1)?.number ?? null,
     retryCount,
     succeededCount,
     failedCount,
