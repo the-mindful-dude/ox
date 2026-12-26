@@ -75,3 +75,10 @@ The owner/admin worker panel exposes queue age and lifecycle detail directly fro
 Notification attempt diagnostics include abandoned attempts over the last hour and 24 hours, the oldest abandoned attempt age, and two integrity checks: claimed deliveries without a matching started attempt, and started attempts without a matching active claim. These checks are diagnostic counts; they do not repair or mutate delivery state. A non-zero mismatch should be investigated alongside the delivery's durable attempt history and current claim lifecycle. An abandoned attempt is evidence that a worker attempt did not settle normally, not proof that the external provider did or did not accept the notification.
 
 The UI deliberately separates queue pressure, retry/dead-letter outcomes and claim-integrity anomalies. A due backlog can reflect the configured scheduler cadence; stale leases and integrity mismatches are separate failure signals. No queue metric is presented as a throughput trend because the current read model is a point-in-time snapshot rather than a historical time series.
+
+
+## Dispatch claim-attempt integrity
+
+The same repeatable-read workspace snapshot checks dispatch claim tokens against the immutable attempt ledger. It reports claimed dispatches without a matching started attempt, started attempts without a matching active claim, abandoned attempts over the last hour and 24 hours, and the age of the oldest recent abandonment. These are read-only diagnostics: a mismatch is not automatically repaired because the attempt may represent an expired worker, a concurrent recovery transition or a persistence defect. Inspect the dispatch timeline and attempt history before taking an operator action.
+
+The integration suite creates deliberately inconsistent claim/attempt pairs and an abandoned lease record, then verifies that the workspace health snapshot classifies each anomaly without changing queue state.
