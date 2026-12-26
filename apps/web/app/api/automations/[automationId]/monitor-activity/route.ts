@@ -236,7 +236,7 @@ export async function GET(request: Request, context: RouteContext) {
         availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
         dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
         createdAt: signal.dispatchCreatedAt, updatedAt: signal.dispatchUpdatedAt,
-        attemptTrajectory: summarizeDispatchAttemptTrajectory((attemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({ ...attempt, attemptNumber: attempt.attemptNumber }))),
+        attemptTrajectory: summarizeDispatchAttemptTrajectory(attemptsByDispatch.get(signal.dispatchId) ?? []),
         attempts: (attemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
           id: attempt.id,
           number: attempt.attemptNumber,
@@ -287,7 +287,7 @@ export async function GET(request: Request, context: RouteContext) {
         }
         if (signal.dispatchId !== null) {
           const attempts = attemptsByDispatch.get(signal.dispatchId) ?? [];
-          const trajectory = summarizeDispatchAttemptTrajectory(attempts.map((attempt) => ({ ...attempt, attemptNumber: attempt.attemptNumber })));
+          const trajectory = summarizeDispatchAttemptTrajectory(attempts);
           if (attempts.length > 0) {
             const truncated = trajectory.lastAttemptNumber !== null && trajectory.lastAttemptNumber > trajectory.sampledAttempts;
             const detail = [
@@ -295,6 +295,7 @@ export async function GET(request: Request, context: RouteContext) {
               trajectory.retryCount + " retries",
               trajectory.failedCount + " failed",
               trajectory.abandonedCount + " abandoned",
+              trajectory.inProgressCount + " in progress",
               trajectory.totalAttemptDurationMs + " ms active attempt time",
               trajectory.scheduledBackoffMs + " ms scheduled backoff",
               trajectory.observedRetryWaitMs + " ms observed retry wait",
