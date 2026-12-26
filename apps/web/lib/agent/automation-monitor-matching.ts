@@ -4,7 +4,18 @@ export function matchesMonitorCondition(config: unknown, sourceId: number, entry
   const value = config as Record<string, unknown>;
   if (value.sourceId !== sourceId || !Array.isArray(value.keywords) || value.keywords.length < 1 || value.keywords.length > 20) return false;
   if (!value.keywords.every((word) => typeof word === "string" && word.trim().length > 0 && word.length <= 120)) return false;
+  const excluded = value.excludeKeywords === undefined ? [] : value.excludeKeywords;
+  if (!Array.isArray(excluded) || excluded.length > 20
+    || !excluded.every((word) => typeof word === "string" && word.trim().length > 0 && word.length <= 120)) return false;
+  const excludeMode = value.excludeMatchMode === undefined ? "any" : value.excludeMatchMode;
+  if (excludeMode !== "any" && excludeMode !== "all") return false;
   const haystack = [entry.title, entry.description, entry.summary].join("\n").toLocaleLowerCase();
   const words = value.keywords.map((word) => (word as string).trim().toLocaleLowerCase());
-  return value.matchMode === "all" ? words.every((word) => haystack.includes(word)) : value.matchMode === "any" ? words.some((word) => haystack.includes(word)) : false;
+  const excludedWords = excluded.map((word) => (word as string).trim().toLocaleLowerCase());
+  const included = value.matchMode === "all" ? words.every((word) => haystack.includes(word))
+    : value.matchMode === "any" ? words.some((word) => haystack.includes(word)) : false;
+  const blocked = excludedWords.length > 0 && (excludeMode === "all"
+    ? excludedWords.every((word) => haystack.includes(word))
+    : excludedWords.some((word) => haystack.includes(word)));
+  return included && !blocked;
 }

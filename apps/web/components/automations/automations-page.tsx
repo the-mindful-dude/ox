@@ -146,6 +146,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
   const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
+  const [monitorExcludedKeywords, setMonitorExcludedKeywords] = useState("");
   const [monitorMode, setMonitorMode] = useState<"research" | "http" | "dns" | "tls">("research");
   const [dnsRecordTypes, setDnsRecordTypes] = useState("A,AAAA,CNAME");
   const [tlsWarningDays, setTlsWarningDays] = useState("30");
@@ -291,12 +292,14 @@ export function AutomationsPage({ role }: { role: string }) {
       setTriggerTimezone("UTC"); setSchedulePreset("daily"); setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440");
       setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
       setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
+      setMonitorExcludedKeywords("");
       return;
     }
     const template = getAutomationTemplate(templateId);
     if (!template) return;
     setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
     setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
+    setMonitorExcludedKeywords("");
     setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
     setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
     setScheduleMode("recurring"); setScheduleRunAtLocal("");
@@ -337,6 +340,7 @@ export function AutomationsPage({ role }: { role: string }) {
         setMonitorId(String(config.sourceId ?? ""));
         setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
         setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
+        setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? config.excludeKeywords.join(", ") : "");
         setHttpMaxLatency(String(config.maxLatencyMs ?? ""));
         setHttpContainsText(String(config.containsText ?? ""));
         setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
@@ -389,7 +393,8 @@ export function AutomationsPage({ role }: { role: string }) {
           ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
         } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
         : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
-        : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
+        : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode,
+          excludeKeywords: monitorExcludedKeywords.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), excludeMatchMode: "any" }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
@@ -400,7 +405,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
       if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setMonitorExcludedKeywords("");
       setScheduleMode("recurring"); setScheduleRunAtLocal(""); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
@@ -1035,6 +1040,7 @@ export function AutomationsPage({ role }: { role: string }) {
             {monitorMode === "research" ? <>
               <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
               <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
+              <div><Label htmlFor="automation-monitor-exclusions">Exclude entries containing (comma-separated)</Label><Input id="automation-monitor-exclusions" value={monitorExcludedKeywords} onChange={(event) => setMonitorExcludedKeywords(event.target.value)} placeholder="scheduled maintenance, test environment" /><p className="automation-form-note">An entry is ignored when it contains any exclusion term. Exclusions take precedence over positive keyword matches.</p></div>
             </> : monitorMode === "dns" || monitorMode === "tls" ? <>
               <div><Label htmlFor="http-monitor-url">Public hostname</Label><Input id="http-monitor-url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="status.example.com" /></div>
               <div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div>

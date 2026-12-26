@@ -13,4 +13,18 @@ describe("research monitor condition matching", () => {
     expect(matchesMonitorCondition({ sourceId: 8, keywords: ["outage"], matchMode: "any" }, 7, entry)).toBe(false);
     expect(matchesMonitorCondition({ sourceId: 7, keywords: [], matchMode: "any" }, 7, entry)).toBe(false);
   });
+
+  it("excludes matching entries before creating monitor signals", () => {
+    const config = { sourceId: 7, keywords: ["cloud", "outage"], matchMode: "any", excludeKeywords: ["scheduled maintenance", "test environment"] };
+    expect(matchesMonitorCondition(config, 7, entry)).toBe(true);
+    expect(matchesMonitorCondition({ ...config, excludeKeywords: ["outage"] }, 7, entry)).toBe(false);
+    expect(matchesMonitorCondition({ ...config, excludeKeywords: ["scheduled", "maintenance"], excludeMatchMode: "all" }, 7, entry)).toBe(true);
+    expect(matchesMonitorCondition({ ...config, excludeKeywords: ["major", "outage"], excludeMatchMode: "all" }, 7, entry)).toBe(false);
+  });
+
+  it("rejects malformed exclusion policies rather than silently broadening a monitor", () => {
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: ["outage"], matchMode: "any", excludeKeywords: "test" }, 7, entry)).toBe(false);
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: ["outage"], matchMode: "any", excludeKeywords: ["test"], excludeMatchMode: "sometimes" }, 7, entry)).toBe(false);
+    expect(matchesMonitorCondition({ sourceId: 7, keywords: ["outage"], matchMode: "any", excludeKeywords: [" "] }, 7, entry)).toBe(false);
+  });
 });

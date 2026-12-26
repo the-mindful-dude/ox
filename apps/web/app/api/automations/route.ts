@@ -53,7 +53,13 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
     return Number.isSafeInteger(value.sourceId) && Number(value.sourceId) > 0
       && Array.isArray(value.keywords) && value.keywords.length >= 1 && value.keywords.length <= 20
       && value.keywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)
-      && (value.matchMode === "any" || value.matchMode === "all") ? value : null;
+      && (value.matchMode === "any" || value.matchMode === "all")
+      && (value.excludeKeywords === undefined || (Array.isArray(value.excludeKeywords)
+        && value.excludeKeywords.length <= 20
+        && value.excludeKeywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)))
+      && (value.excludeMatchMode === undefined || value.excludeMatchMode === "any" || value.excludeMatchMode === "all")
+      ? { ...value, ...(value.excludeKeywords === undefined ? { excludeKeywords: [] } : {}),
+        ...(value.excludeMatchMode === undefined ? { excludeMatchMode: "any" } : {}) } : null;
   }
   if (type === "internal_event") {
     return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20

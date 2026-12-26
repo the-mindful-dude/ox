@@ -793,3 +793,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Keep external publishing reserved and fail closed; do not enable bounded-autonomous or restricted execution merely because their policy modes are representable.
 - [x] Add unit coverage for role capabilities, autonomy decisions, approval requirements, adapter availability, catalog immutability and strict output contracts.
 - [ ] Verify the expanded catalog and policy enforcement against a migrated Neon Preview dataset with read, write, rejected approval, expired approval and cross-role fixtures.
+
+
+## Research monitor signal filtering (December 2026)
+
+- [x] Add optional exclusion keywords to research monitor conditions so known-noise entries are filtered before signal and dispatch creation.
+- [x] Define deterministic precedence: positive any/all matching must succeed first, then any matching exclusion blocks the entry.
+- [x] Validate exclusion arrays, term bounds and match policy at the authenticated automation-definition API boundary; normalize legacy definitions to empty exclusions.
+- [x] Restore exclusion settings when editing definitions and preserve them in immutable automation versions.
+- [x] Add regression coverage for matching precedence, all-mode exclusions and malformed exclusion policies.
+- [ ] Verify the new monitor editor and filtering behavior against an isolated migrated workspace with matching and excluded research fixtures.
