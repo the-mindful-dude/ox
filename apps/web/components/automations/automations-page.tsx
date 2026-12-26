@@ -34,7 +34,7 @@ type MonitorState = {
   quietPeriodSuppressedCount: number;
   lastObservedAt: string | null;
   lastSuppressedAt: string | null;
-  recentSignals: Array<{ id: string; title: string; runId: number | null; receivedAt: string; status: string; eventType: string; reason: string | null }>;
+  recentSignals: Array<{ id: string; title: string; runId: number | null; receivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean }>;
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
@@ -135,6 +135,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [runningId, setRunningId] = useState<string | null>(null);
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
   const [monitorHistoryOpenId, setMonitorHistoryOpenId] = useState<string | null>(null);
+  const [expandedMonitorEventId, setExpandedMonitorEventId] = useState<string | null>(null);
   const [monitorHistoryByAutomation, setMonitorHistoryByAutomation] = useState<Record<string, MonitorCheck[]>>({});
   const [monitorHistoryBusyId, setMonitorHistoryBusyId] = useState<string | null>(null);
   const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
@@ -933,10 +934,28 @@ export function AutomationsPage({ role }: { role: string }) {
                   </div>
                   {item.monitorState.recentSignals.length > 0 && <div className="mt-3 space-y-2 border-t pt-3">
                     <p className="text-xs font-medium text-muted-foreground">Recent monitor activity</p>
-                    {item.monitorState.recentSignals.map((signal) => <div key={signal.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span className="min-w-0 flex-1 truncate">{signal.title}</span>
-                      <span className="text-xs text-muted-foreground">{signal.reason === "baseline" ? "Baseline" : signal.reason === "quiet_period" ? "Suppressed" : "Detected"}</span>
-                      <span className="text-xs text-muted-foreground">{new Date(signal.receivedAt).toLocaleString()}</span>
+                    {item.monitorState.recentSignals.map((signal) => <div key={signal.id} className="rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 flex-1 truncate font-medium">{signal.title}</span>
+                        <Badge variant={signal.reason === "quiet_period" ? "secondary" : signal.reason === "baseline" ? "outline" : "success"}>
+                          {signal.reason === "baseline" ? "Baseline" : signal.reason === "quiet_period" ? "Suppressed" : "Detected"}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">{new Date(signal.receivedAt).toLocaleString()}</span>
+                        <Button size="sm" variant="ghost" aria-expanded={expandedMonitorEventId === signal.id}
+                          onClick={() => setExpandedMonitorEventId((current) => current === signal.id ? null : signal.id)}>
+                          {expandedMonitorEventId === signal.id ? "Hide evidence" : "Inspect event"}
+                        </Button>
+                      </div>
+                      {expandedMonitorEventId === signal.id && <dl className="mt-3 grid gap-2 border-t pt-3 text-xs sm:grid-cols-2">
+                        <div><dt className="text-muted-foreground">Event type</dt><dd className="font-mono">{signal.eventType}</dd></div>
+                        <div><dt className="text-muted-foreground">Signal status</dt><dd>{signal.status}</dd></div>
+                        <div><dt className="text-muted-foreground">Research source</dt><dd>{signal.sourceId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Ingestion run</dt><dd>{signal.runId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">External entry ID</dt><dd className="break-all font-mono">{signal.externalId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Content fingerprint</dt><dd className="break-all font-mono">{signal.contentHash ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Condition matched</dt><dd>{signal.matched ? "Yes" : "No"}</dd></div>
+                        <div><dt className="text-muted-foreground">Decision reason</dt><dd>{signal.reason ?? (signal.matched ? "Condition matched and emitted" : "Condition did not match")}</dd></div>
+                      </dl>}
                     </div>)}
                   </div>}
                 </div>}
