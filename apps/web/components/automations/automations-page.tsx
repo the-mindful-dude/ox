@@ -22,7 +22,7 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
-type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null } | null; execution?: { automationRunId: number; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null } | null };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; automationVersion: number | null; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null } | null; execution?: { automationRunId: number; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null } | null };
 type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
@@ -992,6 +992,7 @@ export function AutomationsPage({ role }: { role: string }) {
                       </div>
                       {expandedMonitorEventId === signal.id && <dl className="mt-3 grid gap-2 border-t pt-3 text-xs sm:grid-cols-2">
                         <div><dt className="text-muted-foreground">Event type</dt><dd className="font-mono">{signal.eventType}</dd></div>
+                        <div><dt className="text-muted-foreground">Definition version</dt><dd>{signal.automationVersion === null ? "Unavailable" : `v${signal.automationVersion}`}</dd></div>
                         <div><dt className="text-muted-foreground">Signal status</dt><dd>{signal.status}</dd></div>
                         <div><dt className="text-muted-foreground">Research source</dt><dd>{signal.sourceId ?? "Unavailable"}</dd></div>
                         <div><dt className="text-muted-foreground">Ingestion run</dt><dd>{signal.runId ?? "Unavailable"}</dd></div>
