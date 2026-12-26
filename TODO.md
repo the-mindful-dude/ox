@@ -849,3 +849,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
 - [x] Extend monitor event inspection with dispatch lifecycle timestamps, next retry eligibility, agent attempt budgets, execution duration, terminal result summary and Workflow trace ID; keep all linked records workspace-scoped.
 - [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.
+
+
+## Automation dispatch attempt history (December 2026)
+
+- [x] Persist one immutable attempt record per actual worker claim, including attempt number, claim token, start/completion timestamps, duration, terminal classification, error code and Workflow run ID.
+- [x] Distinguish successful handoffs, retryable failures, dead-lettered failures and abandoned claims without treating workspace pause holds as delivery attempts.
+- [x] Close expired claim leases as abandoned before recording a replacement attempt, preserving the history of worker crashes and lease recovery.
+- [x] Guard attempt finalization with the original claim token so an expired worker cannot overwrite the outcome recorded by a replacement worker.
+- [x] Expose the latest bounded attempt history in research-monitor event inspection, including timing, failure reason and Workflow linkage.
+- [x] Add PostgreSQL integration coverage for successful handoff, retryable enqueue failure, non-retryable dead-lettering and expired-lease recovery.
+- [ ] Verify attempt history and query performance against a populated Neon Preview workspace.
