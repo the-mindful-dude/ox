@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fingerprintMonitorEntry, matchesMonitorCondition } from "./automation-monitor-matching";
+import { fingerprintMonitorEntry, matchesMonitorCondition, parseMonitorExclusionTerms, serializeMonitorExclusionTerms } from "./automation-monitor-matching";
 describe("research monitor condition matching", () => {
+  it("round-trips exclusion terms containing commas without changing term boundaries", () => {
+    const terms = ["scheduled maintenance, planned", "test environment"];
+    expect(parseMonitorExclusionTerms(serializeMonitorExclusionTerms(terms))).toEqual(terms);
+    expect(parseMonitorExclusionTerms("one\n\ntwo")).toEqual(["one", "two"]);
+  });
+
   it("changes the fingerprint when any matcher input changes, even if the body hash is stable", () => {
     const original = { externalId: "item-1", title: "Routine update", description: "No incident", summary: "Routine", contentHash: "body-hash" };
     expect(fingerprintMonitorEntry({ ...original, title: "Major outage update" })).not.toBe(fingerprintMonitorEntry(original));
