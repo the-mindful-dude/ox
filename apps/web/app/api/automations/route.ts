@@ -101,6 +101,7 @@ export async function GET() {
     payload: workspaceAutomationSignals.payload,
     receivedAt: workspaceAutomationSignals.receivedAt,
     status: workspaceAutomationSignals.status,
+    eventType: workspaceAutomationSignals.eventType,
   }).from(workspaceAutomationSignals).where(and(
     eq(workspaceAutomationSignals.workspaceId, workspace.id),
     eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
@@ -170,6 +171,8 @@ export async function GET() {
         runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
         receivedAt: signal.receivedAt,
         status: signal.status,
+        eventType: signal.eventType,
+        reason: typeof signal.payload.reason === "string" ? signal.payload.reason : null,
       })),
     } : null;
     return { ...item, workflow, allowedActionIds, monitorState };
