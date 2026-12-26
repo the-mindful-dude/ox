@@ -156,6 +156,9 @@ async function createFixture(input: {
 }
 
 async function destroyFixture(fixture: Fixture) {
+  // Dispatch attempts retain an audit FK to agent runs, so remove the dependent
+  // attempt ledger before cascading the workspace fixture.
+  await pool.query("DELETE FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1", [fixture.workspaceId]);
   await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
   await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
 }
@@ -304,7 +307,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
 
     expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 1, deadLettered: 0 });
     const attempts = await pool.query(
-      `SELECT status, error_code, agent_run_id, retry_available_at IS NOT NULL AS retry_scheduled, completed_at IS NOT NULL AS completed
+      `SELECT status, error_code, agent_run_id::integer AS agent_run_id, retry_available_at IS NOT NULL AS retry_scheduled, completed_at IS NOT NULL AS completed
        FROM workspace_automation_dispatch_attempts
        WHERE workspace_id = $1 AND dispatch_id = $2`,
       [fixture.workspaceId, fixture.dispatchId],
