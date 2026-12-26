@@ -831,6 +831,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Connect the monitor activity panel to incremental older-event loading and cover multi-page cursor continuity and duplicate-free boundaries in PostgreSQL integration tests.
 - [x] Preserve PostgreSQL microsecond timestamp precision in keyset cursors and add a matching integration fixture so events within the same millisecond cannot be skipped.
 - [x] Correlate research lifecycle signals with their durable dispatch records and automation/agent execution records in both the initial monitor summary and paginated activity API.
+- [x] Join the persisted research ingestion run by workspace, source and run ID; expose ingestion status, item count, error and Workflow run metadata in monitor event inspection.
 - [x] Add composite indexes for workspace/signal/automation trace joins on dispatch and automation-run records, with migration 0089 aligned to Drizzle schema.
 - [x] Show dispatch state, attempts, handoff/dead-letter timestamps, execution status and correlation/causation IDs in event inspection; explain baseline and quiet-period events that correctly have no dispatch.
 - [x] Extend PostgreSQL integration coverage to assert baseline events have no dispatch, detected events link to a queued dispatch, and the dispatch signal can be followed through an automation run to its agent run.
