@@ -105,6 +105,12 @@ integration("automation dispatch claim PostgreSQL integration", () => {
       status: "claimed",
     });
     if (!expired.oldToken) throw new Error("integration_old_claim_token_missing");
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 1, 1, $3, 'started', now() - interval '40 days')`,
+      [fixture.workspaceId, expired.id, expired.oldToken],
+    );
 
     const [replacement] = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
     if (!replacement) throw new Error("integration_dispatch_reclaim_missing");
@@ -114,6 +120,15 @@ integration("automation dispatch claim PostgreSQL integration", () => {
       attemptCount: 2,
     });
     expect(replacement.claimToken).not.toBe(expired.oldToken);
+    const abandonedAttempt = await pool.query(
+      `SELECT status, duration_ms, pg_typeof(duration_ms)::text AS duration_type
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2 AND claim_token = $3`,
+      [fixture.workspaceId, expired.id, expired.oldToken],
+    );
+    expect(abandonedAttempt.rows[0].status).toBe("abandoned");
+    expect(abandonedAttempt.rows[0].duration_type).toBe("bigint");
+    expect(Number(abandonedAttempt.rows[0].duration_ms)).toBeGreaterThan(2_147_483_647);
 
     const staleCompletion = await pool.query(
       `UPDATE workspace_automation_dispatches
