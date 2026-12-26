@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { researchRuns, workspaceAgentRunEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { elapsedMilliseconds } from "@/lib/agent/automation-monitor-timing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,12 +40,6 @@ function parseCursor(request: Request) {
   // Keep the database timestamp as text: converting it to Date would discard
   // PostgreSQL microseconds and could skip events sharing the same millisecond.
   return { cursor: { receivedAt: before, id: beforeId }, error: null };
-}
-
-function elapsedMilliseconds(start: Date | null, end: Date | null) {
-  if (!(start instanceof Date) || !(end instanceof Date)
-    || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
-  return Math.max(0, end.getTime() - start.getTime());
 }
 
 export async function GET(request: Request, context: RouteContext) {
