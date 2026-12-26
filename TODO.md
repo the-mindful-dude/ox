@@ -866,3 +866,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Enforce the dispatch-attempt-to-agent-run relationship with a composite workspace foreign key and add an index for execution trace lookups.
 - [x] Expose the linked agent run ID alongside workflow run IDs in initial and paginated monitor history; cover both successful and failed handoff correlation in PostgreSQL integration tests.
 - [x] Preserve each retrying attempt's scheduled retry timestamp in the immutable attempt history and show it in monitor inspection, rather than exposing only the dispatch's mutable next-available time.
+- [x] Enforce a database invariant that only retrying attempts carry a scheduled retry timestamp, preventing stale or contradictory retry metadata.
