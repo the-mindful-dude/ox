@@ -825,6 +825,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Show the five most recent detected research matches in each monitor card using workspace-scoped signal history.
 - [x] Persist baseline observations and quiet-period suppressions as ignored lifecycle signals, with bounded recent activity visible in monitor cards.
 - [x] Cover baseline and quiet-period lifecycle event persistence in PostgreSQL integration tests.
+- [x] Expose bounded event evidence (source, ingestion run, external entry ID, content fingerprint, match outcome and decision reason) through the workspace-scoped automation API.
+- [x] Add per-event inspection in research monitor cards and verify persisted evidence fields for baseline, detected and quiet-period events.
 - [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
 - [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.
