@@ -898,3 +898,16 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend attribution to agent workflow and provider failures, including lost leases, invalid checkpoints, provider requests and disallowed automation actions.
 - [x] Surface agent-run failure attribution in the execution panel using the same phase taxonomy.
 - [x] Add unit coverage for known categories, unknown codes and absent failures.
+
+
+## Dispatch and monitor correctness hardening (December 2026)
+
+- [x] Persist dispatch attempt durations as PostgreSQL BIGINT and use bigint arithmetic when closing expired leases, preventing overflow for long-running or orphaned claims.
+- [x] Derive attempt duration from persisted started_at/completed_at timestamps rather than an in-memory worker clock, keeping the audit ledger internally consistent after worker recovery.
+- [x] Settle dispatch state and its attempt outcome in one database transaction for successful handoff, retry, dead-letter and existing-run recovery paths; roll back both if attempt settlement fails.
+- [x] Preserve the external Workflow run ID in the attempt record when later workflow-ID persistence detects a conflict.
+- [x] Delete provisional attempt records inside the same transaction that releases a claim because the workspace was paused.
+- [x] Enforce max_attempts during expired-lease recovery; atomically dead-letter exhausted claims and close their final started attempt instead of reclaiming indefinitely.
+- [x] Reconstruct historical claim and handoff timestamps from persisted attempt records when dispatch lease fields have been cleared.
+- [x] Keep emit-existing monitor baselines incomplete when the per-scan dispatch cap leaves previously observed entries unprocessed; later scans drain the remaining version-specific matches.
+- [x] Add PostgreSQL regression coverage for bigint lease durations, retry-cap exhaustion, workflow-ID retention, persisted attempt duration consistency and capped baseline draining.
