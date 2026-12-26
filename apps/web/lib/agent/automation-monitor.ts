@@ -79,6 +79,7 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
     let suppressedThisRun = 0;
     let lastSuppressedAt: Date | null = null;
     let dispatchedThisAutomation = 0;
+    let baselinePending = false;
     for (const entry of input.entries) {
       // Leave unprocessed entries out of the fingerprint ledger so a later scan can admit them.
       if (dispatchedThisAutomation >= MAX_MONITOR_DISPATCHES_PER_SCAN) break;
@@ -169,8 +170,12 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
         ));
       }
     }
+    baselinePending = needsBaseline
+      && dispatchedThisAutomation >= MAX_MONITOR_DISPATCHES_PER_SCAN
+      && observedThisRun < input.entries.length;
     const observedAt = new Date();
     await tx.update(workspaceAutomationMonitorCursors).set({
+      ...(needsBaseline ? { baselineCompletedAt: baselinePending ? null : observedAt } : {}),
       observedEntryCount: sql`${workspaceAutomationMonitorCursors.observedEntryCount} + ${observedThisRun}`,
       baselineEntryCount: sql`${workspaceAutomationMonitorCursors.baselineEntryCount} + ${baselinedThisRun}`,
       quietPeriodSuppressedCount: sql`${workspaceAutomationMonitorCursors.quietPeriodSuppressedCount} + ${suppressedThisRun}`,
