@@ -865,3 +865,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Persist the workspace-scoped agent run ID on each dispatch attempt as soon as the run is found or created, so failed workflow handoffs remain traceable to the exact agent execution.
 - [x] Enforce the dispatch-attempt-to-agent-run relationship with a composite workspace foreign key and add an index for execution trace lookups.
 - [x] Expose the linked agent run ID alongside workflow run IDs in initial and paginated monitor history; cover both successful and failed handoff correlation in PostgreSQL integration tests.
+- [x] Preserve each retrying attempt's scheduled retry timestamp in the immutable attempt history and show it in monitor inspection, rather than exposing only the dispatch's mutable next-available time.
