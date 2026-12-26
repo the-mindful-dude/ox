@@ -826,6 +826,7 @@ export const workspaceAutomationDispatches = pgTable("workspace_automation_dispa
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_automation_dispatch_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  uniqueIndex("workspace_automation_dispatches_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_automation_dispatch_due_idx").on(table.availableAt, table.id).where(sql`${table.status} in ('queued', 'claimed')`),
   index("workspace_automation_dispatch_workspace_recent_idx").on(table.workspaceId, table.createdAt),
   index("workspace_automation_dispatch_signal_trace_idx").on(table.workspaceId, table.signalId, table.automationId),
