@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationMonitorObservations, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
 import { matchesMonitorCondition, type MonitorEntry } from "./automation-monitor-matching";
+import { isMonitorQuietPeriodActive, shouldEmitMonitorSignal } from "./automation-monitor-state";
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export async function enqueueMonitorConditionMatches(tx: Transaction, input: { workspaceId: number; sourceId: number; runId: number; entries: MonitorEntry[] }) {
@@ -80,15 +81,13 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
         });
       }
 
-      if (needsBaseline && baselineMode === "suppress_existing") {
-        baselined += 1;
-        continue;
-      }
-      if (!isChanged || !matchesMonitorCondition(config, input.sourceId, entry)) continue;
-
-      const quietUntil = lastSignalAt ? lastSignalAt.getTime() + quietPeriodMinutes * 60_000 : 0;
-      if (quietPeriodMinutes > 0 && Date.now() < quietUntil) {
-        quietPeriodSuppressed += 1;
+      const matched = matchesMonitorCondition(config, input.sourceId, entry);
+      const quietPeriodActive = isMonitorQuietPeriodActive(lastSignalAt, quietPeriodMinutes, new Date());
+      if (needsBaseline && baselineMode === "suppress_existing") baselined += 1;
+      if (!shouldEmitMonitorSignal({
+        matched, changed: isChanged, needsBaseline, baselineMode, quietPeriodActive,
+      })) {
+        if (matched && quietPeriodActive && isChanged) quietPeriodSuppressed += 1;
         continue;
       }
 

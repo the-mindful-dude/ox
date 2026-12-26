@@ -294,14 +294,14 @@ export function AutomationsPage({ role }: { role: string }) {
       setTriggerTimezone("UTC"); setSchedulePreset("daily"); setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440");
       setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
       setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
-      setMonitorExcludedKeywords(""); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
+      setMonitorExcludedKeywords(""); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
       return;
     }
     const template = getAutomationTemplate(templateId);
     if (!template) return;
     setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
     setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
-    setMonitorExcludedKeywords("");
+    setMonitorExcludedKeywords(""); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
     setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
     setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
     setScheduleMode("recurring"); setScheduleRunAtLocal("");
