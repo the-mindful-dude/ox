@@ -178,6 +178,40 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(queue.queueHealth.oldestDeadLetteredAt).toBeNull();
   });
 
+  it("classifies due, scheduled, claimed and dead-lettered backlog from one queue snapshot", async () => {
+    const fixture = await createFixture("queue-health");
+    fixtures.push(fixture);
+    const dueId = await insertDispatch(fixture, "queued", 0);
+    const scheduledId = await insertDispatch(fixture, "queued", 0);
+    const claimedId = await insertDispatch(fixture, "queued", 0);
+    const deadLetteredId = await insertDispatch(fixture, "dead_lettered", 3);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET created_at = now() - interval '10 minutes', available_at = now() - interval '5 minutes' WHERE id = $1",
+      [dueId],
+    );
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET created_at = now() - interval '3 minutes', available_at = now() + interval '15 minutes' WHERE id = $1",
+      [scheduledId],
+    );
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET status = 'claimed', claimed_at = now() - interval '2 minutes', claim_token = $2 WHERE id = $1",
+      [claimedId, randomUUID()],
+    );
+
+    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    expect(snapshot.queueHealth.dueQueued).toBe(1);
+    expect(snapshot.queueHealth.scheduledQueued).toBe(1);
+    expect(snapshot.queueHealth.oldestDueAt).not.toBeNull();
+    expect(snapshot.queueHealth.oldestQueuedAt).not.toBeNull();
+    expect(snapshot.queueHealth.oldestClaimedAt).not.toBeNull();
+    expect(snapshot.queueHealth.oldestDeadLetteredAt).not.toBeNull();
+    expect(snapshot.counts.claimed).toBe(1);
+    expect(snapshot.counts.dead_lettered).toBe(1);
+    expect(snapshot.dispatches.map((dispatch) => dispatch.id)).toEqual(
+      expect.arrayContaining([dueId, scheduledId, claimedId, deadLetteredId]),
+    );
+  });
+
   it("rejects a mixed-state batch without changing any dispatch or writing audit events", async () => {
     const fixture = await createFixture("mixed-state");
     fixtures.push(fixture);
