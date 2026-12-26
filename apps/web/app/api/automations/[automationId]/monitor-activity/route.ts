@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { researchRuns, workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
