@@ -40,7 +40,7 @@ type MonitorState = {
   recentSignals: MonitorActivityEvent[];
 };
 type SignalCounts = Record<string, number>;
-type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRunStep = {
@@ -922,7 +922,7 @@ export function AutomationsPage({ role }: { role: string }) {
           </div>}
           <div className="automation-dispatch-list">
           {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
-            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
+            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}{dispatch.replayCount > 0 && <small>Replayed {dispatch.replayCount} {dispatch.replayCount === 1 ? "time" : "times"} · latest {dispatch.lastReplayedAt ? new Date(dispatch.lastReplayedAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastReplayActorName ? ` · by ${dispatch.lastReplayActorName}` : ""}</small>}</div>
             <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
