@@ -292,6 +292,13 @@ export async function GET(request: Request, context: RouteContext) {
         if (signal.dispatchId !== null) {
           const attempts = attemptsByDispatch.get(signal.dispatchId) ?? [];
           const trajectory = summarizeDispatchAttemptTrajectory(attempts);
+          const firstAttempt = attempts.find((attempt) => attempt.attemptNumber === 1) ?? null;
+          const handoffAttempt = [...attempts].reverse().find((attempt) =>
+            attempt.status === "succeeded" && attempt.workflowRunId !== null,
+          ) ?? null;
+          const dispatchClaimedAt = signal.dispatchClaimedAt ?? firstAttempt?.startedAt ?? null;
+          const dispatchHandedOffAt = signal.dispatchDispatchedAt ?? handoffAttempt?.completedAt ?? null;
+          const handoffStartedAt = handoffAttempt?.startedAt ?? dispatchClaimedAt;
           if (attempts.length > 0) {
             const truncated = trajectory.lastAttemptNumber !== null && trajectory.lastAttemptNumber > trajectory.sampledAttempts;
             const detail = [
@@ -309,10 +316,10 @@ export async function GET(request: Request, context: RouteContext) {
           }
           add("dispatch-queued", "dispatch", "Dispatch queued", signal.dispatchCreatedAt, `Dispatch #${signal.dispatchId}`, 0,
             elapsedMilliseconds(signal.receivedAt, signal.dispatchCreatedAt));
-          add("dispatch-claimed", "dispatch", "Dispatch claimed", signal.dispatchClaimedAt, null, 0,
-            elapsedMilliseconds(signal.dispatchCreatedAt, signal.dispatchClaimedAt));
-          add("dispatch-handed-off", "dispatch", "Workflow handoff completed", signal.dispatchDispatchedAt, null, 0,
-            elapsedMilliseconds(signal.dispatchClaimedAt, signal.dispatchDispatchedAt));
+          add("dispatch-claimed", "dispatch", "Dispatch claimed", dispatchClaimedAt, null, 0,
+            elapsedMilliseconds(signal.dispatchCreatedAt, dispatchClaimedAt));
+          add("dispatch-handed-off", "dispatch", "Workflow handoff completed", dispatchHandedOffAt, null, 0,
+            elapsedMilliseconds(handoffStartedAt, dispatchHandedOffAt));
           add("dispatch-dead-lettered", "dispatch", "Dispatch dead-lettered", signal.dispatchDeadLetteredAt,
             signal.dispatchLastErrorCode);
           for (const attempt of attemptsByDispatch.get(signal.dispatchId) ?? []) {
