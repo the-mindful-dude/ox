@@ -847,4 +847,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a composite activity-history index aligned with workspace, automation, trigger type and descending timestamp/ID pagination.
 - [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
+- [x] Extend monitor event inspection with dispatch lifecycle timestamps, next retry eligibility, agent attempt budgets, execution duration, terminal result summary and Workflow trace ID; keep all linked records workspace-scoped.
 - [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.
