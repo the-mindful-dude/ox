@@ -143,13 +143,13 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
         continue;
       }
 
-      const deduplicationKey = "monitor:" + createHash("sha256").update(automation.id + ":" + input.sourceId + ":" + entry.externalId + ":" + fingerprint).digest("hex");
+      const deduplicationKey = "monitor:" + createHash("sha256").update([automation.id, automation.currentVersion, input.sourceId, entry.externalId, fingerprint].join(":")).digest("hex");
       const [signal] = await tx.insert(workspaceAutomationSignals).values({
         workspaceId: input.workspaceId, automationId: automation.id, triggerId: automation.id,
         triggerType: "monitor_condition", schemaVersion: 1, eventType: "monitor.condition_matched",
         sourceId: "research-item:" + entry.externalId.slice(0, 120), occurredAt: new Date(),
         deduplicationKey, provenance: "trusted_monitor",
-        payload: { sourceId: input.sourceId, runId: input.runId, externalId: entry.externalId, title: entry.title.slice(0, 500), contentHash: fingerprint },
+        payload: { sourceId: input.sourceId, runId: input.runId, automationVersion: automation.currentVersion, externalId: entry.externalId, title: entry.title.slice(0, 500), contentHash: fingerprint },
         status: "matched",
       }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id });
       if (!signal) continue;
