@@ -479,6 +479,15 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         paused += 1;
         continue;
       }
+      const linkedAgentRunId = "existing" in result ? result.existing.agentRunId : result.created.agentRunId;
+      await getDb().update(workspaceAutomationDispatchAttempts).set({
+        agentRunId: linkedAgentRunId,
+      }).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+        eq(workspaceAutomationDispatchAttempts.status, "started"),
+      ));
       let workflowRunId: string | null = null;
       if ("existing" in result) {
         if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
