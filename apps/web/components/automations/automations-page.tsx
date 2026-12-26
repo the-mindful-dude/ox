@@ -343,7 +343,7 @@ export function AutomationsPage({ role }: { role: string }) {
         setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
         setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
         setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? config.excludeKeywords.join(", ") : "");
-        setMonitorBaselineMode(config.baselineMode === "emit_existing" ? "emit_existing" : "suppress_existing");
+        setMonitorBaselineMode(config.baselineMode === "suppress_existing" ? "suppress_existing" : "emit_existing");
         setMonitorQuietPeriodMinutes(String(Number.isSafeInteger(config.quietPeriodMinutes) ? config.quietPeriodMinutes : 0));
         setHttpMaxLatency(String(config.maxLatencyMs ?? ""));
         setHttpContainsText(String(config.containsText ?? ""));
@@ -410,7 +410,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
       if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setMonitorExcludedKeywords("");
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setMonitorExcludedKeywords(""); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
       setScheduleMode("recurring"); setScheduleRunAtLocal(""); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
