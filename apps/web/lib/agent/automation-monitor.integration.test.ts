@@ -178,6 +178,25 @@ integration("research automation monitor PostgreSQL integration", () => {
     expect((await ingest(203, [entry("third", "hash-3")])).enqueued).toBe(1);
   });
 
+  it("caps dispatch admission at 20 matches per automation per scan and drains deferred matches later", async () => {
+    const fixture = await createFixture({ baselineMode: "emit_existing" });
+    fixtures.push(fixture);
+    const entries = Array.from({ length: 25 }, (_, index) => entry(`bounded-${index.toString().padStart(2, "0")}`, `bounded-hash-${index}`));
+    const ingest = () => database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+      workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 350, entries,
+    }));
+
+    const first = await ingest();
+    expect(first.enqueued).toBe(20);
+    const firstCount = await pool.query("SELECT count(*)::int AS count FROM workspace_automation_dispatches WHERE workspace_id = $1 AND automation_id = $2", [fixture.workspaceId, fixture.automationId]);
+    expect(firstCount.rows[0].count).toBe(20);
+
+    const second = await ingest();
+    expect(second.enqueued).toBe(5);
+    const finalCount = await pool.query("SELECT count(*)::int AS count FROM workspace_automation_dispatches WHERE workspace_id = $1 AND automation_id = $2", [fixture.workspaceId, fixture.automationId]);
+    expect(finalCount.rows[0].count).toBe(25);
+  });
+
   it("paginates monitor lifecycle events with a stable timestamp and ID cursor", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
