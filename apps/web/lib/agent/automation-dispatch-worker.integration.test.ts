@@ -209,7 +209,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       workflow_run_id: "workflow-already-started",
     });
     const attempts = await pool.query(
-      `SELECT attempt_number, status, error_code, workflow_run_id,
+      `SELECT attempt_number, status, error_code, workflow_run_id, agent_run_id,
               completed_at IS NOT NULL AS completed, duration_ms >= 0 AS duration_valid
        FROM workspace_automation_dispatch_attempts
        WHERE workspace_id = $1 AND dispatch_id = $2`,
@@ -221,6 +221,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       status: "succeeded",
       error_code: null,
       workflow_run_id: "workflow-already-started",
+      agent_run_id: fixture.agentRunId,
       completed: true,
       duration_valid: true,
     });
