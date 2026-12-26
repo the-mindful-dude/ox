@@ -289,7 +289,7 @@ export async function GET(request: Request, context: RouteContext) {
           const attempts = attemptsByDispatch.get(signal.dispatchId) ?? [];
           const trajectory = summarizeDispatchAttemptTrajectory(attempts);
           if (attempts.length > 0) {
-            const truncated = signal.dispatchAttemptCount > trajectory.sampledAttempts;
+            const truncated = trajectory.lastAttemptNumber !== null && trajectory.lastAttemptNumber > trajectory.sampledAttempts;
             const detail = [
               trajectory.sampledAttempts + (truncated ? " recent" : "") + " attempts",
               trajectory.retryCount + " retries",
