@@ -106,7 +106,7 @@ export async function GET() {
     eq(workspaceAutomationSignals.workspaceId, workspace.id),
     eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
     inArray(workspaceAutomationSignals.automationId, automations.map((item) => item.id)),
-  )).orderBy(desc(workspaceAutomationSignals.receivedAt)).limit(200) : [];
+  )).orderBy(desc(workspaceAutomationSignals.receivedAt)).limit(500) : [];
   const monitorSignalsByAutomation = new Map<string, typeof monitorSignals>();
   for (const signal of monitorSignals) {
     if (!signal.automationId) continue;
