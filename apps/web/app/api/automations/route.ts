@@ -139,6 +139,18 @@ export async function GET() {
     eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
     inArray(workspaceAutomationSignals.automationId, automations.map((item) => item.id)),
   )).orderBy(desc(workspaceAutomationSignals.receivedAt), desc(workspaceAutomationSignals.id)).limit(500) : [];
+  const ingestionRunIds = [...new Set(monitorSignals.flatMap((signal) =>
+    typeof signal.payload.runId === "number" && Number.isSafeInteger(signal.payload.runId) ? [signal.payload.runId] : [],
+  ))];
+  const ingestionRuns = ingestionRunIds.length ? await getDb().select({
+    id: researchRuns.id, sourceId: researchRuns.sourceId, status: researchRuns.status,
+    itemsFound: researchRuns.itemsFound, errorCode: researchRuns.errorCode,
+    startedAt: researchRuns.startedAt, finishedAt: researchRuns.finishedAt, workflowRunId: researchRuns.workflowRunId,
+  }).from(researchRuns).where(and(
+    eq(researchRuns.workspaceId, workspace.id),
+    inArray(researchRuns.id, ingestionRunIds),
+  )) : [];
+  const ingestionRunByKey = new Map(ingestionRuns.map((run) => [`${run.sourceId}:${run.id}`, run]));
   const monitorSignalsByAutomation = new Map<string, typeof monitorSignals>();
   for (const signal of monitorSignals) {
     if (!signal.automationId) continue;
@@ -219,6 +231,9 @@ export async function GET() {
         matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
         correlationId: signal.correlationId,
         causationId: signal.causationId,
+        ingestion: typeof signal.payload.runId === "number" && typeof signal.payload.sourceId === "number"
+          ? (() => { const run = ingestionRunByKey.get(`${signal.payload.sourceId}:${signal.payload.runId}`); return run ? { id: run.id, status: run.status, itemsFound: run.itemsFound, errorCode: run.errorCode, startedAt: run.startedAt, finishedAt: run.finishedAt, workflowRunId: run.workflowRunId } : null; })()
+          : null,
         dispatch: signal.dispatchId === null ? null : {
           id: signal.dispatchId, status: signal.dispatchStatus, attemptCount: signal.dispatchAttemptCount,
           maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
