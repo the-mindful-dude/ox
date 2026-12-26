@@ -92,6 +92,7 @@ export async function GET(request: Request, context: RouteContext) {
       title: typeof signal.payload.title === "string" ? signal.payload.title.slice(0, 300) : "Research match detected",
       runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
       receivedAt: signal.receivedAt,
+      cursorReceivedAt: signal.cursorReceivedAt,
       status: signal.status,
       eventType: signal.eventType,
       reason: typeof signal.payload.reason === "string" ? signal.payload.reason.slice(0, 160) : null,
