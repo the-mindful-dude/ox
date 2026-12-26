@@ -98,7 +98,7 @@ export async function claimAutomationDispatchBatch(
         await tx.update(workspaceAutomationDispatchAttempts).set({
           status: "abandoned",
           completedAt: now,
-          durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::int)`,
+          durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
           errorCode: "dispatch_claim_lease_expired",
         }).where(and(
           eq(workspaceAutomationDispatchAttempts.workspaceId, item.workspaceId),
