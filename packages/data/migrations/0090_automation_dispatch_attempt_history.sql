@@ -32,6 +32,11 @@ CREATE TABLE workspace_automation_dispatch_attempts (
     CHECK (
       (status = 'started' AND completed_at IS NULL AND duration_ms IS NULL)
       OR (status <> 'started' AND completed_at IS NOT NULL AND duration_ms IS NOT NULL)
+    ),
+  CONSTRAINT workspace_automation_dispatch_attempt_retry_schedule_check
+    CHECK (
+      (status = 'retrying' AND retry_available_at IS NOT NULL)
+      OR (status <> 'retrying' AND retry_available_at IS NULL)
     )
 );
 
