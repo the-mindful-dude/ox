@@ -130,7 +130,7 @@ integration("research automation monitor PostgreSQL integration", () => {
     expect(suppressionState.rows[0].quiet_period_suppressed_count).toBe(1);
     expect(suppressionState.rows[0].last_suppressed_at).not.toBeNull();
     const suppressionEvents = await pool.query(
-      "SELECT event_type, status, jsonb_extract_path_text(payload, $3) AS reason FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2",
+      "SELECT event_type, status, jsonb_extract_path_text(payload, $3) AS reason FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 ORDER BY received_at ASC",
       [fixture.workspaceId, fixture.automationId, "reason"],
     );
     expect(suppressionEvents.rows).toEqual([
