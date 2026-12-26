@@ -53,6 +53,54 @@ integration("automation worker health read model PostgreSQL integration", () => 
     await pool.end();
   });
 
+  it("reports dispatch claim-attempt integrity mismatches and abandoned lease history", async () => {
+    fixture = await createFixture();
+    const signal = await pool.query(
+      `INSERT INTO workspace_automation_signals
+        (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+         occurred_at, deduplication_key, status)
+       VALUES ($1, $2, 'worker-health-integrity', 'manual', 'worker.health.test',
+         'worker-health-test', now(), $3, 'matched')
+       RETURNING id`,
+      [fixture.workspaceId, fixture.automationId, randomUUID()],
+    );
+    const signalId = signal.rows[0].id as string;
+    const claimedToken = randomUUID();
+    const orphanedToken = randomUUID();
+    const dispatches = await pool.query(
+      `INSERT INTO workspace_automation_dispatches
+        (workspace_id, signal_id, automation_id, automation_version, idempotency_key,
+         definition_snapshot, status, claimed_at, claim_token, attempt_count)
+       VALUES
+        ($1, $2, $3, 1, $4, '{"steps":[]}'::jsonb, 'claimed', now() - interval '7 minutes', $5, 1),
+        ($1, $2, $3, 1, $6, '{"steps":[]}'::jsonb, 'queued', NULL, NULL, 1)
+       RETURNING id`,
+      [fixture.workspaceId, signalId, fixture.automationId, `claimed:${randomUUID()}`, claimedToken, `queued:${randomUUID()}`],
+    );
+    const claimedDispatchId = Number(dispatches.rows[0].id);
+    const queuedDispatchId = Number(dispatches.rows[1].id);
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, started_at, completed_at, duration_ms, error_code)
+       VALUES
+        ($1, $2, 1, 1, $3, 'abandoned', now() - interval '2 hours', now() - interval '110 minutes', 10000, 'dispatch_claim_lease_expired'),
+        ($1, $4, 1, 1, $5, 'started', now() - interval '1 minute', NULL, NULL, NULL)`,
+      [fixture.workspaceId, claimedDispatchId, randomUUID(), queuedDispatchId, orphanedToken],
+    );
+
+    const snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
+    expect(snapshot.queues.dispatch).toMatchObject({
+      claimed: 1,
+      stale_claims: 1,
+      claimed_without_started_attempt: 1,
+      started_attempts_without_active_claim: 1,
+      abandoned_last_hour: 0,
+      abandoned_last_24_hours: 1,
+    });
+    expect(snapshot.queues.dispatch.oldest_abandoned_age_seconds).toBeGreaterThan(0);
+  });
+
   it("reports active notification suppressions with reason, severity, scope and expiry", async () => {
     fixture = await createFixture();
     const scopedWindowId = randomUUID();
