@@ -165,8 +165,15 @@ export async function GET() {
     workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
   }).from(workspaceAutomationDispatchAttempts).where(and(
     eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
-    inArray(workspaceAutomationDispatchAttempts.dispatchId, monitorDispatchIds),
-  )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+    sql`${workspaceAutomationDispatchAttempts.id} IN (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY dispatch_id ORDER BY attempt_number DESC, id DESC) AS attempt_rank
+        FROM workspace_automation_dispatch_attempts
+        WHERE workspace_id = ${workspace.id}
+          AND dispatch_id IN (${sql.join(monitorDispatchIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_attempts WHERE attempt_rank <= 8
+    )`,
+  )).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
   const monitorAttemptsByDispatch = new Map<number, typeof monitorDispatchAttempts>();
   for (const attempt of monitorDispatchAttempts) {
     const current = monitorAttemptsByDispatch.get(attempt.dispatchId) ?? [];
