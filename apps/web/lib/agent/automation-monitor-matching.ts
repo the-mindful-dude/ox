@@ -3,11 +3,11 @@ import { createHash } from "node:crypto";
 export type MonitorEntry = { externalId: string; title: string; description: string; summary: string; contentHash?: string | null };
 
 export function parseMonitorExclusionTerms(value: string): string[] {
-  return value.split(/\\r?\\n/).map((term) => term.trim()).filter(Boolean);
+  return value.split(/\r?\n/).map((term) => term.trim()).filter(Boolean);
 }
 
 export function serializeMonitorExclusionTerms(terms: string[]): string {
-  return terms.join("\\n");
+  return terms.join("\n");
 }
 
 export function fingerprintMonitorEntry(entry: MonitorEntry): string {
