@@ -123,7 +123,17 @@ export async function claimAutomationDispatchBatch(
           and(eq(workspaceAutomationDispatches.status, "claimed"), lte(workspaceAutomationDispatches.claimedAt, expiredBefore)),
         ),
       )).returning({ id: workspaceAutomationDispatches.id });
-      if (updated) claimed.push({ ...item, attemptCount: item.attemptCount + 1, claimToken });
+      if (updated) {
+        await tx.insert(workspaceAutomationDispatchAttempts).values({
+          workspaceId: item.workspaceId,
+          dispatchId: item.id,
+          attemptNumber: item.attemptCount + 1,
+          claimToken,
+          status: "started",
+          startedAt: now,
+        });
+        claimed.push({ ...item, attemptCount: item.attemptCount + 1, claimToken });
+      }
     }
     return claimed;
   });
