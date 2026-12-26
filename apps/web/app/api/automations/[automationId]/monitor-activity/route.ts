@@ -284,7 +284,8 @@ export async function GET(request: Request, context: RouteContext) {
             0, elapsedMilliseconds(ingestion.startedAt, ingestion.finishedAt));
         }
         if (signal.dispatchId !== null) {
-          add("dispatch-queued", "dispatch", "Dispatch queued", signal.dispatchCreatedAt, `Dispatch #${signal.dispatchId}`);
+          add("dispatch-queued", "dispatch", "Dispatch queued", signal.dispatchCreatedAt, `Dispatch #${signal.dispatchId}`, 0,
+            elapsedMilliseconds(signal.receivedAt, signal.dispatchCreatedAt));
           add("dispatch-claimed", "dispatch", "Dispatch claimed", signal.dispatchClaimedAt, null, 0,
             elapsedMilliseconds(signal.dispatchCreatedAt, signal.dispatchClaimedAt));
           add("dispatch-handed-off", "dispatch", "Workflow handoff completed", signal.dispatchDispatchedAt, null, 0,
