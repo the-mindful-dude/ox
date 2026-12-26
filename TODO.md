@@ -813,4 +813,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add a configurable per-source quiet period (0–10,080 minutes) with transactional cursor locking so concurrent ingestion runs cannot bypass suppression.
 - [x] Expose baseline and quiet-period controls in the automation editor and validate them at the API boundary.
 - [ ] Verify first-scan, changed-entry, quiet-period expiry and concurrent-run behavior against an isolated migrated PostgreSQL workspace.
-- [ ] Define and implement bounded retention for old monitor observation fingerprints.
+- [x] Prune stale observation fingerprints in bounded batches after 90 days, with an integration test covering cleanup.

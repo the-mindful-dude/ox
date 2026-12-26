@@ -116,6 +116,30 @@ integration("research automation monitor PostgreSQL integration", () => {
     expect((await ingest(203, [entry("third", "hash-3")])).enqueued).toBe(1);
   });
 
+  it("prunes old observation fingerprints in bounded batches", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    await database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+      workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 250,
+      entries: [entry("retained", "hash-retained")],
+    }));
+    await pool.query(
+      `UPDATE workspace_automation_monitor_observations
+       SET last_seen_at = now() - interval '91 days'
+       WHERE workspace_id = $1 AND automation_id = $2 AND source_id = $3`,
+      [fixture.workspaceId, fixture.automationId, fixture.sourceId],
+    );
+    await database.transaction((tx) => enqueueMonitorConditionMatches(tx, {
+      workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 251, entries: [],
+    }));
+    const remaining = await pool.query(
+      `SELECT count(*)::int AS count FROM workspace_automation_monitor_observations
+       WHERE workspace_id = $1 AND automation_id = $2 AND source_id = $3`,
+      [fixture.workspaceId, fixture.automationId, fixture.sourceId],
+    );
+    expect(remaining.rows[0].count).toBe(0);
+  });
+
   it("serializes concurrent first scans so a match is dispatched only once", async () => {
     const fixture = await createFixture({ baselineMode: "emit_existing" });
     fixtures.push(fixture);

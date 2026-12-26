@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationMonitorObservations, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
 import { matchesMonitorCondition, type MonitorEntry } from "./automation-monitor-matching";
@@ -35,6 +35,20 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
       eq(workspaceAutomationMonitorCursors.sourceId, input.sourceId),
     )).for("update").limit(1);
     if (!cursor) continue;
+
+    // Keep the fingerprint ledger bounded without putting a large delete on the ingestion transaction.
+    await tx.execute(sql`
+      DELETE FROM workspace_automation_monitor_observations
+      WHERE ctid IN (
+        SELECT ctid FROM workspace_automation_monitor_observations
+        WHERE workspace_id = ${input.workspaceId}
+          AND automation_id = ${automation.id}
+          AND source_id = ${input.sourceId}
+          AND last_seen_at < now() - interval '90 days'
+        ORDER BY last_seen_at ASC
+        LIMIT 500
+      )
+    `);
 
     const needsBaseline = cursor.baselineVersion !== automation.currentVersion || !cursor.baselineCompletedAt;
     let lastSignalAt = needsBaseline ? null : cursor.lastSignalAt;
