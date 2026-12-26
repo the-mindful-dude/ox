@@ -2,12 +2,15 @@ import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
 
-export async function getAutomationDispatchQueueSnapshot(workspaceId: number) {
+export async function getAutomationDispatchQueueSnapshot(
+  workspaceId: number,
+  database: ReturnType<typeof getDb> = getDb(),
+) {
   if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0) {
     throw new Error("automation_dispatch_workspace_id_invalid");
   }
 
-  return getDb().transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     // The status counts, workspace pause state and per-row held overlay must
     // share one snapshot or a concurrent pause/resume can make them disagree.
     await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`);
