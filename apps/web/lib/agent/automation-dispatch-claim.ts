@@ -67,7 +67,7 @@ export async function claimAutomationDispatchBatch(
         FROM exhausted_candidates candidate
         WHERE dispatch.workspace_id = candidate.workspace_id
           AND dispatch.id = candidate.id
-        RETURNING candidate.workspace_id, candidate.id, candidate.claim_token
+        RETURNING dispatch.workspace_id, dispatch.id
       ),
       settled AS (
         UPDATE workspace_automation_dispatch_attempts attempt
@@ -76,9 +76,12 @@ export async function claimAutomationDispatchBatch(
             duration_ms = GREATEST(0, floor(extract(epoch FROM (${now} - attempt.started_at)) * 1000)::bigint),
             error_code = 'dispatch_max_attempts_exhausted_after_lease_expiry'
         FROM exhausted
+        INNER JOIN exhausted_candidates candidate
+          ON candidate.workspace_id = exhausted.workspace_id
+         AND candidate.id = exhausted.id
         WHERE attempt.workspace_id = exhausted.workspace_id
           AND attempt.dispatch_id = exhausted.id
-          AND attempt.claim_token = exhausted.claim_token
+          AND attempt.claim_token = candidate.claim_token
           AND attempt.status = 'started'
         RETURNING attempt.id
       )
