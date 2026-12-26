@@ -117,6 +117,7 @@ integration("research automation monitor PostgreSQL integration", () => {
       { event_type: "monitor.condition_matched", title: "Major outage reported", run_id: 103,
         source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
         reason: null, matched: null, status: "matched" },
+    ]);
     const traceSignals = await pool.query(
       `SELECT signal.event_type, dispatch.id AS dispatch_id, dispatch.status AS dispatch_status, automation_run.id AS automation_run_id, agent_run.id AS agent_run_id
        FROM workspace_automation_signals AS signal
