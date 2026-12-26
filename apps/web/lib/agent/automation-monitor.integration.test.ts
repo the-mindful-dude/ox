@@ -103,10 +103,13 @@ integration("research automation monitor PostgreSQL integration", () => {
     );
     expect(counts.rows[0]).toEqual({ signals: 1, dispatches: 1 });
     const recentSignals = await pool.query(
-      "SELECT jsonb_extract_path_text(payload, $3) AS title, jsonb_extract_path_text(payload, $4)::int AS run_id, status FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 ORDER BY received_at DESC LIMIT 5",
+      "SELECT event_type, jsonb_extract_path_text(payload, $3) AS title, jsonb_extract_path_text(payload, $4)::int AS run_id, status FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 ORDER BY received_at ASC",
       [fixture.workspaceId, fixture.automationId, "title", "runId"],
     );
-    expect(recentSignals.rows).toEqual([{ title: "Major outage reported", run_id: 103, status: "matched" }]);
+    expect(recentSignals.rows).toEqual([
+      { event_type: "monitor.baseline_observed", title: "Major outage reported", run_id: 101, status: "ignored" },
+      { event_type: "monitor.condition_matched", title: "Major outage reported", run_id: 103, status: "matched" },
+    ]);
   });
 
   it("suppresses changed entries during quiet time but resumes after expiry", async () => {
@@ -126,6 +129,14 @@ integration("research automation monitor PostgreSQL integration", () => {
     );
     expect(suppressionState.rows[0].quiet_period_suppressed_count).toBe(1);
     expect(suppressionState.rows[0].last_suppressed_at).not.toBeNull();
+    const suppressionEvents = await pool.query(
+      "SELECT event_type, status, jsonb_extract_path_text(payload, $3) AS reason FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2",
+      [fixture.workspaceId, fixture.automationId, "reason"],
+    );
+    expect(suppressionEvents.rows).toEqual([
+      { event_type: "monitor.condition_matched", status: "matched", reason: null },
+      { event_type: "monitor.quiet_period_suppressed", status: "ignored", reason: "quiet_period" },
+    ]);
     await pool.query(
       `UPDATE workspace_automation_monitor_cursors SET last_signal_at = now() - interval '31 minutes'
        WHERE workspace_id = $1 AND automation_id = $2 AND source_id = $3`,
