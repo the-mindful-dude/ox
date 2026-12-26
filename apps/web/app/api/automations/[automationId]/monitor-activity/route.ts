@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
+import { workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
@@ -79,7 +79,38 @@ export async function GET(request: Request, context: RouteContext) {
     cursorReceivedAt: sql<string>`${workspaceAutomationSignals.receivedAt}::text`,
     status: workspaceAutomationSignals.status,
     eventType: workspaceAutomationSignals.eventType,
-  }).from(workspaceAutomationSignals).where(and(...conditions))
+    correlationId: workspaceAutomationSignals.correlationId,
+    causationId: workspaceAutomationSignals.causationId,
+    dispatchId: workspaceAutomationDispatches.id,
+    dispatchStatus: workspaceAutomationDispatches.status,
+    dispatchAttemptCount: workspaceAutomationDispatches.attemptCount,
+    dispatchMaxAttempts: workspaceAutomationDispatches.maxAttempts,
+    dispatchLastErrorCode: workspaceAutomationDispatches.lastErrorCode,
+    dispatchAvailableAt: workspaceAutomationDispatches.availableAt,
+    dispatchClaimedAt: workspaceAutomationDispatches.claimedAt,
+    dispatchDispatchedAt: workspaceAutomationDispatches.dispatchedAt,
+    dispatchDeadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
+    automationRunId: workspaceAutomationRuns.id,
+    agentRunId: workspaceAutomationRuns.agentRunId,
+    agentRunStatus: workspaceAgentRuns.status,
+    agentWorkflowRunId: workspaceAgentRuns.workflowRunId,
+    agentRunErrorCode: workspaceAgentRuns.errorCode,
+  }).from(workspaceAutomationSignals)
+    .leftJoin(workspaceAutomationDispatches, and(
+      eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+      eq(workspaceAutomationDispatches.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationDispatches.automationId, automation.id),
+    ))
+    .leftJoin(workspaceAutomationRuns, and(
+      eq(workspaceAutomationRuns.workspaceId, workspace.id),
+      eq(workspaceAutomationRuns.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationRuns.automationId, automation.id),
+    ))
+    .leftJoin(workspaceAgentRuns, and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ))
+    .where(and(...conditions))
     .orderBy(desc(workspaceAutomationSignals.receivedAt), desc(workspaceAutomationSignals.id))
     .limit(PAGE_SIZE + 1);
 
@@ -100,6 +131,19 @@ export async function GET(request: Request, context: RouteContext) {
       externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId.slice(0, 500) : null,
       contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash.slice(0, 128) : null,
       matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
+      correlationId: signal.correlationId,
+      causationId: signal.causationId,
+      dispatch: signal.dispatchId === null ? null : {
+        id: signal.dispatchId, status: signal.dispatchStatus, attemptCount: signal.dispatchAttemptCount,
+        maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
+        availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
+        dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+      },
+      execution: signal.automationRunId === null ? null : {
+        automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
+        status: signal.agentRunStatus, workflowRunId: signal.agentWorkflowRunId,
+        errorCode: signal.agentRunErrorCode,
+      },
     })),
     nextCursor: hasMore && last ? { before: last.cursorReceivedAt, beforeId: last.id } : null,
     hasMore,
