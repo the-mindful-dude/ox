@@ -156,6 +156,7 @@ export async function GET() {
     id: workspaceAutomationDispatchAttempts.id,
     dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
     attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+    budgetAttemptNumber: workspaceAutomationDispatchAttempts.budgetAttemptNumber,
     status: workspaceAutomationDispatchAttempts.status,
     startedAt: workspaceAutomationDispatchAttempts.startedAt,
     completedAt: workspaceAutomationDispatchAttempts.completedAt,
@@ -262,7 +263,7 @@ export async function GET() {
           availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
           dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
           attempts: (monitorAttemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
-            id: attempt.id, number: attempt.attemptNumber, status: attempt.status,
+            id: attempt.id, number: attempt.attemptNumber, budgetNumber: attempt.budgetAttemptNumber, status: attempt.status,
             startedAt: attempt.startedAt, completedAt: attempt.completedAt, durationMs: attempt.durationMs,
             errorCode: attempt.errorCode, workflowRunId: attempt.workflowRunId,
           })),
