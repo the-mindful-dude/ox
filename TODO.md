@@ -921,3 +921,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Extend PostgreSQL integration coverage to verify replay metadata is visible immediately after an atomic batch replay.
 
 - [x] Include immutable operator dispatch-replay audit events in the monitor execution timeline, with replay timestamp, prior attempt count, batch size and actor attribution.
+
+
+## Dispatch claim integrity diagnostics (December 2026)
+
+- [x] Compare active dispatch claim tokens with the durable started-attempt ledger in the workspace worker-health snapshot.
+- [x] Report both directions of claim/attempt mismatch, recent abandoned dispatch attempts and oldest abandonment age.
+- [x] Surface dispatch integrity anomalies separately from stale-lease counts and dead-letter backlog in the owner/admin worker panel.
+- [x] Add PostgreSQL integration coverage with mismatched active claims, orphaned started attempts and an abandoned lease.
+- [ ] Verify dispatch claim-integrity diagnostics against a populated Neon Preview workspace.
