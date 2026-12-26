@@ -132,6 +132,54 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     expect(currentCompletion.rowCount).toBe(1);
   });
 
+  it("dead-letters an expired lease at the retry cap and closes its final attempt", async () => {
+    const fixture = await createWorkspace("Dispatch retry cap after lease expiry");
+    fixtures.push(fixture);
+    const automationId = await createAutomation(fixture);
+    const expired = await createDispatch(fixture, automationId, { status: "claimed" });
+    if (!expired.oldToken) throw new Error("integration_old_claim_token_missing");
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET attempt_count = max_attempts WHERE id = $1",
+      [expired.id],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 5, 5, $3, 'started', now() - interval '10 minutes')`,
+      [fixture.workspaceId, expired.id, expired.oldToken],
+    );
+
+    const claimed = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
+    expect(claimed).toHaveLength(0);
+
+    const dispatch = await pool.query(
+      `SELECT status, claim_token, claimed_at, dead_lettered_at IS NOT NULL AS dead_lettered,
+              last_error_code
+       FROM workspace_automation_dispatches WHERE id = $1`,
+      [expired.id],
+    );
+    expect(dispatch.rows[0]).toEqual({
+      status: "dead_lettered",
+      claim_token: null,
+      claimed_at: null,
+      dead_lettered: true,
+      last_error_code: "dispatch_max_attempts_exhausted_after_lease_expiry",
+    });
+    const attempts = await pool.query(
+      `SELECT status, error_code, completed_at IS NOT NULL AS completed,
+              duration_ms >= 600000 AS duration_recorded
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, expired.id],
+    );
+    expect(attempts.rows).toEqual([{
+      status: "dead_lettered",
+      error_code: "dispatch_max_attempts_exhausted_after_lease_expiry",
+      completed: true,
+      duration_recorded: true,
+    }]);
+  });
+
   it("allocates the first claim slot across workspaces before a second slot to a busy workspace", async () => {
     const busy = await createWorkspace("Busy dispatch workspace");
     const quiet = await createWorkspace("Quiet dispatch workspace");
