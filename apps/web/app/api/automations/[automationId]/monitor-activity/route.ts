@@ -258,6 +258,7 @@ export async function GET(request: Request, context: RouteContext) {
         automationRunId: signal.automationRunId, automationRunCreatedAt: signal.automationRunCreatedAt,
         agentRunId: signal.agentRunId, status: signal.agentRunStatus,
         workflowRunId: signal.agentWorkflowRunId, errorCode: signal.agentRunErrorCode,
+        failureAttribution: attributeDispatchFailure(signal.agentRunErrorCode),
         resultSummary: typeof signal.agentRunResultSummary === "string" ? signal.agentRunResultSummary.slice(0, 500) : null,
         attemptCount: signal.agentRunAttemptCount, maxAttempts: signal.agentRunMaxAttempts,
         traceId: signal.agentRunTraceId, startedAt: signal.agentRunStartedAt,
