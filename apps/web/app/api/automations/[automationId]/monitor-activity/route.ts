@@ -159,6 +159,7 @@ export async function GET(request: Request, context: RouteContext) {
     durationMs: workspaceAutomationDispatchAttempts.durationMs,
     errorCode: workspaceAutomationDispatchAttempts.errorCode,
     workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+    agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
   }).from(workspaceAutomationDispatchAttempts).where(and(
     eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
     sql`${workspaceAutomationDispatchAttempts.id} IN (
@@ -215,6 +216,7 @@ export async function GET(request: Request, context: RouteContext) {
           durationMs: attempt.durationMs,
           errorCode: attempt.errorCode,
           workflowRunId: attempt.workflowRunId,
+          agentRunId: attempt.agentRunId,
         })),
       },
       execution: signal.automationRunId === null ? null : {
