@@ -118,9 +118,20 @@ integration("research automation monitor PostgreSQL integration", () => {
         source_id: fixture.sourceId, external_id: "existing-1", content_hash: expect.any(String),
         reason: null, matched: null, status: "matched" },
     ]);
-    const traceSignals = await pool.query(
-      `SELECT signal.event_type, dispatch.id::int AS dispatch_id, dispatch.status AS dispatch_status, automation_run.id::int AS automation_run_id, agent_run.id::int AS agent_run_id
+    const ingestionRun = await pool.query(
+      `INSERT INTO research_runs (workspace_id, source_id, status, items_found, finished_at)
+       VALUES ($1, $2, 'succeeded', 1, now()) RETURNING id`,
+      [fixture.workspaceId, fixture.sourceId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_signals
+       SET payload = jsonb_set(payload, '{runId}', to_jsonb($3::bigint), true)
+       WHERE workspace_id = $1 AND automation_id = $2 AND event_type = 'monitor.condition_matched'`,
+      [fixture.workspaceId, fixture.automationId, ingestionRun.rows[0].id],
+    );
+    const traceSignals = await pool.query(      `SELECT signal.event_type, dispatch.id::int AS dispatch_id, dispatch.status AS dispatch_status, automation_run.id::int AS automation_run_id, agent_run.id::int AS agent_run_id, research_run.id::int AS ingestion_run_id, research_run.status AS ingestion_status
        FROM workspace_automation_signals AS signal
+       LEFT JOIN research_runs AS research_run ON research_run.workspace_id = signal.workspace_id AND research_run.id = (signal.payload->>'runId')::bigint AND research_run.source_id = (signal.payload->>'sourceId')::bigint
        LEFT JOIN workspace_automation_dispatches AS dispatch ON dispatch.workspace_id = signal.workspace_id AND dispatch.signal_id = signal.id
        LEFT JOIN workspace_automation_runs AS automation_run ON automation_run.workspace_id = signal.workspace_id AND automation_run.signal_id = signal.id
        LEFT JOIN workspace_agent_runs AS agent_run ON agent_run.workspace_id = automation_run.workspace_id AND agent_run.id = automation_run.agent_run_id
@@ -128,8 +139,8 @@ integration("research automation monitor PostgreSQL integration", () => {
       [fixture.workspaceId, fixture.automationId],
     );
     expect(traceSignals.rows).toEqual([
-      { event_type: "monitor.baseline_observed", dispatch_id: null, dispatch_status: null, automation_run_id: null, agent_run_id: null },
-      { event_type: "monitor.condition_matched", dispatch_id: expect.any(Number), dispatch_status: "queued", automation_run_id: null, agent_run_id: null },
+      { event_type: "monitor.baseline_observed", dispatch_id: null, dispatch_status: null, automation_run_id: null, agent_run_id: null, ingestion_run_id: null, ingestion_status: null },
+      { event_type: "monitor.condition_matched", dispatch_id: expect.any(Number), dispatch_status: "queued", automation_run_id: null, agent_run_id: null, ingestion_run_id: Number(ingestionRun.rows[0].id), ingestion_status: "succeeded" },
     ]);
 
     const conversation = await pool.query(`INSERT INTO workspace_agent_conversations (workspace_id, created_by, title) VALUES ($1, $2, $3) RETURNING id`, [fixture.workspaceId, fixture.userId, "Monitor trace fixture"]);
