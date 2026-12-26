@@ -830,6 +830,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add workspace-authorized cursor pagination for older research monitor lifecycle events, with a fixed 25-event page size and stable timestamp/UUID ordering.
 - [x] Connect the monitor activity panel to incremental older-event loading and cover multi-page cursor continuity and duplicate-free boundaries in PostgreSQL integration tests.
 - [x] Preserve PostgreSQL microsecond timestamp precision in keyset cursors and add a matching integration fixture so events within the same millisecond cannot be skipped.
+- [x] Correlate research lifecycle signals with their durable dispatch records and automation/agent execution records in both the initial monitor summary and paginated activity API.
+- [x] Show dispatch state, attempts, handoff/dead-letter timestamps, execution status and correlation/causation IDs in event inspection; explain baseline and quiet-period events that correctly have no dispatch.
+- [x] Extend PostgreSQL integration coverage to assert baseline events have no dispatch, detected events link to a queued dispatch, and the dispatch signal can be followed through an automation run to its agent run.
 - [x] Add a composite activity-history index aligned with workspace, automation, trigger type and descending timestamp/ID pagination.
 - [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
 - [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
