@@ -929,4 +929,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Report both directions of claim/attempt mismatch, recent abandoned dispatch attempts and oldest abandonment age.
 - [x] Surface dispatch integrity anomalies separately from stale-lease counts and dead-letter backlog in the owner/admin worker panel.
 - [x] Add PostgreSQL integration coverage with mismatched active claims, orphaned started attempts and an abandoned lease.
+- [x] Add partial workspace-scoped indexes for started-attempt token matching and abandoned-attempt age aggregation (migration 0093).
 - [ ] Verify dispatch claim-integrity diagnostics against a populated Neon Preview workspace.
