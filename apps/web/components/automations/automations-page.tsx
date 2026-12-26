@@ -119,6 +119,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [workspaceExecutionBusy, setWorkspaceExecutionBusy] = useState(false);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
+  const [dispatchHealth, setDispatchHealth] = useState<{ dueQueued: number; scheduledQueued: number; oldestQueuedAt: string | null; oldestDueAt: string | null; oldestClaimedAt: string | null; oldestDeadLetteredAt: string | null }>({ dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null });
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
@@ -208,6 +209,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const queuePayload = await queueResponse.json() as {
         dispatches?: Dispatch[];
         counts?: Record<string, number>;
+        queueHealth?: typeof dispatchHealth;
         workspaceControl?: { enabled: boolean; updatedAt: string | null; reason: string | null };
       };
       if (queuePayload.workspaceControl) {
@@ -217,6 +219,7 @@ export function AutomationsPage({ role }: { role: string }) {
       }
       setDispatches(queuePayload.dispatches ?? []);
       setDispatchCounts(queuePayload.counts ?? {});
+      setDispatchHealth(queuePayload.queueHealth ?? { dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null });
     }
     if (canOperateQueue) {
       const healthResponse = await fetch("/api/automations/worker-health", { cache: "no-store" });
@@ -910,6 +913,12 @@ export function AutomationsPage({ role }: { role: string }) {
       <CardContent>
         <div className="automation-dispatch-metrics">
           {["queued", "held", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status === "held" ? "held (subset)" : status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
+        </div>
+        <div className="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div><span className="text-muted-foreground">Ready backlog</span><strong className="ml-2">{dispatchHealth.dueQueued}</strong>{dispatchHealth.oldestDueAt && <small className="block text-muted-foreground">Oldest due {new Date(dispatchHealth.oldestDueAt).toLocaleString()}</small>}</div>
+          <div><span className="text-muted-foreground">Scheduled retries</span><strong className="ml-2">{dispatchHealth.scheduledQueued}</strong>{dispatchHealth.scheduledQueued > 0 && dispatchHealth.oldestQueuedAt && <small className="block text-muted-foreground">Oldest queued {new Date(dispatchHealth.oldestQueuedAt).toLocaleString()}</small>}</div>
+          <div><span className="text-muted-foreground">In-flight claims</span><strong className="ml-2">{dispatchCounts.claimed ?? 0}</strong>{dispatchHealth.oldestClaimedAt && <small className="block text-muted-foreground">Oldest claim {new Date(dispatchHealth.oldestClaimedAt).toLocaleString()}</small>}</div>
+          <div><span className="text-muted-foreground">Dead-letter backlog</span><strong className="ml-2">{dispatchCounts.dead_lettered ?? 0}</strong>{dispatchHealth.oldestDeadLetteredAt && <small className="block text-muted-foreground">Oldest failure {new Date(dispatchHealth.oldestDeadLetteredAt).toLocaleString()}</small>}</div>
         </div>
         {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <>
           {canOperateQueue && dispatches.some((dispatch) => dispatch.status === "dead_lettered") && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
