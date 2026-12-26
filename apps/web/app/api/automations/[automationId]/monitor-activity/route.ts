@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { researchRuns, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
+import { researchRuns, workspaceAgentRunEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
@@ -178,6 +178,26 @@ export async function GET(request: Request, context: RouteContext) {
     if (existing.length < 8) existing.push(attempt);
     attemptsByDispatch.set(attempt.dispatchId, existing);
   }
+
+  const agentRunIds = [...new Set(rows.flatMap((signal) =>
+    signal.agentRunId === null ? [] : [signal.agentRunId],
+  ))];
+  const agentEvents = agentRunIds.length ? await getDb().select({
+    runId: workspaceAgentRunEvents.runId,
+    sequence: workspaceAgentRunEvents.sequence,
+    eventType: workspaceAgentRunEvents.eventType,
+    payload: workspaceAgentRunEvents.payload,
+    createdAt: workspaceAgentRunEvents.createdAt,
+  }).from(workspaceAgentRunEvents).where(and(
+    eq(workspaceAgentRunEvents.workspaceId, workspace.id),
+    inArray(workspaceAgentRunEvents.runId, agentRunIds),
+  )).orderBy(workspaceAgentRunEvents.runId, workspaceAgentRunEvents.sequence) : [];
+  const agentEventsByRun = new Map<number, typeof agentEvents>();
+  for (const event of agentEvents) {
+    const current = agentEventsByRun.get(event.runId) ?? [];
+    current.push(event);
+    agentEventsByRun.set(event.runId, current);
+  }
   const hasMore = rows.length > PAGE_SIZE;
   const events = rows.slice(0, PAGE_SIZE);
   const last = events.at(-1);
@@ -232,6 +252,56 @@ export async function GET(request: Request, context: RouteContext) {
         durationMs: signal.agentRunStartedAt && signal.agentRunFinishedAt
           ? Math.max(0, signal.agentRunFinishedAt.getTime() - signal.agentRunStartedAt.getTime()) : null,
       },
+      timeline: (() => {
+        const items: Array<{ key: string; kind: string; label: string; at: Date; detail: string | null; sequence: number }> = [];
+        const add = (key: string, kind: string, label: string, at: Date | null, detail: string | null = null, sequence = 0) => {
+          if (at instanceof Date && Number.isFinite(at.getTime())) items.push({ key, kind, label, at, detail, sequence });
+        };
+        add("signal", "signal", signal.eventType.replaceAll(".", " "), signal.receivedAt,
+          signal.reason ?? (signal.matched ? "Monitor condition matched" : "Monitor lifecycle observation"));
+        const ingestion = typeof signal.payload.runId === "number" && typeof signal.payload.sourceId === "number"
+          ? ingestionRunByKey.get(`${signal.payload.sourceId}:${signal.payload.runId}`) : undefined;
+        if (ingestion) {
+          add("ingestion-start", "ingestion", "Research ingestion started", ingestion.startedAt, `Run #${ingestion.id}`);
+          add("ingestion-finish", "ingestion", `Research ingestion ${ingestion.status}`, ingestion.finishedAt,
+            ingestion.errorCode ?? `${ingestion.itemsFound} items found`);
+        }
+        if (signal.dispatchId !== null) {
+          add("dispatch-queued", "dispatch", "Dispatch queued", signal.dispatchCreatedAt, `Dispatch #${signal.dispatchId}`);
+          add("dispatch-claimed", "dispatch", "Dispatch claimed", signal.dispatchClaimedAt);
+          add("dispatch-handed-off", "dispatch", "Workflow handoff completed", signal.dispatchDispatchedAt);
+          add("dispatch-dead-lettered", "dispatch", "Dispatch dead-lettered", signal.dispatchDeadLetteredAt,
+            signal.dispatchLastErrorCode);
+          for (const attempt of attemptsByDispatch.get(signal.dispatchId) ?? []) {
+            add(`attempt-${attempt.id}-start`, "attempt", `Attempt ${attempt.attemptNumber} started`,
+              attempt.startedAt, `Retry budget ${attempt.budgetAttemptNumber}`, attempt.attemptNumber * 10);
+            add(`attempt-${attempt.id}-finish`, "attempt", `Attempt ${attempt.attemptNumber} ${attempt.status}`,
+              attempt.completedAt, attempt.errorCode ?? (attempt.durationMs === null ? null : `${attempt.durationMs} ms`),
+              attempt.attemptNumber * 10 + 1);
+            add(`attempt-${attempt.id}-retry`, "retry", "Retry scheduled", attempt.retryAvailableAt,
+              attempt.errorCode, attempt.attemptNumber * 10 + 2);
+          }
+        }
+        if (signal.automationRunId !== null) {
+          add("automation-run-created", "execution", "Automation execution created", signal.automationRunCreatedAt,
+            `Automation run #${signal.automationRunId}`);
+          add("agent-run-started", "execution", "Agent execution started", signal.agentRunStartedAt,
+            `Agent run #${signal.agentRunId}`);
+          add("agent-run-finished", "execution", `Agent execution ${signal.agentRunStatus}`,
+            signal.agentRunFinishedAt, signal.agentRunErrorCode);
+          for (const event of agentEventsByRun.get(signal.agentRunId) ?? []) {
+            const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+              ? event.payload as Record<string, unknown> : {};
+            const detail = typeof payload.message === "string" ? payload.message.slice(0, 240)
+              : typeof payload.errorCode === "string" ? payload.errorCode
+              : typeof payload.toolName === "string" ? `Tool: ${payload.toolName}` : null;
+            add(`agent-event-${event.sequence}`, "agent", event.eventType.replaceAll(".", " "), event.createdAt,
+              detail, event.sequence);
+          }
+        }
+        return items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.sequence - b.sequence || a.key.localeCompare(b.key))
+          .map(({ at, ...item }) => ({ ...item, at: at.toISOString() }));
+      })(),
     })),
     nextCursor: hasMore && last ? { before: last.cursorReceivedAt, beforeId: last.id } : null,
     hasMore,
