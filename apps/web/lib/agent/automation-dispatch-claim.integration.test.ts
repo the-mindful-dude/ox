@@ -135,18 +135,27 @@ integration("automation dispatch claim PostgreSQL integration", () => {
   it("allocates the first claim slot across workspaces before a second slot to a busy workspace", async () => {
     const busy = await createWorkspace("Busy dispatch workspace");
     const quiet = await createWorkspace("Quiet dispatch workspace");
-    fixtures.push(busy, quiet);
+    const unrelated = await createWorkspace("Unrelated queued workspace");
+    fixtures.push(busy, quiet, unrelated);
     const busyAutomation = await createAutomation(busy);
     const quietAutomation = await createAutomation(quiet);
+    const unrelatedAutomation = await createAutomation(unrelated);
     await createDispatch(busy, busyAutomation);
     await createDispatch(busy, busyAutomation);
     await createDispatch(quiet, quietAutomation);
+    const unrelatedDispatch = await createDispatch(unrelated, unrelatedAutomation);
 
     const claimed = await claimAutomationDispatchBatch(2, [busy.workspaceId, quiet.workspaceId]);
     expect(claimed).toHaveLength(2);
     expect(new Set(claimed.map((item) => item.workspaceId))).toEqual(
       new Set([busy.workspaceId, quiet.workspaceId]),
     );
+    expect(claimed.map((item) => item.id)).not.toContain(unrelatedDispatch.id);
+    const unrelatedState = await pool.query(
+      "SELECT status, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [unrelatedDispatch.id],
+    );
+    expect(unrelatedState.rows[0]).toEqual({ status: "queued", claim_token: null });
   });
 
   it("does not claim dispatches while workspace execution is paused", async () => {
