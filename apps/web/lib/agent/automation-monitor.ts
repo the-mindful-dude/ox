@@ -72,7 +72,12 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
       ));
     }
 
+    let observedThisRun = 0;
+    let baselinedThisRun = 0;
+    let suppressedThisRun = 0;
+    let lastSuppressedAt: Date | null = null;
     for (const entry of input.entries) {
+      observedThisRun += 1;
       const fingerprint = entry.contentHash || createHash("sha256").update([entry.title, entry.description, entry.summary].join("\n")).digest("hex");
       const [observation] = await tx.select({ contentHash: workspaceAutomationMonitorObservations.contentHash }).from(workspaceAutomationMonitorObservations).where(and(
         eq(workspaceAutomationMonitorObservations.workspaceId, input.workspaceId),
@@ -97,11 +102,18 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
 
       const matched = matchesMonitorCondition(config, input.sourceId, entry);
       const quietPeriodActive = isMonitorQuietPeriodActive(lastSignalAt, quietPeriodMinutes, new Date());
-      if (needsBaseline && baselineMode === "suppress_existing") baselined += 1;
+      if (needsBaseline && baselineMode === "suppress_existing") {
+        baselined += 1;
+        baselinedThisRun += 1;
+      }
       if (!shouldEmitMonitorSignal({
         matched, changed: isChanged, needsBaseline, baselineMode, quietPeriodActive,
       })) {
-        if (matched && quietPeriodActive && isChanged) quietPeriodSuppressed += 1;
+        if (matched && quietPeriodActive && isChanged) {
+          quietPeriodSuppressed += 1;
+          suppressedThisRun += 1;
+          lastSuppressedAt = new Date();
+        }
         continue;
       }
 
@@ -130,6 +142,19 @@ export async function enqueueMonitorConditionMatches(tx: Transaction, input: { w
         ));
       }
     }
+    const observedAt = new Date();
+    await tx.update(workspaceAutomationMonitorCursors).set({
+      observedEntryCount: sql`${workspaceAutomationMonitorCursors.observedEntryCount} + ${observedThisRun}`,
+      baselineEntryCount: sql`${workspaceAutomationMonitorCursors.baselineEntryCount} + ${baselinedThisRun}`,
+      quietPeriodSuppressedCount: sql`${workspaceAutomationMonitorCursors.quietPeriodSuppressedCount} + ${suppressedThisRun}`,
+      ...(input.entries.length > 0 ? { lastObservedAt: observedAt } : {}),
+      ...(lastSuppressedAt ? { lastSuppressedAt } : {}),
+      updatedAt: observedAt,
+    }).where(and(
+      eq(workspaceAutomationMonitorCursors.workspaceId, input.workspaceId),
+      eq(workspaceAutomationMonitorCursors.automationId, automation.id),
+      eq(workspaceAutomationMonitorCursors.sourceId, input.sourceId),
+    ));
   }
   return { enqueued, baselined, quietPeriodSuppressed };
 }

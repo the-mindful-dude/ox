@@ -19,7 +19,21 @@ type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "mo
 type Automation = {
   id: string; name: string; description: string; status: "draft" | "active" | "paused" | "archived";
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
-  currentVersion: number; createdAt: string; updatedAt: string; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
+  currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
+};
+type MonitorState = {
+  sourceId: number;
+  baselineStatus: "established" | "awaiting_first_scan";
+  baselineVersion: number | null;
+  baselineCompletedAt: string | null;
+  lastSignalAt: string | null;
+  quietPeriodMinutes: number;
+  quietPeriodEndsAt: string | null;
+  observedEntryCount: number;
+  baselineEntryCount: number;
+  quietPeriodSuppressedCount: number;
+  lastObservedAt: string | null;
+  lastSuppressedAt: string | null;
 };
 type SignalCounts = Record<string, number>;
 type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
@@ -889,6 +903,23 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-row-main"><div className="automation-row-title"><strong>{item.name}</strong><Badge variant={item.status === "active" ? "success" : "outline"}>{item.status}</Badge></div>
                 <p>{item.description || "No description supplied."}</p>
                 <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
+                {item.monitorState && <div className="automation-history" aria-label="Research monitor state">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={item.monitorState.baselineStatus === "established" ? "success" : "outline"}>
+                      {item.monitorState.baselineStatus === "established" ? `Baseline established · v${item.monitorState.baselineVersion}` : "Awaiting first scan"}
+                    </Badge>
+                    {item.monitorState.quietPeriodEndsAt && new Date(item.monitorState.quietPeriodEndsAt).getTime() > Date.now()
+                      ? <Badge variant="secondary">Quiet until {new Date(item.monitorState.quietPeriodEndsAt).toLocaleString()}</Badge>
+                      : <Badge variant="outline">{item.monitorState.quietPeriodMinutes > 0 ? `${item.monitorState.quietPeriodMinutes}m quiet period` : "Quiet period off"}</Badge>}
+                  </div>
+                  <div className="automation-row-meta">
+                    <span>{item.monitorState.observedEntryCount.toLocaleString()} entries scanned</span>
+                    <span>{item.monitorState.baselineEntryCount.toLocaleString()} baseline entries suppressed</span>
+                    <span>{item.monitorState.quietPeriodSuppressedCount.toLocaleString()} quiet-period suppressions</span>
+                    <span>{item.monitorState.lastObservedAt ? `Last scan ${new Date(item.monitorState.lastObservedAt).toLocaleString()}` : "No scan recorded"}</span>
+                    <span>{item.monitorState.lastSignalAt ? `Last signal ${new Date(item.monitorState.lastSignalAt).toLocaleString()}` : "No signal emitted"}</span>
+                  </div>
+                </div>
               </div>
               <div className="automation-row-actions"><Button size="sm" variant="outline" disabled={!canManage || item.status === "archived"} onClick={() => openEditor(item)}>Edit definition</Button>
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}

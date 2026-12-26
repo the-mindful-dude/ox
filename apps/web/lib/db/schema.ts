@@ -777,6 +777,11 @@ export const workspaceAutomationMonitorCursors = pgTable("workspace_automation_m
   baselineCompletedAt: timestamp("baseline_completed_at", { withTimezone: true }),
   lastSignalAt: timestamp("last_signal_at", { withTimezone: true }),
   quietPeriodMinutes: integer("quiet_period_minutes").notNull().default(0),
+  observedEntryCount: integer("observed_entry_count").notNull().default(0),
+  baselineEntryCount: integer("baseline_entry_count").notNull().default(0),
+  quietPeriodSuppressedCount: integer("quiet_period_suppressed_count").notNull().default(0),
+  lastObservedAt: timestamp("last_observed_at", { withTimezone: true }),
+  lastSuppressedAt: timestamp("last_suppressed_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   primaryKey({ columns: [table.workspaceId, table.automationId, table.sourceId] }),

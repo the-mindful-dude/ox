@@ -814,3 +814,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose baseline and quiet-period controls in the automation editor and validate them at the API boundary.
 - [ ] Verify first-scan, changed-entry, quiet-period expiry and concurrent-run behavior against an isolated migrated PostgreSQL workspace.
 - [x] Prune stale observation fingerprints in bounded batches after 90 days, with an integration test covering cleanup.
+
+
+## Research monitor lifecycle visibility (December 2026)
+
+- [x] Persist cumulative observed-entry, initial-baseline and quiet-period suppression counters on each automation/source cursor.
+- [x] Persist last scan and last quiet-period suppression timestamps for operational inspection.
+- [x] Return version-aware baseline state, current quiet-period expiry and monitor counters from the authenticated automation API.
+- [x] Display baseline readiness, quiet-period status, scan volume, suppression totals and last signal/scan timestamps in each research monitor card.
+- [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
+- [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.

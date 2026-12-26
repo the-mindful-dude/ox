@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
+import { activityEvents, workspaceAutomationMonitorCursors, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -95,6 +95,23 @@ export async function GET() {
       reason: workspaces.automationExecutionReason,
     }).from(workspaces).where(eq(workspaces.id, workspace.id)).limit(1).then((rows) => rows[0]),
   ]);
+  const monitorCursors = automations.length ? await getDb().select({
+    automationId: workspaceAutomationMonitorCursors.automationId,
+    sourceId: workspaceAutomationMonitorCursors.sourceId,
+    baselineVersion: workspaceAutomationMonitorCursors.baselineVersion,
+    baselineCompletedAt: workspaceAutomationMonitorCursors.baselineCompletedAt,
+    lastSignalAt: workspaceAutomationMonitorCursors.lastSignalAt,
+    quietPeriodMinutes: workspaceAutomationMonitorCursors.quietPeriodMinutes,
+    observedEntryCount: workspaceAutomationMonitorCursors.observedEntryCount,
+    baselineEntryCount: workspaceAutomationMonitorCursors.baselineEntryCount,
+    quietPeriodSuppressedCount: workspaceAutomationMonitorCursors.quietPeriodSuppressedCount,
+    lastObservedAt: workspaceAutomationMonitorCursors.lastObservedAt,
+    lastSuppressedAt: workspaceAutomationMonitorCursors.lastSuppressedAt,
+  }).from(workspaceAutomationMonitorCursors).where(and(
+    eq(workspaceAutomationMonitorCursors.workspaceId, workspace.id),
+    inArray(workspaceAutomationMonitorCursors.automationId, automations.map((item) => item.id)),
+  )) : [];
+  const monitorCursorByAutomation = new Map(monitorCursors.map((cursor) => [cursor.automationId, cursor]));
   const versions = automations.length ? await getDb().select({
     automationId: workspaceAutomationVersions.automationId,
     version: workspaceAutomationVersions.version,
@@ -111,7 +128,26 @@ export async function GET() {
       ? snapshot.workflow : { version: 1, steps: [] };
     const allowedActionIds = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
       && "allowedActionIds" in snapshot && Array.isArray(snapshot.allowedActionIds) ? snapshot.allowedActionIds : [];
-    return { ...item, workflow, allowedActionIds };
+    const cursor = monitorCursorByAutomation.get(item.id);
+    const config = item.triggerConfig as Record<string, unknown>;
+    const isResearchMonitor = item.triggerType === "monitor_condition" && Number.isSafeInteger(config.sourceId);
+    const quietPeriodEndsAt = cursor?.lastSignalAt && cursor.quietPeriodMinutes > 0
+      ? new Date(cursor.lastSignalAt.getTime() + cursor.quietPeriodMinutes * 60_000) : null;
+    const monitorState = isResearchMonitor ? {
+      sourceId: cursor?.sourceId ?? Number(config.sourceId),
+      baselineStatus: cursor?.baselineCompletedAt && cursor.baselineVersion === item.currentVersion ? "established" : "awaiting_first_scan",
+      baselineVersion: cursor?.baselineVersion ?? null,
+      baselineCompletedAt: cursor?.baselineCompletedAt ?? null,
+      lastSignalAt: cursor?.lastSignalAt ?? null,
+      quietPeriodMinutes: cursor?.quietPeriodMinutes ?? Number(config.quietPeriodMinutes ?? 0),
+      quietPeriodEndsAt,
+      observedEntryCount: cursor?.observedEntryCount ?? 0,
+      baselineEntryCount: cursor?.baselineEntryCount ?? 0,
+      quietPeriodSuppressedCount: cursor?.quietPeriodSuppressedCount ?? 0,
+      lastObservedAt: cursor?.lastObservedAt ?? null,
+      lastSuppressedAt: cursor?.lastSuppressedAt ?? null,
+    } : null;
+    return { ...item, workflow, allowedActionIds, monitorState };
   });
   return NextResponse.json({
     automations: automationsWithWorkflow,

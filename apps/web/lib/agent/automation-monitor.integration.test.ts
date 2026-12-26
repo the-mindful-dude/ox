@@ -84,6 +84,12 @@ integration("research automation monitor PostgreSQL integration", () => {
 
     const first = await ingest(101, [entry("existing-1", "hash-1")]);
     expect(first).toMatchObject({ enqueued: 0, baselined: 1 });
+    const firstState = await pool.query(
+      `SELECT observed_entry_count, baseline_entry_count, quiet_period_suppressed_count
+       FROM workspace_automation_monitor_cursors WHERE workspace_id = $1 AND automation_id = $2`,
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(firstState.rows[0]).toEqual({ observed_entry_count: 1, baseline_entry_count: 1, quiet_period_suppressed_count: 0 });
     const unchanged = await ingest(102, [entry("existing-1", "hash-1")]);
     expect(unchanged.enqueued).toBe(0);
     const changed = await ingest(103, [entry("existing-1", "hash-2")]);
@@ -108,6 +114,13 @@ integration("research automation monitor PostgreSQL integration", () => {
 
     expect((await ingest(201, [entry("first", "hash-1")])).enqueued).toBe(1);
     expect((await ingest(202, [entry("second", "hash-2")])).quietPeriodSuppressed).toBe(1);
+    const suppressionState = await pool.query(
+      `SELECT quiet_period_suppressed_count, last_suppressed_at
+       FROM workspace_automation_monitor_cursors WHERE workspace_id = $1 AND automation_id = $2`,
+      [fixture.workspaceId, fixture.automationId],
+    );
+    expect(suppressionState.rows[0].quiet_period_suppressed_count).toBe(1);
+    expect(suppressionState.rows[0].last_suppressed_at).not.toBeNull();
     await pool.query(
       `UPDATE workspace_automation_monitor_cursors SET last_signal_at = now() - interval '31 minutes'
        WHERE workspace_id = $1 AND automation_id = $2 AND source_id = $3`,
