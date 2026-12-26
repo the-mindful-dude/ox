@@ -975,7 +975,7 @@ export function AutomationsPage({ role }: { role: string }) {
                   <div className="mt-3 space-y-2 border-t pt-3">
                     <p className="text-xs font-medium text-muted-foreground">Recent monitor activity</p>
                     {[...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].length === 0
-                      ? <p className="text-xs text-muted-foreground">No activity has been loaded yet.</p>
+                      ? <p className="text-xs text-muted-foreground">{monitorActivityByAutomation[item.id]?.hasMore === false ? "No lifecycle events have been recorded yet." : "No activity has been loaded yet."}</p>
                       : [...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].map((signal) => <div key={signal.id} className="rounded-lg border p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <span className="min-w-0 flex-1 truncate font-medium">{signal.title}</span>
