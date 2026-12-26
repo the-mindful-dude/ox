@@ -95,6 +95,24 @@ export async function GET() {
       reason: workspaces.automationExecutionReason,
     }).from(workspaces).where(eq(workspaces.id, workspace.id)).limit(1).then((rows) => rows[0]),
   ]);
+  const monitorSignals = automations.length ? await getDb().select({
+    id: workspaceAutomationSignals.id,
+    automationId: workspaceAutomationSignals.automationId,
+    payload: workspaceAutomationSignals.payload,
+    receivedAt: workspaceAutomationSignals.receivedAt,
+    status: workspaceAutomationSignals.status,
+  }).from(workspaceAutomationSignals).where(and(
+    eq(workspaceAutomationSignals.workspaceId, workspace.id),
+    eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
+    inArray(workspaceAutomationSignals.automationId, automations.map((item) => item.id)),
+  )).orderBy(desc(workspaceAutomationSignals.receivedAt)).limit(200) : [];
+  const monitorSignalsByAutomation = new Map<string, typeof monitorSignals>();
+  for (const signal of monitorSignals) {
+    if (!signal.automationId) continue;
+    const current = monitorSignalsByAutomation.get(signal.automationId) ?? [];
+    if (current.length < 5) current.push(signal);
+    monitorSignalsByAutomation.set(signal.automationId, current);
+  }
   const monitorCursors = automations.length ? await getDb().select({
     automationId: workspaceAutomationMonitorCursors.automationId,
     sourceId: workspaceAutomationMonitorCursors.sourceId,
@@ -146,6 +164,13 @@ export async function GET() {
       quietPeriodSuppressedCount: cursor?.quietPeriodSuppressedCount ?? 0,
       lastObservedAt: cursor?.lastObservedAt ?? null,
       lastSuppressedAt: cursor?.lastSuppressedAt ?? null,
+      recentSignals: (monitorSignalsByAutomation.get(item.id) ?? []).map((signal) => ({
+        id: signal.id,
+        title: typeof signal.payload.title === "string" ? signal.payload.title : "Research match detected",
+        runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
+        receivedAt: signal.receivedAt,
+        status: signal.status,
+      })),
     } : null;
     return { ...item, workflow, allowedActionIds, monitorState };
   });
