@@ -835,6 +835,33 @@ export const workspaceAutomationDispatches = pgTable("workspace_automation_dispa
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_dispatch_automation_workspace_fk" }).onDelete("cascade"),
 ]);
 
+export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation_dispatch_attempts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  dispatchId: bigint("dispatch_id", { mode: "number" }).notNull(),
+  attemptNumber: integer("attempt_number").notNull(),
+  claimToken: uuid("claim_token").notNull(),
+  status: text("status", { enum: ["started", "succeeded", "retrying", "dead_lettered", "abandoned"] }).notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  durationMs: integer("duration_ms"),
+  errorCode: text("error_code"),
+  workflowRunId: text("workflow_run_id"),
+}, (table) => [
+  uniqueIndex("workspace_automation_dispatch_attempt_number_unique").on(table.dispatchId, table.attemptNumber),
+  uniqueIndex("workspace_automation_dispatch_attempt_claim_unique").on(table.dispatchId, table.claimToken),
+  foreignKey({
+    columns: [table.workspaceId, table.dispatchId],
+    foreignColumns: [workspaceAutomationDispatches.workspaceId, workspaceAutomationDispatches.id],
+    name: "workspace_automation_dispatch_attempt_dispatch_workspace_fk",
+  }).onDelete("cascade"),
+  check("workspace_automation_dispatch_attempt_status_check", sql`${table.status} IN ('started', 'succeeded', 'retrying', 'dead_lettered', 'abandoned')`),
+  check("workspace_automation_dispatch_attempt_duration_check", sql`${table.durationMs} IS NULL OR ${table.durationMs} >= 0`),
+  check("workspace_automation_dispatch_attempt_completion_check", sql`(${table.status} = 'started' AND ${table.completedAt} IS NULL AND ${table.durationMs} IS NULL) OR (${table.status} <> 'started' AND ${table.completedAt} IS NOT NULL AND ${table.durationMs} IS NOT NULL)`),
+  index("workspace_automation_dispatch_attempts_workspace_dispatch_idx").on(table.workspaceId, table.dispatchId, table.attemptNumber),
+  index("workspace_automation_dispatch_attempts_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'started'`),
+]);
+
 export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states", {
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
