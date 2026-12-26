@@ -1,4 +1,7 @@
 -- Keep an immutable, workspace-scoped record for each automation dispatch claim.
+CREATE UNIQUE INDEX workspace_automation_dispatches_workspace_id_unique
+  ON workspace_automation_dispatches (workspace_id, id);
+
 CREATE TABLE workspace_automation_dispatch_attempts (
   id BIGSERIAL PRIMARY KEY,
   workspace_id BIGINT NOT NULL,
