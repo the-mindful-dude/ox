@@ -846,7 +846,7 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
   status: text("status", { enum: ["started", "succeeded", "retrying", "dead_lettered", "abandoned"] }).notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   completedAt: timestamp("completed_at", { withTimezone: true }),
-  durationMs: integer("duration_ms"),
+  durationMs: bigint("duration_ms", { mode: "number" }),
   errorCode: text("error_code"),
   workflowRunId: text("workflow_run_id"),
   agentRunId: bigint("agent_run_id", { mode: "number" }),
