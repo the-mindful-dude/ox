@@ -856,6 +856,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Persist one immutable attempt record per actual worker claim, including attempt number, claim token, start/completion timestamps, duration, terminal classification, error code and Workflow run ID.
 - [x] Distinguish successful handoffs, retryable failures, dead-lettered failures and abandoned claims without treating workspace pause holds as delivery attempts.
 - [x] Close expired claim leases as abandoned before recording a replacement attempt, preserving the history of worker crashes and lease recovery.
+- [x] Keep lifetime attempt numbering monotonic across operator replays while separately recording the retry-budget attempt number, so resetting the budget never overwrites or collides with prior history.
 - [x] Guard attempt finalization with the original claim token so an expired worker cannot overwrite the outcome recorded by a replacement worker.
 - [x] Expose the latest bounded attempt history in research-monitor event inspection, including timing, failure reason and Workflow linkage.
 - [x] Add PostgreSQL integration coverage for successful handoff, retryable enqueue failure, non-retryable dead-lettering and expired-lease recovery.
