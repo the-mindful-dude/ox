@@ -11,7 +11,7 @@ describe("summarizeDispatchAttemptTrajectory", () => {
     ]);
     expect(summary).toEqual({
       sampledAttempts: 2, firstAttemptNumber: 1, lastAttemptNumber: 2, retryCount: 1, succeededCount: 1, failedCount: 1,
-      abandonedCount: 0, totalAttemptDurationMs: 5000, scheduledBackoffMs: 8000,
+      abandonedCount: 0, inProgressCount: 0, totalAttemptDurationMs: 5000, scheduledBackoffMs: 8000,
       observedRetryWaitMs: 2000, lastFailureCode: "WORKFLOW_ENQUEUE_FAILED",
       latestOutcome: "succeeded",
     });
@@ -23,6 +23,7 @@ describe("summarizeDispatchAttemptTrajectory", () => {
       { attemptNumber: 2, status: "dead_lettered", startedAt: at("2026-12-26T10:02:00Z"), completedAt: at("2026-12-26T10:02:05Z"), durationMs: 5000, errorCode: "POLICY_REJECTED", retryAvailableAt: null },
     ]);
     expect(summary.abandonedCount).toBe(1);
+    expect(summary.inProgressCount).toBe(0);
     expect(summary.failedCount).toBe(1);
     expect(summary.latestOutcome).toBe("dead_lettered");
     expect(summary.lastFailureCode).toBe("POLICY_REJECTED");
@@ -41,7 +42,7 @@ describe("summarizeDispatchAttemptTrajectory", () => {
   it("handles an empty history", () => {
     expect(summarizeDispatchAttemptTrajectory([])).toMatchObject({
       sampledAttempts: 0, retryCount: 0, succeededCount: 0, failedCount: 0,
-      abandonedCount: 0, latestOutcome: null, lastFailureCode: null,
+      abandonedCount: 0, inProgressCount: 0, latestOutcome: null, lastFailureCode: null,
     });
   });
 });
