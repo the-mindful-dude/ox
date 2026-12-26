@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import * as schema from "../db/schema";
 import { getDb } from "../db";
 import { replayAutomationDispatchBatch } from "./automation-dispatch-operations";
+import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -144,6 +145,13 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       previousAttemptCount: 8,
       replayBatchSize: 2,
     });
+
+    const queue = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    const replayedRows = queue.dispatches.filter((dispatch) => [firstId, secondId].includes(dispatch.id));
+    expect(replayedRows).toHaveLength(2);
+    expect(replayedRows.map((dispatch) => dispatch.replayCount)).toEqual([1, 1]);
+    expect(replayedRows.every((dispatch) => dispatch.lastReplayedAt instanceof Date)).toBe(true);
+    expect(replayedRows.every((dispatch) => dispatch.lastReplayActorName === null)).toBe(true);
   });
 
   it("rejects a mixed-state batch without changing any dispatch or writing audit events", async () => {
