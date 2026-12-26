@@ -152,6 +152,7 @@ export async function GET(request: Request, context: RouteContext) {
     id: workspaceAutomationDispatchAttempts.id,
     dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
     attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+    budgetAttemptNumber: workspaceAutomationDispatchAttempts.budgetAttemptNumber,
     status: workspaceAutomationDispatchAttempts.status,
     startedAt: workspaceAutomationDispatchAttempts.startedAt,
     completedAt: workspaceAutomationDispatchAttempts.completedAt,
@@ -200,6 +201,7 @@ export async function GET(request: Request, context: RouteContext) {
         attempts: (attemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
           id: attempt.id,
           number: attempt.attemptNumber,
+          budgetNumber: attempt.budgetAttemptNumber,
           status: attempt.status,
           startedAt: attempt.startedAt,
           completedAt: attempt.completedAt,
