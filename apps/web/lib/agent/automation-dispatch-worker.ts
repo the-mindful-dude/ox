@@ -401,6 +401,7 @@ async function finishDispatchAttempt(input: {
   startedAt: number;
   errorCode?: string | null;
   workflowRunId?: string | null;
+  retryAvailableAt?: Date | null;
 }) {
   const completedAt = new Date();
   await getDb().update(workspaceAutomationDispatchAttempts).set({
@@ -409,6 +410,7 @@ async function finishDispatchAttempt(input: {
     durationMs: Math.max(0, completedAt.getTime() - input.startedAt),
     errorCode: input.errorCode ?? null,
     workflowRunId: input.workflowRunId ?? null,
+    retryAvailableAt: input.retryAvailableAt ?? null,
   }).where(and(
     eq(workspaceAutomationDispatchAttempts.workspaceId, input.dispatch.workspaceId),
     eq(workspaceAutomationDispatchAttempts.dispatchId, input.dispatch.id),
@@ -446,6 +448,7 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
   return {
     status: retry.status === "queued" ? "retrying" as const : "dead_lettered" as const,
     errorCode: retry.errorCode,
+    retryAvailableAt: retry.availableAt ?? null,
     updated: Boolean(updated),
   };
 }
@@ -561,6 +564,7 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         status: failure.updated ? failure.status : "abandoned",
         startedAt: attemptStartedAt.get(dispatch.id) ?? Date.now(),
         errorCode: failure.updated ? failure.errorCode : "dispatch_claim_lease_lost",
+        retryAvailableAt: failure.updated ? failure.retryAvailableAt : null,
       });
       if (!failure.updated) stale += 1;
       else if (failure.status === "dead_lettered") deadLettered += 1;
