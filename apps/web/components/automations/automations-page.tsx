@@ -21,7 +21,7 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
-type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean };
 type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
@@ -468,7 +468,7 @@ export function AutomationsPage({ role }: { role: string }) {
     const initialEvents = item.monitorState?.recentSignals ?? [];
     const oldestInitialEvent = initialEvents[initialEvents.length - 1];
     const cursor = current?.nextCursor ?? (current?.events.length ? null : oldestInitialEvent
-      ? { before: new Date(oldestInitialEvent.receivedAt).toISOString(), beforeId: oldestInitialEvent.id }
+      ? { before: oldestInitialEvent.cursorReceivedAt, beforeId: oldestInitialEvent.id }
       : null);
     if (!cursor || monitorActivityBusyId === item.id || current?.hasMore === false) return;
 
