@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { researchRuns, workspaceAgentRuns, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
+import { researchRuns, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationRuns, workspaceAutomationSignals, workspaceAutomations } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
@@ -147,6 +147,27 @@ export async function GET(request: Request, context: RouteContext) {
     inArray(researchRuns.id, ingestionRunIds),
   )) : [];
   const ingestionRunByKey = new Map(ingestionRuns.map((run) => [`${run.sourceId}:${run.id}`, run]));
+  const dispatchIds = [...new Set(rows.flatMap((signal) => signal.dispatchId === null ? [] : [signal.dispatchId]))];
+  const dispatchAttempts = dispatchIds.length ? await getDb().select({
+    id: workspaceAutomationDispatchAttempts.id,
+    dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
+    attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+    status: workspaceAutomationDispatchAttempts.status,
+    startedAt: workspaceAutomationDispatchAttempts.startedAt,
+    completedAt: workspaceAutomationDispatchAttempts.completedAt,
+    durationMs: workspaceAutomationDispatchAttempts.durationMs,
+    errorCode: workspaceAutomationDispatchAttempts.errorCode,
+    workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+  }).from(workspaceAutomationDispatchAttempts).where(and(
+    eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
+    inArray(workspaceAutomationDispatchAttempts.dispatchId, dispatchIds),
+  )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+  const attemptsByDispatch = new Map<number, typeof dispatchAttempts>();
+  for (const attempt of dispatchAttempts) {
+    const existing = attemptsByDispatch.get(attempt.dispatchId) ?? [];
+    if (existing.length < 8) existing.push(attempt);
+    attemptsByDispatch.set(attempt.dispatchId, existing);
+  }
   const hasMore = rows.length > PAGE_SIZE;
   const events = rows.slice(0, PAGE_SIZE);
   const last = events.at(-1);
@@ -176,6 +197,16 @@ export async function GET(request: Request, context: RouteContext) {
         availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
         dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
         createdAt: signal.dispatchCreatedAt, updatedAt: signal.dispatchUpdatedAt,
+        attempts: (attemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
+          id: attempt.id,
+          number: attempt.attemptNumber,
+          status: attempt.status,
+          startedAt: attempt.startedAt,
+          completedAt: attempt.completedAt,
+          durationMs: attempt.durationMs,
+          errorCode: attempt.errorCode,
+          workflowRunId: attempt.workflowRunId,
+        })),
       },
       execution: signal.automationRunId === null ? null : {
         automationRunId: signal.automationRunId, automationRunCreatedAt: signal.automationRunCreatedAt,
