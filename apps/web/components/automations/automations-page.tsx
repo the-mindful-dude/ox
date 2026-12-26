@@ -21,7 +21,7 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
-type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null } | null; execution?: { automationRunId: number; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null } | null };
 type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
@@ -997,6 +997,24 @@ export function AutomationsPage({ role }: { role: string }) {
                         <div><dt className="text-muted-foreground">Content fingerprint</dt><dd className="break-all font-mono">{signal.contentHash ?? "Unavailable"}</dd></div>
                         <div><dt className="text-muted-foreground">Condition matched</dt><dd>{signal.matched ? "Yes" : "No"}</dd></div>
                         <div><dt className="text-muted-foreground">Decision reason</dt><dd>{signal.reason ?? (signal.matched ? "Condition matched and emitted" : "Condition did not match")}</dd></div>
+                        <div><dt className="text-muted-foreground">Correlation ID</dt><dd className="break-all font-mono">{signal.correlationId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Causation ID</dt><dd className="break-all font-mono">{signal.causationId ?? "None"}</dd></div>
+                        <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
+                          <dt className="font-medium">Automation dispatch</dt>
+                          {signal.dispatch ? <dd className="mt-1 space-y-1">
+                            <p>Dispatch #{signal.dispatch.id} · {signal.dispatch.status} · {signal.dispatch.attemptCount}/{signal.dispatch.maxAttempts} attempts</p>
+                            {signal.dispatch.lastErrorCode && <p className="text-destructive">Last error: {signal.dispatch.lastErrorCode}</p>}
+                            <p className="text-muted-foreground">Queued {new Date(signal.dispatch.availableAt).toLocaleString()}{signal.dispatch.dispatchedAt ? ` · Handed off ${new Date(signal.dispatch.dispatchedAt).toLocaleString()}` : ""}{signal.dispatch.deadLetteredAt ? ` · Dead-lettered ${new Date(signal.dispatch.deadLetteredAt).toLocaleString()}` : ""}</p>
+                          </dd> : <dd className="mt-1 text-muted-foreground">{signal.reason === "baseline" ? "No dispatch: this entry established the initial baseline." : signal.reason === "quiet_period" ? "No dispatch: the entry was suppressed by the active quiet period." : signal.status === "ignored" ? "No dispatch: this lifecycle event was intentionally ignored." : "No dispatch record is linked to this event."}</dd>}
+                        </div>
+                        <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
+                          <dt className="font-medium">Automation execution</dt>
+                          {signal.execution ? <dd className="mt-1 space-y-1">
+                            <p>Automation run #{signal.execution.automationRunId} · Agent run #{signal.execution.agentRunId} · {signal.execution.status}</p>
+                            {signal.execution.workflowRunId && <p className="break-all font-mono text-muted-foreground">Workflow run: {signal.execution.workflowRunId}</p>}
+                            {signal.execution.errorCode && <p className="text-destructive">Execution error: {signal.execution.errorCode}</p>}
+                          </dd> : <dd className="mt-1 text-muted-foreground">{signal.dispatch ? "Dispatch has not created an automation execution yet." : "No execution exists because this event has no dispatch."}</dd>}
+                        </div>
                       </dl>}
                     </div>)}
                     {monitorActivityByAutomation[item.id]?.hasMore !== false && <div className="flex justify-center pt-1">
