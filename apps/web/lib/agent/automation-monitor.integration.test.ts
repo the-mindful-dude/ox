@@ -140,6 +140,24 @@ integration("research automation monitor PostgreSQL integration", () => {
     expect(completedTrace.rows[0]).toEqual({ dispatch_id: expect.any(Number), dispatch_status: "queued", automation_run_id: expect.any(Number), agent_run_id: Number(agentRun.rows[0].id), agent_run_status: "queued" });
   });
 
+  it("records quiet-period denials for unchanged entries during a version-reset baseline", async () => {
+    const fixture = await createFixture({ baselineMode: "suppress_existing", quietPeriodMinutes: 30 });
+    fixtures.push(fixture);
+    const initialEntries = [entry("first", "hash-first"), entry("second", "hash-second")];
+    await database.transaction((tx) => enqueueMonitorConditionMatches(tx, { workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 401, entries: initialEntries }));
+
+    const config = { sourceId: fixture.sourceId, keywords: ["outage"], matchMode: "any", excludeKeywords: [], excludeMatchMode: "any", baselineMode: "emit_existing", quietPeriodMinutes: 30 };
+    await pool.query("UPDATE workspace_automations SET current_version = 2, trigger_config = $3::jsonb WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.automationId, JSON.stringify(config)]);
+    await pool.query("INSERT INTO workspace_automation_versions (workspace_id, automation_id, version, snapshot, created_by) VALUES ($1, $2, 2, $3::jsonb, $4)", [fixture.workspaceId, fixture.automationId, JSON.stringify({ id: fixture.automationId, workspaceId: fixture.workspaceId, version: 2, workflow: { version: 1, steps: [] } }), fixture.userId]);
+    const changedFirst = entry("first", "hash-first-updated");
+    const unchangedSecond = entry("second", "hash-second");
+    const result = await database.transaction((tx) => enqueueMonitorConditionMatches(tx, { workspaceId: fixture.workspaceId, sourceId: fixture.sourceId, runId: 402, entries: [changedFirst, unchangedSecond] }));
+    expect(result.enqueued).toBe(1);
+    expect(result.quietPeriodSuppressed).toBe(1);
+    const denial = await pool.query("SELECT event_type, status, payload->>$3 AS reason, payload->>$4 AS external_id, (payload->>$5)::int AS run_id FROM workspace_automation_signals WHERE workspace_id = $1 AND automation_id = $2 AND event_type = $6", [fixture.workspaceId, fixture.automationId, "reason", "externalId", "runId", "monitor.quiet_period_suppressed"]);
+    expect(denial.rows).toEqual([{ event_type: "monitor.quiet_period_suppressed", status: "ignored", reason: "quiet_period", external_id: "second", run_id: 402 }]);
+  });
+
   it("suppresses changed entries during quiet time but resumes after expiry", async () => {
     const fixture = await createFixture({ baselineMode: "emit_existing", quietPeriodMinutes: 30 });
     fixtures.push(fixture);
