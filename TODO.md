@@ -803,3 +803,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Restore exclusion settings when editing definitions and preserve them in immutable automation versions.
 - [x] Add regression coverage for matching precedence, all-mode exclusions and malformed exclusion policies.
 - [ ] Verify the new monitor editor and filtering behavior against an isolated migrated workspace with matching and excluded research fixtures.
+
+
+## Research monitor baselines and quiet periods (December 2026)
+
+- [x] Persist a per-automation/source baseline cursor with the automation version that established it.
+- [x] Persist observed entry fingerprints so unchanged research results do not repeatedly emit signals.
+- [x] Support first-scan baseline suppression or explicit first-scan triggering, and reset the baseline when the automation definition version changes.
+- [x] Add a configurable per-source quiet period (0–10,080 minutes) with transactional cursor locking so concurrent ingestion runs cannot bypass suppression.
+- [x] Expose baseline and quiet-period controls in the automation editor and validate them at the API boundary.
+- [ ] Verify first-scan, changed-entry, quiet-period expiry and concurrent-run behavior against an isolated migrated PostgreSQL workspace.
+- [ ] Define and implement bounded retention for old monitor observation fingerprints.

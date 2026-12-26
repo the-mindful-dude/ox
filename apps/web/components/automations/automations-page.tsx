@@ -147,6 +147,8 @@ export function AutomationsPage({ role }: { role: string }) {
   const [conditionId, setConditionId] = useState("");
   const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
   const [monitorExcludedKeywords, setMonitorExcludedKeywords] = useState("");
+  const [monitorBaselineMode, setMonitorBaselineMode] = useState<"suppress_existing" | "emit_existing">("suppress_existing");
+  const [monitorQuietPeriodMinutes, setMonitorQuietPeriodMinutes] = useState("0");
   const [monitorMode, setMonitorMode] = useState<"research" | "http" | "dns" | "tls">("research");
   const [dnsRecordTypes, setDnsRecordTypes] = useState("A,AAAA,CNAME");
   const [tlsWarningDays, setTlsWarningDays] = useState("30");
@@ -292,7 +294,7 @@ export function AutomationsPage({ role }: { role: string }) {
       setTriggerTimezone("UTC"); setSchedulePreset("daily"); setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440");
       setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
       setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
-      setMonitorExcludedKeywords("");
+      setMonitorExcludedKeywords(""); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
       return;
     }
     const template = getAutomationTemplate(templateId);
@@ -341,6 +343,8 @@ export function AutomationsPage({ role }: { role: string }) {
         setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
         setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
         setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? config.excludeKeywords.join(", ") : "");
+        setMonitorBaselineMode(config.baselineMode === "emit_existing" ? "emit_existing" : "suppress_existing");
+        setMonitorQuietPeriodMinutes(String(Number.isSafeInteger(config.quietPeriodMinutes) ? config.quietPeriodMinutes : 0));
         setHttpMaxLatency(String(config.maxLatencyMs ?? ""));
         setHttpContainsText(String(config.containsText ?? ""));
         setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
@@ -394,7 +398,8 @@ export function AutomationsPage({ role }: { role: string }) {
         } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
         : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
         : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode,
-          excludeKeywords: monitorExcludedKeywords.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), excludeMatchMode: "any" }
+          excludeKeywords: monitorExcludedKeywords.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), excludeMatchMode: "any",
+          baselineMode: monitorBaselineMode, quietPeriodMinutes: Number(monitorQuietPeriodMinutes) }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
@@ -1041,6 +1046,8 @@ export function AutomationsPage({ role }: { role: string }) {
               <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
               <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
               <div><Label htmlFor="automation-monitor-exclusions">Exclude entries containing (comma-separated)</Label><Input id="automation-monitor-exclusions" value={monitorExcludedKeywords} onChange={(event) => setMonitorExcludedKeywords(event.target.value)} placeholder="scheduled maintenance, test environment" /><p className="automation-form-note">An entry is ignored when it contains any exclusion term. Exclusions take precedence over positive keyword matches.</p></div>
+              <div><Label>Initial scan</Label><Select value={monitorBaselineMode} onValueChange={(value) => setMonitorBaselineMode(value as "suppress_existing" | "emit_existing")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="suppress_existing">Establish baseline without triggering</SelectItem><SelectItem value="emit_existing">Trigger for existing matches</SelectItem></SelectContent></Select><p className="automation-form-note">Baseline is reset when this automation's definition changes.</p></div>
+              <div><Label htmlFor="automation-monitor-quiet-period">Quiet period (minutes)</Label><Input id="automation-monitor-quiet-period" type="number" min="0" max="10080" value={monitorQuietPeriodMinutes} onChange={(event) => setMonitorQuietPeriodMinutes(event.target.value)} /><p className="automation-form-note">After a signal, further changed matches from this source are suppressed for this interval. Use 0 to disable.</p></div>
             </> : monitorMode === "dns" || monitorMode === "tls" ? <>
               <div><Label htmlFor="http-monitor-url">Public hostname</Label><Input id="http-monitor-url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="status.example.com" /></div>
               <div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div>

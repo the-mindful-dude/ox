@@ -58,8 +58,13 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
         && value.excludeKeywords.length <= 20
         && value.excludeKeywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)))
       && (value.excludeMatchMode === undefined || value.excludeMatchMode === "any" || value.excludeMatchMode === "all")
+      && (value.baselineMode === undefined || value.baselineMode === "suppress_existing" || value.baselineMode === "emit_existing")
+      && (value.quietPeriodMinutes === undefined || (Number.isSafeInteger(value.quietPeriodMinutes)
+        && Number(value.quietPeriodMinutes) >= 0 && Number(value.quietPeriodMinutes) <= 10080))
       ? { ...value, ...(value.excludeKeywords === undefined ? { excludeKeywords: [] } : {}),
-        ...(value.excludeMatchMode === undefined ? { excludeMatchMode: "any" } : {}) } : null;
+        ...(value.excludeMatchMode === undefined ? { excludeMatchMode: "any" } : {}),
+        ...(value.baselineMode === undefined ? { baselineMode: "emit_existing" } : {}),
+        ...(value.quietPeriodMinutes === undefined ? { quietPeriodMinutes: 0 } : {}) } : null;
   }
   if (type === "internal_event") {
     return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20

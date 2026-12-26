@@ -1,26 +1,122 @@
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
-import { workspaceAutomationDispatches, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
+import { workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationMonitorObservations, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations } from "@/lib/db/schema";
 import { matchesMonitorCondition, type MonitorEntry } from "./automation-monitor-matching";
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export async function enqueueMonitorConditionMatches(tx: Transaction, input: { workspaceId: number; sourceId: number; runId: number; entries: MonitorEntry[] }) {
   const automations = await tx.select({ id: workspaceAutomations.id, currentVersion: workspaceAutomations.currentVersion, triggerConfig: workspaceAutomations.triggerConfig }).from(workspaceAutomations).where(and(eq(workspaceAutomations.workspaceId, input.workspaceId), eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition")));
   let enqueued = 0;
+  let baselined = 0;
+  let quietPeriodSuppressed = 0;
+
   for (const automation of automations) {
-    const matches = input.entries.filter((entry) => matchesMonitorCondition(automation.triggerConfig, input.sourceId, entry)).slice(0, 20);
-    if (!matches.length) continue;
-    const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot }).from(workspaceAutomationVersions).where(and(eq(workspaceAutomationVersions.workspaceId, input.workspaceId), eq(workspaceAutomationVersions.automationId, automation.id), eq(workspaceAutomationVersions.version, automation.currentVersion))).limit(1);
+    const config = automation.triggerConfig;
+    if (config.sourceId !== input.sourceId) continue;
+    const quietPeriodMinutes = Number.isSafeInteger(config.quietPeriodMinutes)
+      ? Math.min(10080, Math.max(0, Number(config.quietPeriodMinutes))) : 0;
+    const baselineMode = config.baselineMode === "suppress_existing" ? "suppress_existing" : "emit_existing";
+
+    const [version] = await tx.select({ snapshot: workspaceAutomationVersions.snapshot }).from(workspaceAutomationVersions).where(and(
+      eq(workspaceAutomationVersions.workspaceId, input.workspaceId),
+      eq(workspaceAutomationVersions.automationId, automation.id),
+      eq(workspaceAutomationVersions.version, automation.currentVersion),
+    )).limit(1);
     if (!version || !version.snapshot || typeof version.snapshot !== "object" || Array.isArray(version.snapshot)) continue;
-    for (const entry of matches) {
+
+    await tx.insert(workspaceAutomationMonitorCursors).values({
+      workspaceId: input.workspaceId, automationId: automation.id, sourceId: input.sourceId, quietPeriodMinutes,
+    }).onConflictDoNothing();
+    const [cursor] = await tx.select().from(workspaceAutomationMonitorCursors).where(and(
+      eq(workspaceAutomationMonitorCursors.workspaceId, input.workspaceId),
+      eq(workspaceAutomationMonitorCursors.automationId, automation.id),
+      eq(workspaceAutomationMonitorCursors.sourceId, input.sourceId),
+    )).for("update").limit(1);
+    if (!cursor) continue;
+
+    const needsBaseline = cursor.baselineVersion !== automation.currentVersion || !cursor.baselineCompletedAt;
+    let lastSignalAt = needsBaseline ? null : cursor.lastSignalAt;
+    if (needsBaseline) {
+      await tx.update(workspaceAutomationMonitorCursors).set({
+        baselineVersion: automation.currentVersion,
+        baselineCompletedAt: new Date(),
+        lastSignalAt: null,
+        quietPeriodMinutes,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(workspaceAutomationMonitorCursors.workspaceId, input.workspaceId),
+        eq(workspaceAutomationMonitorCursors.automationId, automation.id),
+        eq(workspaceAutomationMonitorCursors.sourceId, input.sourceId),
+      ));
+    } else if (cursor.quietPeriodMinutes !== quietPeriodMinutes) {
+      await tx.update(workspaceAutomationMonitorCursors).set({ quietPeriodMinutes, updatedAt: new Date() }).where(and(
+        eq(workspaceAutomationMonitorCursors.workspaceId, input.workspaceId),
+        eq(workspaceAutomationMonitorCursors.automationId, automation.id),
+        eq(workspaceAutomationMonitorCursors.sourceId, input.sourceId),
+      ));
+    }
+
+    for (const entry of input.entries) {
       const fingerprint = entry.contentHash || createHash("sha256").update([entry.title, entry.description, entry.summary].join("\n")).digest("hex");
+      const [observation] = await tx.select({ contentHash: workspaceAutomationMonitorObservations.contentHash }).from(workspaceAutomationMonitorObservations).where(and(
+        eq(workspaceAutomationMonitorObservations.workspaceId, input.workspaceId),
+        eq(workspaceAutomationMonitorObservations.automationId, automation.id),
+        eq(workspaceAutomationMonitorObservations.sourceId, input.sourceId),
+        eq(workspaceAutomationMonitorObservations.externalId, entry.externalId),
+      )).for("update").limit(1);
+      const isChanged = !observation || observation.contentHash !== fingerprint;
+      if (observation) {
+        await tx.update(workspaceAutomationMonitorObservations).set({ contentHash: fingerprint, lastSeenAt: new Date() }).where(and(
+          eq(workspaceAutomationMonitorObservations.workspaceId, input.workspaceId),
+          eq(workspaceAutomationMonitorObservations.automationId, automation.id),
+          eq(workspaceAutomationMonitorObservations.sourceId, input.sourceId),
+          eq(workspaceAutomationMonitorObservations.externalId, entry.externalId),
+        ));
+      } else {
+        await tx.insert(workspaceAutomationMonitorObservations).values({
+          workspaceId: input.workspaceId, automationId: automation.id, sourceId: input.sourceId,
+          externalId: entry.externalId, contentHash: fingerprint,
+        });
+      }
+
+      if (needsBaseline && baselineMode === "suppress_existing") {
+        baselined += 1;
+        continue;
+      }
+      if (!isChanged || !matchesMonitorCondition(config, input.sourceId, entry)) continue;
+
+      const quietUntil = lastSignalAt ? lastSignalAt.getTime() + quietPeriodMinutes * 60_000 : 0;
+      if (quietPeriodMinutes > 0 && Date.now() < quietUntil) {
+        quietPeriodSuppressed += 1;
+        continue;
+      }
+
       const deduplicationKey = "monitor:" + createHash("sha256").update(automation.id + ":" + input.sourceId + ":" + entry.externalId + ":" + fingerprint).digest("hex");
-      const [signal] = await tx.insert(workspaceAutomationSignals).values({ workspaceId: input.workspaceId, automationId: automation.id, triggerId: automation.id, triggerType: "monitor_condition", schemaVersion: 1, eventType: "monitor.condition_matched", sourceId: "research-item:" + entry.externalId.slice(0, 120), occurredAt: new Date(), deduplicationKey, provenance: "trusted_monitor", payload: { sourceId: input.sourceId, runId: input.runId, externalId: entry.externalId, title: entry.title.slice(0, 500), contentHash: fingerprint }, status: "matched" }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id });
+      const [signal] = await tx.insert(workspaceAutomationSignals).values({
+        workspaceId: input.workspaceId, automationId: automation.id, triggerId: automation.id,
+        triggerType: "monitor_condition", schemaVersion: 1, eventType: "monitor.condition_matched",
+        sourceId: "research-item:" + entry.externalId.slice(0, 120), occurredAt: new Date(),
+        deduplicationKey, provenance: "trusted_monitor",
+        payload: { sourceId: input.sourceId, runId: input.runId, externalId: entry.externalId, title: entry.title.slice(0, 500), contentHash: fingerprint },
+        status: "matched",
+      }).onConflictDoNothing().returning({ id: workspaceAutomationSignals.id });
       if (!signal) continue;
-      const [dispatch] = await tx.insert(workspaceAutomationDispatches).values({ workspaceId: input.workspaceId, signalId: signal.id, automationId: automation.id, automationVersion: automation.currentVersion, idempotencyKey: deduplicationKey, definitionSnapshot: version.snapshot }).onConflictDoNothing().returning({ id: workspaceAutomationDispatches.id });
-      if (dispatch) enqueued += 1;
+      const [dispatch] = await tx.insert(workspaceAutomationDispatches).values({
+        workspaceId: input.workspaceId, signalId: signal.id, automationId: automation.id,
+        automationVersion: automation.currentVersion, idempotencyKey: deduplicationKey,
+        definitionSnapshot: version.snapshot,
+      }).onConflictDoNothing().returning({ id: workspaceAutomationDispatches.id });
+      if (dispatch) {
+        enqueued += 1;
+        lastSignalAt = new Date();
+        await tx.update(workspaceAutomationMonitorCursors).set({ lastSignalAt, updatedAt: lastSignalAt }).where(and(
+          eq(workspaceAutomationMonitorCursors.workspaceId, input.workspaceId),
+          eq(workspaceAutomationMonitorCursors.automationId, automation.id),
+          eq(workspaceAutomationMonitorCursors.sourceId, input.sourceId),
+        ));
+      }
     }
   }
-  return { enqueued };
+  return { enqueued, baselined, quietPeriodSuppressed };
 }

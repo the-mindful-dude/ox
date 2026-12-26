@@ -769,6 +769,36 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
 ]);
 
 
+export const workspaceAutomationMonitorCursors = pgTable("workspace_automation_monitor_cursors", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
+  baselineVersion: integer("baseline_version"),
+  baselineCompletedAt: timestamp("baseline_completed_at", { withTimezone: true }),
+  lastSignalAt: timestamp("last_signal_at", { withTimezone: true }),
+  quietPeriodMinutes: integer("quiet_period_minutes").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId, table.sourceId] }),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_monitor_cursors_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.sourceId], foreignColumns: [researchSources.workspaceId, researchSources.id], name: "workspace_automation_monitor_cursors_source_fk" }).onDelete("cascade"),
+  check("workspace_automation_monitor_cursors_quiet_period_check", sql`${table.quietPeriodMinutes} BETWEEN 0 AND 10080`),
+]);
+
+export const workspaceAutomationMonitorObservations = pgTable("workspace_automation_monitor_observations", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  automationId: uuid("automation_id").notNull(),
+  sourceId: bigint("source_id", { mode: "number" }).notNull(),
+  externalId: text("external_id").notNull(),
+  contentHash: text("content_hash").notNull(),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId, table.sourceId, table.externalId] }),
+  foreignKey({ columns: [table.workspaceId, table.automationId, table.sourceId], foreignColumns: [workspaceAutomationMonitorCursors.workspaceId, workspaceAutomationMonitorCursors.automationId, workspaceAutomationMonitorCursors.sourceId], name: "workspace_automation_monitor_observations_cursor_fk" }).onDelete("cascade"),
+  index("workspace_automation_monitor_observations_seen_idx").on(table.lastSeenAt),
+]);
+
 export const workspaceAutomationDispatches = pgTable("workspace_automation_dispatches", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),

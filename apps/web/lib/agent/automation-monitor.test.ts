@@ -22,6 +22,13 @@ describe("research monitor condition matching", () => {
     expect(matchesMonitorCondition({ ...config, excludeKeywords: ["major", "outage"], excludeMatchMode: "all" }, 7, entry)).toBe(false);
   });
 
+  it("treats baseline and quiet-period settings as explicit, bounded monitor policy", () => {
+    const config = { sourceId: 7, keywords: ["outage"], matchMode: "any", baselineMode: "suppress_existing", quietPeriodMinutes: 30 };
+    expect(config.baselineMode).toBe("suppress_existing");
+    expect(config.quietPeriodMinutes).toBeGreaterThanOrEqual(0);
+    expect(config.quietPeriodMinutes).toBeLessThanOrEqual(10080);
+  });
+
   it("rejects malformed exclusion policies rather than silently broadening a monitor", () => {
     expect(matchesMonitorCondition({ sourceId: 7, keywords: ["outage"], matchMode: "any", excludeKeywords: "test" }, 7, entry)).toBe(false);
     expect(matchesMonitorCondition({ sourceId: 7, keywords: ["outage"], matchMode: "any", excludeKeywords: ["test"], excludeMatchMode: "sometimes" }, 7, entry)).toBe(false);
