@@ -869,3 +869,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose the linked agent run ID alongside workflow run IDs in initial and paginated monitor history; cover both successful and failed handoff correlation in PostgreSQL integration tests.
 - [x] Preserve each retrying attempt's scheduled retry timestamp in the immutable attempt history and show it in monitor inspection, rather than exposing only the dispatch's mutable next-available time.
 - [x] Enforce a database invariant that only retrying attempts carry a scheduled retry timestamp, preventing stale or contradictory retry metadata.
+
+- [x] Assemble a unified monitor execution timeline from persisted signal, ingestion, dispatch, attempt, retry and agent lifecycle records, with deterministic timestamp/sequence ordering and bounded per-run event reads.
+- [x] Include the individual attempt's Workflow run and correlated agent run in the timeline, rather than showing only the dispatch's latest handoff.
+- [x] Scope dispatch-claim fairness integration fixtures to their own workspaces so concurrently running PostgreSQL suites cannot claim unrelated queued work.
