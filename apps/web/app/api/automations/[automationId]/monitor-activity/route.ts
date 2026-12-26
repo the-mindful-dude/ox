@@ -43,12 +43,16 @@ export async function GET(request: Request, context: RouteContext) {
   const [automation] = await getDb().select({
     id: workspaceAutomations.id,
     triggerType: workspaceAutomations.triggerType,
+    triggerConfig: workspaceAutomations.triggerConfig,
   }).from(workspaceAutomations).where(and(
     eq(workspaceAutomations.id, automationId),
     eq(workspaceAutomations.workspaceId, workspace.id),
   )).limit(1);
 
-  if (!automation || automation.triggerType !== "monitor_condition") {
+  const triggerConfig = automation?.triggerConfig;
+  const isResearchMonitor = triggerConfig !== null && typeof triggerConfig === "object"
+    && !Array.isArray(triggerConfig) && Number.isSafeInteger((triggerConfig as Record<string, unknown>).sourceId);
+  if (!automation || automation.triggerType !== "monitor_condition" || !isResearchMonitor) {
     return NextResponse.json({ error: "Research monitor not found." }, { status: 404 });
   }
 
