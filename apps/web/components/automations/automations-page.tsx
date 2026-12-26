@@ -14,15 +14,33 @@ import { MonitorHealthSummary } from "./monitor-health-summary";
 import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
 import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
 import { instantToLocalDateTime, localDateTimeToInstant } from "@/lib/agent/automation-schedule";
+import { parseMonitorExclusionTerms, serializeMonitorExclusionTerms } from "@/lib/agent/automation-monitor-matching";
 
 type TriggerType = "manual" | "schedule" | "webhook" | "integration_event" | "monitor_condition" | "internal_event";
 type Automation = {
   id: string; name: string; description: string; status: "draft" | "active" | "paused" | "archived";
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
-  currentVersion: number; createdAt: string; updatedAt: string; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
+  currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
+};
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; automationVersion: number | null; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null; createdAt: string; updatedAt: string; attemptTrajectory?: { sampledAttempts: number; firstAttemptNumber: number | null; lastAttemptNumber: number | null; retryCount: number; succeededCount: number; failedCount: number; abandonedCount: number; inProgressCount: number; totalAttemptDurationMs: number; scheduledBackoffMs: number; observedRetryWaitMs: number; lastFailureCode: string | null; latestOutcome: string | null }; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; attempts?: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> } | null; execution?: { automationRunId: number; automationRunCreatedAt: string; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; resultSummary: string | null; attemptCount: number; maxAttempts: number; traceId: string; startedAt: string | null; finishedAt: string | null; durationMs: number | null } | null; timeline?: Array<{ key: string; kind: string; label: string; at: string; detail: string | null; durationMs: number | null }> };
+type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
+type MonitorState = {
+  sourceId: number;
+  baselineStatus: "established" | "awaiting_first_scan";
+  baselineVersion: number | null;
+  baselineCompletedAt: string | null;
+  lastSignalAt: string | null;
+  quietPeriodMinutes: number;
+  quietPeriodEndsAt: string | null;
+  observedEntryCount: number;
+  baselineEntryCount: number;
+  quietPeriodSuppressedCount: number;
+  lastObservedAt: string | null;
+  lastSuppressedAt: string | null;
+  recentSignals: MonitorActivityEvent[];
 };
 type SignalCounts = Record<string, number>;
-type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null };
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRunStep = {
@@ -101,6 +119,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [workspaceExecutionBusy, setWorkspaceExecutionBusy] = useState(false);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
+  const [dispatchHealth, setDispatchHealth] = useState<{ dueQueued: number; scheduledQueued: number; oldestQueuedAt: string | null; oldestDueAt: string | null; oldestClaimedAt: string | null; oldestDeadLetteredAt: string | null; oldestDueAgeMs: number | null; oldestClaimAgeMs: number | null; oldestDeadLetterAgeMs: number | null }>({ dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null, oldestDueAgeMs: null, oldestClaimAgeMs: null, oldestDeadLetterAgeMs: null });
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
@@ -120,6 +139,9 @@ export function AutomationsPage({ role }: { role: string }) {
   const [runningId, setRunningId] = useState<string | null>(null);
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
   const [monitorHistoryOpenId, setMonitorHistoryOpenId] = useState<string | null>(null);
+  const [expandedMonitorEventId, setExpandedMonitorEventId] = useState<string | null>(null);
+  const [monitorActivityByAutomation, setMonitorActivityByAutomation] = useState<Record<string, MonitorActivityPage>>({});
+  const [monitorActivityBusyId, setMonitorActivityBusyId] = useState<string | null>(null);
   const [monitorHistoryByAutomation, setMonitorHistoryByAutomation] = useState<Record<string, MonitorCheck[]>>({});
   const [monitorHistoryBusyId, setMonitorHistoryBusyId] = useState<string | null>(null);
   const [webhookOpenId, setWebhookOpenId] = useState<string | null>(null);
@@ -146,6 +168,10 @@ export function AutomationsPage({ role }: { role: string }) {
   const [monitorId, setMonitorId] = useState("");
   const [conditionId, setConditionId] = useState("");
   const [monitorMatchMode, setMonitorMatchMode] = useState<"any" | "all">("any");
+  const [monitorExcludedKeywords, setMonitorExcludedKeywords] = useState("");
+  const [monitorExcludeMatchMode, setMonitorExcludeMatchMode] = useState<"any" | "all">("any");
+  const [monitorBaselineMode, setMonitorBaselineMode] = useState<"suppress_existing" | "emit_existing">("suppress_existing");
+  const [monitorQuietPeriodMinutes, setMonitorQuietPeriodMinutes] = useState("0");
   const [monitorMode, setMonitorMode] = useState<"research" | "http" | "dns" | "tls">("research");
   const [dnsRecordTypes, setDnsRecordTypes] = useState("A,AAAA,CNAME");
   const [tlsWarningDays, setTlsWarningDays] = useState("30");
@@ -171,6 +197,7 @@ export function AutomationsPage({ role }: { role: string }) {
     };
     if (!response.ok) throw new Error(payload.error || "Unable to load automation definitions.");
     setItems(payload.automations ?? []);
+    setMonitorActivityByAutomation({});
     setSignalCounts(payload.signalCounts ?? {});
     setExecutionEnabled(payload.execution?.enabled === true);
     setExecutionReason(payload.execution?.reason ?? "");
@@ -182,6 +209,7 @@ export function AutomationsPage({ role }: { role: string }) {
       const queuePayload = await queueResponse.json() as {
         dispatches?: Dispatch[];
         counts?: Record<string, number>;
+        queueHealth?: typeof dispatchHealth;
         workspaceControl?: { enabled: boolean; updatedAt: string | null; reason: string | null };
       };
       if (queuePayload.workspaceControl) {
@@ -191,6 +219,7 @@ export function AutomationsPage({ role }: { role: string }) {
       }
       setDispatches(queuePayload.dispatches ?? []);
       setDispatchCounts(queuePayload.counts ?? {});
+      setDispatchHealth(queuePayload.queueHealth ?? { dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null, oldestDueAgeMs: null, oldestClaimAgeMs: null, oldestDeadLetterAgeMs: null });
     }
     if (canOperateQueue) {
       const healthResponse = await fetch("/api/automations/worker-health", { cache: "no-store" });
@@ -291,12 +320,14 @@ export function AutomationsPage({ role }: { role: string }) {
       setTriggerTimezone("UTC"); setSchedulePreset("daily"); setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440");
       setConnectorId(""); setEventTypes(""); setDnsRecordTypes("A,AAAA,CNAME"); setHttpMaxLatency("");
       setHttpContainsText(""); setHttpJsonPath(""); setHttpJsonExpected(""); setHttpAlertOnChange(false);
+      setMonitorExcludedKeywords(""); setMonitorExcludeMatchMode("any"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
       return;
     }
     const template = getAutomationTemplate(templateId);
     if (!template) return;
     setName(template.name); setDescription(template.description); setTriggerType(template.triggerType); setAutonomy(template.autonomy);
     setMonitorMode(template.monitorMode ?? "research"); setHttpMonitorUrl(template.target ?? "");
+    setMonitorExcludedKeywords(""); setMonitorExcludeMatchMode("any"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
     setHttpMonitorInterval(String(template.intervalMinutes ?? 60)); setHttpExpectedStatus(String(template.expectedStatus ?? 200));
     setTlsWarningDays(String(template.warningDays ?? 30)); setMonitorId(template.sourceId ?? ""); setConditionId(template.keywords ?? "");
     setScheduleMode("recurring"); setScheduleRunAtLocal("");
@@ -337,6 +368,10 @@ export function AutomationsPage({ role }: { role: string }) {
         setMonitorId(String(config.sourceId ?? ""));
         setConditionId(Array.isArray(config.keywords) ? config.keywords.join(", ") : "");
         setMonitorMatchMode(config.matchMode === "all" ? "all" : "any");
+        setMonitorExcludedKeywords(Array.isArray(config.excludeKeywords) ? serializeMonitorExclusionTerms(config.excludeKeywords as string[]) : "");
+        setMonitorExcludeMatchMode(config.excludeMatchMode === "all" ? "all" : "any");
+        setMonitorBaselineMode(config.baselineMode === "suppress_existing" ? "suppress_existing" : "emit_existing");
+        setMonitorQuietPeriodMinutes(String(Number.isSafeInteger(config.quietPeriodMinutes) ? config.quietPeriodMinutes : 0));
         setHttpMaxLatency(String(config.maxLatencyMs ?? ""));
         setHttpContainsText(String(config.containsText ?? ""));
         setHttpJsonPath(String(config.jsonPath ?? "")); setHttpJsonExpected(String(config.jsonExpected ?? ""));
@@ -368,6 +403,14 @@ export function AutomationsPage({ role }: { role: string }) {
     setSaving(true); setError(""); setNotice("");
     try {
       const eventTypeList = eventTypes.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20);
+      const positiveTerms = conditionId.split(",").map((value) => value.trim()).filter(Boolean);
+      const exclusionTerms = parseMonitorExclusionTerms(monitorExcludedKeywords);
+      if (triggerType === "monitor_condition" && monitorMode === "research" && positiveTerms.length > 20) {
+        throw new Error("Use no more than 20 matching keywords. No terms were discarded.");
+      }
+      if (triggerType === "monitor_condition" && monitorMode === "research" && exclusionTerms.length > 20) {
+        throw new Error("Use no more than 20 exclusion keywords. No terms were discarded.");
+      }
       const triggerConfig = triggerType === "schedule" ? (() => {
         const timezone = triggerTimezone.trim();
         const gracePeriodMinutes = Number(scheduleGracePeriodMinutes);
@@ -389,7 +432,9 @@ export function AutomationsPage({ role }: { role: string }) {
           ...(httpContainsText.trim() ? { containsText: httpContainsText.trim() } : {}), ...(httpJsonPath.trim() && httpJsonExpected.trim() ? { jsonPath: httpJsonPath.trim(), jsonExpected: httpJsonExpected.trim() } : {}), alertOnContentChange: httpAlertOnChange,
         } : monitorMode === "dns" ? { monitorType: "dns_records", hostname: httpMonitorUrl.trim(), recordTypes: dnsRecordTypes.split(",").map((value) => value.trim().toUpperCase()).filter(Boolean), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
         : monitorMode === "tls" ? { monitorType: "tls_certificate", hostname: httpMonitorUrl.trim(), warningDays: Number(tlsWarningDays), intervalMinutes: Number(httpMonitorInterval), failureThreshold: Number(httpFailureThreshold), recoveryThreshold: Number(httpRecoveryThreshold) }
-        : { sourceId: Number(monitorId), keywords: conditionId.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 20), matchMode: monitorMatchMode }
+        : { sourceId: Number(monitorId), keywords: positiveTerms, matchMode: monitorMatchMode,
+          excludeKeywords: exclusionTerms, excludeMatchMode: monitorExcludeMatchMode,
+          baselineMode: monitorBaselineMode, quietPeriodMinutes: Number(monitorQuietPeriodMinutes) }
         : triggerType === "internal_event" ? { eventTypes: eventTypeList } : {};
       const response = await fetch("/api/automations", {
         method: editingAutomation ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
@@ -399,8 +444,8 @@ export function AutomationsPage({ role }: { role: string }) {
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) { if (response.status === 409) await refresh(); throw new Error(payload.error || (editingAutomation ? "Unable to update automation." : "Unable to create automation.")); }
-      if (payload.automation) setItems((current) => editingAutomation ? current.map((item) => item.id === payload.automation!.id ? payload.automation! : item) : [payload.automation!, ...current]);
-      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any");
+      await refresh();
+      setName(""); setDescription(""); setTriggerType("manual"); setAutonomy("observe"); setSelectedTemplateId("blank"); setWorkflowSteps([]); setMonitorMatchMode("any"); setMonitorExcludedKeywords(""); setMonitorExcludeMatchMode("any"); setMonitorBaselineMode("suppress_existing"); setMonitorQuietPeriodMinutes("0");
       setScheduleMode("recurring"); setScheduleRunAtLocal(""); setSchedulePreset("daily"); setScheduleExpression("0 9 * * *");
       setScheduleMissedRunPolicy("latest_due_slot"); setScheduleGracePeriodMinutes("1440"); setTriggerTimezone("UTC"); setConnectorId("");
       setEventTypes(""); setMonitorId(""); setConditionId(""); setHttpMonitorUrl(""); setHttpJsonPath(""); setHttpJsonExpected(""); setDnsRecordTypes("A,AAAA,CNAME"); setTlsWarningDays("30"); setHttpAlertOnChange(false); setMonitorMode("research");
@@ -420,6 +465,42 @@ export function AutomationsPage({ role }: { role: string }) {
       setHistoryByAutomation((current) => ({ ...current, [item.id]: payload.runs ?? [] }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load run history.");
+    }
+  }
+
+  async function loadOlderMonitorActivity(item: Automation) {
+    const current = monitorActivityByAutomation[item.id];
+    const initialEvents = item.monitorState?.recentSignals ?? [];
+    const oldestInitialEvent = initialEvents[initialEvents.length - 1];
+    const cursor = current ? current.nextCursor : oldestInitialEvent
+      ? { before: oldestInitialEvent.cursorReceivedAt, beforeId: oldestInitialEvent.id }
+      : null;
+    if (monitorActivityBusyId === item.id || current?.hasMore === false) return;
+
+    setMonitorActivityBusyId(item.id);
+    setError("");
+    try {
+      const query = cursor ? `?${new URLSearchParams({ before: cursor.before, beforeId: cursor.beforeId }).toString()}` : "";
+      const response = await fetch(`/api/automations/${item.id}/monitor-activity${query}`, { cache: "no-store" });
+      const payload = await response.json() as { events?: MonitorActivityEvent[]; nextCursor?: MonitorActivityPage["nextCursor"]; hasMore?: boolean; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Unable to load older monitor activity.");
+      setMonitorActivityByAutomation((previous) => {
+        const existing = previous[item.id];
+        const knownIds = new Set([...(existing?.events ?? []), ...initialEvents].map((event) => event.id));
+        const appended = (payload.events ?? []).filter((event) => !knownIds.has(event.id));
+        return {
+          ...previous,
+          [item.id]: {
+            events: [...(existing?.events ?? []), ...appended],
+            nextCursor: payload.nextCursor ?? null,
+            hasMore: payload.hasMore === true,
+          },
+        };
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load older monitor activity.");
+    } finally {
+      setMonitorActivityBusyId(null);
     }
   }
 
@@ -561,7 +642,7 @@ export function AutomationsPage({ role }: { role: string }) {
       });
       const payload = await response.json() as { automation?: Automation; error?: string };
       if (!response.ok) throw new Error(payload.error || "Unable to update automation.");
-      if (payload.automation) setItems((current) => current.map((entry) => entry.id === item.id ? payload.automation! : entry));
+      await refresh();
       setNotice("Automation definition updated.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update automation.");
@@ -718,10 +799,12 @@ export function AutomationsPage({ role }: { role: string }) {
                 <strong>Dispatch and workflow-step pressure</strong>
                 <span>Dispatches: {workerHealth.queues.dispatch.queued ?? 0} queued · {workerHealth.queues.dispatch.due ?? 0} due · {workerHealth.queues.dispatch.claimed ?? 0} claimed · {workerHealth.queues.dispatch.dead_lettered ?? 0} dead-lettered</span>
                 <small>Oldest queued {workerHealth.queues.dispatch.oldest_queued_age_seconds ?? 0}s · oldest due {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · stale claims {workerHealth.queues.dispatch.stale_claims ?? 0}</small>
+                <small>Dispatch claim integrity: {workerHealth.queues.dispatch.claimed_without_started_attempt ?? 0} claimed without a matching started attempt · {workerHealth.queues.dispatch.started_attempts_without_active_claim ?? 0} started attempts without an active claim</small>
+                <small>Abandoned dispatch attempts: {workerHealth.queues.dispatch.abandoned_last_hour ?? 0} in the last hour · {workerHealth.queues.dispatch.abandoned_last_24_hours ?? 0} in 24 hours · oldest {workerHealth.queues.dispatch.oldest_abandoned_age_seconds ?? 0}s</small>
                 <span>Workflow steps: {workerHealth.queues.steps.pending ?? 0} pending · {workerHealth.queues.steps.running ?? 0} running · {workerHealth.queues.steps.awaiting_approval ?? 0} awaiting approval · {workerHealth.queues.steps.blocked ?? 0} blocked</span>
                 <small>Oldest pending {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s · expired leases {workerHealth.queues.steps.stale_leases ?? 0} · failed steps {workerHealth.queues.steps.failed ?? 0}</small>
               </div>
-              <Badge variant={Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 || Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "warning" : "outline"}>
+              <Badge variant={Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.dispatch.claimed_without_started_attempt ?? 0) > 0 || Number(workerHealth.queues.dispatch.started_attempts_without_active_claim ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 || Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "warning" : "outline"}>
                 {Number(workerHealth.queues.dispatch.stale_claims ?? 0) > 0 || Number(workerHealth.queues.steps.stale_leases ?? 0) > 0 ? "Lease recovery needed" : Number(workerHealth.queues.dispatch.dead_lettered ?? 0) > 0 ? "Dead letters present" : "Queue state recorded"}
               </Badge>
             </div>
@@ -833,6 +916,12 @@ export function AutomationsPage({ role }: { role: string }) {
         <div className="automation-dispatch-metrics">
           {["queued", "held", "claimed", "dispatched", "dead_lettered", "cancelled"].map((status) => <div key={status}><span>{status === "held" ? "held (subset)" : status.replace("_", " ")}</span><strong>{dispatchCounts[status] ?? 0}</strong></div>)}
         </div>
+        <div className="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <div><span className="text-muted-foreground">Ready backlog</span><strong className="ml-2">{dispatchHealth.dueQueued}</strong>{dispatchHealth.oldestDueAt && <small className="block text-muted-foreground">Oldest due {new Date(dispatchHealth.oldestDueAt).toLocaleString()}{dispatchHealth.oldestDueAgeMs === null ? "" : ` · waiting ${formatDuration(dispatchHealth.oldestDueAgeMs)}`}</small>}</div>
+          <div><span className="text-muted-foreground">Scheduled retries</span><strong className="ml-2">{dispatchHealth.scheduledQueued}</strong>{dispatchHealth.scheduledQueued > 0 && dispatchHealth.oldestQueuedAt && <small className="block text-muted-foreground">Oldest queued {new Date(dispatchHealth.oldestQueuedAt).toLocaleString()}</small>}</div>
+          <div><span className="text-muted-foreground">In-flight claims</span><strong className="ml-2">{dispatchCounts.claimed ?? 0}</strong>{dispatchHealth.oldestClaimedAt && <small className="block text-muted-foreground">Oldest claim {new Date(dispatchHealth.oldestClaimedAt).toLocaleString()}{dispatchHealth.oldestClaimAgeMs === null ? "" : ` · in flight ${formatDuration(dispatchHealth.oldestClaimAgeMs)}`}</small>}</div>
+          <div><span className="text-muted-foreground">Dead-letter backlog</span><strong className="ml-2">{dispatchCounts.dead_lettered ?? 0}</strong>{dispatchHealth.oldestDeadLetteredAt && <small className="block text-muted-foreground">Oldest failure {new Date(dispatchHealth.oldestDeadLetteredAt).toLocaleString()}{dispatchHealth.oldestDeadLetterAgeMs === null ? "" : ` · unresolved ${formatDuration(dispatchHealth.oldestDeadLetterAgeMs)}`}</small>}</div>
+        </div>
         {dispatches.length === 0 ? <p className="automation-dispatch-empty">No internal-event dispatches have been recorded in this workspace.</p> : <>
           {canOperateQueue && dispatches.some((dispatch) => dispatch.status === "dead_lettered") && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
             <div className="text-sm text-muted-foreground">Select failed dispatches and replay them as one atomic operation. Maximum 25 per batch.</div>
@@ -844,7 +933,7 @@ export function AutomationsPage({ role }: { role: string }) {
           </div>}
           <div className="automation-dispatch-list">
           {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
-            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}</div>
+            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}{dispatch.recentAttempts.length > 0 && <small>Recent attempts: {dispatch.recentAttempts.slice().reverse().map((attempt) => `#${attempt.number} ${attempt.status}${attempt.errorCode ? ` (${attempt.errorCode})` : ""}${attempt.durationMs !== null ? ` · ${Math.round(attempt.durationMs)}ms` : ""}`).join(" → ")}</small>}{dispatch.status === "queued" && <small>{new Date(dispatch.availableAt).getTime() > Date.now() ? `Next retry eligible ${new Date(dispatch.availableAt).toLocaleString()}` : "Eligible for dispatch"}</small>}{dispatch.replayCount > 0 && <small>Replayed {dispatch.replayCount} {dispatch.replayCount === 1 ? "time" : "times"} · latest {dispatch.lastReplayedAt ? new Date(dispatch.lastReplayedAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastReplayActorName ? ` · by ${dispatch.lastReplayActorName}` : ""}</small>}</div>
             <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
@@ -879,6 +968,146 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-row-main"><div className="automation-row-title"><strong>{item.name}</strong><Badge variant={item.status === "active" ? "success" : "outline"}>{item.status}</Badge></div>
                 <p>{item.description || "No description supplied."}</p>
                 <div className="automation-row-meta"><span>{triggerLabels[item.triggerType]}</span><span>Version {item.currentVersion}</span><span>{item.autonomy.replaceAll("_", " ")}</span><span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span></div>
+                {item.monitorState && <div className="automation-history" aria-label="Research monitor state">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={item.monitorState.baselineStatus === "established" ? "success" : "outline"}>
+                      {item.monitorState.baselineStatus === "established" ? `Baseline established · v${item.monitorState.baselineVersion}` : "Awaiting first scan"}
+                    </Badge>
+                    {item.monitorState.quietPeriodEndsAt && new Date(item.monitorState.quietPeriodEndsAt).getTime() > Date.now()
+                      ? <Badge variant="secondary">Quiet until {new Date(item.monitorState.quietPeriodEndsAt).toLocaleString()}</Badge>
+                      : <Badge variant="outline">{item.monitorState.quietPeriodMinutes > 0 ? `${item.monitorState.quietPeriodMinutes}m quiet period` : "Quiet period off"}</Badge>}
+                  </div>
+                  <div className="automation-row-meta">
+                    <span>{item.monitorState.observedEntryCount.toLocaleString()} entries scanned</span>
+                    <span>{item.monitorState.baselineEntryCount.toLocaleString()} baseline entries suppressed</span>
+                    <span>{item.monitorState.quietPeriodSuppressedCount.toLocaleString()} quiet-period suppressions</span>
+                    <span>{item.monitorState.lastObservedAt ? `Last scan ${new Date(item.monitorState.lastObservedAt).toLocaleString()}` : "No scan recorded"}</span>
+                    <span>{item.monitorState.lastSignalAt ? `Last signal ${new Date(item.monitorState.lastSignalAt).toLocaleString()}` : "No signal emitted"}</span>
+                    <span>{item.monitorState.lastSuppressedAt ? `Last suppression ${new Date(item.monitorState.lastSuppressedAt).toLocaleString()}` : "No quiet-period suppression"}</span>
+                  </div>
+                  <div className="mt-3 space-y-2 border-t pt-3">
+                    <p className="text-xs font-medium text-muted-foreground">Recent monitor activity</p>
+                    {[...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].length === 0
+                      ? <p className="text-xs text-muted-foreground">{monitorActivityByAutomation[item.id]?.hasMore === false ? "No lifecycle events have been recorded yet." : "No activity has been loaded yet."}</p>
+                      : [...item.monitorState.recentSignals, ...(monitorActivityByAutomation[item.id]?.events ?? [])].map((signal) => <div key={signal.id} className="rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 flex-1 truncate font-medium">{signal.title}</span>
+                        <Badge variant={signal.reason === "quiet_period" ? "secondary" : signal.reason === "baseline" ? "outline" : "success"}>
+                          {signal.reason === "baseline" ? "Baseline" : signal.reason === "quiet_period" ? "Suppressed" : "Detected"}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">{new Date(signal.receivedAt).toLocaleString()}</span>
+                        <Button size="sm" variant="ghost" aria-expanded={expandedMonitorEventId === signal.id}
+                          onClick={() => setExpandedMonitorEventId((current) => current === signal.id ? null : signal.id)}>
+                          {expandedMonitorEventId === signal.id ? "Hide evidence" : "Inspect event"}
+                        </Button>
+                      </div>
+                      {expandedMonitorEventId === signal.id && <dl className="mt-3 grid gap-2 border-t pt-3 text-xs sm:grid-cols-2">
+                        <div><dt className="text-muted-foreground">Event type</dt><dd className="font-mono">{signal.eventType}</dd></div>
+                        <div><dt className="text-muted-foreground">Definition version</dt><dd>{signal.automationVersion === null ? "Unavailable" : `v${signal.automationVersion}`}</dd></div>
+                        <div><dt className="text-muted-foreground">Signal status</dt><dd>{signal.status}</dd></div>
+                        <div><dt className="text-muted-foreground">Research source</dt><dd>{signal.sourceId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Ingestion run</dt><dd>{signal.runId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">External entry ID</dt><dd className="break-all font-mono">{signal.externalId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Content fingerprint</dt><dd className="break-all font-mono">{signal.contentHash ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Condition matched</dt><dd>{signal.matched ? "Yes" : "No"}</dd></div>
+                        <div><dt className="text-muted-foreground">Decision reason</dt><dd>{signal.reason ?? (signal.matched ? "Condition matched and emitted" : "Condition did not match")}</dd></div>
+                        <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
+                          <dt className="font-medium">Research ingestion</dt>
+                          {signal.ingestion ? <dd className="mt-1 space-y-1">
+                            <p>Ingestion run #{signal.ingestion.id} · {signal.ingestion.status} · {signal.ingestion.itemsFound} items found</p>
+                            {signal.ingestion.errorCode && <p className="text-destructive">Ingestion error: {signal.ingestion.errorCode}</p>}
+                            <p className="text-muted-foreground">Started {new Date(signal.ingestion.startedAt).toLocaleString()}{signal.ingestion.finishedAt ? ` · Finished ${new Date(signal.ingestion.finishedAt).toLocaleString()}` : ""}</p>
+                            {signal.ingestion.workflowRunId && <p className="break-all font-mono text-muted-foreground">Workflow run: {signal.ingestion.workflowRunId}</p>}
+                          </dd> : <dd className="mt-1 text-muted-foreground">{signal.runId ? `Ingestion run #${signal.runId} is not available in this workspace or has been removed.` : "No ingestion run was attached to this lifecycle event."}</dd>}
+                        </div>
+                        <div><dt className="text-muted-foreground">Correlation ID</dt><dd className="break-all font-mono">{signal.correlationId ?? "Unavailable"}</dd></div>
+                        <div><dt className="text-muted-foreground">Causation ID</dt><dd className="break-all font-mono">{signal.causationId ?? "None"}</dd></div>
+                        <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
+                          <dt className="font-medium">Automation dispatch</dt>
+                          {signal.dispatch ? <dd className="mt-1 space-y-1">
+                            <p>Dispatch #{signal.dispatch.id} · {signal.dispatch.status} · {signal.dispatch.attemptCount}/{signal.dispatch.maxAttempts} attempts</p>
+                            {signal.dispatch.lastErrorCode && <p className="text-destructive">Last error: {signal.dispatch.lastErrorCode}</p>}
+                            <p className="text-muted-foreground">Queued {new Date(signal.dispatch.createdAt).toLocaleString()}{signal.dispatch.claimedAt ? ` · Last claimed ${new Date(signal.dispatch.claimedAt).toLocaleString()}` : ""}{signal.dispatch.dispatchedAt ? ` · Handed off ${new Date(signal.dispatch.dispatchedAt).toLocaleString()}` : ""}{signal.dispatch.deadLetteredAt ? ` · Dead-lettered ${new Date(signal.dispatch.deadLetteredAt).toLocaleString()}` : ""}</p>
+                            {signal.dispatch.status === "queued" && <p className="text-muted-foreground">Next eligible attempt: {new Date(signal.dispatch.availableAt).toLocaleString()}</p>}
+                            {signal.dispatch.updatedAt !== signal.dispatch.createdAt && <p className="text-muted-foreground">Last dispatch update: {new Date(signal.dispatch.updatedAt).toLocaleString()}</p>}
+                            {signal.dispatch.attemptTrajectory && <div className="mt-2 rounded-md border bg-background/60 p-2 text-xs">
+                              <p className="font-medium">Retry trajectory{signal.dispatch.attemptTrajectory.lastAttemptNumber !== null && signal.dispatch.attemptTrajectory.lastAttemptNumber > signal.dispatch.attemptTrajectory.sampledAttempts ? " · recent window" : ""}</p>
+                              <p className="mt-1 text-muted-foreground">
+                                {signal.dispatch.attemptTrajectory.retryCount} retries · {signal.dispatch.attemptTrajectory.succeededCount} succeeded · {signal.dispatch.attemptTrajectory.failedCount} failed · {signal.dispatch.attemptTrajectory.abandonedCount} abandoned · {signal.dispatch.attemptTrajectory.inProgressCount} in progress
+                              </p>
+                              <p className="text-muted-foreground">
+                                {formatDuration(signal.dispatch.attemptTrajectory.totalAttemptDurationMs)} active attempt time · {formatDuration(signal.dispatch.attemptTrajectory.scheduledBackoffMs)} scheduled backoff · {formatDuration(signal.dispatch.attemptTrajectory.observedRetryWaitMs)} waiting after eligibility
+                              </p>
+                              {signal.dispatch.failureAttribution && <div className="mt-2 border-t pt-2">
+                                <p className="font-medium text-destructive">Failure phase: {signal.dispatch.failureAttribution.phase.replaceAll("_", " ")}</p>
+                                <p>{signal.dispatch.failureAttribution.summary}</p>
+                                <p className="text-muted-foreground">Suggested investigation: {signal.dispatch.failureAttribution.operatorAction}</p>
+                              </div>}
+                              {signal.dispatch.attemptCount > signal.dispatch.attemptTrajectory.sampledAttempts && <p className="text-muted-foreground">Showing the latest {signal.dispatch.attemptTrajectory.sampledAttempts} of {signal.dispatch.attemptTrajectory.lastAttemptNumber} lifetime attempts.</p>}
+                            </div>}
+                            {(signal.dispatch.attempts?.length ?? 0) > 0 && <div className="mt-2 border-t pt-2">
+                              <p className="font-medium">Delivery attempt history</p>
+                              <ol className="mt-1 space-y-2">
+                                {(signal.dispatch.attempts ?? []).map((attempt) => <li key={attempt.id} className="rounded-md border bg-background/60 p-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span>Attempt {attempt.number} · retry budget {attempt.budgetNumber} · {attempt.status}</span>
+                                    <span className="text-muted-foreground">{formatDuration(attempt.durationMs)}</span>
+                                  </div>
+                                  <p className="text-muted-foreground">Started {new Date(attempt.startedAt).toLocaleString()}{attempt.completedAt ? ` · Finished ${new Date(attempt.completedAt).toLocaleString()}` : " · Still in progress"}</p>
+                                  {attempt.errorCode && <div className="text-destructive">
+                                    <p>Failure: {attempt.errorCode}{attempt.failureAttribution ? " · " + attempt.failureAttribution.phase.replaceAll("_", " ") : ""}</p>
+                                    {attempt.failureAttribution && <p className="text-muted-foreground">{attempt.failureAttribution.summary} {attempt.failureAttribution.operatorAction}</p>}
+                                  </div>}
+                                  {attempt.agentRunId && <p className="font-mono text-muted-foreground">Agent run: #{attempt.agentRunId}</p>}
+                                  {attempt.retryAvailableAt && <p className="text-muted-foreground">Retry scheduled: {new Date(attempt.retryAvailableAt).toLocaleString()}</p>}
+                                  {attempt.workflowRunId && <p className="break-all font-mono text-muted-foreground">Workflow: {attempt.workflowRunId}</p>}
+                                </li>)}
+                              </ol>
+                            </div>}
+                          </dd> : <dd className="mt-1 text-muted-foreground">{signal.reason === "baseline" ? "No dispatch: this entry established the initial baseline." : signal.reason === "quiet_period" ? "No dispatch: the entry was suppressed by the active quiet period." : signal.status === "ignored" ? "No dispatch: this lifecycle event was intentionally ignored." : "No dispatch record is linked to this event."}</dd>}
+                        </div>
+                        <div className="sm:col-span-2 rounded-md bg-muted/40 p-2">
+                          <dt className="font-medium">Automation execution</dt>
+                          {signal.execution ? <dd className="mt-1 space-y-1">
+                            <p>Automation run #{signal.execution.automationRunId} · Agent run #{signal.execution.agentRunId} · {signal.execution.status}</p>
+                            <p>{signal.execution.attemptCount}/{signal.execution.maxAttempts} agent attempts{signal.execution.durationMs === null ? "" : ` · ${formatDuration(signal.execution.durationMs)} execution time`}</p>
+                            <p className="text-muted-foreground">Created {new Date(signal.execution.automationRunCreatedAt).toLocaleString()}{signal.execution.startedAt ? ` · Started ${new Date(signal.execution.startedAt).toLocaleString()}` : ""}{signal.execution.finishedAt ? ` · Finished ${new Date(signal.execution.finishedAt).toLocaleString()}` : ""}</p>
+                            {signal.execution.workflowRunId && <p className="break-all font-mono text-muted-foreground">Workflow run: {signal.execution.workflowRunId}</p>}
+                            <p className="break-all font-mono text-muted-foreground">Trace ID: {signal.execution.traceId}</p>
+                            {signal.execution.resultSummary && <p className="text-muted-foreground">{signal.execution.resultSummary}</p>}
+                            {signal.execution.errorCode && <div className="text-destructive">
+                              <p>Execution error: {signal.execution.errorCode}{signal.execution.failureAttribution ? " · " + signal.execution.failureAttribution.phase.replaceAll("_", " ") : ""}</p>
+                              {signal.execution.failureAttribution && <p className="text-muted-foreground">{signal.execution.failureAttribution.summary} {signal.execution.failureAttribution.operatorAction}</p>}
+                            </div>}
+                          </dd> : <dd className="mt-1 text-muted-foreground">{signal.dispatch ? "Dispatch has not created an automation execution yet." : "No execution exists because this event has no dispatch."}</dd>}
+                        </div>
+                        {(signal.timeline?.length ?? 0) > 0 && <div className="sm:col-span-2 rounded-md border p-3">
+                          <dt className="font-medium">Unified execution timeline</dt>
+                          <dd className="mt-2">
+                            <ol className="space-y-2">
+                              {signal.timeline?.map((entry) => <li key={entry.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-l-2 border-muted pl-3">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium capitalize">{entry.label}</p>
+                                  {entry.detail && <p className="break-words text-xs text-muted-foreground">{entry.detail}</p>}
+                                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                                    {entry.kind}{entry.durationMs === null ? "" : ` · ${formatDuration(entry.durationMs)}`}
+                                  </p>
+                                </div>
+                                <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
+                              </li>)}
+                            </ol>
+                          </dd>
+                        </div>}
+                      </dl>}
+                    </div>)}
+                    {monitorActivityByAutomation[item.id]?.hasMore !== false && <div className="flex justify-center pt-1">
+                      <Button size="sm" variant="outline" disabled={monitorActivityBusyId === item.id}
+                        onClick={() => void loadOlderMonitorActivity(item)}>
+                        {monitorActivityBusyId === item.id ? "Loading activity…" : item.monitorState.recentSignals.length === 0 && !monitorActivityByAutomation[item.id] ? "Load activity" : "Load older activity"}
+                      </Button>
+                    </div>}
+                  </div>
+                </div>}
               </div>
               <div className="automation-row-actions"><Button size="sm" variant="outline" disabled={!canManage || item.status === "archived"} onClick={() => openEditor(item)}>Edit definition</Button>
                 {canManage && item.status === "active" && item.triggerType === "manual" && <Button size="sm" disabled={runningId === item.id} onClick={() => void runAutomation(item)}>{runningId === item.id ? "Starting…" : "Run now"} <ArrowRight size={13} /></Button>}
@@ -1035,6 +1264,10 @@ export function AutomationsPage({ role }: { role: string }) {
             {monitorMode === "research" ? <>
               <div><Label htmlFor="automation-monitor">Research source ID</Label><Input id="automation-monitor" inputMode="numeric" value={monitorId} onChange={(event) => setMonitorId(event.target.value)} placeholder="e.g. 12" /></div>
               <div><Label htmlFor="automation-condition">Keywords (comma-separated)</Label><Input id="automation-condition" value={conditionId} onChange={(event) => setConditionId(event.target.value)} placeholder="outage, vulnerability, release" /><Label>Match policy</Label><Select value={monitorMatchMode} onValueChange={(value) => setMonitorMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Any keyword matches</SelectItem><SelectItem value="all">All keywords match</SelectItem></SelectContent></Select></div>
+              <div><Label htmlFor="automation-monitor-exclusions">Exclude entries containing (one term per line)</Label><Textarea id="automation-monitor-exclusions" rows={3} value={monitorExcludedKeywords} onChange={(event) => setMonitorExcludedKeywords(event.target.value)} placeholder={"scheduled maintenance\ntest environment"} /><p className="automation-form-note">An entry is ignored when it matches the selected exclusion policy. Exclusions take precedence over positive keyword matches.</p></div>
+              <div><Label>Exclusion policy</Label><Select value={monitorExcludeMatchMode} onValueChange={(value) => setMonitorExcludeMatchMode(value as "any" | "all")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="any">Exclude when any term matches</SelectItem><SelectItem value="all">Exclude only when all terms match</SelectItem></SelectContent></Select></div>
+              <div><Label>Initial scan</Label><Select value={monitorBaselineMode} onValueChange={(value) => setMonitorBaselineMode(value as "suppress_existing" | "emit_existing")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="suppress_existing">Establish baseline without triggering</SelectItem><SelectItem value="emit_existing">Trigger for existing matches</SelectItem></SelectContent></Select><p className="automation-form-note">Baseline is reset when this automation's definition changes.</p></div>
+              <div><Label htmlFor="automation-monitor-quiet-period">Quiet period (minutes)</Label><Input id="automation-monitor-quiet-period" type="number" min="0" max="10080" value={monitorQuietPeriodMinutes} onChange={(event) => setMonitorQuietPeriodMinutes(event.target.value)} /><p className="automation-form-note">After a signal, further changed matches from this source are suppressed for this interval. Use 0 to disable.</p></div>
             </> : monitorMode === "dns" || monitorMode === "tls" ? <>
               <div><Label htmlFor="http-monitor-url">Public hostname</Label><Input id="http-monitor-url" value={httpMonitorUrl} onChange={(event) => setHttpMonitorUrl(event.target.value)} placeholder="status.example.com" /></div>
               <div><Label htmlFor="http-monitor-interval">Check interval (minutes)</Label><Input id="http-monitor-interval" type="number" min="5" max="1440" value={httpMonitorInterval} onChange={(event) => setHttpMonitorInterval(event.target.value)} /></div>

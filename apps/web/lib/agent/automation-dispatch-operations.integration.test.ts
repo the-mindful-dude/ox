@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import * as schema from "../db/schema";
 import { getDb } from "../db";
 import { replayAutomationDispatchBatch } from "./automation-dispatch-operations";
+import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -144,6 +145,74 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       previousAttemptCount: 8,
       replayBatchSize: 2,
     });
+
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, started_at, completed_at, duration_ms, error_code, retry_available_at)
+       VALUES
+        ($1, $2, 1, 1, $3, 'retrying', now() - interval '2 minutes', now() - interval '1 minute', 60000, 'provider_timeout', now() + interval '30 seconds'),
+        ($1, $2, 2, 2, $4, 'started', now(), NULL, NULL, NULL, NULL)`,
+      [fixture.workspaceId, firstId, randomUUID(), randomUUID()],
+    );
+    const queue = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    const replayedRows = queue.dispatches.filter((dispatch) => [firstId, secondId].includes(dispatch.id));
+    expect(replayedRows).toHaveLength(2);
+    expect(replayedRows.map((dispatch) => dispatch.replayCount)).toEqual([1, 1]);
+    expect(replayedRows.every((dispatch) => dispatch.lastReplayedAt !== null)).toBe(true);
+    expect(replayedRows.every((dispatch) => dispatch.lastReplayActorName === "Dispatch replay atomic-success")).toBe(true);
+    expect(replayedRows.find((dispatch) => dispatch.id === firstId)?.recentAttempts.map((attempt) => attempt.number)).toEqual([2, 1]);
+    expect(replayedRows.find((dispatch) => dispatch.id === firstId)?.recentAttempts[0]).toMatchObject({
+      status: "started",
+      budgetNumber: 2,
+      errorCode: null,
+    });
+    expect(replayedRows.find((dispatch) => dispatch.id === firstId)?.recentAttempts[1]).toMatchObject({
+      status: "retrying",
+      budgetNumber: 1,
+      errorCode: "provider_timeout",
+    });
+    expect(queue.queueHealth.dueQueued).toBeGreaterThanOrEqual(2);
+    expect(queue.queueHealth.scheduledQueued).toBe(0);
+    expect(queue.queueHealth.oldestQueuedAt).not.toBeNull();
+    expect(queue.queueHealth.oldestDeadLetteredAt).toBeNull();
+  });
+
+  it("classifies due, scheduled, claimed and dead-lettered backlog from one queue snapshot", async () => {
+    const fixture = await createFixture("queue-health");
+    fixtures.push(fixture);
+    const dueId = await insertDispatch(fixture, "queued", 0);
+    const scheduledId = await insertDispatch(fixture, "queued", 0);
+    const claimedId = await insertDispatch(fixture, "queued", 0);
+    const deadLetteredId = await insertDispatch(fixture, "dead_lettered", 3);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET created_at = now() - interval '10 minutes', available_at = now() - interval '5 minutes' WHERE id = $1",
+      [dueId],
+    );
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET created_at = now() - interval '3 minutes', available_at = now() + interval '15 minutes' WHERE id = $1",
+      [scheduledId],
+    );
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET status = 'claimed', claimed_at = now() - interval '2 minutes', claim_token = $2 WHERE id = $1",
+      [claimedId, randomUUID()],
+    );
+
+    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    expect(snapshot.queueHealth.dueQueued).toBe(1);
+    expect(snapshot.queueHealth.scheduledQueued).toBe(1);
+    expect(snapshot.queueHealth.oldestDueAt).not.toBeNull();
+    expect(snapshot.queueHealth.oldestQueuedAt).not.toBeNull();
+    expect(snapshot.queueHealth.oldestClaimedAt).not.toBeNull();
+    expect(snapshot.queueHealth.oldestDeadLetteredAt).not.toBeNull();
+    expect(Number(snapshot.queueHealth.oldestDueAgeMs)).toBeGreaterThan(0);
+    expect(Number(snapshot.queueHealth.oldestClaimAgeMs)).toBeGreaterThan(0);
+    expect(Number(snapshot.queueHealth.oldestDeadLetterAgeMs)).toBeGreaterThan(0);
+    expect(snapshot.counts.claimed).toBe(1);
+    expect(snapshot.counts.dead_lettered).toBe(1);
+    expect(snapshot.dispatches.map((dispatch) => dispatch.id)).toEqual(
+      expect.arrayContaining([dueId, scheduledId, claimedId, deadLetteredId]),
+    );
   });
 
   it("rejects a mixed-state batch without changing any dispatch or writing audit events", async () => {
