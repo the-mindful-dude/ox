@@ -41,6 +41,12 @@ function parseCursor(request: Request) {
   return { cursor: { receivedAt: before, id: beforeId }, error: null };
 }
 
+function elapsedMilliseconds(start: Date | null, end: Date | null) {
+  if (!(start instanceof Date) || !(end instanceof Date)
+    || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
+  return Math.max(0, end.getTime() - start.getTime());
+}
+
 export async function GET(request: Request, context: RouteContext) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -260,9 +266,14 @@ export async function GET(request: Request, context: RouteContext) {
           ? Math.max(0, signal.agentRunFinishedAt.getTime() - signal.agentRunStartedAt.getTime()) : null,
       },
       timeline: (() => {
-        const items: Array<{ key: string; kind: string; label: string; at: Date; detail: string | null; sequence: number }> = [];
-        const add = (key: string, kind: string, label: string, at: Date | null, detail: string | null = null, sequence = 0) => {
-          if (at instanceof Date && Number.isFinite(at.getTime())) items.push({ key, kind, label, at, detail, sequence });
+        const items: Array<{ key: string; kind: string; label: string; at: Date; detail: string | null; durationMs: number | null; sequence: number }> = [];
+        const add = (
+          key: string, kind: string, label: string, at: Date | null,
+          detail: string | null = null, sequence = 0, durationMs: number | null = null,
+        ) => {
+          if (at instanceof Date && Number.isFinite(at.getTime())) {
+            items.push({ key, kind, label, at, detail, durationMs, sequence });
+          }
         };
         const signalReason = typeof signal.payload.reason === "string" ? signal.payload.reason : null;
         const signalMatched = signal.payload.matched === true || signal.eventType === "monitor.condition_matched";
@@ -271,22 +282,26 @@ export async function GET(request: Request, context: RouteContext) {
         const ingestion = typeof signal.payload.runId === "number" && typeof signal.payload.sourceId === "number"
           ? ingestionRunByKey.get(`${signal.payload.sourceId}:${signal.payload.runId}`) : undefined;
         if (ingestion) {
-          add("ingestion-start", "ingestion", "Research ingestion started", ingestion.startedAt, `Run #${ingestion.id}`);
+          add("ingestion-start", "ingestion", "Research ingestion started", ingestion.startedAt,
+            `Run #${ingestion.id}`);
           add("ingestion-finish", "ingestion", `Research ingestion ${ingestion.status}`, ingestion.finishedAt,
-            ingestion.errorCode ?? `${ingestion.itemsFound} items found`);
+            ingestion.errorCode ?? `${ingestion.itemsFound} items found${ingestion.workflowRunId ? ` · Workflow run ${ingestion.workflowRunId}` : ""}`,
+            0, elapsedMilliseconds(ingestion.startedAt, ingestion.finishedAt));
         }
         if (signal.dispatchId !== null) {
           add("dispatch-queued", "dispatch", "Dispatch queued", signal.dispatchCreatedAt, `Dispatch #${signal.dispatchId}`);
-          add("dispatch-claimed", "dispatch", "Dispatch claimed", signal.dispatchClaimedAt);
-          add("dispatch-handed-off", "dispatch", "Workflow handoff completed", signal.dispatchDispatchedAt);
+          add("dispatch-claimed", "dispatch", "Dispatch claimed", signal.dispatchClaimedAt, null, 0,
+            elapsedMilliseconds(signal.dispatchCreatedAt, signal.dispatchClaimedAt));
+          add("dispatch-handed-off", "dispatch", "Workflow handoff completed", signal.dispatchDispatchedAt, null, 0,
+            elapsedMilliseconds(signal.dispatchClaimedAt, signal.dispatchDispatchedAt));
           add("dispatch-dead-lettered", "dispatch", "Dispatch dead-lettered", signal.dispatchDeadLetteredAt,
             signal.dispatchLastErrorCode);
           for (const attempt of attemptsByDispatch.get(signal.dispatchId) ?? []) {
             add(`attempt-${attempt.id}-start`, "attempt", `Attempt ${attempt.attemptNumber} started`,
               attempt.startedAt, `Retry budget ${attempt.budgetAttemptNumber}`, attempt.attemptNumber * 10);
             add(`attempt-${attempt.id}-finish`, "attempt", `Attempt ${attempt.attemptNumber} ${attempt.status}`,
-              attempt.completedAt, attempt.errorCode ?? (attempt.durationMs === null ? null : `${attempt.durationMs} ms`),
-              attempt.attemptNumber * 10 + 1);
+              attempt.completedAt, attempt.errorCode,
+              attempt.attemptNumber * 10 + 1, attempt.durationMs);
             add(`attempt-${attempt.id}-retry`, "retry", "Retry scheduled", attempt.retryAvailableAt,
               attempt.errorCode, attempt.attemptNumber * 10 + 2);
             if (attempt.workflowRunId) {
@@ -303,7 +318,8 @@ export async function GET(request: Request, context: RouteContext) {
           add("agent-run-started", "execution", "Agent execution started", signal.agentRunStartedAt,
             `Agent run #${signal.agentRunId}`);
           add("agent-run-finished", "execution", `Agent execution ${signal.agentRunStatus}`,
-            signal.agentRunFinishedAt, signal.agentRunErrorCode);
+            signal.agentRunFinishedAt, signal.agentRunErrorCode, 0,
+            elapsedMilliseconds(signal.agentRunStartedAt, signal.agentRunFinishedAt));
           for (const event of agentEventsByRun.get(signal.agentRunId) ?? []) {
             const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
               ? event.payload as Record<string, unknown> : {};
