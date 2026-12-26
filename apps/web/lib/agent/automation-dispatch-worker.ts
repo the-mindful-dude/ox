@@ -475,7 +475,14 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         continue;
       }
       if ("paused" in result) {
-        await finishDispatchAttempt({ dispatch, status: "abandoned", startedAt: attemptStartedAt.get(dispatch.id) ?? Date.now() });
+        // Pausing rolls the claim counter back: this was not a delivery attempt,
+        // so remove its provisional ledger row rather than reusing its number.
+        await getDb().delete(workspaceAutomationDispatchAttempts).where(and(
+          eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+          eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+          eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+          eq(workspaceAutomationDispatchAttempts.status, "started"),
+        ));
         paused += 1;
         continue;
       }
