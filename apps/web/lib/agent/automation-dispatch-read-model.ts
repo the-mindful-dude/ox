@@ -58,6 +58,9 @@ export async function getAutomationDispatchQueueSnapshot(
       oldestDueAt: sql<Date | null>`min(available_at) FILTER (WHERE status = 'queued' AND available_at <= now())`,
       oldestClaimedAt: sql<Date | null>`min(claimed_at) FILTER (WHERE status = 'claimed')`,
       oldestDeadLetteredAt: sql<Date | null>`min(dead_lettered_at) FILTER (WHERE status = 'dead_lettered')`,
+      oldestDueAgeMs: sql<number | null>`(extract(epoch FROM now() - (min(available_at) FILTER (WHERE status = 'queued' AND available_at <= now()))) * 1000)::bigint`,
+      oldestClaimAgeMs: sql<number | null>`(extract(epoch FROM now() - (min(claimed_at) FILTER (WHERE status = 'claimed'))) * 1000)::bigint`,
+      oldestDeadLetterAgeMs: sql<number | null>`(extract(epoch FROM now() - (min(dead_lettered_at) FILTER (WHERE status = 'dead_lettered'))) * 1000)::bigint`,
     }).from(workspaceAutomationDispatches).where(eq(workspaceAutomationDispatches.workspaceId, workspaceId));
 
     const dispatchIds = dispatches.map((dispatch) => dispatch.id);
@@ -102,6 +105,9 @@ export async function getAutomationDispatchQueueSnapshot(
         oldestDueAt: queueHealth?.oldestDueAt ?? null,
         oldestClaimedAt: queueHealth?.oldestClaimedAt ?? null,
         oldestDeadLetteredAt: queueHealth?.oldestDeadLetteredAt ?? null,
+        oldestDueAgeMs: queueHealth?.oldestDueAgeMs === null || queueHealth?.oldestDueAgeMs === undefined ? null : Number(queueHealth.oldestDueAgeMs),
+        oldestClaimAgeMs: queueHealth?.oldestClaimAgeMs === null || queueHealth?.oldestClaimAgeMs === undefined ? null : Number(queueHealth.oldestClaimAgeMs),
+        oldestDeadLetterAgeMs: queueHealth?.oldestDeadLetterAgeMs === null || queueHealth?.oldestDeadLetterAgeMs === undefined ? null : Number(queueHealth.oldestDeadLetterAgeMs),
       },
       workspaceControl: {
         enabled: executionEnabled,
