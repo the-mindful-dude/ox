@@ -356,6 +356,7 @@ export const activityEvents = pgTable("activity_events", {
 }, (table) => [
   uniqueIndex("activity_events_workspace_id_unique").on(table.workspaceId, table.id),
   index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt),
+  index("activity_events_dispatch_replay_lookup_idx").on(table.workspaceId, table.entityId, sql`${table.createdAt} DESC`, sql`${table.id} DESC`).where(sql`${table.eventType} = 'automation.dispatch.replayed' AND ${table.entityType} = 'automation_dispatch'`),
   foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "activity_events_actor_user_id_member_fk" }),
 ]);
 
