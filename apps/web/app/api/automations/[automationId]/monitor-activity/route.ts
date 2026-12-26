@@ -21,7 +21,7 @@ function parseCursor(request: Request) {
   if (!before || !beforeId || !UUID_PATTERN.test(beforeId)) {
     return { cursor: null, error: "Invalid activity cursor." };
   }
-  const timestamp = before.match(/^(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,6}))?(?:Z|([+-])(\\d{2})(?::?(\\d{2}))?)$/i);
+  const timestamp = before.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(?:Z|([+-])(\d{2})(?::?(\d{2}))?)$/i);
   if (before.length > 64 || !timestamp || !Number.isFinite(Date.parse(before))) {
     return { cursor: null, error: "Invalid activity cursor." };
   }
