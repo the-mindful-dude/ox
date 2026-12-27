@@ -236,10 +236,14 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     );
     expect(run.rows[0]).toEqual({ status: "cancelled", error_code: null });
     const event = await pool.query(
-      "SELECT event_type FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
+      "SELECT event_type, payload->>'providerStatus' AS provider_status, payload->>'agentStatus' AS agent_status FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
       [fixture.workspaceId, fixture.runId],
     );
-    expect(event.rows).toEqual([{ event_type: "run.cancelled" }]);
+    expect(event.rows).toEqual([{
+      event_type: "run.cancelled",
+      provider_status: "completed",
+      agent_status: "cancelled",
+    }]);
   });
 
   it("rotates through the backlog instead of repeatedly selecting the same active workflows", async () => {

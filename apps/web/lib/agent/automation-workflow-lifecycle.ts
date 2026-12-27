@@ -223,6 +223,10 @@ export async function reconcileAutomationWorkflowLifecycles(
         eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
         eq(workspaceAgentRuns.workflowRunId, workflowRunId),
         inArray(workspaceAgentRuns.status, ["queued", "running"]),
+        or(
+          isNull(workspaceAgentRuns.leaseExpiresAt),
+          lte(workspaceAgentRuns.leaseExpiresAt, sql`now()`),
+        ),
       )).returning({ id: workspaceAgentRuns.id });
       if (!updated) return false;
 
@@ -241,7 +245,8 @@ export async function reconcileAutomationWorkflowLifecycles(
         payload: {
           source: "workflow_provider_reconciliation",
           workflowRunId: workflowRunId,
-          providerStatus: terminalStatus,
+          providerStatus: status,
+          agentStatus: terminalStatus,
           ...(errorCode ? { errorCode } : {}),
         },
       });
@@ -260,7 +265,8 @@ export async function reconcileAutomationWorkflowLifecycles(
         metadata: {
           source: "workflow_provider_reconciliation",
           workflowRunId: workflowRunId,
-          providerStatus: terminalStatus,
+          providerStatus: status,
+          agentStatus: terminalStatus,
           ...(errorCode ? { errorCode } : {}),
         },
       });

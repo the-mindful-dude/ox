@@ -1066,3 +1066,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Restore exactly one retry-budget slot while preserving lifetime attempt numbering, the abandoned attempt record and actor-attributed audit evidence.
 - [x] Fence the operation against active leases, workspace pause, existing Workflow links, missing attempts and expired hook-token retention.
 - [x] Expose the narrowly eligible action in the dispatch queue and add PostgreSQL coverage for concurrent operator requests, budget reuse, retention expiry and pause enforcement.
+
+
+## Provider lifecycle lease fencing (December 2026)
+
+- [x] Require provider-terminal reconciliation to recheck the current execution lease expiry in the locked terminal update, preventing an older Workflow observation from clearing a replacement execution's active lease.
+- [x] Preserve the provider's observed status separately from the agent's terminal outcome in run timeline and activity evidence.
+- [x] Add PostgreSQL regression coverage for active replacement-lease protection and provider/agent status distinction.
