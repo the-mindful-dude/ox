@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { workspaceAgentRuns } from "@/lib/db/schema";
+import { deriveAgentWorkflowInvestigation } from "@/lib/agent/agent-workflow-investigation";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
@@ -22,6 +23,9 @@ export async function GET() {
     resultSummary: workspaceAgentRuns.resultSummary,
     errorCode: workspaceAgentRuns.errorCode,
     workflowRunId: workspaceAgentRuns.workflowRunId,
+    workflowStatusCheckedAt: workspaceAgentRuns.workflowStatusCheckedAt,
+    workflowStatusCheckResult: workspaceAgentRuns.workflowStatusCheckResult,
+    leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
     createdAt: workspaceAgentRuns.createdAt,
     startedAt: workspaceAgentRuns.startedAt,
@@ -31,7 +35,46 @@ export async function GET() {
     inArray(workspaceAgentRuns.status, ["queued", "running", "waiting_for_approval"]),
   )).orderBy(desc(workspaceAgentRuns.createdAt)).limit(10);
 
-  return NextResponse.json({ runs }, {
+  const eventResult = runs.length
+    ? await getDb().execute(sql`
+        SELECT run_id, sequence, event_type, created_at
+        FROM (
+          SELECT
+            run_id, sequence, event_type, created_at,
+            row_number() OVER (PARTITION BY run_id ORDER BY sequence DESC) AS position
+          FROM workspace_agent_run_events
+          WHERE workspace_id = ${workspace.id}
+            AND run_id IN (${sql.join(runs.map((run) => sql`${run.id}`), sql`, `)})
+        ) recent_events
+        WHERE position <= 100
+        ORDER BY run_id ASC, sequence ASC
+      `) as unknown as { rows?: Array<{
+        run_id: number | string;
+        sequence: number;
+        event_type: string;
+        created_at: Date;
+      }> }
+    : { rows: [] };
+  const eventsByRun = new Map<number, Array<{ sequence: number; eventType: string; createdAt: Date }>>();
+  for (const event of eventResult.rows ?? []) {
+    const runId = Number(event.run_id);
+    const entries = eventsByRun.get(runId) ?? [];
+    entries.push({ sequence: event.sequence, eventType: event.event_type, createdAt: event.created_at });
+    eventsByRun.set(runId, entries);
+  }
+  const investigatedRuns = runs.map((run) => ({
+    ...run,
+    investigation: deriveAgentWorkflowInvestigation({
+      runStatus: run.status,
+      workflowRunId: run.workflowRunId,
+      providerObservation: run.workflowStatusCheckResult,
+      providerCheckedAt: run.workflowStatusCheckedAt,
+      leaseExpiresAt: run.leaseExpiresAt,
+      events: eventsByRun.get(run.id) ?? [],
+    }),
+  }));
+
+  return NextResponse.json({ runs: investigatedRuns }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

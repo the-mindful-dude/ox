@@ -1085,7 +1085,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 ## Agent Workflow recovery investigation (December 2026)
 
-- [x] Add a read-only investigation projection to authenticated agent-run detail, correlating local status, provider observation, execution lease and sequenced event evidence.
+- [x] Add a read-only investigation projection to authenticated agent-run detail and the active agent-run list, correlating local status, provider observation, execution lease and sequenced event evidence; bound list evidence to the latest 100 events per run.
 - [x] Distinguish missing/expired provider history, provider outages, active provider execution, provider completion without an agent result, terminal provider/local disagreement, unlinked handoffs and approval waits.
 - [x] Summarize model, tool, checkpoint and terminal-event evidence without using arbitrary event payloads or inferring success from partial activity.
 - [x] Keep every ambiguous path explicitly non-replayable; the projection does not mutate execution state or authorize recovery.

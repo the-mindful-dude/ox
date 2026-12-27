@@ -1,6 +1,6 @@
 # Agent Workflow investigation
 
-The authenticated agent-run detail endpoint returns an additional `investigation` projection alongside the persisted run, event history and trace spans. It correlates the latest persisted Workflow-provider observation with the local execution lease and a bounded summary of sequenced agent events.
+The authenticated agent-run detail endpoint returns an additional `investigation` projection alongside the persisted run, event history and trace spans. The active agent-run list endpoint also returns this projection for its ten most recent active runs, using a bounded latest-100-events-per-run query so operators can identify unresolved executions without opening each run individually. It correlates the latest persisted Workflow-provider observation with the local execution lease and a bounded summary of sequenced agent events.
 
 The projection distinguishes:
 
