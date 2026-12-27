@@ -148,14 +148,27 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
             AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
         )::int AS provider_unavailable_last_hour,
         count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'not_found'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_not_found_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'expired'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_expired_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'completed_without_agent_result'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS completed_without_agent_result_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result IN ('not_found', 'expired', 'completed_without_agent_result')
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_unresolved_last_hour,
+        count(*) FILTER (
           WHERE agent_run.workflow_status_check_result = 'checking'
             AND agent_run.workflow_status_checked_at <= now() - interval '5 minutes'
         )::int AS checking_runs
-      FROM workspace_automation_runs automation_run
-      JOIN workspace_agent_runs agent_run
-        ON agent_run.workspace_id = automation_run.workspace_id
-       AND agent_run.id = automation_run.agent_run_id
-      WHERE automation_run.workspace_id = ${workspaceId}
+      FROM workspace_agent_runs agent_run
+      WHERE agent_run.workspace_id = ${workspaceId}
         AND agent_run.workflow_run_id IS NOT NULL
         AND agent_run.status IN ('queued', 'running')
     `) as unknown as { rows: Array<Record<string, number>> };

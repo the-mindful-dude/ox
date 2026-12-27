@@ -131,7 +131,9 @@ The queue exposes a separate handoff-reconciliation eligibility flag, independen
 
 ## Workflow provider inspection observability
 
-Automation-linked agent runs store `workflow_status_checked_at` and `workflow_status_check_result` independently of the agent execution lifecycle. The health snapshot reports active workflows, oldest inspection age, provider-unavailable inspections in the last hour and inspections stuck in `checking` for more than five minutes. Provider lookup failures are diagnostic only: they do not mutate the agent run status, execution lease or activity timestamp. The alert sweep uses these metrics to detect a stalled reconciliation backlog and recurring provider lookup failures.
+All workspace agent runs with a persisted Workflow ID store `workflow_status_checked_at` and `workflow_status_check_result` independently of the agent execution lifecycle. The health snapshot includes ordinary agent runs as well as automation-backed runs; it reports active Workflow count, oldest inspection age, provider-unavailable inspections, missing provider records, expired provider records, provider-completed Workflows without a valid terminal agent result, and inspections stuck in `checking` for more than five minutes. These categories are counted from each run's latest persisted observation within the last hour, not from every repeated provider request.
+
+Provider outages, missing/expired provider metadata and provider completion without a valid agent result are diagnostic only: they do not mutate the agent run status, execution lease or activity timestamp. Missing or expired provider data is not proof that no external execution occurred, and a completed Workflow without a valid agent result is not proof of agent success. The alert sweep raises a separate `workflow_provider_run_unresolved` alert for the latter three outcomes. It never automatically replays or restarts these runs; operators must inspect provider retention, execution history and the agent event timeline before deciding whether a manual recovery is safe.
 
 
 ## Dispatch Workflow link integrity

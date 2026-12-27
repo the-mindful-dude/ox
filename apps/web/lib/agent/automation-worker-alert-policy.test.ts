@@ -13,6 +13,9 @@ describe("automation worker alert policy", () => {
     expect(getAutomationWorkerAlertPolicy({}).dispatchAbandonedAttemptThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({}).workflowReconciliationAgeSeconds).toBe(900);
     expect(getAutomationWorkerAlertPolicy({}).workflowProviderUnavailableThreshold).toBe(3);
+    expect(getAutomationWorkerAlertPolicy({}).workflowProviderUnresolvedThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNRESOLVED_ALERT_THRESHOLD: "4" }).workflowProviderUnresolvedThreshold).toBe(4);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNRESOLVED_ALERT_THRESHOLD: "0" }).workflowProviderUnresolvedThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS: "60" }).workflowReconciliationAgeSeconds).toBe(60);
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS: "30" }).workflowReconciliationAgeSeconds).toBe(900);
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD: "5" }).workflowProviderUnavailableThreshold).toBe(5);
@@ -79,6 +82,39 @@ describe("automation worker alert policy", () => {
       workflowReconciliation: {
         activeRuns: 0, oldestInspectionAgeSeconds: 7200,
         providerUnavailableLastHour: 0, checkingRuns: 0,
+      },
+    })).toEqual([]);
+  });
+
+  it("alerts on missing, expired and provider-completed Workflows without agent results", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 3, oldestInspectionAgeSeconds: 30,
+        providerUnavailableLastHour: 0, providerNotFoundLastHour: 1,
+        providerExpiredLastHour: 1, completedWithoutAgentResultLastHour: 1,
+        providerUnresolvedLastHour: 3, checkingRuns: 0,
+      },
+    })).toEqual([expect.objectContaining({
+      key: "workflow_provider_run_unresolved",
+      severity: "critical",
+      observedValue: 3,
+      thresholdValue: 1,
+      metadata: {
+        windowSeconds: 3600, unresolvedLastHour: 3,
+        notFoundLastHour: 1, expiredLastHour: 1,
+        completedWithoutAgentResultLastHour: 1,
+        activeRuns: 3, automaticReplay: false,
+      },
+    })]);
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 1, oldestInspectionAgeSeconds: 30,
+        providerUnavailableLastHour: 0, providerNotFoundLastHour: 0,
+        providerExpiredLastHour: 0, completedWithoutAgentResultLastHour: 0,
+        providerUnresolvedLastHour: 0, checkingRuns: 0,
       },
     })).toEqual([]);
   });

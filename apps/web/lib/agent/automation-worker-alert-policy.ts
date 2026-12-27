@@ -7,6 +7,7 @@ export const DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
 export const DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
 export const DEFAULT_WORKFLOW_RECONCILIATION_AGE_SECONDS = 900;
 export const DEFAULT_WORKFLOW_PROVIDER_UNAVAILABLE_THRESHOLD = 3;
+export const DEFAULT_WORKFLOW_PROVIDER_UNRESOLVED_THRESHOLD = 1;
 export const MIN_QUEUE_AGE_THRESHOLD_SECONDS = 60;
 export const MAX_QUEUE_AGE_THRESHOLD_SECONDS = 604800;
 export const MAX_DEAD_LETTER_ALERT_THRESHOLD = 10000;
@@ -28,6 +29,7 @@ export function getAutomationWorkerAlertPolicy(env: Record<string, string | unde
     dispatchAbandonedAttemptThreshold: boundedInteger(env.AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workflowReconciliationAgeSeconds: boundedInteger(env.AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS, DEFAULT_WORKFLOW_RECONCILIATION_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
     workflowProviderUnavailableThreshold: boundedInteger(env.AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD, DEFAULT_WORKFLOW_PROVIDER_UNAVAILABLE_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    workflowProviderUnresolvedThreshold: boundedInteger(env.AUTOMATION_WORKFLOW_PROVIDER_UNRESOLVED_ALERT_THRESHOLD, DEFAULT_WORKFLOW_PROVIDER_UNRESOLVED_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workspaceBatchSize: 100,
   } as const;
 }
@@ -51,6 +53,10 @@ export function deriveAutomationWorkerAlertSignals(input: {
     activeRuns: number;
     oldestInspectionAgeSeconds: number;
     providerUnavailableLastHour: number;
+    providerNotFoundLastHour?: number;
+    providerExpiredLastHour?: number;
+    completedWithoutAgentResultLastHour?: number;
+    providerUnresolvedLastHour?: number;
     checkingRuns: number;
     workflowLinkRepairable?: number;
     workflowLinkMismatches?: number;
@@ -96,8 +102,8 @@ export function deriveAutomationWorkerAlertSignals(input: {
   if (activeWorkflowRuns > 0 && oldestWorkflowInspectionAge >= input.policy.workflowReconciliationAgeSeconds) {
     signals.push({
       key: "workflow_reconciliation_backlog",
-      title: "Automation workflow reconciliation is falling behind",
-      summary: "One or more active automation workflows have not received a provider status inspection within the configured freshness window.",
+      title: "Agent workflow reconciliation is falling behind",
+      summary: "One or more active agent Workflows have not received a provider status inspection within the configured freshness window.",
       severity: oldestWorkflowInspectionAge >= input.policy.workflowReconciliationAgeSeconds * 4 ? "critical" : "warning",
       observedValue: oldestWorkflowInspectionAge,
       thresholdValue: input.policy.workflowReconciliationAgeSeconds,
@@ -120,6 +126,33 @@ export function deriveAutomationWorkerAlertSignals(input: {
         windowSeconds: 3600,
         unavailableLastHour: unavailableWorkflowInspections,
         activeRuns: activeWorkflowRuns,
+      },
+    });
+  }
+
+  const providerNotFound = Math.max(0, Number(workflowReconciliation?.providerNotFoundLastHour ?? 0));
+  const providerExpired = Math.max(0, Number(workflowReconciliation?.providerExpiredLastHour ?? 0));
+  const completedWithoutAgentResult = Math.max(0, Number(workflowReconciliation?.completedWithoutAgentResultLastHour ?? 0));
+  const unresolvedProviderRuns = Math.max(0, Number(
+    workflowReconciliation?.providerUnresolvedLastHour
+      ?? providerNotFound + providerExpired + completedWithoutAgentResult,
+  ));
+  if (unresolvedProviderRuns >= input.policy.workflowProviderUnresolvedThreshold) {
+    signals.push({
+      key: "workflow_provider_run_unresolved",
+      title: "Workflow runs require operator investigation",
+      summary: "The provider reports missing or expired Workflow records, or a Workflow completed without a valid terminal agent result. OX has not replayed these runs or changed their local execution state.",
+      severity: unresolvedProviderRuns >= input.policy.workflowProviderUnresolvedThreshold * 3 ? "critical" : "warning",
+      observedValue: unresolvedProviderRuns,
+      thresholdValue: input.policy.workflowProviderUnresolvedThreshold,
+      metadata: {
+        windowSeconds: 3600,
+        unresolvedLastHour: unresolvedProviderRuns,
+        notFoundLastHour: providerNotFound,
+        expiredLastHour: providerExpired,
+        completedWithoutAgentResultLastHour: completedWithoutAgentResult,
+        activeRuns: activeWorkflowRuns,
+        automaticReplay: false,
       },
     });
   }

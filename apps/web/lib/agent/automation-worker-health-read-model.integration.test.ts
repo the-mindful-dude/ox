@@ -101,6 +101,51 @@ integration("automation worker health read model PostgreSQL integration", () => 
     expect(snapshot.queues.dispatch.oldest_abandoned_age_seconds).toBeGreaterThan(0);
   });
 
+  it("includes ordinary agent Workflows and classifies unresolved provider observations", async () => {
+    fixture = await createFixture();
+    const conversation = await pool.query(
+      `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+       VALUES ($1, $2, 'Ordinary Workflow health fixture') RETURNING id`,
+      [fixture.workspaceId, fixture.userId],
+    );
+    const observations = [
+      { result: "not_found", workflow: "wrun-health-not-found" },
+      { result: "expired", workflow: "wrun-health-expired" },
+      { result: "completed_without_agent_result", workflow: "wrun-health-no-result" },
+    ];
+    const runIds: number[] = [];
+    for (const [index, observation] of observations.entries()) {
+      const run = await pool.query(
+        `INSERT INTO workspace_agent_runs
+          (workspace_id, conversation_id, requested_by, idempotency_key, status,
+           workflow_run_id, workflow_status_checked_at, workflow_status_check_result,
+           input_snapshot, started_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'running', $5,
+           now() - interval '10 minutes', $6, '{}'::jsonb,
+           now() - interval '20 minutes', now() - interval '15 minutes')
+         RETURNING id`,
+        [fixture.workspaceId, conversation.rows[0].id, fixture.userId,
+          `ordinary-workflow-health:${index}:${randomUUID()}`, observation.workflow, observation.result],
+      );
+      runIds.push(Number(run.rows[0].id));
+    }
+
+    const snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
+    expect(snapshot.queues.workflowReconciliation).toMatchObject({
+      active_runs: 3,
+      provider_not_found_last_hour: 1,
+      provider_expired_last_hour: 1,
+      completed_without_agent_result_last_hour: 1,
+      provider_unresolved_last_hour: 3,
+    });
+    expect(snapshot.queues.workflowReconciliation.oldest_inspection_age_seconds).toBeGreaterThanOrEqual(600);
+    const persisted = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_agent_runs WHERE workspace_id = $1 AND id = ANY($2::bigint[]) AND status = 'running'",
+      [fixture.workspaceId, runIds],
+    );
+    expect(persisted.rows[0].count).toBe(3);
+  });
+
   it("reports active notification suppressions with reason, severity, scope and expiry", async () => {
     fixture = await createFixture();
     const scopedWindowId = randomUUID();
