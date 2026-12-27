@@ -553,7 +553,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       BEGIN
         IF NEW.workspace_id = ${fixture.workspaceId} AND NEW.agent_run_id IS NOT NULL THEN
           UPDATE workspace_automation_dispatches
-          SET claim_token = 'replacement-worker-claim'
+          SET claim_token = '00000000-0000-4000-8000-000000000001'
           WHERE id = NEW.dispatch_id AND workspace_id = NEW.workspace_id;
         END IF;
         RETURN NEW;
@@ -589,13 +589,13 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     expect(state.rows).toHaveLength(1);
     expect(state.rows[0]).toMatchObject({
       status: "claimed",
-      claim_token: "replacement-worker-claim",
+      claim_token: "00000000-0000-4000-8000-000000000001",
       attempt_count: 1,
       attempt_status: "started",
       attempt_claim_token: expect.any(String),
       agent_run_id: String(fixture.agentRunId),
     });
-    expect(state.rows[0].attempt_claim_token).not.toBe("replacement-worker-claim");
+    expect(state.rows[0].attempt_claim_token).not.toBe("00000000-0000-4000-8000-000000000001");
   });
 
   it("preserves an abandoned attempt when a workspace pause releases a claimed dispatch", async () => {
