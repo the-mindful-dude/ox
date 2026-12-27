@@ -116,6 +116,19 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
     );
 
+    const linkedAttempt = await pool.query(
+      `SELECT status, claim_token, agent_run_id::integer AS agent_run_id, workflow_run_id
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, dispatchId],
+    );
+    expect(linkedAttempt.rows).toEqual([{
+      status: "started",
+      claim_token: claimToken,
+      agent_run_id: fixture.agentRunId,
+      workflow_run_id: null,
+    }]);
+
     const result = await reconcileAutomationDispatchHandoff({
       workspaceId: fixture.workspaceId,
       actorUserId: fixture.userId,
