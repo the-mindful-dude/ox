@@ -408,6 +408,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
   workflowRunId: text("workflow_run_id"),
+  workflowStatusCheckedAt: timestamp("workflow_status_checked_at", { withTimezone: true }),
   traceId: uuid("trace_id").notNull().defaultRandom(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -420,6 +421,11 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   uniqueIndex("workspace_agent_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
+  index("workspace_agent_runs_workflow_reconciliation_idx").on(
+    sql`${table.workflowStatusCheckedAt} ASC NULLS FIRST`,
+    table.updatedAt,
+    table.id,
+  ).where(sql`workflow_run_id IS NOT NULL AND status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
   index("workspace_agent_runs_requester_snapshot_idx").on(table.workspaceId, table.requestedByUserIdSnapshot, sql`${table.createdAt} DESC`).where(sql`${table.requestedByUserIdSnapshot} IS NOT NULL`),
 ]);
