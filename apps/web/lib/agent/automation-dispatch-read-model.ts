@@ -47,7 +47,7 @@ export async function getAutomationDispatchQueueSnapshot(
         WHEN ${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE THEN 'held_by_workspace_pause'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' AND ${workspaceAutomationDispatches.availableAt} > now() THEN 'scheduled_retry'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' THEN 'ready_for_worker'
-        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} IS NULL THEN 'claim_metadata_inconsistent'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND (${workspaceAutomationDispatches.claimedAt} IS NULL OR ${workspaceAutomationDispatches.claimToken} IS NULL) THEN 'claim_metadata_inconsistent'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') THEN 'expired_lease_reclaimable'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' THEN 'worker_claim_active'
