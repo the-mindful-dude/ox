@@ -79,8 +79,30 @@ export async function reconcileAutomationWorkflowLifecycles(
     asc(workspaceAgentRuns.id),
   ).limit(limit);
 
+  // Claim each inspection with a compare-and-set timestamp before making
+  // provider calls. Concurrent worker invocations therefore do not duplicate
+  // lookups, and a crashed invocation becomes eligible again after the
+  // bounded recheck interval.
+  const claimedCandidates: typeof candidates = [];
+  for (const candidate of candidates) {
+    if (!candidate.workflowRunId) continue;
+    const [claimed] = await database.update(workspaceAgentRuns).set({
+      workflowStatusCheckedAt: sql`now()`,
+    }).where(and(
+      eq(workspaceAgentRuns.id, candidate.runId),
+      eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+      eq(workspaceAgentRuns.workflowRunId, candidate.workflowRunId),
+      inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      or(
+        isNull(workspaceAgentRuns.workflowStatusCheckedAt),
+        lte(workspaceAgentRuns.workflowStatusCheckedAt, sql`now() - (${MINIMUM_RECHECK_INTERVAL_MS} * interval '1 millisecond')`),
+      ),
+    )).returning({ id: workspaceAgentRuns.id });
+    if (claimed) claimedCandidates.push(candidate);
+  }
+
   const result: AutomationWorkflowLifecycleReconciliationResult = {
-    inspected: candidates.length,
+    inspected: claimedCandidates.length,
     completed: 0,
     failed: 0,
     cancelled: 0,
@@ -97,51 +119,33 @@ export async function reconcileAutomationWorkflowLifecycles(
     candidate: (typeof candidates)[number];
     observation: Awaited<ReturnType<typeof inspectWorkflowRun>>;
   }> = [];
-  for (let offset = 0; offset < candidates.length; offset += PROVIDER_LOOKUP_CONCURRENCY) {
-    const batch = candidates.slice(offset, offset + PROVIDER_LOOKUP_CONCURRENCY);
+  for (let offset = 0; offset < claimedCandidates.length; offset += PROVIDER_LOOKUP_CONCURRENCY) {
+    const batch = claimedCandidates.slice(offset, offset + PROVIDER_LOOKUP_CONCURRENCY);
     inspections.push(...await Promise.all(batch.map(async (candidate) => ({
       candidate,
-      observation: candidate.workflowRunId
-        ? await inspectWorkflowRun(candidate.workflowRunId, options.lookup)
-        : { status: "unknown" as const },
+      observation: await inspectWorkflowRun(candidate.workflowRunId as string, options.lookup),
     }))));
   }
 
   for (const { candidate, observation } of inspections) {
     const status = observation.status;
-    const markChecked = async () => {
-      if (!candidate.workflowRunId) return;
-      await database.update(workspaceAgentRuns).set({
-        workflowStatusCheckedAt: new Date(),
-      }).where(and(
-        eq(workspaceAgentRuns.id, candidate.runId),
-        eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
-        eq(workspaceAgentRuns.workflowRunId, candidate.workflowRunId),
-        inArray(workspaceAgentRuns.status, ["queued", "running"]),
-      ));
-    };
     if (status === "unavailable") {
-      await markChecked();
       result.unavailable += 1;
       continue;
     }
     if (status === "not_found") {
-      await markChecked();
       result.notFound += 1;
       continue;
     }
     if (status === "expired") {
-      await markChecked();
       result.expired += 1;
       continue;
     }
     if (status === "unknown") {
-      await markChecked();
       result.unknown += 1;
       continue;
     }
     if (status === "running") {
-      await markChecked();
       result.unchanged += 1;
       continue;
     }
@@ -158,7 +162,6 @@ export async function reconcileAutomationWorkflowLifecycles(
     // agent execution. Only a positive terminal result from the workflow body
     // is allowed to settle the local agent run.
     if (!terminalStatus) {
-      await markChecked();
       result.unchanged += 1;
       continue;
     }
