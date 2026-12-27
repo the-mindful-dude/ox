@@ -82,3 +82,10 @@ The queue keeps the five most recent attempts for ordinary history and additiona
 
 
 Legacy reconciliation also checks the attempt ledger for an existing owner of the provider run ID before linking. The agent-run row lock serializes competing repairs that reference the same agent run, and the transaction rejects a second attempt-level association instead of allowing duplicate dispatch lineage. PostgreSQL integration coverage exercises two different dispatches competing for the same legacy run.
+
+
+### Workflow run ownership integrity
+
+Dispatch-attempt Workflow IDs now have a database-enforced global uniqueness constraint, matching the existing unique ownership rule on agent runs. This closes the race where two different dispatch-attempt rows could pass an application-level existence check concurrently and both claim the same provider run. The migration fails closed if historical duplicate attempt-level IDs already exist; those records require explicit reconciliation before the constraint can be installed. The operator reconciliation service continues to return a conflict for a known owner, while the database remains the final authority for concurrent writers.
+
+Legacy recovery eligibility in the queue read model is also restricted to dispatches in `queued`, `claimed` or `dispatched` states, matching the mutation service. Terminal/dead-lettered/cancelled dispatches retain their history but no longer advertise a recovery action that the server would reject.
