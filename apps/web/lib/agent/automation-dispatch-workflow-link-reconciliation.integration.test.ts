@@ -98,6 +98,9 @@ async function createFixture(label: string, attemptStatus: "succeeded" | "abando
 }
 
 async function destroyFixture(fixture: Fixture) {
+  // Dispatch attempts retain a workspace-scoped FK to agent runs, so remove
+  // dispatches (and their attempt ledger) before cascading workspace cleanup.
+  await pool.query("DELETE FROM workspace_automation_dispatches WHERE workspace_id = $1", [fixture.workspaceId]);
   await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
   await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
 }
