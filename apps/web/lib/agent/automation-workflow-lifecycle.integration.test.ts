@@ -21,13 +21,13 @@ type Fixture = {
 };
 
 async function createFixture(label: string): Promise<Fixture> {
-  const userId = \`workflow_lifecycle_it_\${randomUUID().replaceAll("-", "")}\`;
+  const userId = `workflow_lifecycle_it_${randomUUID().replaceAll("-", "")}`;
   await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [
-    userId, \`Workflow lifecycle \${label}\`, \`\${userId}@example.test\`,
+    userId, `Workflow lifecycle ${label}`, `${userId}@example.test`,
   ]);
   const workspace = await pool.query(
     "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
-    [\`Workflow lifecycle \${label}\`, \`workflow-lifecycle-\${randomUUID()}\`, userId],
+    [`Workflow lifecycle ${label}`, `workflow-lifecycle-${randomUUID()}`, userId],
   );
   const workspaceId = Number(workspace.rows[0].id);
   await pool.query(
@@ -37,34 +37,34 @@ async function createFixture(label: string): Promise<Fixture> {
 
   const automationId = randomUUID();
   await pool.query(
-    \`INSERT INTO workspace_automations
+    `INSERT INTO workspace_automations
       (id, workspace_id, created_by, name, status, trigger_type)
-     VALUES ($1, $2, $3, $4, 'active', 'manual')\`,
-    [automationId, workspaceId, userId, \`Workflow lifecycle \${label}\`],
+     VALUES ($1, $2, $3, $4, 'active', 'manual')`,
+    [automationId, workspaceId, userId, `Workflow lifecycle ${label}`],
   );
   const conversation = await pool.query(
-    \`INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
-     VALUES ($1, $2, $3) RETURNING id\`,
-    [workspaceId, userId, \`Workflow lifecycle \${label}\`],
+    `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [workspaceId, userId, `Workflow lifecycle ${label}`],
   );
-  const workflowRunId = \`wrun_lifecycle_\${randomUUID().replaceAll("-", "")}\`;
+  const workflowRunId = `wrun_lifecycle_${randomUUID().replaceAll("-", "")}`;
   const run = await pool.query(
-    \`INSERT INTO workspace_agent_runs
+    `INSERT INTO workspace_agent_runs
       (workspace_id, conversation_id, requested_by, idempotency_key, status,
        workflow_run_id, input_snapshot, started_at, updated_at, lease_owner,
        lease_token, lease_expires_at)
      VALUES ($1, $2, $3, $4, 'running', $5, '{}'::jsonb,
        now() - interval '3 minutes', now() - interval '2 minutes',
        'agent-workflow', $6, now() + interval '3 minutes')
-     RETURNING id\`,
-    [workspaceId, conversation.rows[0].id, userId, \`workflow-lifecycle:\${randomUUID()}\`, workflowRunId, randomUUID()],
+     RETURNING id`,
+    [workspaceId, conversation.rows[0].id, userId, `workflow-lifecycle:${randomUUID()}`, workflowRunId, randomUUID()],
   );
   const runId = Number(run.rows[0].id);
   await pool.query(
-    \`INSERT INTO workspace_automation_runs
+    `INSERT INTO workspace_automation_runs
       (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
-     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)\`,
-    [workspaceId, automationId, runId, \`automation-run:\${randomUUID()}\`, userId],
+     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)`,
+    [workspaceId, automationId, runId, `automation-run:${randomUUID()}`, userId],
   );
   return { userId, workspaceId, runId, workflowRunId };
 }
@@ -165,7 +165,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     ["unknown provider state", "unknown", "unknown"],
     ["still running", "running", "unchanged"],
   ] as const)("does not mutate local state for %s", async (_label, providerStatus, counter) => {
-    const fixture = await createFixture(\`nonterminal-\${counter}\`);
+    const fixture = await createFixture(`nonterminal-${counter}`);
     fixtures.push(fixture);
 
     const result = await reconcileAutomationWorkflowLifecycles({
