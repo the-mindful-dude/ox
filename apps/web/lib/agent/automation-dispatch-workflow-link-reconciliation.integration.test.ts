@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
 import { reconcileAutomationDispatchWorkflowLinks } from "./automation-dispatch-workflow-link-reconciliation";
+import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
 
 vi.mock("server-only", () => ({}));
 
@@ -187,6 +188,27 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
 
     const result = await reconcileAutomationDispatchWorkflowLinks({ database });
     expect(result).toEqual({ inspected: 0, repaired: 0, skipped: 0 });
+    const attempt = await pool.query(
+      "SELECT workflow_run_id FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1",
+      [fixture.dispatchId],
+    );
+    expect(attempt.rows[0].workflow_run_id).toBe(conflictingWorkflowId);
+  });
+
+  it("reports conflicting dispatch and agent Workflow IDs without rewriting either record", async () => {
+    const fixture = await createFixture("health-conflict", "succeeded");
+    fixtures.push(fixture);
+    const conflictingWorkflowId = `wrun_health_conflict_${randomUUID().replaceAll("-", "")}`;
+    await pool.query(
+      "UPDATE workspace_automation_dispatch_attempts SET workflow_run_id = $1 WHERE dispatch_id = $2",
+      [conflictingWorkflowId, fixture.dispatchId],
+    );
+
+    const snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
+    expect(snapshot.queues.workflowReconciliation).toMatchObject({
+      workflow_link_mismatches: 1,
+      workflow_link_repairable: 0,
+    });
     const attempt = await pool.query(
       "SELECT workflow_run_id FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1",
       [fixture.dispatchId],
