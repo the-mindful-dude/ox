@@ -200,11 +200,20 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       "UPDATE workspace_automation_dispatches SET status = 'claimed', claimed_at = now() - interval '2 minutes', claim_token = $2 WHERE id = $1",
       [claimedId, randomUUID()],
     );
+    const handoffClaimToken = randomUUID();
     await pool.query(
       `UPDATE workspace_automation_dispatches
        SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2
        WHERE id = $1`,
-      [expiredRetryableId, randomUUID()],
+      [expiredRetryableId, handoffClaimToken],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, started_at, workflow_run_id)
+       SELECT workspace_id, id, 1, 1, $2, 'started', now() - interval '10 minutes', 'workflow-handoff-pending'
+       FROM workspace_automation_dispatches WHERE id = $1`,
+      [expiredRetryableId, handoffClaimToken],
     );
     await pool.query(
       `UPDATE workspace_automation_dispatches
@@ -235,7 +244,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(recoveryById.get(dueId)).toBe("ready_for_worker");
     expect(recoveryById.get(scheduledId)).toBe("scheduled_retry");
     expect(recoveryById.get(claimedId)).toBe("worker_claim_active");
-    expect(recoveryById.get(expiredRetryableId)).toBe("expired_lease_reclaimable");
+    expect(recoveryById.get(expiredRetryableId)).toBe("expired_lease_handoff_reconciliation");
     expect(recoveryById.get(expiredExhaustedId)).toBe("expired_lease_retry_exhausted");
     expect(recoveryById.get(inconsistentClaimId)).toBe("claim_metadata_inconsistent");
     expect(recoveryById.get(deadLetteredId)).toBe("operator_replay_required");
