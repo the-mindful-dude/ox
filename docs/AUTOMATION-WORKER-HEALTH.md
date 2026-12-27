@@ -89,3 +89,6 @@ The integration suite creates deliberately inconsistent claim/attempt pairs and 
 The dispatch queue snapshot exposes a read-only `recoveryState` for each listed dispatch. It distinguishes work ready for a worker, scheduled behind retry backoff, actively claimed, reclaimable after the five-minute lease, expired at the retry cap, dead-lettered and awaiting operator replay, held by the workspace execution pause, completed, and cancelled. A claimed row with missing claim-time metadata is surfaced as inconsistent rather than being presented as recoverable.
 
 This classification is advisory and is calculated in the same repeatable-read snapshot as queue counts, workspace pause state and attempt history. It does not change dispatch status or bypass retry backoff. The dashboard displays the classification alongside the attempt trajectory so operators can distinguish safe next steps from work that should remain untouched.
+
+
+Claim metadata integrity is checked using both the lease timestamp and fencing token. A claimed row missing either value is classified as `claim_metadata_inconsistent`, not as an active or reclaimable lease. The five-minute expiry boundary is shared with the worker claim implementation so operator-facing classification cannot silently drift from worker behavior.
