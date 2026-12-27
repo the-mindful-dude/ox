@@ -91,8 +91,8 @@ export async function reconcileAutomationWorkflowLifecycles(
     const batch = candidates.slice(offset, offset + PROVIDER_LOOKUP_CONCURRENCY);
     inspections.push(...await Promise.all(batch.map(async (candidate) => ({
       candidate,
-      observation: candidate.workflowRunId
-        ? await inspectWorkflowRun(candidate.workflowRunId, options.lookup)
+      observation: workflowRunId
+        ? await inspectWorkflowRun(workflowRunId, options.lookup)
         : { status: "unknown" as const },
     }))));
   }
@@ -135,6 +135,11 @@ export async function reconcileAutomationWorkflowLifecycles(
       result.unchanged += 1;
       continue;
     }
+    const workflowRunId = candidate.workflowRunId;
+    if (!workflowRunId) {
+      result.unchanged += 1;
+      continue;
+    }
     const reconciled = await database.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(${candidate.runId}::bigint)`);
       const [current] = await tx.select({
@@ -147,7 +152,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       )).for("update").limit(1);
 
       // A newer workflow link or a concurrent local terminal transition wins.
-      if (!current || current.workflowRunId !== candidate.workflowRunId
+      if (!current || current.workflowRunId !== workflowRunId
         || (current.status !== "queued" && current.status !== "running")) return false;
 
       const now = new Date();
@@ -165,7 +170,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       }).where(and(
         eq(workspaceAgentRuns.id, candidate.runId),
         eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
-        eq(workspaceAgentRuns.workflowRunId, candidate.workflowRunId),
+        eq(workspaceAgentRuns.workflowRunId, workflowRunId),
         inArray(workspaceAgentRuns.status, ["queued", "running"]),
       )).returning({ id: workspaceAgentRuns.id });
       if (!updated) return false;
@@ -184,7 +189,7 @@ export async function reconcileAutomationWorkflowLifecycles(
         eventType,
         payload: {
           source: "workflow_provider_reconciliation",
-          workflowRunId: candidate.workflowRunId,
+          workflowRunId: workflowRunId,
           providerStatus: terminalStatus,
           ...(errorCode ? { errorCode } : {}),
         },
@@ -203,7 +208,7 @@ export async function reconcileAutomationWorkflowLifecycles(
             : "Agent run completion reconciled from workflow provider",
         metadata: {
           source: "workflow_provider_reconciliation",
-          workflowRunId: candidate.workflowRunId,
+          workflowRunId: workflowRunId,
           providerStatus: terminalStatus,
           ...(errorCode ? { errorCode } : {}),
         },
@@ -215,7 +220,7 @@ export async function reconcileAutomationWorkflowLifecycles(
         eventType: failed ? "agent.run.failed" : cancelled ? "agent.run.cancelled" : "agent.run.succeeded",
         payload: {
           source: "workflow_provider_reconciliation",
-          workflowRunId: candidate.workflowRunId,
+          workflowRunId: workflowRunId,
           ...(errorCode ? { errorCode } : {}),
         },
       });
