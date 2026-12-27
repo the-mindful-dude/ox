@@ -7,6 +7,7 @@ import { getDb } from "../db";
 import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch, verifyAutomationDispatchWorkflow } from "./automation-dispatch-operations";
 import { reconcileLegacyAutomationDispatchWorkflowLink } from "./automation-dispatch-legacy-link-reconciliation";
 import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
+import { getAutomationDispatchLineage } from "./automation-dispatch-lineage";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -1012,6 +1013,89 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(mismatch).toEqual({ error: "workflow_id_mismatch" });
     const unchanged = await pool.query("SELECT workflow_run_id FROM workspace_automation_dispatch_attempts WHERE id = $1", [attemptId]);
     expect(unchanged.rows[0].workflow_run_id).toBeNull();
+  });
+
+  it("builds a paginated evidence-ranked lineage across dispatch, attempts, agent events, provider observations and audit records", async () => {
+    const fixture = await createFixture("lineage-investigation");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 1);
+    await pool.query(
+      `UPDATE workspace_agent_runs
+       SET status = 'failed',
+           workflow_run_id = 'lineage-agent-workflow',
+           workflow_run_linked_at = now() - interval '90 seconds',
+           workflow_status_checked_at = now() - interval '30 seconds',
+           workflow_status_check_result = 'failed',
+           started_at = now() - interval '2 minutes',
+           finished_at = now() - interval '20 seconds',
+           result_summary = 'Agent execution failed after provider handoff'
+       WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, fixture.agentRunId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, workflow_run_id, started_at, completed_at, duration_ms, error_code)
+       VALUES ($1, $2, 1, 1, $3, 'succeeded', $4, 'lineage-attempt-workflow',
+         now() - interval '3 minutes', now() - interval '2 minutes', 60000, NULL)`,
+      [fixture.workspaceId, dispatchId, randomUUID(), fixture.agentRunId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_agent_run_events (workspace_id, run_id, sequence, event_type, payload, created_at)
+       SELECT $1, $2, sequence, 'agent.tool.completed',
+              jsonb_build_object('privatePayload', 'must-not-be-exposed'),
+              now() - (sequence * interval '1 second')
+       FROM generate_series(1, 60) AS sequence`,
+      [fixture.workspaceId, fixture.agentRunId],
+    );
+    await pool.query(
+      `INSERT INTO activity_events
+        (workspace_id, event_type, entity_type, entity_id, summary, actor_name_snapshot, metadata)
+       VALUES ($1, 'automation.dispatch.handoff_reconciled', 'automation_dispatch', $2,
+         'Operator recorded a verified workflow handoff', 'Workspace Owner', '{"workflowRunId":"lineage-attempt-workflow"}'::jsonb)`,
+      [fixture.workspaceId, String(dispatchId)],
+    );
+
+    const first = await getAutomationDispatchLineage({ workspaceId: fixture.workspaceId, dispatchId }, database);
+    expect(first).not.toHaveProperty("error");
+    if ("error" in first) throw new Error(first.error);
+    expect(first.events).toHaveLength(50);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    expect(first.dispatch).toMatchObject({ id: dispatchId, status: "queued", attemptCount: 1 });
+    expect(first.coverage.conflicts).toEqual([expect.objectContaining({
+      agentRunId: fixture.agentRunId,
+      attemptWorkflowRunId: "lineage-attempt-workflow",
+      agentWorkflowRunId: "lineage-agent-workflow",
+      state: "workflow_id_conflict",
+    })]);
+    expect(first.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: "workflow_link", authority: "immutable_workflow_link_timestamp", eventType: "agent.workflow.linked" }),
+      expect.objectContaining({ source: "provider_observation", authority: "persisted_provider_observation", eventType: "workflow.provider.observed" }),
+      expect.objectContaining({ source: "activity", authority: "append_only_activity_audit", actor: "Workspace Owner" }),
+    ]));
+    expect(JSON.stringify(first.events)).not.toContain("must-not-be-exposed");
+
+    const second = await getAutomationDispatchLineage({
+      workspaceId: fixture.workspaceId, dispatchId, cursor: first.nextCursor,
+    }, database);
+    expect(second).not.toHaveProperty("error");
+    if ("error" in second) throw new Error(second.error);
+    expect(second.events.length).toBeGreaterThan(0);
+    expect(second.events.length).toBeLessThanOrEqual(50);
+    expect(second.hasMore).toBe(false);
+    const firstKeys = new Set(first.events.map((event) => event.key));
+    expect(second.events.every((event) => !firstKeys.has(event.key))).toBe(true);
+    expect([...first.events, ...second.events].filter((event) => event.source === "agent_event")).toHaveLength(60);
+
+    const foreign = await createFixture("lineage-foreign-workspace");
+    fixtures.push(foreign);
+    const hidden = await getAutomationDispatchLineage({ workspaceId: foreign.workspaceId, dispatchId }, database);
+    expect(hidden).toEqual({ error: "not_found" });
+    const invalidCursor = await getAutomationDispatchLineage({
+      workspaceId: fixture.workspaceId, dispatchId, cursor: "invalid-cursor",
+    }, database);
+    expect(invalidCursor).toEqual({ error: "invalid_cursor" });
   });
 
   it("rolls back queued state changes when any audit event insert fails", async () => {
