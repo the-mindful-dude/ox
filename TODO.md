@@ -931,3 +931,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage with mismatched active claims, orphaned started attempts and an abandoned lease.
 - [x] Add partial workspace-scoped indexes for started-attempt token matching and abandoned-attempt age aggregation (migration 0093).
 - [ ] Verify dispatch claim-integrity diagnostics against a populated Neon Preview workspace.
+
+
+## Dispatch worker alert lifecycle (December 2026)
+
+- [x] Add a critical workspace alert for dispatch claim/attempt-ledger mismatches in both directions.
+- [x] Add a configurable rolling one-hour abandoned-dispatch-attempt alert with 24-hour context and severity escalation.
+- [x] Route both signals through the existing deduplicated open/update/recover/reopen lifecycle and notification outbox.
+- [x] Add policy tests for threshold bounds, anomaly classification and severity escalation.
+- [x] Add PostgreSQL integration coverage for alert creation, one-time notifications and recovery after the underlying dispatch state is repaired/ages out.
+- [ ] Verify alert delivery and recovery against a populated Preview workspace.
