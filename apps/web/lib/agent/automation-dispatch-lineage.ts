@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   activityEvents,
@@ -329,17 +329,7 @@ export async function getAutomationDispatchLineage(
       attemptId: attempt.id, agentRunId: attempt.agentRunId,
       attemptWorkflowRunId: attempt.workflowRunId, agentWorkflowRunId: run?.workflowRunId ?? null, state,
     });
-    if (conflict || missingRun || missingLink) add({
-      key: `lineage:${attempt.id}`, at: (run?.updatedAt ?? dispatch.createdAt).toISOString(),
-      source: "attempt_completed", authority: "dispatch_attempt_ledger",
-      eventType: `lineage.${state}`,
-      title: conflict ? "Conflicting Workflow IDs detected" : missingRun ? "Linked agent run is missing" : "Workflow ID exists only on the agent run",
-      detail: conflict
-        ? `Attempt records ${attempt.workflowRunId}; agent run #${attempt.agentRunId} records ${run?.workflowRunId}. Neither value was silently preferred.`
-        : missingRun ? `Attempt #${attempt.id} references agent run #${attempt.agentRunId}, but no workspace-scoped run record was found.`
-          : `Agent run #${attempt.agentRunId} records ${run?.workflowRunId}, while the attempt has no Workflow ID.`,
-      actor: null, sourceId: attempt.id, order: SOURCE_ORDER.attempt_completed,
-    });
+;
   }
 
   const sorted = sortLineageEvents(events);
