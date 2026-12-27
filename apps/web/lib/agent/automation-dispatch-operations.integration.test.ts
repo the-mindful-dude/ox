@@ -257,7 +257,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       }, database),
     ]);
     expect(results.filter((result) => !("error" in result))).toHaveLength(1);
-    expect(results.filter((result) => "error" in result)).toEqual([{ error: "not_reconcilable" }]);
+    expect(results.filter((result) => "error" in result)).toEqual([{ error: "already_reconciled_conflict" }]);
     const persisted = await pool.query(
       `SELECT run.workflow_run_id, dispatch.status, count(event.id)::int AS audit_count
        FROM workspace_agent_runs run
@@ -272,6 +272,53 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(persisted.rows).toHaveLength(1);
     expect(["workflow-race-winner-a", "workflow-race-winner-b"]).toContain(persisted.rows[0].workflow_run_id);
     expect(persisted.rows[0]).toMatchObject({ status: "dispatched", audit_count: 1 });
+  });
+
+  it("returns the same committed result to concurrent exact handoff retries", async () => {
+    const fixture = await createFixture("handoff-idempotent-race");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 1);
+    const claimToken = randomUUID();
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes',
+           claim_token = $2, attempt_count = 1
+       WHERE id = $1`,
+      [dispatchId, claimToken],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, started_at)
+       VALUES ($1, $2, 1, 1, $3, 'started', $4, now() - interval '8 minutes')`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+
+    const input = {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      dispatchId,
+      workflowRunId: "workflow-same-idempotency-key",
+    };
+    const results = await Promise.all([
+      reconcileAutomationDispatchHandoff(input, database),
+      reconcileAutomationDispatchHandoff(input, database),
+    ]);
+    expect(results[0]).toEqual(results[1]);
+    expect(results[0]).toMatchObject({
+      id: dispatchId,
+      status: "dispatched",
+      agentRunId: fixture.agentRunId,
+      workflowRunId: input.workflowRunId,
+      attemptNumber: 1,
+    });
+    const audit = await pool.query(
+      `SELECT count(*)::int AS count FROM activity_events
+       WHERE workspace_id = $1 AND entity_type = 'automation_dispatch'
+         AND entity_id = $2 AND event_type = 'automation.dispatch.handoff_reconciled'`,
+      [fixture.workspaceId, String(dispatchId)],
+    );
+    expect(audit.rows[0].count).toBe(1);
   });
 
   it("rejects workflow IDs already owned elsewhere but reconciles verified terminal runs", async () => {
