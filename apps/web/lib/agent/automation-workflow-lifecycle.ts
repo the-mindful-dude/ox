@@ -89,6 +89,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     if (!candidate.workflowRunId) continue;
     const [claimed] = await database.update(workspaceAgentRuns).set({
       workflowStatusCheckedAt: sql`now()`,
+      workflowStatusCheckResult: "checking",
     }).where(and(
       eq(workspaceAgentRuns.id, candidate.runId),
       eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
@@ -130,23 +131,39 @@ export async function reconcileAutomationWorkflowLifecycles(
 
   for (const { candidate, observation } of inspections) {
     const status = observation.status;
+    const recordInspectionResult = async (inspectionResult: string) => {
+      await database.update(workspaceAgentRuns).set({
+        workflowStatusCheckedAt: sql`now()`,
+        workflowStatusCheckResult: inspectionResult,
+      }).where(and(
+        eq(workspaceAgentRuns.id, candidate.runId),
+        eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentRuns.workflowRunId, candidate.workflowRunId),
+        inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      ));
+    };
     if (status === "unavailable") {
+      await recordInspectionResult(status);
       result.unavailable += 1;
       continue;
     }
     if (status === "not_found") {
+      await recordInspectionResult(status);
       result.notFound += 1;
       continue;
     }
     if (status === "expired") {
+      await recordInspectionResult(status);
       result.expired += 1;
       continue;
     }
     if (status === "unknown") {
+      await recordInspectionResult(status);
       result.unknown += 1;
       continue;
     }
     if (status === "running") {
+      await recordInspectionResult(status);
       result.unchanged += 1;
       continue;
     }
@@ -163,6 +180,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     // agent execution. Only a positive terminal result from the workflow body
     // is allowed to settle the local agent run.
     if (!terminalStatus) {
+      await recordInspectionResult("completed_without_agent_result");
       result.unchanged += 1;
       continue;
     }
@@ -194,6 +212,7 @@ export async function reconcileAutomationWorkflowLifecycles(
         status: terminalStatus,
         errorCode,
         workflowStatusCheckedAt: now,
+        workflowStatusCheckResult: status,
         finishedAt: now,
         leaseOwner: null,
         leaseToken: null,
