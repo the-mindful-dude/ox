@@ -1,6 +1,7 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { activityEvents, workspaceAutomationDispatches } from "../db/schema";
+import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches } from "../db/schema";
+import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS } from "./automation-dispatch-claim";
 
 export const MAX_AUTOMATION_DISPATCH_REPLAY_BATCH = 25;
 
@@ -90,5 +91,147 @@ export async function replayAutomationDispatchBatch(
       },
     })));
     return { ids: selection.ids, count: selected.length, status: "queued" as const };
+  });
+}
+
+
+export type AutomationDispatchHandoffReconciliationResult =
+  | { error: "invalid_input" | "invalid_scope" | "not_found" | "not_reconcilable" | "agent_run_not_reconcilable" | "workflow_run_id_conflict" }
+  | { id: number; status: "dispatched"; agentRunId: number; workflowRunId: string; attemptNumber: number };
+
+/**
+ * Operator-confirmed recovery for an expired dispatch lease whose started
+ * attempt already created an agent run but never persisted the workflow ID.
+ * The operator must first verify the workflow run in the workflow provider.
+ * All local links, dispatch settlement and audit evidence are committed
+ * atomically; the expired claim token fences any late worker completion.
+ */
+export async function reconcileAutomationDispatchHandoff(
+  input: { workspaceId: number; actorUserId: string; dispatchId: unknown; workflowRunId: unknown },
+  database: ReturnType<typeof getDb> = getDb(),
+): Promise<AutomationDispatchHandoffReconciliationResult> {
+  const dispatchId = input.dispatchId;
+  const workflowRunId = typeof input.workflowRunId === "string" ? input.workflowRunId.trim() : "";
+  if (typeof dispatchId !== "number" || !Number.isSafeInteger(dispatchId) || dispatchId <= 0
+    || workflowRunId.length === 0 || workflowRunId.length > 256 || workflowRunId.includes("\\0")) {
+    return { error: "invalid_input" };
+  }
+  if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0 || !input.actorUserId.trim()) {
+    return { error: "invalid_scope" };
+  }
+
+  return database.transaction(async (tx) => {
+    const [dispatch] = await tx.select({
+      id: workspaceAutomationDispatches.id,
+      automationId: workspaceAutomationDispatches.automationId,
+      status: workspaceAutomationDispatches.status,
+      attemptCount: workspaceAutomationDispatches.attemptCount,
+      claimedAt: workspaceAutomationDispatches.claimedAt,
+      claimToken: workspaceAutomationDispatches.claimToken,
+    }).from(workspaceAutomationDispatches).where(and(
+      eq(workspaceAutomationDispatches.id, dispatchId),
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+    )).for("update").limit(1);
+    if (!dispatch) return { error: "not_found" as const };
+    const leaseExpired = dispatch.claimedAt !== null
+      && dispatch.claimedAt.getTime() <= Date.now() - AUTOMATION_DISPATCH_CLAIM_LEASE_MS;
+    if (dispatch.status !== "claimed" || !dispatch.claimToken || !leaseExpired) {
+      return { error: "not_reconcilable" as const };
+    }
+
+    const [attempt] = await tx.select({
+      id: workspaceAutomationDispatchAttempts.id,
+      attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+      agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+    }).from(workspaceAutomationDispatchAttempts).where(and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, input.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+      eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber)).limit(1);
+    if (!attempt?.agentRunId || attempt.workflowRunId) return { error: "not_reconcilable" as const };
+
+    const [agentRun] = await tx.select({
+      id: workspaceAgentRuns.id,
+      status: workspaceAgentRuns.status,
+      workflowRunId: workspaceAgentRuns.workflowRunId,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, attempt.agentRunId),
+    )).for("update").limit(1);
+    if (!agentRun || !["queued", "running"].includes(agentRun.status) || agentRun.workflowRunId) {
+      return { error: "agent_run_not_reconcilable" as const };
+    }
+
+    const [existingWorkflow] = await tx.select({ id: workspaceAgentRuns.id }).from(workspaceAgentRuns)
+      .where(eq(workspaceAgentRuns.workflowRunId, workflowRunId)).limit(1);
+    if (existingWorkflow && existingWorkflow.id !== agentRun.id) {
+      return { error: "workflow_run_id_conflict" as const };
+    }
+
+    const now = new Date();
+    const [linkedRun] = await tx.update(workspaceAgentRuns).set({
+      workflowRunId,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, agentRun.id),
+      or(sql`${workspaceAgentRuns.workflowRunId} IS NULL`, eq(workspaceAgentRuns.workflowRunId, workflowRunId)),
+    )).returning({ id: workspaceAgentRuns.id });
+    if (!linkedRun) return { error: "agent_run_not_reconcilable" as const };
+
+    await tx.update(workspaceAutomationDispatchAttempts).set({
+      status: "succeeded",
+      completedAt: now,
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      errorCode: "operator_confirmed_existing_workflow_run",
+      workflowRunId,
+      retryAvailableAt: null,
+    }).where(and(
+      eq(workspaceAutomationDispatchAttempts.id, attempt.id),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    ));
+
+    await tx.update(workspaceAutomationDispatches).set({
+      status: "dispatched",
+      dispatchedAt: now,
+      claimedAt: null,
+      claimToken: null,
+      lastErrorCode: null,
+      deadLetteredAt: null,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAutomationDispatches.id, dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+      eq(workspaceAutomationDispatches.status, "claimed"),
+      eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
+    ));
+
+    await tx.insert(activityEvents).values({
+      workspaceId: input.workspaceId,
+      actorUserId: input.actorUserId,
+      eventType: "automation.dispatch.handoff_reconciled",
+      entityType: "automation_dispatch",
+      entityId: String(dispatch.id),
+      summary: "Ambiguous automation workflow handoff reconciled by an operator",
+      metadata: {
+        automationId: dispatch.automationId,
+        agentRunId: agentRun.id,
+        workflowRunId,
+        attemptNumber: attempt.attemptNumber,
+        previousStatus: dispatch.status,
+        previousAttemptCount: dispatch.attemptCount,
+        confirmation: "operator_verified_existing_workflow_run",
+      },
+    });
+
+    return {
+      id: dispatch.id,
+      status: "dispatched" as const,
+      agentRunId: agentRun.id,
+      workflowRunId,
+      attemptNumber: attempt.attemptNumber,
+    };
   });
 }
