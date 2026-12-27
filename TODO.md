@@ -964,3 +964,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add owner/admin operator-confirmed reconciliation for expired workflow handoffs with an unresolved started attempt: database-time lease validation, dispatch/agent-run locking, workflow-ID uniqueness checks, atomic attempt and dispatch settlement, claim-token fencing, and durable activity audit.
 - [x] Add dispatch queue controls that require an operator-supplied verified workflow run ID and explain the provider-side verification requirement.
 - [x] Add PostgreSQL integration coverage for successful reconciliation, concurrent conflicting submissions, and rejection of an unexpired claim.
+- [x] Surface handoff reconciliation audit count, latest timestamp and operator in the dispatch queue after refresh.
