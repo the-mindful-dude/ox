@@ -121,8 +121,12 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
          status, agent_run_id, workflow_run_id, started_at, completed_at, duration_ms)
        VALUES
         ($1, $2, 1, 1, $3, 'succeeded', $5, 'wrun_older-attempt', now() - interval '3 minutes', now() - interval '2 minutes', 60000),
-        ($1, $2, 2, 2, $4, 'succeeded', $5, 'wrun_latest-attempt', now() - interval '2 minutes', now() - interval '1 minute', 60000)`,
+        ($1, $2, 2, 2, $4, 'succeeded', $5, NULL, now() - interval '2 minutes', now() - interval '1 minute', 60000)`,
       [fixture.workspaceId, dispatchId, randomUUID(), randomUUID(), fixture.agentRunId],
+    );
+    await pool.query(
+      "UPDATE workspace_agent_runs SET workflow_run_id = 'wrun_latest-agent-run' WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.agentRunId],
     );
 
     const lookedUp: string[] = [];
@@ -136,12 +140,12 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
 
     expect(result).toMatchObject({
       dispatchId,
-      workflowRunId: "wrun_latest-attempt",
+      workflowRunId: "wrun_latest-agent-run",
       agentRunId: fixture.agentRunId,
       status: "completed",
       checkedAt: expect.any(String),
     });
-    expect(lookedUp).toEqual(["wrun_latest-attempt"]);
+    expect(lookedUp).toEqual(["wrun_latest-agent-run"]);
 
     const otherWorkspace = await createFixture("workflow-provider-foreign");
     fixtures.push(otherWorkspace);
