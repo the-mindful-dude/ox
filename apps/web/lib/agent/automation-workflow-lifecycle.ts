@@ -12,6 +12,7 @@ import { recordAgentRunLifecycleEvent } from "./trusted-internal-events";
 
 const DEFAULT_RECONCILIATION_LIMIT = 25;
 const MINIMUM_RUN_AGE_MS = 30_000;
+const PROVIDER_LOOKUP_CONCURRENCY = 5;
 
 type TerminalAgentStatus = "succeeded" | "failed" | "cancelled";
 
@@ -82,12 +83,19 @@ export async function reconcileAutomationWorkflowLifecycles(
 
   // Keep provider pressure bounded while allowing independent workspaces to
   // reconcile concurrently. No provider request is made from inside a DB lock.
-  const inspections = await Promise.all(candidates.map(async (candidate) => ({
-    candidate,
-    observation: candidate.workflowRunId
-      ? await inspectWorkflowRun(candidate.workflowRunId, options.lookup)
-      : { status: "unknown" as const },
-  })));
+  const inspections: Array<{
+    candidate: (typeof candidates)[number];
+    observation: Awaited<ReturnType<typeof inspectWorkflowRun>>;
+  }> = [];
+  for (let offset = 0; offset < candidates.length; offset += PROVIDER_LOOKUP_CONCURRENCY) {
+    const batch = candidates.slice(offset, offset + PROVIDER_LOOKUP_CONCURRENCY);
+    inspections.push(...await Promise.all(batch.map(async (candidate) => ({
+      candidate,
+      observation: candidate.workflowRunId
+        ? await inspectWorkflowRun(candidate.workflowRunId, options.lookup)
+        : { status: "unknown" as const },
+    }))));
+  }
 
   for (const { candidate, observation } of inspections) {
     const status = observation.status;
