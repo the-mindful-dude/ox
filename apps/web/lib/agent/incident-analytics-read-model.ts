@@ -15,7 +15,7 @@ export function buildIncidentServiceMetricsQuery(workspaceId: number, days: 7 | 
         COUNT(*) FILTER (WHERE acknowledgement_due_at IS NOT NULL AND (acknowledged_at IS NOT NULL OR acknowledgement_due_at < now()))::int AS sla_total,
         COUNT(*) FILTER (WHERE acknowledged_at IS NOT NULL AND acknowledgement_due_at IS NOT NULL AND acknowledged_at <= acknowledgement_due_at)::int AS sla_met
       FROM workspace_monitor_incidents
-      WHERE workspace_id = ${workspace.id} AND first_seen_at >= now() - make_interval(days => ${days})
+      WHERE workspace_id = ${workspaceId} AND first_seen_at >= now() - make_interval(days => ${days})
       GROUP BY workspace_id, automation_id
     ), probe_metrics AS (
       SELECT workspace_id, automation_id, COUNT(*)::int AS checks,
@@ -26,7 +26,7 @@ export function buildIncidentServiceMetricsQuery(workspaceId: number, days: 7 | 
         percentile_cont(0.50) WITHIN GROUP (ORDER BY latency_ms)::float8 AS p50_latency_ms,
         percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)::float8 AS p95_latency_ms
       FROM workspace_http_monitor_history
-      WHERE workspace_id = ${workspace.id} AND checked_at >= now() - make_interval(days => ${days})
+      WHERE workspace_id = ${workspaceId} AND checked_at >= now() - make_interval(days => ${days})
       GROUP BY workspace_id, automation_id
     )
     SELECT automation.id AS "automationId", automation.name,
@@ -45,7 +45,7 @@ export function buildIncidentServiceMetricsQuery(workspaceId: number, days: 7 | 
       AND incident_metrics.automation_id = automation.id
     LEFT JOIN probe_metrics ON probe_metrics.workspace_id = automation.workspace_id
       AND probe_metrics.automation_id = automation.id
-    WHERE automation.workspace_id = ${workspace.id}
+    WHERE automation.workspace_id = ${workspaceId}
       AND (COALESCE(incident_metrics.total, 0) > 0 OR COALESCE(probe_metrics.checks, 0) > 0)
     ORDER BY COALESCE(incident_metrics.active, 0) DESC, COALESCE(incident_metrics.total, 0) DESC LIMIT 10`;
 }

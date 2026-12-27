@@ -57,7 +57,7 @@ export async function GET(request: Request) {
         AND first_seen_at >= now() - make_interval(days => ${days})
       GROUP BY correlation_group_id
       ORDER BY active_count DESC, incident_count DESC, last_seen_at DESC LIMIT 10`),
-    db.execute(buildIncidentServiceMetricsQuery(workspace.id, days as 7 | 30 | 90))
+    db.execute(buildIncidentServiceMetricsQuery(workspace.id, days as 7 | 30 | 90)),
   ]);
   const rows = (result: unknown) => (result as { rows?: Array<Record<string, unknown>> }).rows ?? [];
   const summary = rows(summaryResult)[0] ?? {};
