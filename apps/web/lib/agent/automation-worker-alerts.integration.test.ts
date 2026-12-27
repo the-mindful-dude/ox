@@ -69,7 +69,7 @@ integration("automation worker alerts PostgreSQL integration", () => {
 
   afterEach(async () => {
     if (fixture) {
-      await pool.query("DELETE FROM workspace_automations WHERE workspace_id = $1 AND name IN ('Stale DNS monitor', 'Dispatch integrity fixture')", [fixture.workspaceId]);
+      await pool.query("DELETE FROM workspace_automations WHERE workspace_id = $1 AND name IN ('Stale DNS monitor', 'Dispatch integrity fixture', 'Workflow reconciliation fixture')", [fixture.workspaceId]);
       await pool.query("DELETE FROM workspace_automation_signals WHERE workspace_id = $1 AND trigger_id = 'dispatch-integrity-test'", [fixture.workspaceId]);
       await pool.query("DELETE FROM workspace_notification_deliveries WHERE workspace_id = $1", [fixture.workspaceId]);
       await pool.query("DELETE FROM automation_worker_alerts WHERE workspace_id = $1", [fixture.workspaceId]);
@@ -93,6 +93,94 @@ integration("automation worker alerts PostgreSQL integration", () => {
     await pool.end();
   });
 
+  it("alerts and recovers when workflow provider inspections become stale or repeatedly unavailable", async () => {
+    if (!fixture) throw new Error("worker_alert_fixture_missing");
+    const automationId = randomUUID();
+    await pool.query(
+      `INSERT INTO workspace_automations
+        (id, workspace_id, created_by, name, status, trigger_type)
+       VALUES ($1, $2, $3, 'Workflow reconciliation fixture', 'active', 'manual')`,
+      [automationId, fixture.workspaceId, fixture.userId],
+    );
+    const conversation = await pool.query(
+      `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+       VALUES ($1, $2, 'Workflow reconciliation alert fixture') RETURNING id`,
+      [fixture.workspaceId, fixture.userId],
+    );
+    const run = await pool.query(
+      `INSERT INTO workspace_agent_runs
+        (workspace_id, conversation_id, requested_by, idempotency_key, status,
+         workflow_run_id, workflow_status_checked_at, workflow_status_check_result,
+         input_snapshot, started_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'running', $5,
+         now() - interval '30 minutes', 'unavailable', '{}'::jsonb,
+         now() - interval '40 minutes', now() - interval '35 minutes')
+       RETURNING id`,
+      [fixture.workspaceId, conversation.rows[0].id, fixture.userId,
+        `workflow-alert:${randomUUID()}`, `wrun_alert_${randomUUID().replaceAll("-", "")}`],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_runs
+        (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+       VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)`,
+      [fixture.workspaceId, automationId, Number(run.rows[0].id), `automation-alert:${randomUUID()}`, fixture.userId],
+    );
+
+    await runSweepForFixture();
+    const opened = await pool.query(
+      `SELECT alert_key, status, severity, observed_value, threshold_value, metadata
+       FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = ANY($2::text[])`,
+      [fixture.workspaceId, ["workflow_reconciliation_backlog", "workflow_provider_unavailable"]],
+    );
+    expect(opened.rows).toHaveLength(2);
+    const byKey = new Map(opened.rows.map((row) => [row.alert_key, row]));
+    expect(byKey.get("workflow_reconciliation_backlog")).toMatchObject({
+      status: "active", severity: "warning", observed_value: 2100, threshold_value: 900,
+    });
+    expect(byKey.get("workflow_provider_unavailable")).toMatchObject({
+      status: "active", severity: "warning", observed_value: 1, threshold_value: 3,
+    });
+    expect(byKey.get("workflow_reconciliation_backlog")?.metadata).toMatchObject({
+      activeRuns: 1, oldestInspectionAgeSeconds: 2100,
+    });
+    const notifications = await pool.query(
+      `SELECT payload->>'alertKey' AS alert_key, count(*)::int AS count
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.opened'
+         AND payload->>'alertKey' = ANY($2::text[])
+       GROUP BY payload->>'alertKey'`,
+      [fixture.workspaceId, ["workflow_reconciliation_backlog", "workflow_provider_unavailable"]],
+    );
+    expect(notifications.rows).toHaveLength(2);
+    expect(notifications.rows.every((row) => row.count === 1)).toBe(true);
+
+    await pool.query(
+      `UPDATE workspace_agent_runs
+       SET workflow_status_checked_at = now(), workflow_status_check_result = 'running'
+       WHERE id = $1`,
+      [Number(run.rows[0].id)],
+    );
+    await runSweepForFixture();
+    const recovered = await pool.query(
+      `SELECT alert_key, status, resolved_at
+       FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = ANY($2::text[])`,
+      [fixture.workspaceId, ["workflow_reconciliation_backlog", "workflow_provider_unavailable"]],
+    );
+    expect(recovered.rows).toHaveLength(2);
+    expect(recovered.rows.every((row) => row.status === "resolved" && row.resolved_at !== null)).toBe(true);
+    const recoveryNotifications = await pool.query(
+      `SELECT payload->>'alertKey' AS alert_key, count(*)::int AS count
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.recovered'
+         AND payload->>'alertKey' = ANY($2::text[])
+       GROUP BY payload->>'alertKey'`,
+      [fixture.workspaceId, ["workflow_reconciliation_backlog", "workflow_provider_unavailable"]],
+    );
+    expect(recoveryNotifications.rows).toHaveLength(2);
+    expect(recoveryNotifications.rows.every((row) => row.count === 1)).toBe(true);
+  });
   it("deduplicates an active alert and emits one recovery delivery after the condition clears", async () => {
     await insertWorkerRun("failed");
 
