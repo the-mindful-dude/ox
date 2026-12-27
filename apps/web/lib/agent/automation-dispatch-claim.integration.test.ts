@@ -88,6 +88,7 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     while (fixtures.length) {
       const fixture = fixtures.pop();
       if (!fixture) continue;
+      await pool.query("DELETE FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1", [fixture.workspaceId]);
       await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
       await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
     }
