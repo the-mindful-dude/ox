@@ -48,7 +48,6 @@ export async function getAutomationDispatchQueueSnapshot(
         WHEN ${workspaceAutomationDispatches.status} = 'queued' AND ${workspaceAutomationDispatches.availableAt} > now() THEN 'scheduled_retry'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' THEN 'ready_for_worker'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND (${workspaceAutomationDispatches.claimedAt} IS NULL OR ${workspaceAutomationDispatches.claimToken} IS NULL) THEN 'claim_metadata_inconsistent'
-        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND EXISTS (
           SELECT 1 FROM workspace_automation_dispatch_attempts handoff_attempt
           WHERE handoff_attempt.workspace_id = ${workspaceAutomationDispatches.workspaceId}
@@ -57,6 +56,7 @@ export async function getAutomationDispatchQueueSnapshot(
             AND handoff_attempt.status = 'started'
             AND (handoff_attempt.workflow_run_id IS NOT NULL OR handoff_attempt.agent_run_id IS NOT NULL)
         ) THEN 'expired_lease_handoff_reconciliation'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') THEN 'expired_lease_reclaimable'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' THEN 'worker_claim_active'
         WHEN ${workspaceAutomationDispatches.status} = 'dead_lettered' THEN 'operator_replay_required'
