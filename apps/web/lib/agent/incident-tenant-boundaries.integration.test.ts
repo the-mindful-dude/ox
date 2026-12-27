@@ -5,11 +5,13 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "./incident-maintenance-persistence";
 import { createIncidentRunbook, updateIncidentRunbook } from "./incident-runbook-persistence";
+import { disableIncidentOnCallRotation } from "./incident-rotation-persistence";
 import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
 import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
+import { workspaceMonitorOnCallRotations } from "@/lib/db/schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -200,6 +202,38 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(audit.rows.map((event: { event_type: string }) => event.event_type)).toEqual([
       "monitor.runbook.created", "monitor.runbook.updated", "monitor.runbook.disabled",
     ]);
+  });
+
+  it("disables on-call rotations with an atomic, workspace-scoped audit event", async () => {
+    const owner = await createFixture("rotation-owner");
+    const other = await createFixture("rotation-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const [rotation] = await database.insert(workspaceMonitorOnCallRotations).values({
+      workspaceId: other.workspaceId, name: "Primary on-call", rotationIntervalMinutes: 480,
+      createdBy: other.userId,
+    }).returning({ id: workspaceMonitorOnCallRotations.id });
+    expect(rotation).toBeDefined();
+    const crossWorkspace = await database.transaction((tx) => disableIncidentOnCallRotation(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, rotationId: rotation!.id,
+    }));
+    expect(crossWorkspace).toBeNull();
+    const disabled = await database.transaction((tx) => disableIncidentOnCallRotation(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, rotationId: rotation!.id,
+    }));
+    expect(disabled?.id).toBe(rotation!.id);
+    const persisted = await pool.query(
+      "SELECT enabled FROM workspace_monitor_on_call_rotations WHERE workspace_id=$1 AND id=$2",
+      [other.workspaceId, rotation!.id],
+    );
+    expect(persisted.rows[0]).toMatchObject({ enabled: false });
+    const audit = await pool.query(
+      "SELECT event_type, entity_id FROM activity_events WHERE workspace_id=$1 AND entity_type='on_call_rotation' ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toEqual([{
+      event_type: "monitor.on_call_rotation.disabled", entity_id: rotation!.id,
+    }]);
   });
 
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {
