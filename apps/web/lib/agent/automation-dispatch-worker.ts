@@ -397,11 +397,12 @@ async function persistAgentWorkflowRunId(input: {
   const db = getDb();
   const [persisted] = await db.update(workspaceAgentRuns).set({
     workflowRunId: input.workflowRunId,
+    workflowRunLinkedAt: sql`now()`,
     updatedAt: new Date(),
   }).where(and(
     eq(workspaceAgentRuns.id, input.agentRunId),
     eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-    sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${input.workflowRunId}`,
+    isNull(workspaceAgentRuns.workflowRunId),
   )).returning({ workflowRunId: workspaceAgentRuns.workflowRunId });
   if (persisted) return;
 
