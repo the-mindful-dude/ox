@@ -107,24 +107,29 @@ integration("automation worker alerts PostgreSQL integration", () => {
        VALUES ($1, $2, 'Workflow reconciliation alert fixture') RETURNING id`,
       [fixture.workspaceId, fixture.userId],
     );
-    const run = await pool.query(
-      `INSERT INTO workspace_agent_runs
-        (workspace_id, conversation_id, requested_by, idempotency_key, status,
-         workflow_run_id, workflow_status_checked_at, workflow_status_check_result,
-         input_snapshot, started_at, updated_at)
-       VALUES ($1, $2, $3, $4, 'running', $5,
-         now() - interval '30 minutes', 'unavailable', '{}'::jsonb,
-         now() - interval '40 minutes', now() - interval '35 minutes')
-       RETURNING id`,
-      [fixture.workspaceId, conversation.rows[0].id, fixture.userId,
-        `workflow-alert:${randomUUID()}`, `wrun_alert_${randomUUID().replaceAll("-", "")}`],
-    );
-    await pool.query(
-      `INSERT INTO workspace_automation_runs
-        (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
-       VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)`,
-      [fixture.workspaceId, automationId, Number(run.rows[0].id), `automation-alert:${randomUUID()}`, fixture.userId],
-    );
+    const runIds: number[] = [];
+    for (let index = 0; index < 3; index++) {
+      const run = await pool.query(
+        `INSERT INTO workspace_agent_runs
+          (workspace_id, conversation_id, requested_by, idempotency_key, status,
+           workflow_run_id, workflow_status_checked_at, workflow_status_check_result,
+           input_snapshot, started_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'running', $5,
+           now() - interval '30 minutes', 'unavailable', '{}'::jsonb,
+           now() - interval '40 minutes', now() - interval '35 minutes')
+         RETURNING id`,
+        [fixture.workspaceId, conversation.rows[0].id, fixture.userId,
+          `workflow-alert:${index}:${randomUUID()}`, `wrun_alert_${randomUUID().replaceAll("-", "")}`],
+      );
+      const runId = Number(run.rows[0].id);
+      runIds.push(runId);
+      await pool.query(
+        `INSERT INTO workspace_automation_runs
+          (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+         VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)`,
+        [fixture.workspaceId, automationId, runId, `automation-alert:${randomUUID()}`, fixture.userId],
+      );
+    }
 
     await runSweepForFixture();
     const opened = await pool.query(
@@ -139,10 +144,10 @@ integration("automation worker alerts PostgreSQL integration", () => {
       status: "active", severity: "warning", observed_value: 1800, threshold_value: 900,
     });
     expect(byKey.get("workflow_provider_unavailable")).toMatchObject({
-      status: "active", severity: "warning", observed_value: 1, threshold_value: 3,
+      status: "active", severity: "warning", observed_value: 3, threshold_value: 3,
     });
     expect(byKey.get("workflow_reconciliation_backlog")?.metadata).toMatchObject({
-      activeRuns: 1, oldestInspectionAgeSeconds: 1800,
+      activeRuns: 3, oldestInspectionAgeSeconds: 1800,
     });
     const notifications = await pool.query(
       `SELECT payload->>'alertKey' AS alert_key, count(*)::int AS count
@@ -158,8 +163,8 @@ integration("automation worker alerts PostgreSQL integration", () => {
     await pool.query(
       `UPDATE workspace_agent_runs
        SET workflow_status_checked_at = now(), workflow_status_check_result = 'running'
-       WHERE id = $1`,
-      [Number(run.rows[0].id)],
+       WHERE id = ANY($1::bigint[])`,
+      [runIds],
     );
     await runSweepForFixture();
     const recovered = await pool.query(
