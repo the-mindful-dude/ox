@@ -7,6 +7,7 @@ import { isSameOriginRequest } from "@/lib/http-security";
 import { validateMaintenanceWindow } from "@/lib/agent/incident-operations-policy";
 import { validateMaintenanceRecurrence } from "@/lib/agent/maintenance-recurrence";
 import { materializeRecurringMaintenanceOccurrences } from "@/lib/agent/maintenance-recurrence-worker";
+import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "@/lib/agent/incident-maintenance-persistence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -121,30 +122,22 @@ export async function POST(request: Request) {
   if (kind === "window") {
     const suppressNotifications = input.suppressNotifications !== false;
     const suppressEscalations = input.suppressEscalations !== false;
-    const result = await getDb().execute(sql`INSERT INTO workspace_monitor_maintenance_windows
-      (workspace_id, automation_id, name, reason, starts_at, ends_at, suppress_notifications, suppress_escalations, created_by)
-      VALUES (${workspace.id}, ${automationId}::uuid, ${name}, ${reason}, ${startsAt.toISOString()}::timestamptz,
-        ${endsAt.toISOString()}::timestamptz, ${suppressNotifications}, ${suppressEscalations}, ${session.user.id})
-      RETURNING id, name, starts_at AS "startsAt", ends_at AS "endsAt", enabled`);
-    const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
-    await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, summary, metadata)
-      VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance.created', 'monitor_maintenance_window', ${"Maintenance window created: " + name},
-        ${JSON.stringify({ automationId, suppressNotifications, suppressEscalations })}::jsonb)`);
+    const row = await getDb().transaction((tx) => createMaintenanceWindow(tx, {
+      workspaceId: workspace.id, actorUserId: session.user.id, automationId, name, reason, startsAt, endsAt,
+      suppressNotifications, suppressEscalations,
+    }));
     return NextResponse.json({ window: row }, { status: 201 });
   }
   if (kind === "suppression") {
     const severity = input.severity === null || input.severity === undefined || input.severity === "" ? null : input.severity;
     if (severity !== null && !["info","warning","critical"].includes(String(severity))) return NextResponse.json({ error: "Invalid suppression severity." }, { status: 400 });
     if (reason.length < 2) return NextResponse.json({ error: "A suppression reason is required." }, { status: 400 });
-    const result = await getDb().execute(sql`INSERT INTO workspace_monitor_alert_suppressions
-      (workspace_id, automation_id, severity, reason, starts_at, ends_at, created_by)
-      VALUES (${workspace.id}, ${automationId}::uuid, ${severity}, ${reason}, ${startsAt.toISOString()}::timestamptz,
-        ${endsAt.toISOString()}::timestamptz, ${session.user.id})
-      RETURNING id, reason, severity, starts_at AS "startsAt", ends_at AS "endsAt", enabled`);
-    await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, summary, metadata)
-      VALUES (${workspace.id}, ${session.user.id}, 'monitor.alert_suppression.created', 'monitor_alert_suppression', ${"Alert suppression created: " + reason},
-        ${JSON.stringify({ automationId, severity, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() })}::jsonb)`);
-    return NextResponse.json({ suppression: (result as unknown as { rows?: unknown[] }).rows?.[0] }, { status: 201 });
+    const suppressionSeverity = severity as "info" | "warning" | "critical" | null;
+    const row = await getDb().transaction((tx) => createAlertSuppression(tx, {
+      workspaceId: workspace.id, actorUserId: session.user.id, automationId,
+      severity: suppressionSeverity, reason, startsAt, endsAt,
+    }));
+    return NextResponse.json({ suppression: row }, { status: 201 });
   }
   return NextResponse.json({ error: "Kind must be window or suppression." }, { status: 400 });
 }
@@ -160,14 +153,11 @@ export async function PATCH(request: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "A rule action is required." }, { status: 400 });
   const input = body as Record<string, unknown>;
   if (!UUID.test(String(input.id)) || typeof input.enabled !== "boolean" || !["window","suppression","schedule"].includes(String(input.kind))) return NextResponse.json({ error: "Invalid maintenance rule update." }, { status: 400 });
-  const table = input.kind === "window" ? "workspace_monitor_maintenance_windows" : input.kind === "suppression" ? "workspace_monitor_alert_suppressions" : "workspace_monitor_maintenance_schedules";
-  const result = await getDb().execute(sql`UPDATE ${sql.raw(table)} SET enabled=${input.enabled}, updated_at=now()
-    WHERE workspace_id=${workspace.id} AND id=${String(input.id)}::uuid RETURNING id, enabled`);
-  const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
+  const row = await getDb().transaction((tx) => updateMaintenanceRule(tx, {
+    workspaceId: workspace.id, actorUserId: session.user.id, kind: input.kind as "window" | "suppression" | "schedule",
+    id: String(input.id), enabled: input.enabled as boolean, operation: "updated",
+  }));
   if (!row) return NextResponse.json({ error: "Rule not found." }, { status: 404 });
-  await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
-    VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_rule.updated', ${String(input.kind)}, ${String(input.id)},
-      ${"Maintenance rule " + (input.enabled ? "enabled" : "disabled")}, ${JSON.stringify({ enabled: input.enabled, kind: input.kind })}::jsonb)`);
   if (input.kind === "schedule" && input.enabled) await materializeRecurringMaintenanceOccurrences({ scheduleId: String(input.id), limit: 1 });
   return NextResponse.json({ rule: row });
 }
@@ -182,13 +172,10 @@ export async function DELETE(request: Request) {
   const kind = url.searchParams.get("kind");
   const id = url.searchParams.get("id");
   if (!id || !UUID.test(id) || !["window","suppression","schedule"].includes(String(kind))) return NextResponse.json({ error: "Invalid maintenance rule identifier." }, { status: 400 });
-  const table = kind === "window" ? "workspace_monitor_maintenance_windows" : kind === "suppression" ? "workspace_monitor_alert_suppressions" : "workspace_monitor_maintenance_schedules";
-  const result = await getDb().execute(sql`UPDATE ${sql.raw(table)} SET enabled=false, updated_at=now()
-    WHERE workspace_id=${workspace.id} AND id=${id}::uuid RETURNING id`);
-  const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
+  const row = await getDb().transaction((tx) => updateMaintenanceRule(tx, {
+    workspaceId: workspace.id, actorUserId: session.user.id, kind: kind as "window" | "suppression" | "schedule",
+    id, enabled: false, operation: "disabled",
+  }));
   if (!row) return NextResponse.json({ error: "Rule not found." }, { status: 404 });
-  await getDb().execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
-    VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_rule.disabled', ${String(kind)}, ${id},
-      'Maintenance rule disabled', ${JSON.stringify({ kind })}::jsonb)`);
   return NextResponse.json({ deleted: true });
 }

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { PgDialect } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "./incident-maintenance-persistence";
 import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
 import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
@@ -118,6 +120,46 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       server_error_checks: 0,
     });
   });
+  it("commits maintenance records with audit events and rejects cross-workspace mutations", async () => {
+    const owner = await createFixture("maintenance-owner");
+    const other = await createFixture("maintenance-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const startsAt = new Date(Date.now() + 60_000);
+    const endsAt = new Date(Date.now() + 120_000);
+    const created = await database.transaction((tx) => createMaintenanceWindow(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, automationId: other.automationId,
+      name: "Other workspace maintenance", reason: "Tenant boundary integration test",
+      startsAt, endsAt, suppressNotifications: true, suppressEscalations: true,
+    }));
+    expect(created).toMatchObject({ name: "Other workspace maintenance", enabled: true });
+    const suppression = await database.transaction((tx) => createAlertSuppression(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, automationId: other.automationId,
+      severity: "warning", reason: "Tenant boundary integration test", startsAt, endsAt,
+    }));
+    expect(suppression).toMatchObject({ reason: "Tenant boundary integration test", severity: "warning", enabled: true });
+    const crossWorkspaceUpdate = await database.transaction((tx) => updateMaintenanceRule(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, kind: "window",
+      id: String(created?.id), enabled: false, operation: "updated",
+    }));
+    expect(crossWorkspaceUpdate).toBeNull();
+    const sameWorkspaceUpdate = await database.transaction((tx) => updateMaintenanceRule(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, kind: "window",
+      id: String(created?.id), enabled: false, operation: "updated",
+    }));
+    expect(sameWorkspaceUpdate).toMatchObject({ enabled: false });
+    const persisted = await pool.query(
+      "SELECT enabled FROM workspace_monitor_maintenance_windows WHERE workspace_id=$1 AND id=$2::uuid",
+      [other.workspaceId, created?.id],
+    );
+    expect(persisted.rows[0]).toMatchObject({ enabled: false });
+    const audit = await pool.query(
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id=$1 AND entity_type IN ('monitor_maintenance_window','monitor_alert_suppression','window')",
+      [other.workspaceId],
+    );
+    expect(audit.rows[0].count).toBe(4);
+  });
+
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {
     const owner = await createFixture("service-catalog-owner");
     const other = await createFixture("service-catalog-other");
