@@ -81,6 +81,17 @@ export async function reconcileAutomationDispatchWorkflowLinks(
 
   for (const candidate of candidates) {
     const changed = await database.transaction(async (tx) => {
+      // Match the dispatch worker's lock order (dispatch before attempt) so
+      // lease settlement and link repair cannot deadlock each other.
+      const dispatchLock = await tx.execute(sql`
+        SELECT id
+        FROM workspace_automation_dispatches
+        WHERE workspace_id = ${candidate.workspace_id}
+          AND id = ${candidate.dispatch_id}
+        FOR UPDATE
+      `) as unknown as { rows?: Array<{ id: number | string }> };
+      if (!dispatchLock.rows?.length) return false;
+
       const currentResult = await tx.execute(sql`
         SELECT
           attempt.workflow_run_id AS attempt_workflow_run_id,
@@ -108,7 +119,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
           AND attempt.workspace_id = ${candidate.workspace_id}
           AND dispatch.id = ${candidate.dispatch_id}
           AND agent_run.id = ${candidate.agent_run_id}
-        FOR UPDATE OF attempt, dispatch, agent_run
+        FOR UPDATE OF attempt, agent_run
       `) as unknown as { rows?: Array<{
         attempt_workflow_run_id: string | null;
         agent_run_id: number | string | null;
