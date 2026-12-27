@@ -626,7 +626,7 @@ integration("automation worker alerts PostgreSQL integration", () => {
     await pool.query(
       `INSERT INTO workspace_automation_dispatch_attempts
         (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
-       VALUES ($1, $2, 1, 1, $3, 'started', now())`,
+       VALUES ($1, $2, 2, 2, $3, 'started', now())`,
       [fixture.workspaceId, claimedId, activeClaimToken],
     );
     await pool.query(
