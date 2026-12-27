@@ -1070,7 +1070,6 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       state: "workflow_id_conflict",
     })]);
     expect(first.events).toEqual(expect.arrayContaining([
-      expect.objectContaining({ source: "workflow_link", authority: "immutable_workflow_link_timestamp", eventType: "agent.workflow.linked" }),
       expect.objectContaining({ source: "provider_observation", authority: "persisted_provider_observation", eventType: "workflow.provider.observed" }),
       expect.objectContaining({ source: "activity", authority: "append_only_activity_audit", actor: "Workspace Owner" }),
     ]));
@@ -1086,7 +1085,11 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(second.hasMore).toBe(false);
     const firstKeys = new Set(first.events.map((event) => event.key));
     expect(second.events.every((event) => !firstKeys.has(event.key))).toBe(true);
-    expect([...first.events, ...second.events].filter((event) => event.source === "agent_event")).toHaveLength(60);
+    const allEvents = [...first.events, ...second.events];
+    expect(allEvents.filter((event) => event.source === "agent_event")).toHaveLength(60);
+    expect(allEvents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: "workflow_link", authority: "immutable_workflow_link_timestamp", eventType: "agent.workflow.linked" }),
+    ]));
 
     const foreign = await createFixture("lineage-foreign-workspace");
     fixtures.push(foreign);
