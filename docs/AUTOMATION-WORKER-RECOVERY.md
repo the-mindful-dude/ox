@@ -27,3 +27,9 @@ Run this only in an isolated Preview database with test workspaces and non-produ
 6. Expire a dispatch claim and a workflow-step lease independently; verify only their owning workers recover them and that the worker retention sweep leaves them unchanged.
 
 Do not run destructive retention drills against Production. Neon Preview/Production migration and runtime verification remain release gates.
+
+## Partial handoff recovery after a worker crash
+
+A dispatch may reach the provider successfully and persist the Workflow ID on its agent run, then crash before updating the matching dispatch attempt and dispatch row. The expired claim remains reserved for operator reconciliation rather than being dead-lettered or replayed. Reconciliation may settle that claim only when the operator-confirmed Workflow ID matches the ID already persisted on the same agent run; a different ID remains a conflict. The operation updates the attempt and dispatch atomically and retains the original agent-run link.
+
+Provider verification selects the newest attempt that has a resolvable persisted Workflow ID. A newer abandoned or incomplete attempt without a Workflow link cannot hide the prior linked execution.

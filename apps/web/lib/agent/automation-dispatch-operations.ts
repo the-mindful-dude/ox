@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { inspectWorkflowRunStatus, type WorkflowProviderRunStatus, type WorkflowRunStatusLookup } from "./automation-workflow-verification";
 import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaces } from "../db/schema";
@@ -323,7 +323,9 @@ export async function reconcileAutomationDispatchHandoff(
     )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber)).for("update").limit(1);
     if (!attempt) return { error: "attempt_not_found" as const };
     if (!attempt.agentRunId) return { error: "attempt_agent_run_missing" as const };
-    if (attempt.workflowRunId) return { error: "attempt_workflow_already_linked" as const };
+    if (attempt.workflowRunId && attempt.workflowRunId !== workflowRunId) {
+      return { error: "workflow_run_id_conflict" as const };
+    }
 
     const [agentRun] = await tx.select({
       id: workspaceAgentRuns.id,
@@ -332,8 +334,9 @@ export async function reconcileAutomationDispatchHandoff(
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
       eq(workspaceAgentRuns.id, attempt.agentRunId),
     )).for("update").limit(1);
-    if (!agentRun || agentRun.workflowRunId) {
-      return { error: "agent_run_not_reconcilable" as const };
+    if (!agentRun) return { error: "agent_run_not_reconcilable" as const };
+    if (agentRun.workflowRunId && agentRun.workflowRunId !== workflowRunId) {
+      return { error: "workflow_run_id_conflict" as const };
     }
 
     const [existingWorkflow] = await tx.select({ id: workspaceAgentRuns.id }).from(workspaceAgentRuns)
@@ -452,6 +455,10 @@ export async function verifyAutomationDispatchWorkflow(
   ).where(and(
     eq(workspaceAutomationDispatches.id, input.dispatchId),
     eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+    or(
+      isNotNull(workspaceAutomationDispatchAttempts.workflowRunId),
+      isNotNull(workspaceAgentRuns.workflowRunId),
+    ),
   )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)).limit(1);
 
   if (!record) return { error: "not_found" };

@@ -185,6 +185,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [ ] Extend tenant-isolation coverage to the remaining domain operations. Trigger replay and dispatch lease recovery have PostgreSQL coverage, including atomic Workflow start deduplication.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
 
+- [x] Settle an expired dispatch claim after a worker crash when the agent run already holds the exact operator-confirmed Workflow ID; reject conflicting IDs and select the newest verifiable handoff rather than a newer empty attempt.
+
 ## Release gates
 
 No live publishing release until tenant isolation, encrypted credentials, revision-bound approval, idempotency and provider permission checks pass automated tests. No agent execution with external tools until authorization, prompt-injection boundaries, auditability, cancellation and usage limits are verified.

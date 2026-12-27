@@ -122,9 +122,10 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
         (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
          status, agent_run_id, workflow_run_id, started_at, completed_at, duration_ms)
        VALUES
-        ($1, $2, 1, 1, $3, 'succeeded', $5, 'wrun_older-attempt', now() - interval '3 minutes', now() - interval '2 minutes', 60000),
-        ($1, $2, 2, 2, $4, 'succeeded', $5, NULL, now() - interval '2 minutes', now() - interval '1 minute', 60000)`,
-      [fixture.workspaceId, dispatchId, randomUUID(), randomUUID(), fixture.agentRunId],
+        ($1, $2, 1, 1, $3, 'succeeded', $5, 'wrun_older-attempt', now() - interval '4 minutes', now() - interval '3 minutes', 60000),
+        ($1, $2, 2, 2, $4, 'succeeded', $5, NULL, now() - interval '3 minutes', now() - interval '2 minutes', 60000),
+        ($1, $2, 3, 3, $6, 'abandoned', NULL, NULL, now() - interval '2 minutes', now() - interval '1 minute', 60000)`,
+      [fixture.workspaceId, dispatchId, randomUUID(), randomUUID(), fixture.agentRunId, randomUUID()],
     );
     await pool.query(
       "UPDATE workspace_agent_runs SET workflow_run_id = 'wrun_latest-agent-run' WHERE workspace_id = $1 AND id = $2",
@@ -444,6 +445,67 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       handoffReconciliationCount: 1,
       lastHandoffReconciledBy: `Dispatch replay handoff-reconcile`,
       lastHandoffReconciledAt: expect.any(String),
+    });
+  });
+
+  it("settles an expired handoff when the worker already linked the matching workflow ID", async () => {
+    const fixture = await createFixture("handoff-linked-before-settlement");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 1);
+    const claimToken = randomUUID();
+    const workflowRunId = "workflow-linked-before-dispatch-settlement";
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes',
+           claim_token = $2, attempt_count = 1
+       WHERE id = $1`,
+      [dispatchId, claimToken],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, started_at)
+       VALUES ($1, $2, 1, 1, $3, 'started', $4, now() - interval '8 minutes')`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+    // Model the worker crash window: provider start and agent-run link committed,
+    // but dispatch-attempt and dispatch settlement did not.
+    await pool.query(
+      "UPDATE workspace_agent_runs SET workflow_run_id = $3 WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.agentRunId, workflowRunId],
+    );
+    const result = await reconcileAutomationDispatchHandoff({
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      dispatchId,
+      workflowRunId,
+    }, database);
+    expect(result).toEqual({
+      id: dispatchId,
+      status: "dispatched",
+      agentRunId: fixture.agentRunId,
+      workflowRunId,
+      attemptNumber: 1,
+    });
+    const persisted = await pool.query(
+      `SELECT dispatch.status, dispatch.claim_token,
+              attempt.status AS attempt_status, attempt.workflow_run_id AS attempt_workflow_id,
+              run.workflow_run_id AS agent_workflow_id
+       FROM workspace_automation_dispatches dispatch
+       INNER JOIN workspace_automation_dispatch_attempts attempt
+         ON attempt.workspace_id = dispatch.workspace_id AND attempt.dispatch_id = dispatch.id
+        AND attempt.claim_token = $2
+       INNER JOIN workspace_agent_runs run
+         ON run.workspace_id = dispatch.workspace_id AND run.id = $3
+       WHERE dispatch.id = $1`,
+      [dispatchId, claimToken, fixture.agentRunId],
+    );
+    expect(persisted.rows[0]).toEqual({
+      status: "dispatched",
+      claim_token: null,
+      attempt_status: "succeeded",
+      attempt_workflow_id: workflowRunId,
+      agent_workflow_id: workflowRunId,
     });
   });
 
