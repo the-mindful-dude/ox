@@ -80,7 +80,9 @@ export async function updateIncidentNotificationDestination(tx: Tx, input: {
   await tx.execute(sql`UPDATE workspace_notification_destinations
     SET enabled=COALESCE(${input.enabled ?? null}::boolean, enabled),
         name=COALESCE(${input.name ?? null}::text, name),
-        event_types=COALESCE(${input.eventTypes ?? null}::text[], event_types),
+        event_types=CASE WHEN ${input.eventTypes !== undefined}
+          THEN ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(input.eventTypes ?? [])}::jsonb))
+          ELSE event_types END,
         updated_at=now()
     WHERE workspace_id=${input.workspaceId} AND id=${input.destinationId}::uuid`);
 
@@ -92,7 +94,9 @@ export async function updateIncidentNotificationDestination(tx: Tx, input: {
         AND status IN ('queued','retrying')
         AND (
           ${input.enabled === false}
-          OR (${input.eventTypes !== undefined} AND NOT (event_type = ANY(${input.eventTypes ?? []}::text[])))
+          OR (${input.eventTypes !== undefined} AND NOT (event_type = ANY(
+            ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(input.eventTypes ?? [])}::jsonb))
+          )))
         )
       RETURNING id`);
     cancelledPendingDeliveries = (cancelledResult as unknown as Rows<{ id: number }>).rows?.length ?? 0;
