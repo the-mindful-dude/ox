@@ -51,3 +51,16 @@ The automation worker includes a bounded provider reconciliation stage. It inspe
 - Each active run persists `workflow_status_checked_at`. The reconciliation query prioritizes never-inspected runs and then the oldest inspection timestamp, with a 60-second minimum recheck interval. This prevents a permanently-running or unavailable first page from starving the rest of the backlog without rewriting the run's `updated_at` timestamp. A partial index supports this queue order.
 
 The stage runs whenever the automation-dispatch worker is invoked. The built-in Vercel Hobby cron remains daily; higher-frequency automatic reconciliation requires an external scheduler to call the existing authenticated worker POST endpoint, as documented in the worker route. The manual queue verification action remains available for an operator to inspect a specific workflow without changing its state.
+
+
+## Dispatch-to-agent Workflow link recovery
+
+The automation worker runs a bounded dispatch Workflow-link reconciliation stage after dispatch processing. It repairs a missing `workspace_automation_dispatch_attempts.workflow_run_id` only when all of the following are true:
+
+- The attempt is the latest attempt for its dispatch.
+- The attempt is already settled as `succeeded` or `abandoned`.
+- The dispatch is queued for recovery or already dispatched.
+- The attempt is linked to the same workspace-scoped agent run as the durable automation run.
+- The agent run has a non-empty Workflow ID while the attempt does not.
+
+Each repair locks and revalidates the dispatch, attempt and agent run in one transaction, updates only the missing attempt field, and appends an immutable activity event. Older retry history is not backfilled, and a conflicting non-empty Workflow ID is never overwritten. The stage processes at most 50 records per worker invocation; repeated invocations converge safely.
