@@ -184,6 +184,8 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     const dueId = await insertDispatch(fixture, "queued", 0);
     const scheduledId = await insertDispatch(fixture, "queued", 0);
     const claimedId = await insertDispatch(fixture, "queued", 0);
+    const expiredRetryableId = await insertDispatch(fixture, "queued", 2);
+    const expiredExhaustedId = await insertDispatch(fixture, "queued", 8);
     const deadLetteredId = await insertDispatch(fixture, "dead_lettered", 3);
     await pool.query(
       "UPDATE workspace_automation_dispatches SET created_at = now() - interval '10 minutes', available_at = now() - interval '5 minutes' WHERE id = $1",
@@ -196,6 +198,18 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     await pool.query(
       "UPDATE workspace_automation_dispatches SET status = 'claimed', claimed_at = now() - interval '2 minutes', claim_token = $2 WHERE id = $1",
       [claimedId, randomUUID()],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2
+       WHERE id = $1`,
+      [expiredRetryableId, randomUUID()],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2
+       WHERE id = $1`,
+      [expiredExhaustedId, randomUUID()],
     );
 
     const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
@@ -214,9 +228,11 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(recoveryById.get(dueId)).toBe("ready_for_worker");
     expect(recoveryById.get(scheduledId)).toBe("scheduled_retry");
     expect(recoveryById.get(claimedId)).toBe("worker_claim_active");
+    expect(recoveryById.get(expiredRetryableId)).toBe("expired_lease_reclaimable");
+    expect(recoveryById.get(expiredExhaustedId)).toBe("expired_lease_retry_exhausted");
     expect(recoveryById.get(deadLetteredId)).toBe("operator_replay_required");
     expect(snapshot.dispatches.map((dispatch) => dispatch.id)).toEqual(
-      expect.arrayContaining([dueId, scheduledId, claimedId, deadLetteredId]),
+      expect.arrayContaining([dueId, scheduledId, claimedId, expiredRetryableId, expiredExhaustedId, deadLetteredId]),
     );
   });
 
