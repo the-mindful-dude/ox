@@ -3,7 +3,7 @@ import { and, eq, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaces } from "../db/schema";
 
-export const AUTOMATION_DISPATCH_AUTOMATION_DISPATCH_CLAIM_LEASE_MS = 5 * 60 * 1000;
+export const AUTOMATION_DISPATCH_CLAIM_LEASE_MS = 5 * 60 * 1000;
 const MAX_BATCH = 10;
 
 export type ClaimedDispatch = {
