@@ -1,5 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS } from "./automation-dispatch-claim";
 import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
 
 export async function getAutomationDispatchQueueSnapshot(
@@ -47,8 +48,8 @@ export async function getAutomationDispatchQueueSnapshot(
         WHEN ${workspaceAutomationDispatches.status} = 'queued' AND ${workspaceAutomationDispatches.availableAt} > now() THEN 'scheduled_retry'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' THEN 'ready_for_worker'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} IS NULL THEN 'claim_metadata_inconsistent'
-        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - interval '5 minutes' AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
-        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - interval '5 minutes' THEN 'expired_lease_reclaimable'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') THEN 'expired_lease_reclaimable'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' THEN 'worker_claim_active'
         WHEN ${workspaceAutomationDispatches.status} = 'dead_lettered' THEN 'operator_replay_required'
         WHEN ${workspaceAutomationDispatches.status} = 'dispatched' THEN 'completed'
