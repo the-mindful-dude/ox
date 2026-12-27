@@ -137,6 +137,28 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       FROM workspace_automation_dispatches dispatch
       WHERE dispatch.workspace_id = ${workspaceId}
     `) as unknown as { rows: Array<Record<string, number>> };
+    const workflowReconciliationResult = await tx.execute(sql`
+      SELECT
+        count(*)::int AS active_runs,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(
+          COALESCE(agent_run.workflow_status_checked_at, agent_run.created_at)
+        )))::int, 0) AS oldest_inspection_age_seconds,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'unavailable'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_unavailable_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'checking'
+            AND agent_run.workflow_status_checked_at <= now() - interval '5 minutes'
+        )::int AS checking_runs
+      FROM workspace_automation_runs automation_run
+      JOIN workspace_agent_runs agent_run
+        ON agent_run.workspace_id = automation_run.workspace_id
+       AND agent_run.id = automation_run.agent_run_id
+      WHERE automation_run.workspace_id = ${workspaceId}
+        AND agent_run.workflow_run_id IS NOT NULL
+        AND agent_run.status IN ('queued', 'running')
+    `) as unknown as { rows: Array<Record<string, number>> };
     const stepResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE status = 'pending')::int AS pending,
@@ -397,6 +419,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         dispatch: dispatchResult.rows[0] ?? {},
         steps: stepResult.rows[0] ?? {},
         notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}), ...(attemptIntegrityResult.rows[0] ?? {}) },
+        workflowReconciliation: workflowReconciliationResult.rows[0] ?? {},
       },
     };
   });
