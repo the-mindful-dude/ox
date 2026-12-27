@@ -1057,3 +1057,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Lock and validate the attempt row against the current claim token; reject conflicting non-null agent-run ownership instead of overwriting it.
 - [x] Roll back newly created conversation/run/events/outbox/automation-run records if the attempt link cannot be committed, eliminating unlinked orphan runs in the normal creation path.
 - [x] Retain bounded legacy link repair for historical records and executions interrupted before this transaction boundary was introduced.
+
+
+## Ambiguous handoff retry recovery (December 2026)
+
+- [x] Add an owner/admin operation to requeue an exhausted expired handoff only when the current started attempt is linked to an unlinked agent run.
+- [x] Reuse the deterministic agent-run Workflow hook token; limit automatic retry to 27 days after agent-run creation inside the provider's 30-day retention window.
+- [x] Restore exactly one retry-budget slot while preserving lifetime attempt numbering, the abandoned attempt record and actor-attributed audit evidence.
+- [x] Fence the operation against active leases, workspace pause, existing Workflow links, missing attempts and expired hook-token retention.
+- [x] Expose the narrowly eligible action in the dispatch queue and add PostgreSQL coverage for concurrent operator requests, budget reuse, retention expiry and pause enforcement.

@@ -121,3 +121,9 @@ The pre-handoff gate must re-read the dispatch under row lock and compare the cu
 ### Atomic dispatch-attempt to agent-run linkage
 
 New dispatch processing now writes the attempt's agent-run foreign key inside the same PostgreSQL transaction that creates or loads the idempotent automation/agent run. The attempt row is locked, must still be in the started state for the current claim token, and cannot be rebound from one non-null agent-run ID to another. If a newly created run cannot be linked, the transaction rolls back its conversation, run, events, outbox and automation-run records together. This closes the former commit gap between agent-run creation and attempt linkage; the bounded repair worker remains necessary for historical rows and previously interrupted executions.
+
+
+
+## Operator-authorized retry for exhausted ambiguous handoffs
+
+An expired dispatch at its retry cap can remain claimed when its started attempt is linked to an agent run but has no persisted Workflow ID. This is intentionally not dead-lettered automatically: the provider may already have accepted the handoff. Owners/admins can explicitly authorize a budget-neutral retry when the agent run is still unlinked and its deterministic Workflow hook token remains within a conservative 27-day recovery window. The worker reuses the same idempotent agent run and same hook token, so an accepted Workflow is recovered through the provider's hook conflict while a handoff that was never accepted can be started. The action restores one retry-budget slot, keeps lifetime attempt numbering monotonic, abandons the unresolved attempt with a distinct reason, and records actor-attributed audit metadata. It is unavailable while workspace execution is paused, when a Workflow ID is already linked, or after the recovery window; older cases continue through provider verification and manual handoff reconciliation.

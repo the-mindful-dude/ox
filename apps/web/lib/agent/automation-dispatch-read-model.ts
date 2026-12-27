@@ -1,6 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS } from "./automation-dispatch-claim";
+import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS, AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS } from "./automation-dispatch-claim";
 import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
 
 export async function getAutomationDispatchQueueSnapshot(
@@ -55,11 +55,47 @@ export async function getAutomationDispatchQueueSnapshot(
             AND (handoff_attempt.agent_run_id IS NOT NULL AND handoff_attempt.workflow_run_id IS NULL)
         )
       )`,
+
+      handoffRetryEligible: sql<boolean>`(
+        ${workspaceAutomationDispatches.status} = 'claimed'
+        AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts}
+        AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')
+        AND ${workspaces.automationExecutionEnabled} = TRUE
+        AND EXISTS (
+          SELECT 1
+          FROM workspace_automation_dispatch_attempts retry_attempt
+          INNER JOIN workspace_agent_runs retry_run
+            ON retry_run.workspace_id = retry_attempt.workspace_id
+           AND retry_run.id = retry_attempt.agent_run_id
+          WHERE retry_attempt.workspace_id = ${workspaceAutomationDispatches.workspaceId}
+            AND retry_attempt.dispatch_id = ${workspaceAutomationDispatches.id}
+            AND retry_attempt.claim_token = ${workspaceAutomationDispatches.claimToken}
+            AND retry_attempt.status = 'started'
+            AND retry_attempt.agent_run_id IS NOT NULL
+            AND retry_attempt.workflow_run_id IS NULL
+            AND retry_run.workflow_run_id IS NULL
+            AND retry_run.created_at > now() - (${AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS} * interval '1 millisecond')
+        )
+      )`,
       recoveryState: sql<string>`CASE
         WHEN ${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE THEN 'held_by_workspace_pause'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' AND ${workspaceAutomationDispatches.availableAt} > now() THEN 'scheduled_retry'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' THEN 'ready_for_worker'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND (${workspaceAutomationDispatches.claimedAt} IS NULL OR ${workspaceAutomationDispatches.claimToken} IS NULL) THEN 'claim_metadata_inconsistent'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND EXISTS (
+          SELECT 1
+          FROM workspace_automation_dispatch_attempts retry_attempt
+          INNER JOIN workspace_agent_runs retry_run
+            ON retry_run.workspace_id = retry_attempt.workspace_id AND retry_run.id = retry_attempt.agent_run_id
+          WHERE retry_attempt.workspace_id = ${workspaceAutomationDispatches.workspaceId}
+            AND retry_attempt.dispatch_id = ${workspaceAutomationDispatches.id}
+            AND retry_attempt.claim_token = ${workspaceAutomationDispatches.claimToken}
+            AND retry_attempt.status = 'started'
+            AND retry_attempt.agent_run_id IS NOT NULL
+            AND retry_attempt.workflow_run_id IS NULL
+            AND retry_run.workflow_run_id IS NULL
+            AND retry_run.created_at > now() - (${AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS} * interval '1 millisecond')
+        ) THEN 'expired_lease_handoff_retry_available'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND EXISTS (
           SELECT 1 FROM workspace_automation_dispatch_attempts handoff_attempt
           WHERE handoff_attempt.workspace_id = ${workspaceAutomationDispatches.workspaceId}

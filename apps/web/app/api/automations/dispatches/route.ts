@@ -5,6 +5,7 @@ import {
   parseAutomationDispatchReplaySelection,
   replayAutomationDispatchBatch,
   reconcileAutomationDispatchHandoff,
+  retryAmbiguousAutomationDispatchHandoff,
   verifyAutomationDispatchWorkflow,
 } from "@/lib/agent/automation-dispatch-operations";
 import { getDb } from "@/lib/db";
@@ -84,6 +85,33 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ reconciliation: result }, { headers: { "Cache-Control": "private, no-store" } });
   }
+
+  if (action === "retry_ambiguous_handoff") {
+    const result = await retryAmbiguousAutomationDispatchHandoff({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      dispatchId: id,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch ID is required.", status: 400 },
+        invalid_scope: { message: "The handoff retry requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "Dispatch not found in this workspace.", status: 404 },
+        not_reconcilable: { message: "This dispatch is not an exhausted, expired handoff with an unresolved agent run.", status: 409 },
+        claim_lease_active: { message: "The worker lease is still active. Wait for lease expiry before retrying.", status: 409 },
+        workspace_paused: { message: "Workspace automation execution is paused. Resume execution before authorizing a handoff retry.", status: 409 },
+        attempt_not_found: { message: "The current claim has no started attempt record.", status: 409 },
+        attempt_agent_run_missing: { message: "The current attempt is not linked to an agent run.", status: 409 },
+        agent_run_not_reconcilable: { message: "The linked agent run no longer exists in this workspace.", status: 409 },
+        workflow_already_linked: { message: "A Workflow ID is already linked. Verify or reconcile that existing run instead.", status: 409 },
+        hook_recovery_window_expired: { message: "The provider hook-token retention safety window has expired. Verify the existing Workflow in the provider and use manual handoff reconciliation instead.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Unable to authorize the idempotent handoff retry.", status: 409 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ retry: result }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
   if (action === "reconcile_handoff") {
     const result = await reconcileAutomationDispatchHandoff({
       workspaceId: workspace.id,

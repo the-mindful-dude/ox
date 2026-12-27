@@ -4,7 +4,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { Pool } from "pg";
 import * as schema from "../db/schema";
 import { getDb } from "../db";
-import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch, verifyAutomationDispatchWorkflow } from "./automation-dispatch-operations";
+import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch, retryAmbiguousAutomationDispatchHandoff, verifyAutomationDispatchWorkflow } from "./automation-dispatch-operations";
+import { claimAutomationDispatchBatch } from "./automation-dispatch-claim";
 import { reconcileLegacyAutomationDispatchWorkflowLink } from "./automation-dispatch-legacy-link-reconciliation";
 import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 import { getAutomationDispatchLineage } from "./automation-dispatch-lineage";

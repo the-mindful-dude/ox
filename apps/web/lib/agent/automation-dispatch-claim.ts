@@ -4,6 +4,8 @@ import { getDb } from "../db";
 import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaces } from "../db/schema";
 
 export const AUTOMATION_DISPATCH_CLAIM_LEASE_MS = 5 * 60 * 1000;
+// Three-day safety margin inside the Workflow SDK's 30-day hook-token retention.
+export const AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS = 27 * 24 * 60 * 60 * 1000;
 const MAX_BATCH = 10;
 
 export type ClaimedDispatch = {

@@ -41,7 +41,7 @@ type MonitorState = {
   recentSignals: MonitorActivityEvent[];
 };
 type SignalCounts = Record<string, number>;
-type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; handoffReconciliationEligible: boolean; recoveryState: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; handoffReconciliationCount: number; lastHandoffReconciledAt: string | null; lastHandoffReconciledBy: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; legacyWorkflowLinkReviewEligible: boolean; legacyAgentRunStatus: string | null; legacyAgentRunCreatedAt: string | null; legacyAgentRunStartedAt: string | null; legacyAgentRunFinishedAt: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; handoffReconciliationEligible: boolean; handoffRetryEligible: boolean; recoveryState: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; handoffReconciliationCount: number; lastHandoffReconciledAt: string | null; lastHandoffReconciledBy: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; legacyWorkflowLinkReviewEligible: boolean; legacyAgentRunStatus: string | null; legacyAgentRunCreatedAt: string | null; legacyAgentRunStartedAt: string | null; legacyAgentRunFinishedAt: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRunStep = {
@@ -548,6 +548,24 @@ export function AutomationsPage({ role }: { role: string }) {
     } finally { setDispatchActionId(null); }
   }
 
+
+  async function retryAmbiguousDispatchHandoff(dispatch: Dispatch) {
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action: "retry_ambiguous_handoff" }),
+      });
+      const payload = await response.json() as { retry?: { agentRunId: number }; error?: string };
+      if (!response.ok || !payload.retry) throw new Error(payload.error || "Unable to authorize the idempotent handoff retry.");
+      await refresh();
+      setNotice(`Dispatch #${dispatch.id} returned to the queue using existing agent run #${payload.retry.agentRunId}. The same Workflow hook token will recover an accepted run or safely start the handoff within the retention window.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to authorize the idempotent handoff retry.");
+    } finally { setDispatchActionId(null); }
+  }
+
   async function reconcileDispatchHandoff(dispatch: Dispatch) {
     const workflowRunId = handoffWorkflowRunIds[dispatch.id]?.trim();
     if (!workflowRunId) {
@@ -1039,6 +1057,13 @@ export function AutomationsPage({ role }: { role: string }) {
               <History size={12} /> {expandedLineageDispatchId === dispatch.id ? "Hide lineage" : "Investigate"}
             </Button>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
+
+              {dispatch.handoffRetryEligible && <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+                <small className="basis-full text-muted-foreground">Retry reuses the existing agent run and deterministic Workflow hook token. Available only within the provider retention safety window; one retry-budget slot is restored and your authorization is audited.</small>
+                <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void retryAmbiguousDispatchHandoff(dispatch)}>
+                  {dispatchActionId === dispatch.id ? "Authorizing…" : "Retry existing handoff safely"}
+                </Button>
+              </div>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
               {dispatch.recentAttempts.filter((attempt) => attempt.legacyWorkflowLinkReviewEligible && attempt.agentRunId).map((attempt) => <div key={attempt.id} className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
                 <small className="basis-full text-muted-foreground">Legacy attempt #{attempt.number}: provider link timestamp unavailable. Confirm only the exact Workflow ID already persisted on agent run #{attempt.agentRunId}.</small>
