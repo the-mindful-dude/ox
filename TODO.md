@@ -948,3 +948,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add snapshot-consistent recovery classification for ready, scheduled, active-lease, expired/reclaimable, retry-exhausted, replay-required, paused, completed and cancelled dispatches.
 - [x] Show the recovery classification beside each dispatch's durable attempt trajectory in the Automations queue.
 - [x] Cover retryable and exhausted expired leases, due and scheduled work, active claims, dead letters, and paused queued/claimed work in PostgreSQL integration tests.
+
+- [x] Align queue recovery classification with the worker's shared lease duration and identify claimed rows missing either lease timestamp or fencing token.
+- [x] Distinguish expired claims with an existing agent/workflow handoff from ordinary expired leases, and test that the retry-cap state retains precedence.
