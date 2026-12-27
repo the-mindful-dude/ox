@@ -4,6 +4,7 @@ export const DEFAULT_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS = 900;
 export const DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
+export const DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
 export const MIN_QUEUE_AGE_THRESHOLD_SECONDS = 60;
 export const MAX_QUEUE_AGE_THRESHOLD_SECONDS = 604800;
 export const MAX_DEAD_LETTER_ALERT_THRESHOLD = 10000;
@@ -22,6 +23,7 @@ export function getAutomationWorkerAlertPolicy(env: Record<string, string | unde
     notificationQueueAgeSeconds: boundedInteger(env.INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS, DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
     notificationDeadLetterThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     notificationAbandonedAttemptThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    dispatchAbandonedAttemptThreshold: boundedInteger(env.AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workspaceBatchSize: 100,
   } as const;
 }
@@ -56,6 +58,9 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const staleClaims = Number(input.dispatch.stale_claims ?? 0);
   const expiredLeases = Number(input.steps.stale_leases ?? 0);
   const deadLettered = Number(input.dispatch.dead_lettered ?? 0);
+  const dispatchClaimHistoryViolations = Number(input.dispatch.claimed_without_started_attempt ?? 0) + Number(input.dispatch.started_attempts_without_active_claim ?? 0);
+  const abandonedDispatchAttemptsLastHour = Number(input.dispatch.abandoned_last_hour ?? 0);
+  const abandonedDispatchAttemptsLast24Hours = Number(input.dispatch.abandoned_last_24_hours ?? 0);
   const notifications = input.notifications ?? {};
   const notificationDue = Number(notifications.due ?? 0) + Number(notifications.retry_due ?? 0);
   const notificationDueAge = Number(notifications.oldest_due_age_seconds ?? 0);
@@ -126,6 +131,30 @@ export function deriveAutomationWorkerAlertSignals(input: {
     title: "Automation dispatches are dead-lettered",
     summary: "The dead-letter queue has reached its configured alert threshold.",
     severity: "critical", observedValue: deadLettered, thresholdValue: input.policy.deadLetterThreshold, metadata: {},
+  });
+  if (dispatchClaimHistoryViolations > 0) signals.push({
+    key: "dispatch_attempt_history_inconsistent",
+    title: "Dispatch attempt history does not match active claims",
+    summary: "A claimed dispatch is missing its matching started attempt, or a started attempt no longer owns an active claim. Inspect the dispatch timeline before replaying affected work.",
+    severity: "critical", observedValue: dispatchClaimHistoryViolations, thresholdValue: 0,
+    metadata: {
+      claimedWithoutStartedAttempt: Number(input.dispatch.claimed_without_started_attempt ?? 0),
+      startedAttemptsWithoutActiveClaim: Number(input.dispatch.started_attempts_without_active_claim ?? 0),
+    },
+  });
+  if (abandonedDispatchAttemptsLastHour >= input.policy.dispatchAbandonedAttemptThreshold) signals.push({
+    key: "dispatch_abandoned_attempts",
+    title: "Automation dispatch worker attempts were interrupted",
+    summary: "One or more dispatch attempts lost their worker lease during the last hour; workflow handoff may not have completed.",
+    severity: abandonedDispatchAttemptsLastHour >= input.policy.dispatchAbandonedAttemptThreshold * 3 ? "critical" : "warning",
+    observedValue: abandonedDispatchAttemptsLastHour,
+    thresholdValue: input.policy.dispatchAbandonedAttemptThreshold,
+    metadata: {
+      windowSeconds: 3600,
+      abandonedLastHour: abandonedDispatchAttemptsLastHour,
+      abandonedLast24Hours: abandonedDispatchAttemptsLast24Hours,
+      oldestAbandonedAgeSeconds: Number(input.dispatch.oldest_abandoned_age_seconds ?? 0),
+    },
   });
   if (notificationDue > 0 && notificationDueAge >= input.policy.notificationQueueAgeSeconds) signals.push({
     key: "notification_delivery_queue_age",
