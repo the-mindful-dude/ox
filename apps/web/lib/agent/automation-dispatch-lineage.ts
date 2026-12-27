@@ -54,11 +54,11 @@ export function parseDispatchLineageCursor(value: unknown): LineageCursor | null
   try {
     const decoded = Buffer.from(value, "base64url").toString("utf8");
     const [rawAt, rawOrder, rawId, extra] = decoded.split("~");
+    if (rawAt === undefined || rawOrder === undefined || rawId === undefined || extra !== undefined) return "invalid";
     const at = new Date(rawAt);
     const order = Number(rawOrder);
     const sourceId = Number(rawId);
-    if (rawAt === undefined || rawOrder === undefined || rawId === undefined
-      || extra !== undefined || !Number.isFinite(at.getTime()) || !Number.isInteger(order)
+    if (!Number.isFinite(at.getTime()) || !Number.isInteger(order)
       || order < 0 || order > 100 || !Number.isSafeInteger(sourceId) || sourceId <= 0) return "invalid";
     return { at, order, sourceId };
   } catch {
