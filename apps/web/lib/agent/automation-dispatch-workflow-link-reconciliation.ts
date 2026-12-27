@@ -15,9 +15,11 @@ type Candidate = {
  * Repair the latest dispatch attempt's missing Workflow link when the
  * workspace-scoped agent run already has the authoritative provider ID.
  *
- * Only the latest attempt is eligible. Older retry/abandonment records are
- * intentionally left untouched because they may predate the actual handoff.
- * Conflicting non-null IDs are never overwritten.
+ * Only attempts whose agent-run Workflow ID was persisted during that attempt's
+ * own start/completion window are eligible. This proves the handoff belongs to
+ * that attempt rather than a later replay. Expired-lease abandonments are
+ * included; pause/stale abandonments and ordinary retries are not. Conflicting
+ * non-null IDs are never overwritten.
  */
 export async function reconcileAutomationDispatchWorkflowLinks(
   options: {
@@ -53,15 +55,13 @@ export async function reconcileAutomationDispatchWorkflowLinks(
     WHERE dispatch.status IN ('queued', 'dispatched')
       AND attempt.agent_run_id IS NOT NULL
       AND attempt.workflow_run_id IS NULL
-      AND attempt.status IN ('succeeded', 'abandoned')
-      AND agent_run.workflow_run_id IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1
-        FROM workspace_automation_dispatch_attempts newer
-        WHERE newer.workspace_id = attempt.workspace_id
-          AND newer.dispatch_id = attempt.dispatch_id
-          AND newer.attempt_number > attempt.attempt_number
+      AND (
+        attempt.status = 'succeeded'
+        OR (attempt.status = 'abandoned' AND attempt.error_code = 'dispatch_claim_lease_expired')
       )
+      AND agent_run.workflow_run_id IS NOT NULL
+      AND agent_run.updated_at >= attempt.started_at
+      AND agent_run.updated_at <= attempt.completed_at
     ORDER BY attempt.id ASC
     LIMIT ${limit}
   `) as unknown as { rows?: Candidate[] };
@@ -78,8 +78,10 @@ export async function reconcileAutomationDispatchWorkflowLinks(
           attempt.agent_run_id,
           attempt.status AS attempt_status,
           dispatch.status AS dispatch_status,
-          dispatch.automation_id,
-          dispatch.idempotency_key,
+          attempt.error_code AS attempt_error_code,
+          attempt.started_at,
+          attempt.completed_at,
+          agent_run.updated_at AS agent_run_updated_at,
           agent_run.workflow_run_id AS agent_workflow_run_id
         FROM workspace_automation_dispatch_attempts attempt
         JOIN workspace_automation_dispatches dispatch
@@ -97,21 +99,16 @@ export async function reconcileAutomationDispatchWorkflowLinks(
           AND attempt.workspace_id = ${candidate.workspace_id}
           AND dispatch.id = ${candidate.dispatch_id}
           AND agent_run.id = ${candidate.agent_run_id}
-          AND NOT EXISTS (
-            SELECT 1
-            FROM workspace_automation_dispatch_attempts newer
-            WHERE newer.workspace_id = attempt.workspace_id
-              AND newer.dispatch_id = attempt.dispatch_id
-              AND newer.attempt_number > attempt.attempt_number
-          )
         FOR UPDATE OF attempt, dispatch, agent_run
       `) as unknown as { rows?: Array<{
         attempt_workflow_run_id: string | null;
         agent_run_id: number | string | null;
         attempt_status: string;
         dispatch_status: string;
-        automation_id: string;
-        idempotency_key: string;
+        attempt_error_code: string | null;
+        started_at: Date;
+        completed_at: Date;
+        agent_run_updated_at: Date;
         agent_workflow_run_id: string | null;
       }> };
       const current = currentResult.rows?.[0];
@@ -120,8 +117,11 @@ export async function reconcileAutomationDispatchWorkflowLinks(
         || current.agent_run_id === null
         || current.agent_workflow_run_id !== candidate.workflow_run_id
         || !current.agent_workflow_run_id
-        || !["succeeded", "abandoned"].includes(current.attempt_status)
-        || !["queued", "dispatched"].includes(current.dispatch_status)) {
+        || !(current.attempt_status === "succeeded"
+          || (current.attempt_status === "abandoned" && current.attempt_error_code === "dispatch_claim_lease_expired"))
+        || !["queued", "claimed", "dispatched"].includes(current.dispatch_status)
+        || new Date(current.agent_run_updated_at).getTime() < new Date(current.started_at).getTime()
+        || new Date(current.agent_run_updated_at).getTime() > new Date(current.completed_at).getTime()) {
         return false;
       }
 
