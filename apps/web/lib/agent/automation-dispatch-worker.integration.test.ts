@@ -455,7 +455,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     ]);
   });
 
-  it("rolls back newly created agent work when the attempt lineage link cannot be committed", async () => {
+  it("rejects conflicting attempt lineage and rolls back newly created agent work", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
     const identity = await pool.query(
@@ -477,8 +477,10 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       LANGUAGE plpgsql
       AS $test$
       BEGIN
-        IF NEW.workspace_id = ${fixture.workspaceId} AND NEW.agent_run_id IS NOT NULL THEN
-          RAISE EXCEPTION 'integration_forced_attempt_link_failure';
+        IF NEW.workspace_id = ${fixture.workspaceId}
+          AND NEW.agent_run_id IS NOT NULL
+          AND NEW.agent_run_id <> ${fixture.agentRunId} THEN
+          NEW.agent_run_id := ${fixture.agentRunId};
         END IF;
         RETURN NEW;
       END;
