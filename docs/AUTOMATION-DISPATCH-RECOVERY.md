@@ -67,3 +67,10 @@ Each repair locks and revalidates the dispatch, attempt and agent run in one tra
 
 
 Migration 0096 adds `workflow_run_linked_at`, written on the first Workflow ID persistence. A database trigger prevents later Workflow ID replacement and timestamp mutation. Existing pre-migration runs with a Workflow ID but no first-write timestamp are intentionally excluded from automatic attempt backfill because their exact handoff attempt cannot be proven from mutable activity timestamps.
+
+
+## Legacy Workflow-link review
+
+Dispatch attempts created before migration 0096 can have an agent-run Workflow ID without an attempt-level ID or immutable first-link timestamp. Those records are not eligible for automatic timestamp-window repair.
+
+Owners and admins can reconcile an eligible historical attempt only when its linked agent run already contains the exact Workflow ID. OX independently checks that ID with the Workflow provider before opening a transaction, then revalidates the workspace, dispatch, attempt, agent-run link and legacy timestamp state under row locks. The operation updates only the missing attempt-level link and writes an actor-attributed activity event. It does not alter the agent-run ID, infer a timestamp, change dispatch status, or replay execution. Provider missing/expired/unavailable/unknown states are non-mutating outcomes. Repeated submissions are idempotent.

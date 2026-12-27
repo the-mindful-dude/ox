@@ -988,3 +988,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose repairable and conflicting dispatch-to-agent Workflow links in the workspace worker health snapshot, alert lifecycle and owner/admin panel.
 - [x] Cover abandoned-handoff repair, attempt-specific timestamp fencing and preservation of ordinary retry history, conflict preservation, concurrent idempotency and health diagnostics with PostgreSQL integration tests.
 - [x] Add an immutable database-enforced first-persisted timestamp for agent Workflow IDs (migration 0096), so dispatch-attempt recovery can prove which attempt performed the handoff without relying on mutable agent-run activity timestamps.
+
+
+## Legacy dispatch Workflow-link evidence
+
+- [x] Add an owner/admin-only reconciliation operation for pre-0096 attempt links when the linked agent run already stores the authoritative Workflow ID.
+- [x] Verify the exact existing ID against the Workflow provider before mutation; reject missing, expired, unavailable and unknown provider states.
+- [x] Revalidate workspace/dispatch/attempt/agent-run lineage under locks, update only the attempt link, and record actor-attributed audit metadata.
+- [x] Preserve legacy timestamp uncertainty: never infer the original link time, mutate the agent-run link, change dispatch status or replay execution.
+- [ ] Add queue UI controls and PostgreSQL integration coverage for legacy link review, conflicts and concurrent submissions.

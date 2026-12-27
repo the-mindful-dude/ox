@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { reconcileLegacyAutomationDispatchWorkflowLink } from "@/lib/agent/automation-dispatch-legacy-link-reconciliation";
 import {
   parseAutomationDispatchReplaySelection,
   replayAutomationDispatchBatch,
@@ -59,6 +60,29 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
     }
     return NextResponse.json({ verification: result }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (action === "reconcile_legacy_workflow_link") {
+    const result = await reconcileLegacyAutomationDispatchWorkflowLink({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      dispatchId: id,
+      attemptId: input.attemptId,
+      workflowRunId: input.workflowRunId,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch, attempt and workflow run ID are required.", status: 400 },
+        invalid_scope: { message: "The reconciliation requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "Dispatch attempt not found in this workspace.", status: 404 },
+        not_legacy_candidate: { message: "This attempt is not an eligible legacy handoff. Refresh the queue and inspect its history.", status: 409 },
+        workflow_id_mismatch: { message: "The supplied workflow ID does not match the workflow ID already persisted on this agent run.", status: 409 },
+        workflow_run_unverifiable: { message: "The workflow provider could not confirm a live or terminal run. No link was changed.", status: 502 },
+        workflow_run_conflict: { message: "The workflow ID is already linked to another attempt or agent run.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Unable to reconcile the legacy workflow link.", status: 409 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ reconciliation: result }, { headers: { "Cache-Control": "private, no-store" } });
   }
   if (action === "reconcile_handoff") {
     const result = await reconcileAutomationDispatchHandoff({

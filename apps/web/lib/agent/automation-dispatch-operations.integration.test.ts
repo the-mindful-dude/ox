@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import * as schema from "../db/schema";
 import { getDb } from "../db";
 import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch, verifyAutomationDispatchWorkflow } from "./automation-dispatch-operations";
+import { reconcileLegacyAutomationDispatchWorkflowLink } from "./automation-dispatch-legacy-link-reconciliation";
 import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -762,6 +763,105 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [fixture.workspaceId],
     );
     expect(events.rows[0].count).toBe(2);
+  });
+
+  it("repairs a legacy attempt link only after provider verification and preserves timestamp uncertainty", async () => {
+    const fixture = await createFixture("legacy-link-review");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 2);
+    await pool.query("UPDATE workspace_automation_dispatches SET status = 'dispatched', dispatched_at = now() WHERE id = $1", [dispatchId]);
+    await pool.query("UPDATE workspace_agent_runs SET workflow_run_id = 'legacy-provider-run' WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    // Simulate a row that predates migration 0096; the production migration intentionally
+    // does not backfill a first-link timestamp for existing Workflow IDs.
+    await pool.query("ALTER TABLE workspace_agent_runs DISABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    try {
+      await pool.query("UPDATE workspace_agent_runs SET workflow_run_linked_at = NULL WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    } finally {
+      await pool.query("ALTER TABLE workspace_agent_runs ENABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    }
+    const claimToken = randomUUID();
+    const attempt = await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status,
+         agent_run_id, workflow_run_id, started_at, completed_at, duration_ms)
+       VALUES ($1, $2, 1, 1, $3, 'succeeded', $4, NULL, now() - interval '3 minutes', now() - interval '2 minutes', 60000)
+       RETURNING id`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+    const attemptId = Number(attempt.rows[0].id);
+    const lookup = vi.fn(async () => "completed");
+    const result = await reconcileLegacyAutomationDispatchWorkflowLink({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId, attemptId,
+      workflowRunId: "legacy-provider-run",
+    }, database, lookup);
+    expect(result).toMatchObject({
+      dispatchId, attemptId, attemptNumber: 1, agentRunId: fixture.agentRunId,
+      workflowRunId: "legacy-provider-run", providerStatus: "completed", alreadyReconciled: false,
+    });
+    const repeated = await reconcileLegacyAutomationDispatchWorkflowLink({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId, attemptId,
+      workflowRunId: "legacy-provider-run",
+    }, database, lookup);
+    expect(repeated).toMatchObject({ alreadyReconciled: true, workflowRunId: "legacy-provider-run" });
+    expect(lookup).toHaveBeenCalledTimes(2);
+    const state = await pool.query(
+      `SELECT attempt.workflow_run_id, run.workflow_run_id AS agent_workflow_run_id,
+              run.workflow_run_linked_at, dispatch.status
+       FROM workspace_automation_dispatch_attempts attempt
+       JOIN workspace_agent_runs run ON run.workspace_id = attempt.workspace_id AND run.id = attempt.agent_run_id
+       JOIN workspace_automation_dispatches dispatch ON dispatch.workspace_id = attempt.workspace_id AND dispatch.id = attempt.dispatch_id
+       WHERE attempt.id = $1`, [attemptId],
+    );
+    expect(state.rows[0]).toMatchObject({
+      workflow_run_id: "legacy-provider-run",
+      agent_workflow_run_id: "legacy-provider-run",
+      workflow_run_linked_at: null,
+      status: "dispatched",
+    });
+    const events = await pool.query(
+      "SELECT actor_user_id, event_type, metadata FROM activity_events WHERE workspace_id = $1 AND entity_id = $2 AND event_type = 'automation.dispatch.legacy_workflow_link_reconciled'",
+      [fixture.workspaceId, String(dispatchId)],
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      actor_user_id: fixture.userId,
+      metadata: { timestampEvidence: "legacy_timestamp_unavailable", workflowRunId: "legacy-provider-run" },
+    });
+  });
+
+  it("does not mutate a legacy attempt when provider verification is inconclusive or the ID differs", async () => {
+    const fixture = await createFixture("legacy-link-rejected");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 1);
+    await pool.query("UPDATE workspace_agent_runs SET workflow_run_id = 'legacy-known-run' WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    await pool.query("ALTER TABLE workspace_agent_runs DISABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    try {
+      await pool.query("UPDATE workspace_agent_runs SET workflow_run_linked_at = NULL WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    } finally {
+      await pool.query("ALTER TABLE workspace_agent_runs ENABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    }
+    const claimToken = randomUUID();
+    const attempt = await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status,
+         agent_run_id, started_at, completed_at, duration_ms)
+       VALUES ($1, $2, 1, 1, $3, 'succeeded', $4, now() - interval '2 minutes', now(), 120000)
+       RETURNING id`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+    const attemptId = Number(attempt.rows[0].id);
+    const unavailable = await reconcileLegacyAutomationDispatchWorkflowLink({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId, attemptId,
+      workflowRunId: "legacy-known-run",
+    }, database, async () => { throw new Error("provider_unavailable"); });
+    expect(unavailable).toEqual({ error: "workflow_run_unverifiable" });
+    const mismatch = await reconcileLegacyAutomationDispatchWorkflowLink({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId, attemptId,
+      workflowRunId: "different-run",
+    }, database, async () => "completed");
+    expect(mismatch).toEqual({ error: "workflow_id_mismatch" });
+    const unchanged = await pool.query("SELECT workflow_run_id FROM workspace_automation_dispatch_attempts WHERE id = $1", [attemptId]);
+    expect(unchanged.rows[0].workflow_run_id).toBeNull();
   });
 
   it("rolls back queued state changes when any audit event insert fails", async () => {
