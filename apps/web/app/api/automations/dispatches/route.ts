@@ -55,7 +55,7 @@ export async function POST(request: Request) {
         invalid_scope: { message: "The handoff reconciliation requires a valid workspace and actor.", status: 403 },
         not_found: { message: "Dispatch not found in this workspace.", status: 404 },
         not_reconcilable: { message: "This dispatch does not have an expired claim with an unresolved started attempt. Refresh the queue before retrying.", status: 409 },
-        agent_run_not_reconcilable: { message: "The linked agent run is missing, terminal, or already linked to another workflow.", status: 409 },
+        agent_run_not_reconcilable: { message: "The linked agent run is missing or already linked to another workflow.", status: 409 },
         workflow_run_id_conflict: { message: "That workflow run ID is already linked to another agent run.", status: 409 },
       };
       const issue = issues[result.error] ?? { message: "Invalid workflow handoff reconciliation.", status: 400 };
