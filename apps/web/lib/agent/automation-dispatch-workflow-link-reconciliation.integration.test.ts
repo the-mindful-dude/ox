@@ -182,15 +182,21 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
   it("backfills the expired handoff attempt after a later claim recovers the same agent run", async () => {
     const fixture = await createFixture("expired-handoff");
     fixtures.push(fixture);
+    const retryClaimToken = randomUUID();
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claim_token = $2, claimed_at = now() - interval '1 minute'
+       WHERE id = $1`,
+      [fixture.dispatchId, retryClaimToken],
+    );
     await pool.query(
       `INSERT INTO workspace_automation_dispatch_attempts
         (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
-         status, started_at, completed_at, duration_ms, workflow_run_id, agent_run_id)
-       SELECT workspace_id, dispatch_id, 2, 2, $2, 'succeeded',
-         now() - interval '6 minutes', now() - interval '5 minutes', 60000,
-         $3, agent_run_id
+         status, started_at, agent_run_id)
+       SELECT workspace_id, dispatch_id, 2, 2, $2, 'started',
+         now() - interval '1 minute', agent_run_id
        FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1`,
-      [fixture.dispatchId, randomUUID(), fixture.workflowRunId],
+      [fixture.dispatchId, retryClaimToken],
     );
 
     const result = await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId });
@@ -201,7 +207,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     );
     expect(attempts.rows).toEqual([
       { attempt_number: 1, status: "abandoned", workflow_run_id: fixture.workflowRunId },
-      { attempt_number: 2, status: "succeeded", workflow_run_id: fixture.workflowRunId },
+      { attempt_number: 2, status: "started", workflow_run_id: null },
     ]);
   });
 
