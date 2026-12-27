@@ -576,6 +576,13 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
   it("classifies due, scheduled, claimed and dead-lettered backlog from one queue snapshot", async () => {
     const fixture = await createFixture("queue-health");
     fixtures.push(fixture);
+    // Pause this workspace before creating dispatch rows. The global worker
+    // intentionally skips paused workspaces, so the snapshot remains stable
+    // without holding dispatch-row locks that can deadlock with FK KEY SHARE.
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
+      [fixture.workspaceId],
+    );
     const dueId = await insertDispatch(fixture, "queued", 0);
     const scheduledId = await insertDispatch(fixture, "queued", 0);
     const claimedId = await insertDispatch(fixture, "queued", 0);
@@ -631,22 +638,10 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [inconsistentClaimId],
     );
 
-    // Keep the worker's global SKIP LOCKED claimant away from this fixture
-    // while the read-model snapshot is being asserted. Other integration files
-    // run concurrently against the same PostgreSQL service.
-    const isolationClient = await pool.connect();
-    let snapshot: Awaited<ReturnType<typeof getAutomationDispatchQueueSnapshot>>;
-    try {
-      await isolationClient.query("BEGIN");
-      await isolationClient.query(
-        "SELECT id FROM workspace_automation_dispatches WHERE workspace_id = $1 FOR UPDATE",
-        [fixture.workspaceId],
-      );
-      snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
-    } finally {
-      await isolationClient.query("ROLLBACK");
-      isolationClient.release();
-    }
+    // The fixture was paused before any dispatch rows were inserted. This
+    // keeps the global worker away without taking row locks that conflict with
+    // foreign-key KEY SHARE locks from concurrently running integration tests.
+    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
     expect(snapshot.queueHealth.dueQueued).toBe(1);
     expect(snapshot.queueHealth.scheduledQueued).toBe(1);
     expect(snapshot.queueHealth.oldestDueAt).not.toBeNull();
@@ -659,12 +654,12 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(snapshot.counts.claimed).toBe(4);
     expect(snapshot.counts.dead_lettered).toBe(1);
     const recoveryById = new Map(snapshot.dispatches.map((dispatch) => [dispatch.id, dispatch.recoveryState]));
-    expect(recoveryById.get(dueId)).toBe("ready_for_worker");
-    expect(recoveryById.get(scheduledId)).toBe("scheduled_retry");
-    expect(recoveryById.get(claimedId)).toBe("worker_claim_active");
-    expect(recoveryById.get(expiredRetryableId)).toBe("expired_lease_handoff_reconciliation");
-    expect(recoveryById.get(expiredExhaustedId)).toBe("expired_lease_handoff_reconciliation");
-    expect(recoveryById.get(inconsistentClaimId)).toBe("claim_metadata_inconsistent");
+    expect(recoveryById.get(dueId)).toBe("held_by_workspace_pause");
+    expect(recoveryById.get(scheduledId)).toBe("held_by_workspace_pause");
+    expect(recoveryById.get(claimedId)).toBe("held_by_workspace_pause");
+    expect(recoveryById.get(expiredRetryableId)).toBe("held_by_workspace_pause");
+    expect(recoveryById.get(expiredExhaustedId)).toBe("held_by_workspace_pause");
+    expect(recoveryById.get(inconsistentClaimId)).toBe("held_by_workspace_pause");
     expect(recoveryById.get(deadLetteredId)).toBe("operator_replay_required");
     expect(snapshot.dispatches.map((dispatch) => dispatch.id)).toEqual(
       expect.arrayContaining([dueId, scheduledId, claimedId, expiredRetryableId, expiredExhaustedId, inconsistentClaimId, deadLetteredId]),

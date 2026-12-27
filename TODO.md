@@ -1030,3 +1030,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Acquire multi-workspace execution-control advisory locks in ascending workspace ID order to prevent cross-batch lock-order deadlocks.
 - [x] Add a PostgreSQL concurrency test for overlapping multi-workspace claim batches, asserting unique claims and complete dispatch coverage.
 - [x] Isolate queue snapshot integration assertions from concurrent global SKIP LOCKED workers by holding fixture dispatch row locks during the read.
+
+
+## Dispatch queue snapshot integration isolation (December 2026)
+
+- [x] Replace fixture dispatch-row locks with workspace execution pause established before fixture dispatch insertion, preventing global worker claims without conflicting with foreign-key KEY SHARE locks.
+- [x] Keep queue-health count assertions against the paused workspace and assert the read model's explicit held-by-pause recovery state for queued and claimed rows.

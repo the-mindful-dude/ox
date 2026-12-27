@@ -101,3 +101,8 @@ Each timeline entry carries an evidence-authority class. Attempt ledger entries 
 The read model compares attempt-level and agent-run Workflow IDs without choosing a winner. It reports conflicting identifiers, missing agent-run references, and a Workflow ID present on only one side as explicit lineage signals. These signals have no inferred event timestamp: they are current consistency findings, not claims about when a mismatch began.
 
 Timeline pages are capped at 50 entries and use a stable timestamp/source/id cursor. Each source query is workspace-scoped and bounded. Attempt-to-agent conflict inspection is capped at 500 attempts and reports when that scan is truncated. The API does not expose agent event payloads, perform provider calls, mutate dispatch state, reconcile links, or authorize replay.
+
+
+### Integration-test isolation
+
+Queue snapshot integration fixtures that must retain queued/claimed rows during concurrent worker tests should disable automation execution before inserting dispatches. Do not hold dispatch rows with `FOR UPDATE` across the snapshot: concurrent attempt inserts can require foreign-key `KEY SHARE` locks and produce PostgreSQL deadlocks. The read model still reports raw backlog counts while marking eligible queued/claimed rows as held by the workspace pause.
