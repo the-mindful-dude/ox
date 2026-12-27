@@ -55,7 +55,7 @@ describe("reconcileAutomationDispatchHandoff boundary validation", () => {
       .resolves.toEqual({ error: "invalid_input" });
     await expect(reconcileAutomationDispatchHandoff({ ...base, workflowRunId: "x".repeat(257) }))
       .resolves.toEqual({ error: "invalid_input" });
-    await expect(reconcileAutomationDispatchHandoff({ ...base, workflowRunId: "workflow\\u0000invalid" }))
+    await expect(reconcileAutomationDispatchHandoff({ ...base, workflowRunId: `workflow${String.fromCharCode(0)}invalid` }))
       .resolves.toEqual({ error: "invalid_input" });
   });
 
