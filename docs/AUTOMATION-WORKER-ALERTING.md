@@ -132,3 +132,10 @@ These metrics help distinguish a worker that is running on schedule but taking p
 The owner/admin worker-health snapshot also groups the stage results recorded by completed and in-progress invocation summaries over the rolling 24-hour window. Each stage reports its observed run count, failed count, average duration and p95 duration. This makes slow or failure-prone stages visible without requiring operators to infer bottlenecks from whole-invocation duration alone.
 
 Stage metrics are derived from the durable `stage_results` JSON recorded for each invocation and share the health snapshot's repeatable-read transaction. A stage absent from an invocation is not counted as a zero-duration success. Percentiles remain null when no duration samples exist. These aggregates are diagnostic only; they do not change retry behavior, scheduler cadence or stage execution policy.
+
+
+## Dispatch attempt integrity alerting
+
+Dispatch worker anomalies now participate in the same workspace-scoped alert lifecycle as notification-delivery anomalies. A critical alert opens when a claimed dispatch lacks its matching started attempt or a started attempt no longer owns an active claim. A separate rolling-window alert opens when abandoned dispatch attempts in the last hour meet `AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD` (default 1, bounded from 1 to 10,000). Three times the configured threshold escalates the abandoned-attempt alert to critical severity. The last-24-hour count and oldest recent abandonment age are retained in alert metadata for investigation.
+
+Both conditions use the existing durable alert and notification outbox. Repeated sweeps update one active occurrence; recovery emits one recovery delivery; a later recurrence reopens the alert and increments its occurrence. These are diagnostic alerts only: no dispatch is replayed, reclaimed or modified by alert reconciliation.
