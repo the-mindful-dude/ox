@@ -100,3 +100,5 @@ Expired claims are further distinguished when the current claim's started attemp
 ### Pause-held dispatch attempt history
 
 When a workspace execution pause races with a claimed dispatch, the worker returns the dispatch to the queue and refunds the retry-budget slot. It does not delete the claim's attempt row. The attempt is closed as `abandoned` with `workspace_automation_execution_paused`, a completion timestamp, and measured duration. This preserves lifetime attempt numbering and an auditable record of the pause while ensuring the pause itself does not consume retry budget. Resuming the workspace makes the queued dispatch eligible under its normal schedule.
+
+The PostgreSQL worker integration suite exercises this as a real claim/pause race: a database trigger disables execution immediately after the new attempt row is inserted, so the claim transaction commits before the worker observes the pause. A second case starts from an expired lease and verifies that the expired claim remains consumed while only the newly paused claim is refunded. Both cases resume execution and verify monotonic lifetime attempt numbering and correct retry-budget numbering.
