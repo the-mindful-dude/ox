@@ -156,3 +156,13 @@ The backlog alert defaults to 900 seconds and is configurable with `AUTOMATION_W
 | Dispatch attempt Workflow ID conflicts with linked agent run | Any | Critical |
 
 The first condition is automatically reconciled by the dispatch Workflow-link recovery stage, with a durable activity audit event. The second condition is deliberately not auto-corrected: both non-empty identifiers are preserved and surfaced for operator investigation.
+
+
+## Dispatch-to-agent Workflow link integrity
+
+| Condition | Threshold | Severity |
+|---|---:|---|
+| An attempt is missing a Workflow ID that the linked agent run proves was persisted during that attempt | 1 | Warning; critical at 25 |
+| A dispatch attempt and its linked agent run contain different non-empty Workflow IDs | Any | Critical |
+
+The first condition is automatically reconciled by the dispatch Workflow-link recovery stage, with a durable activity audit event. The second condition is deliberately not auto-corrected: both non-empty identifiers are preserved and surfaced for operator investigation.
