@@ -17,6 +17,7 @@ type Fixture = {
   workspaceId: number;
   automationId: string;
   signalId: string;
+  agentRunId: number;
 };
 
 async function createFixture(label: string): Promise<Fixture> {
@@ -50,7 +51,20 @@ async function createFixture(label: string): Promise<Fixture> {
        'dispatch-replay-test', now(), $4, 'matched')`,
     [signalId, workspaceId, automationId, `signal:${randomUUID()}`],
   );
-  return { userId, workspaceId, automationId, signalId };
+  const conversation = await pool.query(
+    `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [workspaceId, userId, `Dispatch replay ${label}`],
+  );
+  const agentRun = await pool.query(
+    `INSERT INTO workspace_agent_runs
+      (workspace_id, conversation_id, requested_by, idempotency_key, status, input_snapshot)
+     VALUES ($1, $2, $3, $4, 'queued', '{}'::jsonb)
+     RETURNING id`,
+    [workspaceId, conversation.rows[0].id, userId, `dispatch-replay:${randomUUID()}`],
+  );
+  const agentRunId = Number(agentRun.rows[0].id);
+  return { userId, workspaceId, automationId, signalId, agentRunId };
 }
 
 async function insertDispatch(
