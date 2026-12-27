@@ -145,6 +145,14 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     });
     expect(await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId }))
       .toEqual({ inspected: 0, repaired: 0, skipped: 0 });
+    await expect(pool.query(
+      "UPDATE workspace_agent_runs SET workflow_run_id = $1 WHERE id = $2",
+      [`wrun_replacement_${randomUUID().replaceAll("-", "")}`, fixture.agentRunId],
+    )).rejects.toThrow("workflow_run_id_immutable");
+    await expect(pool.query(
+      "UPDATE workspace_agent_runs SET workflow_run_linked_at = now() + interval '1 minute' WHERE id = $1",
+      [fixture.agentRunId],
+    )).rejects.toThrow("workflow_run_linked_at_immutable");
   });
 
   it("repairs the handoff attempt and leaves ordinary retry history untouched", async () => {
