@@ -43,6 +43,18 @@ export async function getAutomationDispatchQueueSnapshot(
       dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
       deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
       held: sql<boolean>`(${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE)`,
+      handoffReconciliationEligible: sql<boolean>`(
+        ${workspaceAutomationDispatches.status} = 'claimed'
+        AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')
+        AND EXISTS (
+          SELECT 1 FROM workspace_automation_dispatch_attempts handoff_attempt
+          WHERE handoff_attempt.workspace_id = ${workspaceAutomationDispatches.workspaceId}
+            AND handoff_attempt.dispatch_id = ${workspaceAutomationDispatches.id}
+            AND handoff_attempt.claim_token = ${workspaceAutomationDispatches.claimToken}
+            AND handoff_attempt.status = 'started'
+            AND (handoff_attempt.agent_run_id IS NOT NULL OR handoff_attempt.workflow_run_id IS NOT NULL)
+        )
+      )`,
       recoveryState: sql<string>`CASE
         WHEN ${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE THEN 'held_by_workspace_pause'
         WHEN ${workspaceAutomationDispatches.status} = 'queued' AND ${workspaceAutomationDispatches.availableAt} > now() THEN 'scheduled_retry'
