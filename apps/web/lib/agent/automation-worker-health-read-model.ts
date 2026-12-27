@@ -159,6 +159,40 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         AND agent_run.workflow_run_id IS NOT NULL
         AND agent_run.status IN ('queued', 'running')
     `) as unknown as { rows: Array<Record<string, number>> };
+    const workflowLinkIntegrityResult = await tx.execute(sql`
+      SELECT
+        count(*) FILTER (
+          WHERE attempt.workflow_run_id IS NOT NULL
+            AND agent_run.workflow_run_id IS NOT NULL
+            AND attempt.workflow_run_id <> agent_run.workflow_run_id
+        )::int AS workflow_link_mismatches,
+        count(*) FILTER (
+          WHERE attempt.workflow_run_id IS NULL
+            AND agent_run.workflow_run_id IS NOT NULL
+            AND dispatch.status IN ('queued', 'dispatched')
+            AND attempt.status IN ('succeeded', 'abandoned')
+            AND NOT EXISTS (
+              SELECT 1
+              FROM workspace_automation_dispatch_attempts newer
+              WHERE newer.workspace_id = attempt.workspace_id
+                AND newer.dispatch_id = attempt.dispatch_id
+                AND newer.attempt_number > attempt.attempt_number
+            )
+        )::int AS workflow_link_repairable
+      FROM workspace_automation_dispatch_attempts attempt
+      JOIN workspace_automation_dispatches dispatch
+        ON dispatch.workspace_id = attempt.workspace_id
+       AND dispatch.id = attempt.dispatch_id
+      JOIN workspace_automation_runs automation_run
+        ON automation_run.workspace_id = dispatch.workspace_id
+       AND automation_run.automation_id = dispatch.automation_id
+       AND automation_run.idempotency_key = dispatch.idempotency_key
+       AND automation_run.agent_run_id = attempt.agent_run_id
+      JOIN workspace_agent_runs agent_run
+        ON agent_run.workspace_id = automation_run.workspace_id
+       AND agent_run.id = automation_run.agent_run_id
+      WHERE attempt.workspace_id = ${workspaceId}
+    `) as unknown as { rows: Array<Record<string, number>> };
     const stepResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE status = 'pending')::int AS pending,
@@ -419,7 +453,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         dispatch: dispatchResult.rows[0] ?? {},
         steps: stepResult.rows[0] ?? {},
         notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}), ...(attemptIntegrityResult.rows[0] ?? {}) },
-        workflowReconciliation: workflowReconciliationResult.rows[0] ?? {},
+        workflowReconciliation: { ...(workflowReconciliationResult.rows[0] ?? {}), ...(workflowLinkIntegrityResult.rows[0] ?? {}) },
       },
     };
   });
