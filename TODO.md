@@ -954,3 +954,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Preserve durable dispatch-attempt history when a workspace pause releases a claimed dispatch; mark the attempt abandoned, record duration and reason, and refund only the retry-budget counter.
 - [x] Add PostgreSQL worker integration coverage for the real pause-after-claim race, attempt audit retention, retry-budget refund, and successful execution after resume.
+
+- [x] Cover pause-after-claim during expired-lease recovery, proving only the current paused attempt is refunded while previously consumed retry budget remains accounted for.
