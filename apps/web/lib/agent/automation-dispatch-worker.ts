@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
 import { getDb } from "../db";
@@ -622,7 +622,6 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         paused += 1;
         continue;
       }
-      const linkedAgentRunId = "existing" in result ? result.existing.agentRunId : result.created.agentRunId;
       // Agent-run lineage is committed atomically with create/load above.
       // Keep the local identifier for the handoff path; no second write window.
       if ("existing" in result) {
