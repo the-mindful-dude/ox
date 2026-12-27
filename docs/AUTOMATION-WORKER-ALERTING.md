@@ -152,7 +152,7 @@ Automation-linked agent runs persist the last provider inspection timestamp and 
 The backlog alert defaults to 900 seconds and is configurable with `AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS` (60 seconds through 7 days). Repeated provider lookup failures default to a threshold of three in one hour and are configurable with `AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD` (1–10,000). Provider outages never mark the local agent run failed; a later successful inspection clears the provider-failure alert. Alert recovery is delivered through the existing notification outbox.
 
 
-| Latest dispatch attempt missing a Workflow ID already present on its linked agent run | 1 | Warning; critical at 25 |
+| Dispatch attempt missing a Workflow ID persisted on its linked agent run during that attempt | 1 | Warning; critical at 25 |
 | Dispatch attempt Workflow ID conflicts with linked agent run | Any | Critical |
 
 The first condition is automatically reconciled by the dispatch Workflow-link recovery stage, with a durable activity audit event. The second condition is deliberately not auto-corrected: both non-empty identifiers are preserved and surfaced for operator investigation.
