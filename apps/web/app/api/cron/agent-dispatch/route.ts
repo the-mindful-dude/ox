@@ -14,7 +14,6 @@ import {
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import { classifyAgentDispatchFailure, getAgentDispatchRetryDelayMs, shouldRetryAgentDispatch } from "@/lib/agent/agent-dispatch-policy";
-import { reconcileAutomationWorkflowLifecycles } from "@/lib/agent/automation-workflow-lifecycle";
 import {
   AGENT_DISPATCH_BATCH_SIZE,
   AGENT_OUTBOX_CLAIM_STALE_MS,

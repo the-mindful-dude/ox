@@ -291,7 +291,12 @@ export async function reconcileAutomationWorkflowLifecycles(
     if (reconciled) {
       if (terminalStatus === "succeeded") result.completed += 1;
       else result[terminalStatus] += 1;
-    } else result.unchanged += 1;
+    } else {
+      // Keep the terminal provider observation when an active replacement
+      // lease prevents this older Workflow from settling the local run.
+      await recordInspectionResult(status);
+      result.unchanged += 1;
+    }
   }
 
   return result;
