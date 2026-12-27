@@ -140,12 +140,14 @@ integration("automation worker alerts PostgreSQL integration", () => {
     );
     expect(opened.rows).toHaveLength(2);
     const byKey = new Map(opened.rows.map((row) => [row.alert_key, row]));
-    expect(byKey.get("workflow_reconciliation_backlog")).toMatchObject({
-      status: "active", severity: "warning", observed_value: 1800, threshold_value: 900,
-    });
-    expect(byKey.get("workflow_provider_unavailable")).toMatchObject({
-      status: "active", severity: "warning", observed_value: 3, threshold_value: 3,
-    });
+    const backlogAlert = byKey.get("workflow_reconciliation_backlog");
+    expect(backlogAlert).toMatchObject({ status: "active", severity: "warning" });
+    expect(Number(backlogAlert?.observed_value)).toBe(1800);
+    expect(Number(backlogAlert?.threshold_value)).toBe(900);
+    const providerAlert = byKey.get("workflow_provider_unavailable");
+    expect(providerAlert).toMatchObject({ status: "active", severity: "warning" });
+    expect(Number(providerAlert?.observed_value)).toBe(3);
+    expect(Number(providerAlert?.threshold_value)).toBe(3);
     expect(byKey.get("workflow_reconciliation_backlog")?.metadata).toMatchObject({
       activeRuns: 3, oldestInspectionAgeSeconds: 1800,
     });
