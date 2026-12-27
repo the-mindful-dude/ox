@@ -113,7 +113,7 @@ export async function reconcileAutomationDispatchHandoff(
   const dispatchId = input.dispatchId;
   const workflowRunId = typeof input.workflowRunId === "string" ? input.workflowRunId.trim() : "";
   if (typeof dispatchId !== "number" || !Number.isSafeInteger(dispatchId) || dispatchId <= 0
-    || workflowRunId.length === 0 || workflowRunId.length > 256 || workflowRunId.includes("\\0")) {
+    || workflowRunId.length === 0 || workflowRunId.length > 256 || /[\u0000-\u001f]/.test(workflowRunId)) {
     return { error: "invalid_input" };
   }
   if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0 || !input.actorUserId.trim()) {
@@ -127,15 +127,14 @@ export async function reconcileAutomationDispatchHandoff(
       status: workspaceAutomationDispatches.status,
       attemptCount: workspaceAutomationDispatches.attemptCount,
       claimedAt: workspaceAutomationDispatches.claimedAt,
+      leaseExpired: sql`${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')`,
       claimToken: workspaceAutomationDispatches.claimToken,
     }).from(workspaceAutomationDispatches).where(and(
       eq(workspaceAutomationDispatches.id, dispatchId),
       eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
     )).for("update").limit(1);
     if (!dispatch) return { error: "not_found" as const };
-    const leaseExpired = dispatch.claimedAt !== null
-      && dispatch.claimedAt.getTime() <= Date.now() - AUTOMATION_DISPATCH_CLAIM_LEASE_MS;
-    if (dispatch.status !== "claimed" || !dispatch.claimToken || !leaseExpired) {
+    if (dispatch.status !== "claimed" || !dispatch.claimToken || !dispatch.claimedAt || !dispatch.leaseExpired) {
       return { error: "not_reconcilable" as const };
     }
 
@@ -149,7 +148,7 @@ export async function reconcileAutomationDispatchHandoff(
       eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
       eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
       eq(workspaceAutomationDispatchAttempts.status, "started"),
-    )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber)).limit(1);
+    )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber)).for("update").limit(1);
     if (!attempt?.agentRunId || attempt.workflowRunId) return { error: "not_reconcilable" as const };
 
     const [agentRun] = await tx.select({
@@ -181,7 +180,7 @@ export async function reconcileAutomationDispatchHandoff(
     )).returning({ id: workspaceAgentRuns.id });
     if (!linkedRun) return { error: "agent_run_not_reconcilable" as const };
 
-    await tx.update(workspaceAutomationDispatchAttempts).set({
+    const [settledAttempt] = await tx.update(workspaceAutomationDispatchAttempts).set({
       status: "succeeded",
       completedAt: now,
       durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
@@ -191,9 +190,10 @@ export async function reconcileAutomationDispatchHandoff(
     }).where(and(
       eq(workspaceAutomationDispatchAttempts.id, attempt.id),
       eq(workspaceAutomationDispatchAttempts.status, "started"),
-    ));
+    )).returning({ id: workspaceAutomationDispatchAttempts.id });
+    if (!settledAttempt) throw new Error("dispatch_handoff_attempt_fence_lost");
 
-    await tx.update(workspaceAutomationDispatches).set({
+    const [settledDispatch] = await tx.update(workspaceAutomationDispatches).set({
       status: "dispatched",
       dispatchedAt: now,
       claimedAt: null,
@@ -206,7 +206,8 @@ export async function reconcileAutomationDispatchHandoff(
       eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
       eq(workspaceAutomationDispatches.status, "claimed"),
       eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
-    ));
+    )).returning({ id: workspaceAutomationDispatches.id });
+    if (!settledDispatch) throw new Error("dispatch_handoff_claim_fence_lost");
 
     await tx.insert(activityEvents).values({
       workspaceId: input.workspaceId,
