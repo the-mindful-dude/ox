@@ -66,6 +66,11 @@ async function createFixture(label: string): Promise<Fixture> {
      VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)`,
     [workspaceId, automationId, runId, `automation-run:${randomUUID()}`, userId],
   );
+  await pool.query(
+    `INSERT INTO workspace_agent_outbox (workspace_id, run_id, event_type, payload)
+     VALUES ($1, $2, 'agent.run.requested', '{}'::jsonb)`,
+    [workspaceId, runId],
+  );
   return { userId, workspaceId, runId, workflowRunId };
 }
 
@@ -111,6 +116,15 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
       lease_token: null,
       lease_cleared: true,
     });
+    const outbox = await pool.query(
+      "SELECT completed_at IS NOT NULL AS completed, claim_token, last_error FROM workspace_agent_outbox WHERE workspace_id = $1 AND run_id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(outbox.rows[0]).toEqual({
+      completed: true,
+      claim_token: "workflow-provider-reconciliation",
+      last_error: null,
+    });
     const events = await pool.query(
       "SELECT event_type, payload->>'source' AS source FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
       [fixture.workspaceId, fixture.runId],
@@ -151,6 +165,11 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
       error_code: "workflow_provider_failed",
       finished: true,
     });
+    const outbox = await pool.query(
+      "SELECT completed_at IS NOT NULL AS completed, last_error FROM workspace_agent_outbox WHERE workspace_id = $1 AND run_id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(outbox.rows[0]).toEqual({ completed: true, last_error: "workflow_provider_failed" });
     const event = await pool.query(
       "SELECT event_type, payload->>'errorCode' AS error_code FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
       [fixture.workspaceId, fixture.runId],
