@@ -863,9 +863,9 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       workflowRunId: "legacy-history-run",
       agentRunId: fixture.agentRunId,
       legacyAgentRunStatus: "succeeded",
-      legacyAgentRunCreatedAt: expect.any(Date),
-      legacyAgentRunStartedAt: expect.any(Date),
-      legacyAgentRunFinishedAt: expect.any(Date),
+      legacyAgentRunCreatedAt: expect.any(String),
+      legacyAgentRunStartedAt: expect.any(String),
+      legacyAgentRunFinishedAt: expect.any(String),
     });
   });
 
