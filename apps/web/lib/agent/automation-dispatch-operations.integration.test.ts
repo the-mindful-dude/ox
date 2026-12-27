@@ -210,9 +210,37 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(Number(snapshot.queueHealth.oldestDeadLetterAgeMs)).toBeGreaterThan(0);
     expect(snapshot.counts.claimed).toBe(1);
     expect(snapshot.counts.dead_lettered).toBe(1);
+    const recoveryById = new Map(snapshot.dispatches.map((dispatch) => [dispatch.id, dispatch.recoveryState]));
+    expect(recoveryById.get(dueId)).toBe("ready_for_worker");
+    expect(recoveryById.get(scheduledId)).toBe("scheduled_retry");
+    expect(recoveryById.get(claimedId)).toBe("worker_claim_active");
+    expect(recoveryById.get(deadLetteredId)).toBe("operator_replay_required");
     expect(snapshot.dispatches.map((dispatch) => dispatch.id)).toEqual(
       expect.arrayContaining([dueId, scheduledId, claimedId, deadLetteredId]),
     );
+  });
+
+  it("classifies paused queued and claimed work as held rather than recoverable", async () => {
+    const fixture = await createFixture("paused-recovery-state");
+    fixtures.push(fixture);
+    const queuedId = await insertDispatch(fixture, "queued", 0);
+    const claimedId = await insertDispatch(fixture, "queued", 1);
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2
+       WHERE workspace_id = $1 AND id = $3`,
+      [fixture.workspaceId, randomUUID(), claimedId],
+    );
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = false WHERE id = $1",
+      [fixture.workspaceId],
+    );
+
+    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    const recoveryById = new Map(snapshot.dispatches.map((dispatch) => [dispatch.id, dispatch.recoveryState]));
+    expect(recoveryById.get(queuedId)).toBe("held_by_workspace_pause");
+    expect(recoveryById.get(claimedId)).toBe("held_by_workspace_pause");
+    expect(snapshot.dispatches.filter((dispatch) => [queuedId, claimedId].includes(dispatch.id)).every((dispatch) => dispatch.held)).toBe(true);
   });
 
   it("rejects a mixed-state batch without changing any dispatch or writing audit events", async () => {
