@@ -392,6 +392,21 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       "UPDATE workspace_automation_dispatches SET available_at = now() WHERE id = $1",
       [fixture.dispatchId],
     );
+    const retryState = await pool.query(
+      `SELECT dispatch.status, dispatch.attempt_count, dispatch.max_attempts,
+              dispatch.available_at <= now() AS due, workspace.automation_execution_enabled
+       FROM workspace_automation_dispatches dispatch
+       INNER JOIN workspaces workspace ON workspace.id = dispatch.workspace_id
+       WHERE dispatch.id = $1`,
+      [fixture.dispatchId],
+    );
+    expect(retryState.rows[0]).toEqual({
+      status: "queued",
+      attempt_count: 1,
+      max_attempts: 8,
+      due: true,
+      automation_execution_enabled: true,
+    });
     const recovered = await processAutomationDispatchQueue([fixture.workspaceId]);
     expect(recovered).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, stale: 0 });
     expect(workflowMock.start).toHaveBeenCalledTimes(2);
