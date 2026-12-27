@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   activityEvents,
@@ -152,7 +152,7 @@ export async function recoverExhaustedAgentWorkflowDispatch(
       eq(workspaceAgentOutbox.id, outbox.id),
       isNull(workspaceAgentOutbox.claimedAt),
       isNull(workspaceAgentOutbox.claimToken),
-      eq(workspaceAgentOutbox.completedAt, outbox.completedAt),
+      isNotNull(workspaceAgentOutbox.completedAt),
     )).returning({ id: workspaceAgentOutbox.id });
 
     if (!reopenedOutbox) throw new Error("agent_dispatch_recovery_outbox_fence_lost");
