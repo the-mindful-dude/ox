@@ -62,9 +62,9 @@ async function createFixture(label: string, attemptStatus: "succeeded" | "abando
   const run = await pool.query(
     `INSERT INTO workspace_agent_runs
       (workspace_id, conversation_id, requested_by, idempotency_key, status,
-       workflow_run_id, input_snapshot, started_at, updated_at)
-     VALUES ($1, $2, $3, $4, 'running', $5, '{}'::jsonb,
-       now() - interval '10 minutes', now() - interval '7 minutes 30 seconds')
+       workflow_run_id, workflow_run_linked_at, input_snapshot, started_at)
+     VALUES ($1, $2, $3, $4, 'running', $5,
+       now() - interval '7 minutes 30 seconds', '{}'::jsonb, now() - interval '10 minutes')
      RETURNING id`,
     [workspaceId, conversation.rows[0].id, userId, `agent:${randomUUID()}`, workflowRunId],
   );
