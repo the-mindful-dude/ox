@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { processAutomationDispatchQueue } from "@/lib/agent/automation-dispatch-worker";
 import { reconcileAutomationWorkflowLifecycles } from "@/lib/agent/automation-workflow-lifecycle";
+import { reconcileAutomationDispatchWorkflowLinks } from "@/lib/agent/automation-dispatch-workflow-link-reconciliation";
 import { processAutomationStepQueue } from "@/lib/agent/automation-step-worker";
 import { processDueScheduleTriggers } from "@/lib/agent/automation-schedule-worker";
 import { processHttpEndpointMonitors } from "@/lib/agent/http-monitor-worker";
@@ -32,6 +33,7 @@ async function executeWorker(invokedBy: "vercel_cron" | "external_scheduler") {
     { name: "slos", run: processMonitorSloEvaluations },
     { name: "escalations", run: processMonitorIncidentEscalations },
     { name: "dispatch", run: processAutomationDispatchQueue },
+    { name: "dispatchWorkflowLinks", run: reconcileAutomationDispatchWorkflowLinks },
     { name: "workflowLifecycle", run: reconcileAutomationWorkflowLifecycles },
     { name: "stepExecution", run: processAutomationStepQueue },
     { name: "workerAlerts", run: reconcileAutomationWorkerAlerts },
