@@ -174,8 +174,8 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
               attempt.status = 'succeeded'
               OR (attempt.status = 'abandoned' AND attempt.error_code = 'dispatch_claim_lease_expired')
             )
-            AND agent_run.updated_at >= attempt.started_at
-            AND agent_run.updated_at <= attempt.completed_at
+            AND agent_run.workflow_run_linked_at >= attempt.started_at
+            AND agent_run.workflow_run_linked_at <= attempt.completed_at
         )::int AS workflow_link_repairable
       FROM workspace_automation_dispatch_attempts attempt
       JOIN workspace_automation_dispatches dispatch
