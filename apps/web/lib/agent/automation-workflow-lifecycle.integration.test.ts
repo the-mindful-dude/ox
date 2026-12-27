@@ -164,6 +164,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     ["expired provider data", "expired", "expired"],
     ["unknown provider state", "unknown", "unknown"],
     ["still running", "running", "unchanged"],
+    ["completed orchestration without terminal agent result", "completed", "unchanged"],
   ] as const)("does not mutate local state for %s", async (_label, providerStatus, counter) => {
     const fixture = await createFixture(`nonterminal-${counter}`);
     fixtures.push(fixture);
@@ -183,6 +184,28 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
       error_code: null,
     });
     expect(run.rows[0].lease_token).not.toBeNull();
+  });
+
+  it("reconciles an explicit cancelled agent result without reporting success", async () => {
+    const fixture = await createFixture("cancelled");
+    fixtures.push(fixture);
+
+    const result = await reconcileAutomationWorkflowLifecycles({
+      database,
+      lookup: async () => ({ status: "completed", returnValue: { processed: true, status: "cancelled" } }),
+    });
+
+    expect(result).toMatchObject({ inspected: 1, cancelled: 1, completed: 0, failed: 0 });
+    const run = await pool.query(
+      "SELECT status, error_code FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(run.rows[0]).toEqual({ status: "cancelled", error_code: null });
+    const event = await pool.query(
+      "SELECT event_type FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(event.rows).toEqual([{ event_type: "run.cancelled" }]);
   });
 
   it("serializes concurrent terminal observations into one local transition", async () => {
