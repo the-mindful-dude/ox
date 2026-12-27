@@ -52,7 +52,7 @@ export async function getAutomationDispatchQueueSnapshot(
             AND handoff_attempt.dispatch_id = ${workspaceAutomationDispatches.id}
             AND handoff_attempt.claim_token = ${workspaceAutomationDispatches.claimToken}
             AND handoff_attempt.status = 'started'
-            AND (handoff_attempt.agent_run_id IS NOT NULL AND handoff_attempt.workflow_run_id IS NULL)
+            AND (handoff_attempt.workflow_run_id IS NOT NULL OR handoff_attempt.agent_run_id IS NOT NULL)
         )
       )`,
       recoveryState: sql<string>`CASE
