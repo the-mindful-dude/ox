@@ -545,6 +545,8 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
   it("rejects workflow IDs already owned elsewhere but reconciles verified terminal runs", async () => {
     const fixture = await createFixture("handoff-conflict");
     fixtures.push(fixture);
+    // Keep global dispatch workers away from this manually assembled FK/lease fixture.
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = false WHERE id = $1", [fixture.workspaceId]);
     const dispatchId = await insertDispatch(fixture, "queued", 1);
     const claimToken = randomUUID();
     await pool.query(

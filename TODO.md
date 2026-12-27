@@ -1091,3 +1091,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Keep every ambiguous path explicitly non-replayable; the projection does not mutate execution state or authorize recovery.
 - [x] Add unit coverage for evidence classification, lease state, provider ambiguity, approval waits and locally settled runs.
 - [x] Correct the exact-handoff concurrency integration fixture to use a genuinely expired claim lease.
+- [x] Pause the workspace in the provider-ID conflict integration fixture before inserting dispatch attempts, preventing global SKIP LOCKED workers from racing its foreign-key locks.
