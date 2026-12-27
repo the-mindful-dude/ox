@@ -10,6 +10,9 @@ describe("automation worker alert policy", () => {
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD: "0" }).deadLetterThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({}).notificationQueueAgeSeconds).toBe(900);
     expect(getAutomationWorkerAlertPolicy({}).notificationAbandonedAttemptThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({}).dispatchAbandonedAttemptThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "5" }).dispatchAbandonedAttemptThreshold).toBe(5);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "0" }).dispatchAbandonedAttemptThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "4" }).notificationAbandonedAttemptThreshold).toBe(4);
     expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "0" }).notificationAbandonedAttemptThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS: "60" }).notificationQueueAgeSeconds).toBe(60);
@@ -81,6 +84,40 @@ describe("automation worker alert policy", () => {
     expect(deriveAutomationWorkerAlertSignals({
       workerStatus: "healthy", dispatch: {}, steps: {}, policy,
       notifications: { abandoned_last_hour: 0, abandoned_last_24_hours: 9 },
+    })).toEqual([]);
+  });
+
+  it("alerts on dispatch claim-history mismatches and recent abandoned attempts", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", steps: {}, policy,
+      dispatch: {
+        claimed_without_started_attempt: 1,
+        started_attempts_without_active_claim: 2,
+        abandoned_last_hour: 1,
+        abandoned_last_24_hours: 4,
+        oldest_abandoned_age_seconds: 900,
+      },
+    });
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts",
+    ]);
+    expect(signals[0]).toMatchObject({
+      severity: "critical", observedValue: 3, thresholdValue: 0,
+      metadata: { claimedWithoutStartedAttempt: 1, startedAttemptsWithoutActiveClaim: 2 },
+    });
+    expect(signals[1]).toMatchObject({
+      severity: "warning", observedValue: 1, thresholdValue: 1,
+      metadata: { abandonedLastHour: 1, abandonedLast24Hours: 4, oldestAbandonedAgeSeconds: 900 },
+    });
+    const repeated = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", steps: {}, policy,
+      dispatch: { abandoned_last_hour: 3, abandoned_last_24_hours: 7 },
+    });
+    expect(repeated.find((signal) => signal.key === "dispatch_abandoned_attempts")?.severity).toBe("critical");
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", steps: {}, policy,
+      dispatch: { abandoned_last_hour: 0, abandoned_last_24_hours: 9 },
     })).toEqual([]);
   });
 
