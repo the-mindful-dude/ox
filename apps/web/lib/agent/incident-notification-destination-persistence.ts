@@ -27,7 +27,7 @@ export async function queueIncidentDestinationTest(tx: Tx, input: {
   const deliveryResult = await tx.execute(sql`INSERT INTO workspace_notification_deliveries
     (workspace_id,destination_id,event_type,idempotency_key,payload)
     VALUES (${input.workspaceId},${input.destinationId}::uuid,'monitor.incident.test',${input.idempotencyKey},
-      '${sql.raw("'")}'::jsonb)
+      ${JSON.stringify({ title: "OX test notification", severity: "info", message: "This is a test delivery from your OX workspace." })}::jsonb)
     RETURNING id`);
   const delivery = (deliveryResult as unknown as Rows<{ id: number }>).rows?.[0];
   if (!delivery) throw new Error("incident_notification_test_delivery_insert_failed");
