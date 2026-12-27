@@ -78,6 +78,25 @@ describe("claimed notification dispatch", () => {
     expect(harness.sendMock).toHaveBeenCalledTimes(3);
   });
 
+  it("does not decrypt, send or settle when the pre-send authorization gate rejects a claim", async () => {
+    for (const authorization of ["cancelled", "stale"] as const) {
+      const harness = dependencies(async () => success);
+      harness.deps.authorize = vi.fn(async () => authorization);
+      const result = await dispatchClaimedIncidentNotificationDeliveries([row()], harness.deps);
+      expect(harness.deps.authorize).toHaveBeenCalledWith({
+        id: 41, attemptId: 901, claimToken: "11111111-1111-4111-8111-111111111111",
+      });
+      expect(harness.deps.decrypt).not.toHaveBeenCalled();
+      expect(harness.sendMock).not.toHaveBeenCalled();
+      expect(harness.settleMock).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        claimed: 1,
+        cancelled: authorization === "cancelled" ? 1 : 0,
+        staleSettlements: authorization === "stale" ? 1 : 0,
+      });
+    }
+  });
+
   it("uses the stable delivery payload after reclaim and schedules retryable network failures", async () => {
     const harness = dependencies(async (payload) => {
       expect(payload.idempotencyKey).toBe("event-key-41");

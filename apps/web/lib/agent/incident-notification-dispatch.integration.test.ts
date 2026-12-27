@@ -568,6 +568,61 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(claimed.rows.map((row) => Number(row.id))).toEqual([Number(retained.rows[0].id)]);
   });
 
+  it("allows an already-authorized request to finish when disablement commits during transport", async () => {
+    const fixture = await createFixture("pre-send-authorized");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `pre-send-authorized:${randomUUID()}`],
+    );
+    const claimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(claimed.rows).toHaveLength(1);
+
+    let markSendStarted!: () => void;
+    let releaseSend!: () => void;
+    const sendStarted = new Promise<void>((resolve) => { markSendStarted = resolve; });
+    const sendRelease = new Promise<void>((resolve) => { releaseSend = resolve; });
+    let requests = 0;
+    const dispatch = dispatchClaimedIncidentNotificationDeliveries(claimed.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: () => ({ url: "https://receiver.example.test/incident" }),
+      send: async () => {
+        requests++;
+        markSendStarted();
+        await sendRelease;
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+
+    await sendStarted;
+    const disabled = await drizzle(pool).transaction((tx) => updateIncidentNotificationDestination(tx, {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      destinationId: fixture.destinationId,
+      enabled: false,
+    }));
+    expect(disabled).toEqual({ kind: "updated", cancelledPendingDeliveries: 0 });
+    releaseSend();
+
+    const outcome = await dispatch;
+    expect(outcome).toMatchObject({ claimed: 1, succeeded: 1, cancelled: 0, staleSettlements: 0 });
+    expect(requests).toBe(1);
+    const delivery = await pool.query(
+      "SELECT status, claim_token, claimed_at FROM workspace_notification_deliveries WHERE id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(delivery.rows[0]).toMatchObject({ status: "succeeded", claim_token: null, claimed_at: null });
+    const attempt = await pool.query(
+      "SELECT status, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(attempt.rows).toEqual([expect.objectContaining({ status: "succeeded", error_code: null })]);
+  });
+
   it("cancels a claimed delivery at the pre-send gate when its destination was disabled", async () => {
     const fixture = await createFixture("pre-send-disabled");
     fixtures.push(fixture);
