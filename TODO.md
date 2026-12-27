@@ -986,4 +986,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Add a bounded worker stage that repairs missing Workflow IDs only when the linked agent-run timestamp proves the ID was persisted during that exact attempt; include expired-lease abandonments, preserve ordinary retry history, never overwrite conflicts, and write an activity audit event transactionally.
 - [x] Expose repairable and conflicting dispatch-to-agent Workflow links in the workspace worker health snapshot, alert lifecycle and owner/admin panel.
-- [x] Cover abandoned-handoff repair, latest-attempt-only behavior, conflict preservation, concurrent idempotency and health diagnostics with PostgreSQL integration tests.
+- [x] Cover abandoned-handoff repair, attempt-specific timestamp fencing and preservation of ordinary retry history, conflict preservation, concurrent idempotency and health diagnostics with PostgreSQL integration tests.
