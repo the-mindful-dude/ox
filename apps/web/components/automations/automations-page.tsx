@@ -122,6 +122,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchHealth, setDispatchHealth] = useState<{ dueQueued: number; scheduledQueued: number; oldestQueuedAt: string | null; oldestDueAt: string | null; oldestClaimedAt: string | null; oldestDeadLetteredAt: string | null; oldestDueAgeMs: number | null; oldestClaimAgeMs: number | null; oldestDeadLetterAgeMs: number | null }>({ dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null, oldestDueAgeMs: null, oldestClaimAgeMs: null, oldestDeadLetterAgeMs: null });
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [handoffWorkflowRunIds, setHandoffWorkflowRunIds] = useState<Record<number, string>>({});
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
   const [bulkReplayBusy, setBulkReplayBusy] = useState(false);
   const [approvalComments, setApprovalComments] = useState<Record<string, string>>({});
@@ -528,6 +529,31 @@ export function AutomationsPage({ role }: { role: string }) {
       setNotice(action === "replay" ? "Dispatch replayed." : "Dispatch cancelled.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update dispatch.");
+    } finally { setDispatchActionId(null); }
+  }
+
+  async function reconcileDispatchHandoff(dispatch: Dispatch) {
+    const workflowRunId = handoffWorkflowRunIds[dispatch.id]?.trim();
+    if (!workflowRunId) {
+      setError("Enter the workflow run ID after verifying the existing run in the workflow provider.");
+      return;
+    }
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action: "reconcile_handoff", workflowRunId }),
+      });
+      const payload = await response.json() as { dispatch?: { workflowRunId: string }; error?: string };
+      if (!response.ok || !payload.dispatch) {
+        throw new Error(payload.error || "Unable to reconcile the workflow handoff.");
+      }
+      setHandoffWorkflowRunIds((current) => { const next = { ...current }; delete next[dispatch.id]; return next; });
+      await refresh();
+      setNotice(`Dispatch #${dispatch.id} reconciled to existing workflow run ${payload.dispatch.workflowRunId}. The operator confirmation was recorded in the activity log.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reconcile the workflow handoff.");
     } finally { setDispatchActionId(null); }
   }
 
@@ -938,6 +964,20 @@ export function AutomationsPage({ role }: { role: string }) {
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
+              {dispatch.recoveryState === "expired_lease_handoff_reconciliation" && <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  className="h-8 w-56"
+                  aria-label={`Verified workflow run ID for dispatch #${dispatch.id}`}
+                  placeholder="Verified workflow run ID"
+                  value={handoffWorkflowRunIds[dispatch.id] ?? ""}
+                  onChange={(event) => setHandoffWorkflowRunIds((current) => ({ ...current, [dispatch.id]: event.target.value }))}
+                  disabled={dispatchActionId === dispatch.id}
+                />
+                <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id || !handoffWorkflowRunIds[dispatch.id]?.trim()} onClick={() => void reconcileDispatchHandoff(dispatch)}>
+                  {dispatchActionId === dispatch.id ? "Reconciling…" : "Confirm existing run"}
+                </Button>
+                <small className="basis-full text-muted-foreground">Use only after verifying that this workflow run already exists and is the execution for this agent run.</small>
+              </div>}
               {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
             </div>}
           </div>)}
