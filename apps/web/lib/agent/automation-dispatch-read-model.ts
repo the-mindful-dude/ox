@@ -42,6 +42,19 @@ export async function getAutomationDispatchQueueSnapshot(
       dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
       deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
       held: sql<boolean>`(${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE)`,
+      recoveryState: sql<string>`CASE
+        WHEN ${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE THEN 'held_by_workspace_pause'
+        WHEN ${workspaceAutomationDispatches.status} = 'queued' AND ${workspaceAutomationDispatches.availableAt} > now() THEN 'scheduled_retry'
+        WHEN ${workspaceAutomationDispatches.status} = 'queued' THEN 'ready_for_worker'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} IS NULL THEN 'claim_metadata_inconsistent'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - interval '5 minutes' AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - interval '5 minutes' THEN 'expired_lease_reclaimable'
+        WHEN ${workspaceAutomationDispatches.status} = 'claimed' THEN 'worker_claim_active'
+        WHEN ${workspaceAutomationDispatches.status} = 'dead_lettered' THEN 'operator_replay_required'
+        WHEN ${workspaceAutomationDispatches.status} = 'dispatched' THEN 'completed'
+        WHEN ${workspaceAutomationDispatches.status} = 'cancelled' THEN 'cancelled'
+        ELSE 'unknown'
+      END`,
       replayCount: sql<number>`(SELECT count(*)::int FROM activity_events replay_event WHERE replay_event.workspace_id = ${workspaceAutomationDispatches.workspaceId} AND replay_event.entity_type = 'automation_dispatch' AND replay_event.entity_id = ${workspaceAutomationDispatches.id}::text AND replay_event.event_type = 'automation.dispatch.replayed')`,
       lastReplayedAt: sql<Date | null>`(SELECT replay_event.created_at FROM activity_events replay_event WHERE replay_event.workspace_id = ${workspaceAutomationDispatches.workspaceId} AND replay_event.entity_type = 'automation_dispatch' AND replay_event.entity_id = ${workspaceAutomationDispatches.id}::text AND replay_event.event_type = 'automation.dispatch.replayed' ORDER BY replay_event.created_at DESC, replay_event.id DESC LIMIT 1)`,
       lastReplayActorName: sql<string | null>`(SELECT COALESCE(replay_event.actor_name_snapshot, replay_event.actor_user_id) FROM activity_events replay_event WHERE replay_event.workspace_id = ${workspaceAutomationDispatches.workspaceId} AND replay_event.entity_type = 'automation_dispatch' AND replay_event.entity_id = ${workspaceAutomationDispatches.id}::text AND replay_event.event_type = 'automation.dispatch.replayed' ORDER BY replay_event.created_at DESC, replay_event.id DESC LIMIT 1)`,
