@@ -11,8 +11,8 @@ export async function createMaintenanceWindow(tx:Tx,input:{workspaceId:number;ac
  VALUES (${input.workspaceId},${input.automationId}::uuid,${input.name},${input.reason},${input.startsAt.toISOString()}::timestamptz,${input.endsAt.toISOString()}::timestamptz,${input.suppressNotifications},${input.suppressEscalations},${input.actorUserId})
  RETURNING id,name,starts_at AS "startsAt",ends_at AS "endsAt",enabled`);
  const row=rows(result)[0]; if(!row)return null;
- await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,summary,metadata)
- VALUES (${input.workspaceId},${input.actorUserId},'monitor.maintenance.created','monitor_maintenance_window',${"Maintenance window created: "+input.name},
+ await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+ VALUES (${input.workspaceId},${input.actorUserId},'monitor.maintenance.created','monitor_maintenance_window',${String(row.id)},${"Maintenance window created: "+input.name},
  ${JSON.stringify({automationId:input.automationId,suppressNotifications:input.suppressNotifications,suppressEscalations:input.suppressEscalations})}::jsonb)`);
  return row;
 }
@@ -22,8 +22,8 @@ export async function createAlertSuppression(tx:Tx,input:{workspaceId:number;act
  VALUES (${input.workspaceId},${input.automationId}::uuid,${input.severity},${input.reason},${input.startsAt.toISOString()}::timestamptz,${input.endsAt.toISOString()}::timestamptz,${input.actorUserId})
  RETURNING id,reason,severity,starts_at AS "startsAt",ends_at AS "endsAt",enabled`);
  const row=rows(result)[0]; if(!row)return null;
- await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,summary,metadata)
- VALUES (${input.workspaceId},${input.actorUserId},'monitor.alert_suppression.created','monitor_alert_suppression',${"Alert suppression created: "+input.reason},
+ await tx.execute(sql`INSERT INTO activity_events (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+ VALUES (${input.workspaceId},${input.actorUserId},'monitor.alert_suppression.created','monitor_alert_suppression',${String(row.id)},${"Alert suppression created: "+input.reason},
  ${JSON.stringify({automationId:input.automationId,severity:input.severity,startsAt:input.startsAt.toISOString(),endsAt:input.endsAt.toISOString()})}::jsonb)`);
  return row;
 }

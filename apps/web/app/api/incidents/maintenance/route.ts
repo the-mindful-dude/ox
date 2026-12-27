@@ -107,9 +107,9 @@ export async function POST(request: Request) {
           local_start_time AS "localStartTime", duration_minutes AS "durationMinutes",
           starts_on AS "startsOn", ends_on AS "endsOn", enabled`);
       const row = (result as unknown as { rows?: unknown[] }).rows?.[0];
-      await tx.execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, summary, metadata)
+      await tx.execute(sql`INSERT INTO activity_events (workspace_id, actor_user_id, event_type, entity_type, entity_id, summary, metadata)
         VALUES (${workspace.id}, ${session.user.id}, 'monitor.maintenance_schedule.created', 'monitor_maintenance_schedule',
-          ${"Recurring maintenance schedule created: " + name},
+          ${String((row as { id: string } | undefined)?.id ?? "")}, ${"Recurring maintenance schedule created: " + name},
           ${JSON.stringify({ automationId, timezone: schedule.timezone, recurrence: schedule.recurrence, daysOfWeek: schedule.daysOfWeek, monthlyMode: schedule.monthlyMode, dayOfMonth: schedule.dayOfMonth, monthEndPolicy: schedule.monthEndPolicy, weekday: schedule.weekday, weekOrdinal: schedule.weekOrdinal, monthInterval: schedule.monthInterval, localStartTime: schedule.localStartTime, durationMinutes: schedule.durationMinutes, suppressNotifications: input.suppressNotifications !== false, suppressEscalations: input.suppressEscalations !== false })}::jsonb)`);
       return row as { id: string } | undefined;
     });
