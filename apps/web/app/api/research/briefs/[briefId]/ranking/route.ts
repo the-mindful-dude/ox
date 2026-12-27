@@ -33,8 +33,14 @@ async function loadEvidence(briefId: number, workspaceId: number) {
     extractionStatus: researchItems.extractionStatus, description: researchItems.description,
     author: researchItems.author, canonicalUrl: researchItems.canonicalUrl, contentHash: researchItems.contentHash,
   }).from(researchBriefItems)
-    .innerJoin(researchItems, eq(researchBriefItems.researchItemId, researchItems.id))
-    .innerJoin(researchSources, eq(researchItems.sourceId, researchSources.id))
+    .innerJoin(researchItems, and(
+      eq(researchBriefItems.workspaceId, researchItems.workspaceId),
+      eq(researchBriefItems.researchItemId, researchItems.id),
+    ))
+    .innerJoin(researchSources, and(
+      eq(researchItems.workspaceId, researchSources.workspaceId),
+      eq(researchItems.sourceId, researchSources.id),
+    ))
     .where(and(
       eq(researchBriefItems.briefId, briefId),
       eq(researchBriefItems.workspaceId, workspaceId),
