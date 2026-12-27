@@ -56,7 +56,7 @@ export async function claimAutomationDispatchBatch(
           -- A started attempt linked to an agent/workflow run is an ambiguous
           -- external handoff, not an ordinary exhausted retry. Preserve its
           -- expired claim for operator reconciliation instead of dead-lettering
-          a workflow that may already be executing.
+          -- a workflow that may already be executing.
           AND NOT EXISTS (
             SELECT 1
             FROM workspace_automation_dispatch_attempts handoff_attempt
