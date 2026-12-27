@@ -1036,3 +1036,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Replace fixture dispatch-row locks with workspace execution pause established before fixture dispatch insertion, preventing global worker claims without conflicting with foreign-key KEY SHARE locks.
 - [x] Keep queue-health count assertions against the paused workspace and assert the read model's explicit held-by-pause recovery state for queued and claimed rows.
+
+
+## Workflow handoff pause fencing (December 2026)
+
+- [x] Recheck durable workspace execution control under the shared advisory lock immediately before external Workflow start/recovery, after the idempotent agent run has been linked.
+- [x] Fence the handoff against replaced claim tokens; on a committed pause, release the claim, retain the abandoned attempt and agent-run lineage, and refund only that claim's retry-budget slot.
+- [x] Add PostgreSQL integration coverage for pause after agent-run linkage but before Workflow start, proving no external handoff occurs and resume recovers the same agent run.

@@ -106,3 +106,8 @@ Timeline pages are capped at 50 entries and use a stable timestamp/source/id cur
 ### Integration-test isolation
 
 Queue snapshot integration fixtures that must retain queued/claimed rows during concurrent worker tests should disable automation execution before inserting dispatches. Do not hold dispatch rows with `FOR UPDATE` across the snapshot: concurrent attempt inserts can require foreign-key `KEY SHARE` locks and produce PostgreSQL deadlocks. The read model still reports raw backlog counts while marking eligible queued/claimed rows as held by the workspace pause.
+
+
+### Workflow handoff pause boundary
+
+The worker checks workspace execution control both when it creates or loads the idempotent agent run and again immediately before starting/recovering its external Workflow. The second check is the handoff linearization point: if a pause commits first, the dispatch claim is released, its attempt is retained as abandoned with the pause reason, and the retry-budget slot is refunded. The linked agent run is retained so resume can recover the same logical execution. A pause committed after this check applies to subsequent work; it does not retroactively cancel an external handoff already authorized at that boundary.

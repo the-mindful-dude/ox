@@ -455,6 +455,89 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     ]);
   });
 
+  it("holds a dispatch when the workspace pauses after agent-run linkage but before Workflow start", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET status = 'queued', attempt_count = 0, claim_token = NULL, claimed_at = NULL WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    await pool.query(`
+      CREATE FUNCTION test_pause_workspace_after_agent_run_link()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS 'BEGIN
+        IF NEW.workspace_id = ${fixture.workspaceId} AND NEW.agent_run_id IS NOT NULL THEN
+          UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        END IF;
+        RETURN NEW;
+      END;'
+    `);
+    await pool.query(`
+      CREATE TRIGGER test_pause_workspace_after_agent_run_link
+      AFTER UPDATE OF agent_run_id ON workspace_automation_dispatch_attempts
+      FOR EACH ROW EXECUTE FUNCTION test_pause_workspace_after_agent_run_link()
+    `);
+
+    try {
+      const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+      expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 0, stale: 0, paused: 1 });
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS test_pause_workspace_after_agent_run_link ON workspace_automation_dispatch_attempts");
+      await pool.query("DROP FUNCTION IF EXISTS test_pause_workspace_after_agent_run_link()");
+    }
+
+    expect(workflowMock.start).not.toHaveBeenCalled();
+    const held = await pool.query(
+      `SELECT dispatch.status, dispatch.attempt_count, dispatch.claim_token,
+              attempt.status AS attempt_status, attempt.error_code, attempt.agent_run_id
+       FROM workspace_automation_dispatches dispatch
+       INNER JOIN workspace_automation_dispatch_attempts attempt
+         ON attempt.workspace_id = dispatch.workspace_id
+        AND attempt.dispatch_id = dispatch.id
+       WHERE dispatch.id = $1`,
+      [fixture.dispatchId],
+    );
+    expect(held.rows).toHaveLength(1);
+    expect(held.rows[0]).toMatchObject({
+      status: "queued",
+      attempt_count: 0,
+      claim_token: null,
+      attempt_status: "abandoned",
+      error_code: "workspace_automation_execution_paused",
+      agent_run_id: fixture.agentRunId,
+    });
+
+    workflowMock.start.mockResolvedValue({ runId: "wrun_after_handoff_pause_resume" });
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = TRUE WHERE id = $1", [fixture.workspaceId]);
+    const resumed = await processAutomationDispatchQueue([fixture.workspaceId]);
+    expect(resumed).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, paused: 0 });
+    expect(workflowMock.start).toHaveBeenCalledTimes(1);
+
+    const attempts = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status, error_code, agent_run_id
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2 ORDER BY attempt_number`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([
+      {
+        attempt_number: 1,
+        budget_attempt_number: 1,
+        status: "abandoned",
+        error_code: "workspace_automation_execution_paused",
+        agent_run_id: fixture.agentRunId,
+      },
+      {
+        attempt_number: 2,
+        budget_attempt_number: 1,
+        status: "succeeded",
+        error_code: null,
+        agent_run_id: fixture.agentRunId,
+      },
+    ]);
+  });
+
   it("preserves an abandoned attempt when a workspace pause releases a claimed dispatch", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);

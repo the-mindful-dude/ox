@@ -350,6 +350,60 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
   });
 }
 
+async function gateDispatchWorkflowHandoff(dispatch: ClaimedDispatch): Promise<"allowed" | "paused" | "stale"> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [currentDispatch] = await tx.select({
+      status: workspaceAutomationDispatches.status,
+      claimToken: workspaceAutomationDispatches.claimToken,
+      attemptCount: workspaceAutomationDispatches.attemptCount,
+    }).from(workspaceAutomationDispatches).where(and(
+      eq(workspaceAutomationDispatches.id, dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, dispatch.workspaceId),
+    )).for("update").limit(1);
+    if (!currentDispatch || currentDispatch.status !== "claimed" || currentDispatch.claimToken !== dispatch.claimToken) {
+      return "stale";
+    }
+
+    // This is the handoff linearization point. A pause committed before this
+    // check holds the dispatch; a pause after it applies to subsequent work.
+    // Keep lock order identical to createOrLoadAgentRun: dispatch row, then
+    // workspace advisory lock, then the durable execution-control read.
+    await tx.execute(sql`select pg_advisory_xact_lock(${dispatch.workspaceId}::bigint)`);
+    const [workspace] = await tx.select({
+      automationExecutionEnabled: workspaces.automationExecutionEnabled,
+    }).from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
+    if (!workspace) throw new Error("dispatch_workspace_missing");
+    if (workspace.automationExecutionEnabled) return "allowed";
+
+    await tx.update(workspaceAutomationDispatches).set({
+      status: "queued",
+      claimToken: null,
+      claimedAt: null,
+      attemptCount: Math.max(0, currentDispatch.attemptCount - 1),
+      deadLetteredAt: null,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(workspaceAutomationDispatches.id, dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, dispatch.workspaceId),
+      eq(workspaceAutomationDispatches.status, "claimed"),
+      eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
+    ));
+    await tx.update(workspaceAutomationDispatchAttempts).set({
+      status: "abandoned",
+      completedAt: new Date(),
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (now() - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      errorCode: "workspace_automation_execution_paused",
+    }).where(and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+      eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    ));
+    return "paused";
+  });
+}
+
 function getAgentWorkflowStartToken(workspaceId: number, agentRunId: number) {
   return `ox:agent-run:${workspaceId}:${agentRunId}`;
 }
@@ -559,6 +613,15 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         const [owner] = await getDb().select({ ownerUserId: workspaces.ownerUserId })
           .from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
         if (!owner) throw new Error("dispatch_workspace_missing");
+        const handoffGate = await gateDispatchWorkflowHandoff(dispatch);
+        if (handoffGate === "paused") {
+          paused += 1;
+          continue;
+        }
+        if (handoffGate === "stale") {
+          stale += 1;
+          continue;
+        }
         workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.existing.agentRunId,
           workspaceId: dispatch.workspaceId,
@@ -570,6 +633,15 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
           workflowRunId,
         });
       } else {
+        const handoffGate = await gateDispatchWorkflowHandoff(dispatch);
+        if (handoffGate === "paused") {
+          paused += 1;
+          continue;
+        }
+        if (handoffGate === "stale") {
+          stale += 1;
+          continue;
+        }
         workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.created.agentRunId,
           workspaceId: dispatch.workspaceId,
