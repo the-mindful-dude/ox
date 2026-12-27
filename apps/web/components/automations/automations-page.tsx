@@ -98,6 +98,8 @@ type WorkerHealth = {
       oldest_inspection_age_seconds: number;
       provider_unavailable_last_hour: number;
       checking_runs: number;
+      workflow_link_repairable: number;
+      workflow_link_mismatches: number;
     };
   };
 };
@@ -956,12 +958,13 @@ export function AutomationsPage({ role }: { role: string }) {
               <div className="automation-dispatch-main">
                 <strong>Workflow provider reconciliation</strong>
                 <span>{Number(workerHealth.queues.workflowReconciliation.active_runs ?? 0).toLocaleString()} active · oldest inspection {Math.floor(Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) / 60)}m · {Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0).toLocaleString()} provider failures in 1h</span>
+                <span>{Number(workerHealth.queues.workflowReconciliation.workflow_link_repairable ?? 0).toLocaleString()} missing dispatch links · {Number(workerHealth.queues.workflowReconciliation.workflow_link_mismatches ?? 0).toLocaleString()} conflicting Workflow IDs</span>
                 {Number(workerHealth.queues.workflowReconciliation.checking_runs ?? 0) > 0
                   ? <small>{Number(workerHealth.queues.workflowReconciliation.checking_runs).toLocaleString()} inspections have remained in checking for more than five minutes.</small>
                   : <small>Provider inspection failures do not change agent execution status; later checks can recover automatically.</small>}
               </div>
-              <Badge variant={workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_reconciliation_backlog" || alert.alert_key === "workflow_provider_unavailable") ? "warning" : "success"}>
-                {workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_reconciliation_backlog" || alert.alert_key === "workflow_provider_unavailable") ? "Alert active" : "Monitored"}
+              <Badge variant={workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "warning" : "success"}>
+                {workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "Alert active" : "Monitored"}
               </Badge>
             </div>
           </div>
