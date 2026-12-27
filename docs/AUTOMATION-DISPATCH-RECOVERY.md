@@ -42,9 +42,9 @@ Verification is read-only and does not retry, cancel, resume, or mutate the work
 
 The automation worker includes a bounded provider reconciliation stage. It inspects up to 25 automation-linked agent runs per invocation when their local status is still queued or running, a workflow run ID is persisted, and the local record has been unchanged for at least 30 seconds.
 
-- Provider completed transitions an active local agent run to succeeded.
-- Provider failed transitions it to failed with the bounded error code workflow_provider_failed; OX does not invent an underlying provider exception.
-- Both terminal transitions clear the local execution lease, append a run timeline event, write workspace activity, close the pending agent outbox item, and emit the existing trusted agent lifecycle event in the same transaction.
+- Provider failed transitions an active local agent run to failed with the bounded error code `workflow_provider_failed`; OX does not invent an underlying provider exception.
+- Provider completed is not sufficient by itself. OX also requires the workflow return value to contain `processed: true` and a terminal agent result (`succeeded`, `failed`, or `cancelled`). This prevents a completed orchestration that returned early from being mistaken for a completed agent execution.
+- All terminal transitions clear the local execution lease, append a run timeline event, write workspace activity, close the pending agent outbox item, and emit the existing trusted agent lifecycle event in the same transaction.
 - The update is fenced by workspace, agent-run ID and exact workflow run ID under the run advisory lock. Concurrent observations converge on one terminal transition.
 - running, not_found, expired, unavailable and unknown provider states do not mutate the agent run. In particular, missing/expired metadata and provider outages are not treated as execution failures.
 - Provider lookups happen before database locks; at most five requests run concurrently, with no more than 25 candidates inspected per worker invocation. Records updated within the previous 30 seconds are skipped to avoid racing a newly-started workflow handoff.
