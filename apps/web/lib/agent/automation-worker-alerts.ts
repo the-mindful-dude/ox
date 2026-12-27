@@ -17,6 +17,7 @@ const ALERT_KEYS = [
   "notification_worker_lease_exhaustion", "notification_abandoned_attempts",
   "notification_attempt_history_inconsistent", "stale_monitors",
   "workflow_reconciliation_backlog", "workflow_provider_unavailable",
+  "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch",
 ] as const;
 
 type AlertRow = {
@@ -299,6 +300,8 @@ export async function reconcileAutomationWorkerAlerts() {
           oldestInspectionAgeSeconds: Number(snapshot.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0),
           providerUnavailableLastHour: Number(snapshot.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0),
           checkingRuns: Number(snapshot.queues.workflowReconciliation.checking_runs ?? 0),
+          workflowLinkRepairable: Number(snapshot.queues.workflowReconciliation.workflow_link_repairable ?? 0),
+          workflowLinkMismatches: Number(snapshot.queues.workflowReconciliation.workflow_link_mismatches ?? 0),
         },
         notifications: {
           due: Number(snapshot.queues.notifications.due ?? 0),
