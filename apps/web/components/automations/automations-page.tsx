@@ -40,7 +40,7 @@ type MonitorState = {
   recentSignals: MonitorActivityEvent[];
 };
 type SignalCounts = Record<string, number>;
-type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; recoveryState: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; handoffReconciliationCount: number; lastHandoffReconciledAt: string | null; lastHandoffReconciledBy: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; handoffReconciliationEligible: boolean; recoveryState: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; handoffReconciliationCount: number; lastHandoffReconciledAt: string | null; lastHandoffReconciledBy: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRunStep = {
@@ -964,7 +964,7 @@ export function AutomationsPage({ role }: { role: string }) {
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
-              {dispatch.recoveryState === "expired_lease_handoff_reconciliation" && <div className="flex flex-wrap items-center gap-2">
+              {dispatch.handoffReconciliationEligible && <div className="flex flex-wrap items-center gap-2">
                 <Input
                   className="h-8 w-56"
                   aria-label={`Verified workflow run ID for dispatch #${dispatch.id}`}
