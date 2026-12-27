@@ -208,12 +208,14 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
 
     expect(result[counter]).toBe(1);
     const run = await pool.query(
-      "SELECT status, error_code, lease_token FROM workspace_agent_runs WHERE id = $1",
+      "SELECT status, error_code, lease_token, workflow_status_check_result, workflow_status_checked_at IS NOT NULL AS inspected FROM workspace_agent_runs WHERE id = $1",
       [fixture.runId],
     );
     expect(run.rows[0]).toMatchObject({
       status: "running",
       error_code: null,
+      workflow_status_check_result: providerStatus === "completed" ? "completed_without_agent_result" : providerStatus,
+      inspected: true,
     });
     expect(run.rows[0].lease_token).not.toBeNull();
   });
