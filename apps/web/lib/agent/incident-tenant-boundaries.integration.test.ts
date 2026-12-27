@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
@@ -88,6 +90,33 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     await pool.end();
   });
 
+  it("keeps incident and probe analytics joined to the same workspace and automation", async () => {
+    const owner = await createFixture("analytics-owner");
+    const other = await createFixture("analytics-other");
+    fixtures.push(owner, other);
+
+    await pool.query(
+      `INSERT INTO workspace_http_monitor_history
+        (workspace_id, automation_id, condition_met, status_code, latency_ms)
+       VALUES ($1, $2, true, 200, 125), ($3, $4, false, 503, 900)`,
+      [owner.workspaceId, owner.automationId, other.workspaceId, other.automationId],
+    );
+
+    const query = new PgDialect().sqlToQuery(
+      buildIncidentServiceMetricsQuery(owner.workspaceId, 30),
+    );
+    const result = await pool.query(query.sql, query.params);
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      automationId: owner.automationId,
+      total: 1,
+      active: 1,
+      checks: 1,
+      available_checks: 1,
+      server_error_checks: 0,
+    });
+  });
   it("rejects an incident that combines one workspace with another workspace's automation", async () => {
     const first = await createFixture("first");
     const second = await createFixture("second");

@@ -94,3 +94,5 @@ Email verification is not enabled yet because no transactional email provider ha
 Research read paths scope related evidence and source joins by both the resource identifier and workspace identifier. Top-level workspace filters are retained as an independent boundary. This applies to brief evidence analysis, semantic ranking, item listings and ingestion-run listings; relational composite foreign keys provide a separate persistence-level guard.
 
 Automation run reads and idempotent lookups join the linked agent run on both workspace ID and run ID. Conversation and outbox updates are also scoped by workspace, even when their resource IDs were created earlier in the same transaction. The composite automation-run/agent-run foreign key is covered by a PostgreSQL cross-workspace insertion regression test.
+
+Incident analytics aggregates retain workspace identity in their grouping keys and join predicates. Incident and HTTP probe metrics are joined to an automation by workspace ID and automation ID, rather than relying on globally unique resource IDs alone.
