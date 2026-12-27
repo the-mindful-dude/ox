@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
 import { getDb } from "@/lib/db";
 import {
   activityEvents,
@@ -31,6 +32,33 @@ function hasValidCronSecret(request: Request) {
   const expected = Buffer.from(configured);
   const actual = Buffer.from(supplied);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+async function startOrRecoverAgentWorkflow(input: {
+  runId: number;
+  workspaceId: number;
+  userId: string;
+  role: string;
+}) {
+  const token = `ox:agent-run:${input.workspaceId}:${input.runId}`;
+  try {
+    const workflow = await start(agentRunWorkflow, [{
+      runId: input.runId,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      role: input.role,
+    }], {
+      experimental_hook: { token, experimental_minRetention: "30 days" },
+    });
+    return workflow.runId;
+  } catch (error) {
+    if (!HookConflictError.is(error)) throw error;
+    const existingRunId = error.conflictingRunId;
+    if (typeof existingRunId !== "string" || existingRunId.length === 0) {
+      throw new Error("workflow_enqueue_conflict_missing_run_id");
+    }
+    return existingRunId;
+  }
 }
 
 async function failExhaustedRun(input: {
@@ -208,6 +236,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
+  const workflowLifecycle = await reconcileAutomationWorkflowLifecycles();
   const now = new Date();
   const staleClaim = new Date(now.getTime() - AGENT_OUTBOX_CLAIM_STALE_MS);
   const candidates = await getDb().select({
@@ -229,6 +258,7 @@ export async function GET(request: Request) {
     ))
     .where(and(
       isNull(workspaceAgentOutbox.completedAt),
+      isNull(workspaceAgentRuns.workflowRunId),
       lte(workspaceAgentOutbox.availableAt, now),
       or(isNull(workspaceAgentOutbox.claimedAt), lte(workspaceAgentOutbox.claimedAt, staleClaim)),
       or(
@@ -341,17 +371,17 @@ export async function GET(request: Request) {
       });
     } catch { /* tracing is best-effort */ }
     try {
-      const workflow = await start(agentRunWorkflow, [{
+      const workflowRunId = await startOrRecoverAgentWorkflow({
         runId: candidate.runId,
         workspaceId: candidate.workspaceId,
         userId: candidate.requestedBy,
         role: membership.role,
-      }]);
+      });
       if (dispatchSpan) {
         try { await finishAgentTraceSpan({ ...dispatchSpan, status: "succeeded" }); } catch { /* best-effort */ }
       }
       await getDb().update(workspaceAgentRuns).set({
-        workflowRunId: workflow.runId,
+        workflowRunId,
         updatedAt: new Date(),
       }).where(and(
         eq(workspaceAgentRuns.id, candidate.runId),
@@ -409,5 +439,6 @@ export async function GET(request: Request) {
     skipped,
     failed,
     batchLimitReached: candidates.length === AGENT_DISPATCH_BATCH_SIZE,
+    workflowLifecycle,
   }, { headers: { "Cache-Control": "no-store" } });
 }

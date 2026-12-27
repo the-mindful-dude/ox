@@ -5,7 +5,6 @@ import {
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
-  workspaceAutomationRuns,
 } from "@/lib/db/schema";
 import { inspectWorkflowRun, type WorkflowRunInspectionLookup } from "./automation-workflow-verification";
 import { recordAgentRunLifecycleEvent } from "./trusted-internal-events";
@@ -34,8 +33,8 @@ export type AutomationWorkflowLifecycleReconciliationResult = {
 };
 
 /**
- * Reconcile provider-terminal automation workflows whose local agent-run
- * record is still active. Provider status is authoritative only for terminal
+ * Reconcile provider-terminal agent workflows whose local agent-run record
+ * is still active, including ordinary and automation-backed agent runs. Provider status is authoritative only for terminal
  * transitions; missing/expired metadata and provider outages never imply
  * failure. All local writes are fenced by workspace, run ID and workflow ID.
  */
@@ -59,13 +58,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     status: workspaceAgentRuns.status,
     updatedAt: workspaceAgentRuns.updatedAt,
     workflowStatusCheckedAt: workspaceAgentRuns.workflowStatusCheckedAt,
-  }).from(workspaceAutomationRuns).innerJoin(
-    workspaceAgentRuns,
-    and(
-      eq(workspaceAgentRuns.workspaceId, workspaceAutomationRuns.workspaceId),
-      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
-    ),
-  ).where(and(
+  }).from(workspaceAgentRuns).where(and(
     isNotNull(workspaceAgentRuns.workflowRunId),
     inArray(workspaceAgentRuns.status, ["queued", "running"]),
     lte(workspaceAgentRuns.updatedAt, sql`now() - (${MINIMUM_RUN_AGE_MS} * interval '1 millisecond')`),

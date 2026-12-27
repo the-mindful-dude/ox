@@ -42,7 +42,7 @@ Verification is read-only and does not retry, cancel, resume, or mutate the work
 
 ## Automatic workflow lifecycle reconciliation
 
-The automation worker includes a bounded provider reconciliation stage. It inspects up to 25 automation-linked agent runs per invocation when their local status is still queued or running, a workflow run ID is persisted, and the local record has been unchanged for at least 30 seconds.
+The automation worker and agent-dispatch cron include a bounded provider reconciliation stage. It inspects up to 25 linked agent runs per invocation, including ordinary agent runs without an automation record when their local status is still queued or running, a workflow run ID is persisted, and the local record has been unchanged for at least 30 seconds.
 
 - Provider failed transitions an active local agent run to failed with the bounded error code `workflow_provider_failed` only after the current execution lease is absent or expired; OX does not invent an underlying provider exception.
 - Provider completed is not sufficient by itself. OX also requires the workflow return value to contain `processed: true` and a terminal agent result (`succeeded`, `failed`, or `cancelled`). This prevents a completed orchestration that returned early from being mistaken for a completed agent execution.
@@ -52,7 +52,7 @@ The automation worker includes a bounded provider reconciliation stage. It inspe
 - Provider lookups happen before database locks; at most five requests run concurrently, with no more than 25 candidates inspected per worker invocation. Records updated within the previous 30 seconds are skipped to avoid racing a newly-started workflow handoff.
 - Each active run persists `workflow_status_checked_at`. The reconciliation query prioritizes never-inspected runs and then the oldest inspection timestamp, with a 60-second minimum recheck interval. This prevents a permanently-running or unavailable first page from starving the rest of the backlog without rewriting the run's `updated_at` timestamp. A partial index supports this queue order.
 
-The stage runs whenever the automation-dispatch worker is invoked. The built-in Vercel Hobby cron remains daily; higher-frequency automatic reconciliation requires an external scheduler to call the existing authenticated worker POST endpoint, as documented in the worker route. The manual queue verification action remains available for an operator to inspect a specific workflow without changing its state.
+The stage runs before candidate selection in the agent-dispatch cron and in the automation-dispatch worker pipeline. The agent dispatcher excludes runs that already have a persisted Workflow ID, preventing it from starting an unrelated replacement. New agent Workflow starts use a deterministic 30-day provider hook token; after an ambiguous start outcome, a retry adopts the existing provider run ID rather than creating another Workflow. The built-in Vercel Hobby cron remains daily; higher-frequency automatic reconciliation requires an external scheduler to call the existing authenticated worker POST endpoint, as documented in the worker route. The manual queue verification action remains available for an operator to inspect a specific workflow without changing its state.
 
 
 ## Dispatch-to-agent Workflow link recovery

@@ -55,7 +55,7 @@ async function createFixture(label: string): Promise<Fixture> {
        lease_token, lease_expires_at)
      VALUES ($1, $2, $3, $4, 'running', $5, '{}'::jsonb,
        now() - interval '3 minutes', now() - interval '2 minutes',
-       'agent-workflow', $6, now() + interval '3 minutes')
+       'agent-workflow', $6, now() - interval '1 second')
      RETURNING id`,
     [workspaceId, conversation.rows[0].id, userId, `workflow-lifecycle:${randomUUID()}`, workflowRunId, randomUUID()],
   );
@@ -126,10 +126,15 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
       last_error: null,
     });
     const events = await pool.query(
-      "SELECT event_type, payload->>'source' AS source FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
+      "SELECT event_type, payload->>'source' AS source, payload->>'providerStatus' AS provider_status, payload->>'agentStatus' AS agent_status FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
       [fixture.workspaceId, fixture.runId],
     );
-    expect(events.rows).toEqual([{ event_type: "run.succeeded", source: "workflow_provider_reconciliation" }]);
+    expect(events.rows).toEqual([{
+      event_type: "run.succeeded",
+      source: "workflow_provider_reconciliation",
+      provider_status: "completed",
+      agent_status: "succeeded",
+    }]);
     const activity = await pool.query(
       "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1 AND entity_type = 'agent_run' AND entity_id = $2 AND event_type = 'agent.run.succeeded'",
       [fixture.workspaceId, String(fixture.runId)],
@@ -144,6 +149,53 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     const repeated = await reconcileAutomationWorkflowLifecycles({ database, lookup });
     expect(repeated.inspected).toBe(0);
     expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not let an older terminal Workflow revoke a replacement execution's active lease", async () => {
+    const fixture = await createFixture("active-replacement-lease");
+    fixtures.push(fixture);
+    await pool.query("UPDATE workspace_agent_runs SET lease_expires_at = now() + interval '3 minutes' WHERE id = $1", [
+      fixture.runId,
+    ]);
+
+    const result = await reconcileAutomationWorkflowLifecycles({
+      database,
+      lookup: async () => ({ status: "failed" }),
+    });
+
+    expect(result).toMatchObject({ inspected: 1, failed: 0, unchanged: 1 });
+    const run = await pool.query(
+      "SELECT status, lease_token, lease_expires_at > now() AS lease_active, workflow_status_check_result FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(run.rows[0]).toMatchObject({
+      status: "running",
+      lease_active: true,
+      workflow_status_check_result: "failed",
+    });
+    expect(run.rows[0].lease_token).not.toBeNull();
+    const events = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2 AND event_type IN ('run.failed', 'run.succeeded', 'run.cancelled')",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(events.rows[0].count).toBe(0);
+  });
+
+  it("reconciles ordinary agent runs that are not linked to an automation record", async () => {
+    const fixture = await createFixture("ordinary-agent-run");
+    fixtures.push(fixture);
+    await pool.query("DELETE FROM workspace_automation_runs WHERE workspace_id = $1 AND agent_run_id = $2", [
+      fixture.workspaceId, fixture.runId,
+    ]);
+
+    const result = await reconcileAutomationWorkflowLifecycles({
+      database,
+      lookup: async () => ({ status: "failed" }),
+    });
+
+    expect(result).toMatchObject({ inspected: 1, failed: 1, completed: 0 });
+    const run = await pool.query("SELECT status, error_code FROM workspace_agent_runs WHERE id = $1", [fixture.runId]);
+    expect(run.rows[0]).toEqual({ status: "failed", error_code: "workflow_provider_failed" });
   });
 
   it("settles provider failures without inventing provider error details", async () => {

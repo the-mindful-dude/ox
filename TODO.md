@@ -1073,3 +1073,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Require provider-terminal reconciliation to recheck the current execution lease expiry in the locked terminal update, preventing an older Workflow observation from clearing a replacement execution's active lease.
 - [x] Preserve the provider's observed status separately from the agent's terminal outcome in run timeline and activity evidence.
 - [x] Add PostgreSQL regression coverage for active replacement-lease protection and provider/agent status distinction.
+
+
+## Agent Workflow handoff ownership (December 2026)
+
+- [x] Use a deterministic 30-day Workflow hook token for ordinary agent dispatch so ambiguous start outcomes recover the provider's existing Workflow ID.
+- [x] Exclude agent runs with a persisted Workflow ID from replacement dispatch; reconcile their provider state before selecting new work.
+- [x] Run bounded provider lifecycle reconciliation for ordinary agent runs as well as automation-backed runs.
+- [x] Add PostgreSQL coverage proving ordinary agent runs without an automation-run row are still reconciled.
