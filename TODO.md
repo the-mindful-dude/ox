@@ -976,3 +976,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add bounded provider-backed workflow lifecycle reconciliation to the automation worker: repair stale active agent-run records from authoritative terminal workflow status, clear leases/outbox state, append timeline/activity/trusted lifecycle events atomically, and fence concurrent updates by workspace/run/workflow identity.
 - [x] Preserve non-terminal and ambiguous provider outcomes (`running`, missing, expired, unavailable and unknown) without mutating local execution state; cover terminal outcomes, provider outages, idempotency and concurrent observations with PostgreSQL integration tests.
 - [ ] Configure and verify a higher-frequency external scheduler for the authenticated automation worker endpoint; the built-in Hobby cron remains daily.
+
+- [x] Make provider workflow reconciliation fair under backlogs: persist the last provider inspection timestamp, prioritize never-inspected/oldest-checked runs, back off repeated checks for 60 seconds, and index the partial active-workflow queue without mutating agent-run activity timestamps.
+- [x] Cover multi-batch backlog rotation and provider-outage backoff with PostgreSQL integration tests.
