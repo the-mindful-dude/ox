@@ -1045,7 +1045,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
        SELECT $1, $2, sequence, 'agent.tool.completed',
               jsonb_build_object('privatePayload', 'must-not-be-exposed'),
               now() - (sequence * interval '1 second')
-       FROM generate_series(1, 60) AS sequence`,
+       FROM generate_series(1, 60) AS generated(sequence)`,
       [fixture.workspaceId, fixture.agentRunId],
     );
     await pool.query(
