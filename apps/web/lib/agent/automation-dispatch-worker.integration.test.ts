@@ -403,6 +403,36 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       completed: true,
       duration_recorded: true,
     }]);
+
+    workflowMock.start.mockResolvedValue({ runId: "wrun_after_workspace_resume" });
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = TRUE WHERE id = $1",
+      [fixture.workspaceId],
+    );
+    const resumed = await processAutomationDispatchQueue([fixture.workspaceId]);
+    expect(resumed).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, paused: 0 });
+
+    const resumedAttempts = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status, error_code
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2
+       ORDER BY attempt_number`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(resumedAttempts.rows).toEqual([
+      {
+        attempt_number: 1,
+        budget_attempt_number: 1,
+        status: "abandoned",
+        error_code: "workspace_automation_execution_paused",
+      },
+      {
+        attempt_number: 2,
+        budget_attempt_number: 1,
+        status: "succeeded",
+        error_code: null,
+      },
+    ]);
   });
 
   it("records non-retryable dispatch failures as dead-lettered attempts", async () => {
