@@ -951,3 +951,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Align queue recovery classification with the worker's shared lease duration and identify claimed rows missing either lease timestamp or fencing token.
 - [x] Distinguish expired claims with an existing agent/workflow handoff from ordinary expired leases, and test that the retry-cap state retains precedence.
+
+- [x] Preserve durable dispatch-attempt history when a workspace pause releases a claimed dispatch; mark the attempt abandoned, record duration and reason, and refund only the retry-budget counter.
+- [x] Add PostgreSQL worker integration coverage for pause-held dispatch state, attempt audit retention, and retry-budget refund.
