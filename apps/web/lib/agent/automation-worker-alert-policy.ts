@@ -5,6 +5,8 @@ export const DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS = 900;
 export const DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
 export const DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
+export const DEFAULT_WORKFLOW_RECONCILIATION_AGE_SECONDS = 900;
+export const DEFAULT_WORKFLOW_PROVIDER_UNAVAILABLE_THRESHOLD = 3;
 export const MIN_QUEUE_AGE_THRESHOLD_SECONDS = 60;
 export const MAX_QUEUE_AGE_THRESHOLD_SECONDS = 604800;
 export const MAX_DEAD_LETTER_ALERT_THRESHOLD = 10000;
@@ -24,6 +26,8 @@ export function getAutomationWorkerAlertPolicy(env: Record<string, string | unde
     notificationDeadLetterThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     notificationAbandonedAttemptThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     dispatchAbandonedAttemptThreshold: boundedInteger(env.AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    workflowReconciliationAgeSeconds: boundedInteger(env.AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS, DEFAULT_WORKFLOW_RECONCILIATION_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
+    workflowProviderUnavailableThreshold: boundedInteger(env.AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD, DEFAULT_WORKFLOW_PROVIDER_UNAVAILABLE_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workspaceBatchSize: 100,
   } as const;
 }
@@ -43,6 +47,12 @@ export function deriveAutomationWorkerAlertSignals(input: {
   dispatch: Record<string, number>;
   steps: Record<string, number>;
   notifications?: Record<string, number | string | null>;
+  workflowReconciliation?: {
+    activeRuns: number;
+    oldestInspectionAgeSeconds: number;
+    providerUnavailableLastHour: number;
+    checkingRuns: number;
+  };
   monitoring?: {
     staleMonitors: number;
     oldestStaleAgeSeconds: number;
@@ -75,6 +85,42 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const monitoring = input.monitoring;
   const staleMonitorCount = Math.max(0, Number(monitoring?.staleMonitors ?? 0));
   const oldestStaleAgeSeconds = Math.max(0, Number(monitoring?.oldestStaleAgeSeconds ?? 0));
+
+  const workflowReconciliation = input.workflowReconciliation;
+  const activeWorkflowRuns = Math.max(0, Number(workflowReconciliation?.activeRuns ?? 0));
+  const oldestWorkflowInspectionAge = Math.max(0, Number(workflowReconciliation?.oldestInspectionAgeSeconds ?? 0));
+  const unavailableWorkflowInspections = Math.max(0, Number(workflowReconciliation?.providerUnavailableLastHour ?? 0));
+  const checkingWorkflowRuns = Math.max(0, Number(workflowReconciliation?.checkingRuns ?? 0));
+  if (activeWorkflowRuns > 0 && oldestWorkflowInspectionAge >= input.policy.workflowReconciliationAgeSeconds) {
+    signals.push({
+      key: "workflow_reconciliation_backlog",
+      title: "Automation workflow reconciliation is falling behind",
+      summary: "One or more active automation workflows have not received a provider status inspection within the configured freshness window.",
+      severity: oldestWorkflowInspectionAge >= input.policy.workflowReconciliationAgeSeconds * 4 ? "critical" : "warning",
+      observedValue: oldestWorkflowInspectionAge,
+      thresholdValue: input.policy.workflowReconciliationAgeSeconds,
+      metadata: {
+        activeRuns: activeWorkflowRuns,
+        oldestInspectionAgeSeconds: oldestWorkflowInspectionAge,
+        checkingRuns: checkingWorkflowRuns,
+      },
+    });
+  }
+  if (unavailableWorkflowInspections >= input.policy.workflowProviderUnavailableThreshold) {
+    signals.push({
+      key: "workflow_provider_unavailable",
+      title: "Workflow provider status checks are failing",
+      summary: "Repeated workflow provider status inspections failed during the last hour. Local agent runs were left unchanged and remain eligible for a later check.",
+      severity: unavailableWorkflowInspections >= input.policy.workflowProviderUnavailableThreshold * 3 ? "critical" : "warning",
+      observedValue: unavailableWorkflowInspections,
+      thresholdValue: input.policy.workflowProviderUnavailableThreshold,
+      metadata: {
+        windowSeconds: 3600,
+        unavailableLastHour: unavailableWorkflowInspections,
+        activeRuns: activeWorkflowRuns,
+      },
+    });
+  }
 
   if (["degraded", "stale", "overdue"].includes(input.workerStatus)) {
     const critical = input.workerStatus === "stale" || input.workerStatus === "overdue";
