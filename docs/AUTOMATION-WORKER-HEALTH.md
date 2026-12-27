@@ -142,3 +142,6 @@ The worker health snapshot includes two additional workspace-scoped counters:
 - `workflow_link_mismatches`: attempts and linked agent runs that both have Workflow IDs but disagree. These are never automatically rewritten and require operator investigation.
 
 The Automations Worker panel exposes both counters. The repair backlog raises a warning (critical at 25 outstanding links); any conflicting Workflow IDs raise a critical alert.
+
+
+Migration 0096 records the first persistence time of an agent Workflow ID and enforces ID/timestamp immutability in PostgreSQL. Pre-migration runs without this timestamp are not automatically backfilled: the worker will not infer an exact handoff time from mutable `updated_at`.
