@@ -127,3 +127,8 @@ The queue exposes a separate handoff-reconciliation eligibility flag, independen
 ### Idempotent operator handoff reconciliation
 - Exact retries of a committed handoff reconciliation return the persisted success result after a lost client response.
 - Reconciliation retries with a different workflow run ID are rejected, and exact retries do not duplicate operator activity events.
+
+
+## Workflow provider inspection observability
+
+Automation-linked agent runs store `workflow_status_checked_at` and `workflow_status_check_result` independently of the agent execution lifecycle. The health snapshot reports active workflows, oldest inspection age, provider-unavailable inspections in the last hour and inspections stuck in `checking` for more than five minutes. Provider lookup failures are diagnostic only: they do not mutate the agent run status, execution lease or activity timestamp. The alert sweep uses these metrics to detect a stalled reconciliation backlog and recurring provider lookup failures.
