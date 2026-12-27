@@ -91,8 +91,8 @@ export async function reconcileAutomationWorkflowLifecycles(
     const batch = candidates.slice(offset, offset + PROVIDER_LOOKUP_CONCURRENCY);
     inspections.push(...await Promise.all(batch.map(async (candidate) => ({
       candidate,
-      observation: workflowRunId
-        ? await inspectWorkflowRun(workflowRunId, options.lookup)
+      observation: candidate.workflowRunId
+        ? await inspectWorkflowRun(candidate.workflowRunId, options.lookup)
         : { status: "unknown" as const },
     }))));
   }
