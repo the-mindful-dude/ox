@@ -1009,3 +1009,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Enforce globally unique provider Workflow ownership across dispatch-attempt rows with a partial unique index; fail migration explicitly if legacy duplicate ownership needs manual reconciliation.
 - [x] Align historical legacy Workflow-link recovery visibility with the mutation service's allowed dispatch states, retaining terminal dispatch history without advertising an invalid recovery action.
 - [x] Add PostgreSQL concurrency coverage for the database uniqueness boundary and integration coverage for terminal-dispatch recovery visibility.
+
+## Dispatch-to-agent lineage investigation
+
+- [x] Add a workspace-scoped read model correlating dispatch records, attempt ledger entries, agent lifecycle timestamps, sequenced agent-run events, persisted provider observations and actor-attributed activity audit entries.
+- [x] Label evidence by authority; distinguish immutable first-persisted Workflow-link timestamps from mutable agent lifecycle context and persisted provider observations from live lookups.
+- [x] Report attempt/agent Workflow ID conflicts, missing agent-run references and one-sided Workflow links without silently preferring an identifier or inventing a mismatch timestamp.
+- [x] Add a bounded 50-entry cursor-paginated timeline API and an operator investigation panel in the dispatch queue; omit arbitrary agent event payloads.
+- [x] Add PostgreSQL integration coverage for mixed evidence, identifier conflicts, payload omission, cursor pagination and workspace isolation, plus cursor validation unit tests.
