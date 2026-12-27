@@ -41,6 +41,7 @@ async function createFixture(input: {
   automationStatus?: "active" | "paused";
   priorAttempt?: boolean;
   replayed?: boolean;
+  workspaceExecutionEnabled?: boolean;
 } = {}): Promise<Fixture> {
   const userId = `dispatch_replay_${randomUUID().replaceAll("-", "")}`;
   await pool.query(
@@ -56,6 +57,12 @@ async function createFixture(input: {
     "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [workspaceId, userId],
   );
+  if (input.workspaceExecutionEnabled === false) {
+    await pool.query(
+      "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
+      [workspaceId],
+    );
+  }
   const automation = await pool.query(
     `INSERT INTO workspace_automations
       (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
@@ -362,6 +369,40 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       [fixture.dispatchId],
     );
     expect(dispatch.rows[0]).toMatchObject({ status: "queued", last_error_code: "workflow_enqueue_failed", attempt_count: 2 });
+  });
+
+  it("preserves an abandoned attempt when a workspace pause releases a claimed dispatch", async () => {
+    const fixture = await createFixture({ workspaceExecutionEnabled: false });
+    fixtures.push(fixture);
+
+    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+
+    expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 0, paused: 1 });
+    const dispatch = await pool.query(
+      "SELECT status, attempt_count, claim_token, claimed_at FROM workspace_automation_dispatches WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    expect(dispatch.rows[0]).toEqual({
+      status: "queued",
+      attempt_count: 0,
+      claim_token: null,
+      claimed_at: null,
+    });
+    const attempts = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status, error_code,
+              completed_at IS NOT NULL AS completed, duration_ms IS NOT NULL AS duration_recorded
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([{
+      attempt_number: 1,
+      budget_attempt_number: 1,
+      status: "abandoned",
+      error_code: "workspace_automation_execution_paused",
+      completed: true,
+      duration_recorded: true,
+    }]);
   });
 
   it("records non-retryable dispatch failures as dead-lettered attempts", async () => {
