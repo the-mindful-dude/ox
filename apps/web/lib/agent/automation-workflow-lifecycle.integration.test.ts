@@ -240,6 +240,57 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     expect(event.rows).toEqual([{ event_type: "run.cancelled" }]);
   });
 
+  it("rotates through the backlog instead of repeatedly selecting the same active workflows", async () => {
+    const backlog = await Promise.all(
+      Array.from({ length: 5 }, (_, index) => createFixture(`fairness-${index}`)),
+    );
+    fixtures.push(...backlog);
+    const lookup = vi.fn(async () => ({ status: "running" }));
+
+    const first = await reconcileAutomationWorkflowLifecycles({ database, lookup, limit: 3 });
+    const second = await reconcileAutomationWorkflowLifecycles({ database, lookup, limit: 3 });
+
+    expect(first).toMatchObject({ inspected: 3, unchanged: 3 });
+    expect(second).toMatchObject({ inspected: 2, unchanged: 2 });
+    expect(lookup).toHaveBeenCalledTimes(5);
+
+    const checked = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_agent_runs WHERE id = ANY($1::bigint[]) AND workflow_status_checked_at IS NOT NULL",
+      [backlog.map((fixture) => fixture.runId)],
+    );
+    expect(checked.rows[0].count).toBe(5);
+  });
+
+  it("backs off repeated provider checks without changing execution timestamps", async () => {
+    const fixture = await createFixture("provider-backoff");
+    fixtures.push(fixture);
+    const lookup = vi.fn(async () => {
+      throw new Error("provider gateway timeout");
+    });
+
+    const first = await reconcileAutomationWorkflowLifecycles({ database, lookup });
+    const second = await reconcileAutomationWorkflowLifecycles({ database, lookup });
+    expect(first).toMatchObject({ inspected: 1, unavailable: 1 });
+    expect(second.inspected).toBe(0);
+    expect(lookup).toHaveBeenCalledTimes(1);
+
+    await pool.query(
+      "UPDATE workspace_agent_runs SET workflow_status_checked_at = now() - interval '61 seconds' WHERE id = $1",
+      [fixture.runId],
+    );
+    const third = await reconcileAutomationWorkflowLifecycles({ database, lookup });
+    expect(third).toMatchObject({ inspected: 1, unavailable: 1 });
+    expect(lookup).toHaveBeenCalledTimes(2);
+
+    const run = await pool.query(
+      "SELECT status, updated_at, workflow_status_checked_at FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(run.rows[0].status).toBe("running");
+    expect(new Date(run.rows[0].workflow_status_checked_at).getTime())
+      .toBeGreaterThan(new Date(run.rows[0].updated_at).getTime());
+  });
+
   it("serializes concurrent terminal observations into one local transition", async () => {
     const fixture = await createFixture("concurrent");
     fixtures.push(fixture);
