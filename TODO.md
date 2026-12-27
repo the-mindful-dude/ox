@@ -979,3 +979,6 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Make provider workflow reconciliation fair under backlogs: persist the last provider inspection timestamp, prioritize never-inspected/oldest-checked runs, atomically claim each provider inspection to prevent duplicate concurrent reads, back off repeated checks for 60 seconds (including after a worker crash), and index the partial active-workflow queue without mutating agent-run activity timestamps.
 - [x] Cover multi-batch backlog rotation and provider-outage backoff with PostgreSQL integration tests.
+
+- [x] Persist workflow provider inspection outcomes independently of agent execution status; expose active-run inspection freshness and provider failures in the worker health snapshot.
+- [x] Add durable, deduplicated workflow reconciliation backlog and provider-unavailable alerts with notification delivery, recovery transitions, bounded configuration and PostgreSQL integration coverage.
