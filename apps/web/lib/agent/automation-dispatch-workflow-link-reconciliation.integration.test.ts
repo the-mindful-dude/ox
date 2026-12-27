@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
@@ -156,9 +156,10 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     await pool.query(
       `INSERT INTO workspace_automation_dispatch_attempts
         (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
-         status, started_at, completed_at, duration_ms, agent_run_id)
+         status, started_at, completed_at, duration_ms, agent_run_id, retry_available_at)
        SELECT workspace_id, dispatch_id, 1, 1, $2, 'retrying',
-         now() - interval '20 minutes', now() - interval '19 minutes', 60000, agent_run_id
+         now() - interval '20 minutes', now() - interval '19 minutes', 60000, agent_run_id,
+         now() - interval '18 minutes'
        FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1 AND attempt_number = 2`,
       [fixture.dispatchId, randomUUID()],
     );
