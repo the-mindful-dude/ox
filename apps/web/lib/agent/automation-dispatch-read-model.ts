@@ -124,6 +124,12 @@ export async function getAutomationDispatchQueueSnapshot(
             AND legacy_agent_run.workflow_run_id IS NOT NULL
             AND legacy_agent_run.workflow_run_linked_at IS NULL
         )
+        AND EXISTS (
+          SELECT 1 FROM workspace_automation_dispatches eligible_dispatch
+          WHERE eligible_dispatch.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+            AND eligible_dispatch.id = ${workspaceAutomationDispatchAttempts.dispatchId}
+            AND eligible_dispatch.status IN ('queued', 'claimed', 'dispatched')
+        )
       )`,
       legacyAgentRunStatus: sql<string | null>`(
         SELECT legacy_agent_run.status FROM workspace_agent_runs legacy_agent_run
@@ -174,6 +180,12 @@ export async function getAutomationDispatchQueueSnapshot(
                 AND legacy_agent_run.workflow_run_id IS NOT NULL
                 AND legacy_agent_run.workflow_run_linked_at IS NULL
             )
+            AND EXISTS (
+              SELECT 1 FROM workspace_automation_dispatches eligible_dispatch
+              WHERE eligible_dispatch.workspace_id = candidate_attempt.workspace_id
+                AND eligible_dispatch.id = candidate_attempt.dispatch_id
+                AND eligible_dispatch.status IN ('queued', 'claimed', 'dispatched')
+            )
           ) AS legacy_candidate,
           row_number() OVER (
             PARTITION BY candidate_attempt.dispatch_id
@@ -188,6 +200,12 @@ export async function getAutomationDispatchQueueSnapshot(
                   AND legacy_agent_run.id = candidate_attempt.agent_run_id
                   AND legacy_agent_run.workflow_run_id IS NOT NULL
                   AND legacy_agent_run.workflow_run_linked_at IS NULL
+              )
+              AND EXISTS (
+                SELECT 1 FROM workspace_automation_dispatches eligible_dispatch
+                WHERE eligible_dispatch.workspace_id = candidate_attempt.workspace_id
+                  AND eligible_dispatch.id = candidate_attempt.dispatch_id
+                  AND eligible_dispatch.status IN ('queued', 'claimed', 'dispatched')
               )
             ) THEN 0 ELSE 1 END,
             candidate_attempt.attempt_number DESC, candidate_attempt.id DESC
