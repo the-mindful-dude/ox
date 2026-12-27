@@ -12,7 +12,7 @@ type Candidate = {
 };
 
 /**
- * Repair the latest dispatch attempt's missing Workflow link when the
+ * Repair a dispatch attempt's missing Workflow link when the
  * workspace-scoped agent run already has the authoritative provider ID.
  *
  * Only attempts whose agent-run Workflow ID was persisted during that attempt's
@@ -60,7 +60,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
     JOIN workspace_agent_runs agent_run
       ON agent_run.workspace_id = automation_run.workspace_id
      AND agent_run.id = automation_run.agent_run_id
-    WHERE dispatch.status IN ('queued', 'dispatched')
+    WHERE dispatch.status IN ('queued', 'claimed', 'dispatched')
       AND attempt.agent_run_id IS NOT NULL
       AND attempt.workflow_run_id IS NULL
       AND (
@@ -90,7 +90,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
           attempt.error_code AS attempt_error_code,
           attempt.started_at,
           attempt.completed_at,
-          agent_run.workflow_run_linked_at AS agent_run_updated_at,
+          agent_run.workflow_run_linked_at AS workflow_run_linked_at,
           agent_run.workflow_run_id AS agent_workflow_run_id
         FROM workspace_automation_dispatch_attempts attempt
         JOIN workspace_automation_dispatches dispatch
@@ -117,7 +117,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
         attempt_error_code: string | null;
         started_at: Date;
         completed_at: Date;
-        agent_run_updated_at: Date;
+        workflow_run_linked_at: Date;
         agent_workflow_run_id: string | null;
       }> };
       const current = currentResult.rows?.[0];
@@ -129,7 +129,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
         || !(current.attempt_status === "succeeded"
           || (current.attempt_status === "abandoned" && current.attempt_error_code === "dispatch_claim_lease_expired"))
         || !["queued", "claimed", "dispatched"].includes(current.dispatch_status)
-        || new Date(current.agent_run_updated_at).getTime() < new Date(current.started_at).getTime()
+        || new Date(current.workflow_run_linked_at).getTime() < new Date(current.started_at).getTime()
         || new Date(current.agent_run_updated_at).getTime() > new Date(current.completed_at).getTime()) {
         return false;
       }
