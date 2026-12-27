@@ -37,7 +37,7 @@ type LineageResponse = {
 };
 
 const authorityLabels: Record<string, string> = {
-  append_only_activity_audit: "Activity audit",
+  workspace_activity_audit_record: "Activity audit",
   durable_agent_event: "Agent event",
   persisted_provider_observation: "Provider observation",
   immutable_workflow_link_timestamp: "Immutable link timestamp",
