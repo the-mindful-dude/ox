@@ -863,6 +863,8 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
 }, (table) => [
   uniqueIndex("workspace_automation_dispatch_attempt_number_unique").on(table.dispatchId, table.attemptNumber),
   uniqueIndex("workspace_automation_dispatch_attempt_claim_unique").on(table.dispatchId, table.claimToken),
+  uniqueIndex("workspace_automation_dispatch_attempt_workflow_run_unique").on(table.workflowRunId)
+    .where(sql`${table.workflowRunId} IS NOT NULL`),
   foreignKey({
     columns: [table.workspaceId, table.dispatchId],
     foreignColumns: [workspaceAutomationDispatches.workspaceId, workspaceAutomationDispatches.id],
