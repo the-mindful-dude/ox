@@ -972,3 +972,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Make operator handoff reconciliation safe to retry after a committed transaction with a lost HTTP response; return the persisted result for the same workflow ID, reject a different ID, and preserve a single audit event.
 
 - [x] Add workspace-scoped, read-only Workflow SDK run verification to dispatch operations and the queue UI; distinguish terminal status, expired data, missing runs and provider outages without changing execution state.
+
+- [x] Add bounded provider-backed workflow lifecycle reconciliation to the automation worker: repair stale active agent-run records from authoritative terminal workflow status, clear leases/outbox state, append timeline/activity/trusted lifecycle events atomically, and fence concurrent updates by workspace/run/workflow identity.
+- [x] Preserve non-terminal and ambiguous provider outcomes (`running`, missing, expired, unavailable and unknown) without mutating local execution state; cover terminal outcomes, provider outages, idempotency and concurrent observations with PostgreSQL integration tests.
+- [ ] Configure and verify a higher-frequency external scheduler for the authenticated automation worker endpoint; the built-in Hobby cron remains daily.
