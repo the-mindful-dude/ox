@@ -549,14 +549,16 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       CREATE FUNCTION test_replace_dispatch_claim_after_agent_run_link()
       RETURNS trigger
       LANGUAGE plpgsql
-      AS 'BEGIN
+      AS $test$
+      BEGIN
         IF NEW.workspace_id = ${fixture.workspaceId} AND NEW.agent_run_id IS NOT NULL THEN
           UPDATE workspace_automation_dispatches
           SET claim_token = 'replacement-worker-claim'
           WHERE id = NEW.dispatch_id AND workspace_id = NEW.workspace_id;
         END IF;
         RETURN NEW;
-      END;'
+      END;
+      $test$
     `);
     await pool.query(`
       CREATE TRIGGER test_replace_dispatch_claim_after_agent_run_link
