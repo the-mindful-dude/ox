@@ -123,6 +123,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
   const [handoffWorkflowRunIds, setHandoffWorkflowRunIds] = useState<Record<number, string>>({});
+  const [workflowVerifications, setWorkflowVerifications] = useState<Record<number, { status: string; checkedAt: string; workflowRunId: string }>>({});
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
   const [bulkReplayBusy, setBulkReplayBusy] = useState(false);
   const [approvalComments, setApprovalComments] = useState<Record<string, string>>({});
@@ -557,6 +558,25 @@ export function AutomationsPage({ role }: { role: string }) {
     } finally { setDispatchActionId(null); }
   }
 
+  async function verifyDispatchWorkflow(dispatch: Dispatch) {
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action: "verify_workflow" }),
+      });
+      const payload = await response.json() as { verification?: { status: string; checkedAt: string; workflowRunId: string }; error?: string };
+      if (!response.ok || !payload.verification) {
+        throw new Error(payload.error || "Unable to verify the workflow provider status.");
+      }
+      setWorkflowVerifications((current) => ({ ...current, [dispatch.id]: payload.verification! }));
+      setNotice(`Provider reports workflow ${payload.verification.workflowRunId} as ${payload.verification.status.replaceAll("_", " ")}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to verify the workflow provider status.");
+    } finally { setDispatchActionId(null); }
+  }
+
   async function replaySelectedDispatches() {
     const ids = [...new Set(selectedDispatchIds)].filter((id) => dispatches.some((dispatch) => dispatch.id === id && dispatch.status === "dead_lettered"));
     if (ids.length === 0) { setSelectedDispatchIds([]); return; }
@@ -964,6 +984,14 @@ export function AutomationsPage({ role }: { role: string }) {
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
+              {dispatch.recentAttempts.some((attempt) => Boolean(attempt.workflowRunId)) && <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void verifyDispatchWorkflow(dispatch)}>
+                  {dispatchActionId === dispatch.id ? "Checking provider…" : "Verify workflow status"}
+                </Button>
+                {workflowVerifications[dispatch.id] && <small className="text-muted-foreground">
+                  Provider: {workflowVerifications[dispatch.id].status.replaceAll("_", " ")} · checked {new Date(workflowVerifications[dispatch.id].checkedAt).toLocaleTimeString()}
+                </small>}
+              </div>}
               {dispatch.handoffReconciliationEligible && <div className="flex flex-wrap items-center gap-2">
                 <Input
                   className="h-8 w-56"

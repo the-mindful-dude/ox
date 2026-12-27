@@ -970,3 +970,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 
 - [x] Make operator handoff reconciliation safe to retry after a committed transaction with a lost HTTP response; return the persisted result for the same workflow ID, reject a different ID, and preserve a single audit event.
+
+- [x] Add workspace-scoped, read-only Workflow SDK run verification to dispatch operations and the queue UI; distinguish terminal status, expired data, missing runs and provider outages without changing execution state.

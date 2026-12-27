@@ -4,6 +4,7 @@ import {
   parseAutomationDispatchReplaySelection,
   replayAutomationDispatchBatch,
   reconcileAutomationDispatchHandoff,
+  verifyAutomationDispatchWorkflow,
 } from "@/lib/agent/automation-dispatch-operations";
 import { getDb } from "@/lib/db";
 import { getAutomationDispatchQueueSnapshot } from "@/lib/agent/automation-dispatch-read-model";
@@ -42,6 +43,23 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const id = typeof input.id === "number" && Number.isSafeInteger(input.id) && input.id > 0 ? input.id : null;
   const action = input.action;
+  if (action === "verify_workflow") {
+    const result = await verifyAutomationDispatchWorkflow({
+      workspaceId: workspace.id,
+      dispatchId: id,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch ID is required.", status: 400 },
+        invalid_scope: { message: "Workflow verification requires a valid workspace.", status: 403 },
+        not_found: { message: "Dispatch not found in this workspace.", status: 404 },
+        workflow_run_missing: { message: "No persisted workflow run is linked to this dispatch yet.", status: 409 },
+      };
+      const issue = issues[result.error];
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ verification: result }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   if (action === "reconcile_handoff") {
     const result = await reconcileAutomationDispatchHandoff({
       workspaceId: workspace.id,

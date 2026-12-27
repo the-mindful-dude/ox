@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { inspectWorkflowRunStatus, type WorkflowProviderRunStatus, type WorkflowRunStatusLookup } from "./automation-workflow-verification";
 import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches } from "../db/schema";
 import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS } from "./automation-dispatch-claim";
 
@@ -273,4 +274,62 @@ export async function reconcileAutomationDispatchHandoff(
       attemptNumber: attempt.attemptNumber,
     };
   });
+}
+
+
+export type AutomationDispatchWorkflowVerificationResult =
+  | { error: "invalid_input" | "invalid_scope" | "not_found" | "workflow_run_missing" }
+  | { dispatchId: number; workflowRunId: string; agentRunId: number; status: WorkflowProviderRunStatus; checkedAt: string };
+
+/**
+ * Verify the latest persisted workflow handoff against the Workflow provider.
+ * The run ID is always loaded from this workspace's dispatch ledger; callers
+ * cannot ask the provider to inspect an arbitrary run ID.
+ */
+export async function verifyAutomationDispatchWorkflow(
+  input: { workspaceId: number; dispatchId: unknown },
+  database: ReturnType<typeof getDb> = getDb(),
+  lookup?: WorkflowRunStatusLookup,
+): Promise<AutomationDispatchWorkflowVerificationResult> {
+  if (typeof input.dispatchId !== "number" || !Number.isSafeInteger(input.dispatchId) || input.dispatchId <= 0) {
+    return { error: "invalid_input" };
+  }
+  if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0) {
+    return { error: "invalid_scope" };
+  }
+
+  const [record] = await database.select({
+    dispatchId: workspaceAutomationDispatches.id,
+    agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+    attemptWorkflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+    agentWorkflowRunId: workspaceAgentRuns.workflowRunId,
+  }).from(workspaceAutomationDispatches).innerJoin(
+    workspaceAutomationDispatchAttempts,
+    and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, workspaceAutomationDispatches.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, workspaceAutomationDispatches.id),
+    ),
+  ).leftJoin(
+    workspaceAgentRuns,
+    and(
+      eq(workspaceAgentRuns.workspaceId, workspaceAutomationDispatchAttempts.workspaceId),
+      eq(workspaceAgentRuns.id, workspaceAutomationDispatchAttempts.agentRunId),
+    ),
+  ).where(and(
+    eq(workspaceAutomationDispatches.id, input.dispatchId),
+    eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+  )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)).limit(1);
+
+  if (!record) return { error: "not_found" };
+  const workflowRunId = record.attemptWorkflowRunId ?? record.agentWorkflowRunId;
+  if (!workflowRunId || !record.agentRunId) return { error: "workflow_run_missing" };
+
+  const status = await inspectWorkflowRunStatus(workflowRunId, lookup);
+  return {
+    dispatchId: record.dispatchId,
+    workflowRunId,
+    agentRunId: record.agentRunId,
+    status,
+    checkedAt: new Date().toISOString(),
+  };
 }

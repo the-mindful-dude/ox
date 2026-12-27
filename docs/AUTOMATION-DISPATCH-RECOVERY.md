@@ -23,3 +23,16 @@ The PostgreSQL integration suite exercises the same operation used by the API ro
 - A database-triggered audit insert failure rolls back the queue updates and all audit writes together.
 
 These tests prove transaction behavior against the CI PostgreSQL database. They do not replace the separately tracked Neon Preview verification with real workspace fixtures.
+
+
+## Provider-side workflow verification
+
+The dispatch queue can verify a linked workflow run against the Workflow SDK provider. The API resolves the run ID from the workspace-scoped dispatch-attempt and agent-run ledger; clients cannot submit arbitrary provider run IDs.
+
+- `running`, `completed` and `failed` reflect provider-reported execution states.
+- `expired` means the provider retained the run metadata but expired its run data; it is not evidence that execution failed.
+- `not_found` means the provider no longer recognizes the run ID.
+- `unavailable` means the provider lookup failed; it must not be interpreted as a failed workflow.
+- `unknown` preserves forward compatibility with provider states not yet mapped by OX.
+
+Verification is read-only and does not retry, cancel, resume, or mutate the workflow. It is available to workspace owners and admins through the dispatch queue.
