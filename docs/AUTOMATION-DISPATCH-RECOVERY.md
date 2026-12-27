@@ -89,3 +89,13 @@ Legacy reconciliation also checks the attempt ledger for an existing owner of th
 Dispatch-attempt Workflow IDs now have a database-enforced global uniqueness constraint, matching the existing unique ownership rule on agent runs. This closes the race where two different dispatch-attempt rows could pass an application-level existence check concurrently and both claim the same provider run. The migration fails closed if historical duplicate attempt-level IDs already exist; those records require explicit reconciliation before the constraint can be installed. The operator reconciliation service continues to return a conflict for a known owner, while the database remains the final authority for concurrent writers.
 
 Legacy recovery eligibility in the queue read model is also restricted to dispatches in `queued`, `claimed` or `dispatched` states, matching the mutation service. Terminal/dead-lettered/cancelled dispatches retain their history but no longer advertise a recovery action that the server would reject.
+
+### Dispatch-to-agent lineage investigation
+
+The dispatch queue exposes a read-only, workspace-scoped lineage panel for each dispatch. Its bounded timeline correlates dispatch creation and terminal timestamps, attempt start/completion records, agent-run lifecycle timestamps, sequenced agent-run events, persisted provider-status observations, and actor-attributed dispatch activity events.
+
+Each timeline entry carries an evidence-authority class. Attempt ledger entries describe local dispatch-attempt facts; activity events retain their actor attribution; sequenced agent events expose event type and sequence but intentionally omit arbitrary payloads; the first-persisted Workflow link timestamp is distinguished from mutable agent lifecycle timestamps; and provider status is labelled as a historical observation at its persisted check time, not a live lookup.
+
+The read model compares attempt-level and agent-run Workflow IDs without choosing a winner. It reports conflicting identifiers, missing agent-run references, and a Workflow ID present on only one side as explicit lineage signals. These signals have no inferred event timestamp: they are current consistency findings, not claims about when a mismatch began.
+
+Timeline pages are capped at 50 entries and use a stable timestamp/source/id cursor. Each source query is workspace-scoped and bounded. Attempt-to-agent conflict inspection is capped at 500 attempts and reports when that scan is truncated. The API does not expose agent event payloads, perform provider calls, mutate dispatch state, reconcile links, or authorize replay.
