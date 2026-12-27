@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "./incident-maintenance-persistence";
 import { createIncidentRunbook, updateIncidentRunbook } from "./incident-runbook-persistence";
 import { disableIncidentOnCallRotation } from "./incident-rotation-persistence";
-import { setIncidentSloEnabled } from "./incident-slo-persistence";
+import { setIncidentSloEnabled, updateIncidentSloConfiguration } from "./incident-slo-persistence";
 import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
 import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
@@ -272,6 +272,37 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       [owner.workspaceId, slo!.id],
     );
     expect(leakedAudit.rows).toHaveLength(0);
+  });
+  
+  it("updates SLO configuration under monitor eligibility locks and records before/after audit snapshots", async () => {
+    const owner=await createFixture("slo-config-owner");
+    const other=await createFixture("slo-config-other");
+    fixtures.push(owner,other);
+    const database=drizzle(pool);
+    const [slo]=await database.insert(workspaceMonitorSlos).values({
+      workspaceId:owner.workspaceId,automationId:owner.automationId,name:"Availability objective",
+      sliType:"availability",objectiveBasisPoints:9990,rollingWindowDays:30,createdBy:owner.userId,
+    }).returning({id:workspaceMonitorSlos.id});
+    expect(slo).toBeDefined();
+    const configuration={
+      workspaceId:owner.workspaceId,actorUserId:owner.userId,sloId:slo!.id,automationId:owner.automationId,
+      name:"Availability objective v2",sliType:"availability" as const,objectiveBasisPoints:9995,
+      rollingWindowDays:90,latencyThresholdMs:null,warningBudgetPercent:40,criticalBudgetPercent:75,
+      fastBurnRateThresholdMilli:15000,slowBurnRateThresholdMilli:7000,
+      fastBurnMinimumSamples:8,slowBurnMinimumSamples:25,excludeMaintenance:true,
+    };
+    const crossWorkspace=await database.transaction(tx=>updateIncidentSloConfiguration(tx,{...configuration,workspaceId:other.workspaceId}));
+    expect(crossWorkspace).toEqual({kind:"not_found"});
+    const updated=await database.transaction(tx=>updateIncidentSloConfiguration(tx,configuration));
+    expect(updated).toEqual({kind:"updated",id:slo!.id});
+    const audit=await pool.query("SELECT metadata FROM activity_events WHERE workspace_id=$1 AND entity_type='monitor_slo' AND entity_id=$2",[owner.workspaceId,slo!.id]);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata).toMatchObject({
+      previous:{automationId:owner.automationId,objectiveBasisPoints:9990,rollingWindowDays:30},
+      current:{automationId:owner.automationId,objectiveBasisPoints:9995,rollingWindowDays:90},stateReset:true,
+    });
+    const persisted=await pool.query("SELECT name,objective_basis_points,rolling_window_days FROM workspace_monitor_slos WHERE workspace_id=$1 AND id=$2",[owner.workspaceId,slo!.id]);
+    expect(persisted.rows[0]).toEqual({name:"Availability objective v2",objective_basis_points:9995,rolling_window_days:90});
   });
 
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {

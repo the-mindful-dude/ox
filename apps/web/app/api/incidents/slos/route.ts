@@ -5,7 +5,7 @@ import { activityEvents, workspaceAutomations, workspaceMonitorSloEvents, worksp
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
-import { setIncidentSloEnabled } from "@/lib/agent/incident-slo-persistence";
+import { setIncidentSloEnabled, updateIncidentSloConfiguration } from "@/lib/agent/incident-slo-persistence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -205,48 +205,15 @@ export async function PATCH(request: Request) {
     || !Number.isInteger(slowBurnMinimumSamples) || slowBurnMinimumSamples < fastBurnMinimumSamples || slowBurnMinimumSamples > 100000) {
     return NextResponse.json({ error: "Invalid SLO configuration." }, { status: 400 });
   }
-  const [automation] = await db.select({ id: workspaceAutomations.id }).from(workspaceAutomations)
-    .where(and(
-      eq(workspaceAutomations.workspaceId, workspace.id), eq(workspaceAutomations.id, automationId),
-      eq(workspaceAutomations.status, "active"), eq(workspaceAutomations.triggerType, "monitor_condition"),
-      sql`${workspaceAutomations.triggerConfig}->>'monitorType' = 'http_endpoint'`,
-    )).limit(1);
-  if (!automation) return NextResponse.json({ error: "SLOs can only target active HTTP endpoint monitors in this workspace." }, { status: 400 });
-  const selectedSloId = input.id;
-  const selectedAutomationId = automationId as string;
-  const selectedSliType = sliType as "availability" | "latency";
-  const updated = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"monitor-slos:" + workspace.id}, 0))`);
-    const [existing] = await tx.select({ id: workspaceMonitorSlos.id }).from(workspaceMonitorSlos)
-      .where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, selectedSloId)))
-      .for("update").limit(1);
-    if (!existing) return { kind: "not_found" as const };
-    const duplicate = await tx.execute(sql`SELECT id FROM workspace_monitor_slos
-      WHERE workspace_id=${workspace.id} AND automation_id=${selectedAutomationId}::uuid
-        AND name=${name} AND id<>${selectedSloId}::uuid LIMIT 1`);
-    if ((duplicate as unknown as { rows?: unknown[] }).rows?.length) return { kind: "duplicate" as const };
-    const [row] = await tx.update(workspaceMonitorSlos).set({
-      name, automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays,
-      latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, excludeMaintenance,
-      fastBurnRateThresholdMilli, slowBurnRateThresholdMilli, fastBurnMinimumSamples, slowBurnMinimumSamples, updatedAt: new Date(),
-    }).where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, selectedSloId)))
-      .returning({ id: workspaceMonitorSlos.id });
-    if (!row) return { kind: "not_found" as const };
-    // A changed objective or monitor changes the denominator and sample cohort.
-    // Reset only the current calculation; immutable event history remains intact.
-    await tx.delete(workspaceMonitorSloStates).where(and(
-      eq(workspaceMonitorSloStates.workspaceId, workspace.id),
-      eq(workspaceMonitorSloStates.sloId, selectedSloId),
-    ));
-    await tx.insert(activityEvents).values({
-      workspaceId: workspace.id, actorUserId: session.user.id,
-      eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: selectedSloId,
-      summary: "Service-level objective configuration updated; rolling budget recalculation reset",
-      metadata: { automationId: selectedAutomationId, sliType: selectedSliType, objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent, criticalBudgetPercent, fastBurnRateThresholdMilli, slowBurnRateThresholdMilli, fastBurnMinimumSamples, slowBurnMinimumSamples, excludeMaintenance, previousAutomationId: null },
-    });
-    return { kind: "updated" as const, row };
-  });
+  const updated = await db.transaction((tx) => updateIncidentSloConfiguration(tx, {
+    workspaceId: workspace.id, actorUserId: session.user.id, sloId: input.id as string,
+    automationId: automationId as string, name, sliType: sliType as "availability" | "latency",
+    objectiveBasisPoints, rollingWindowDays, latencyThresholdMs, warningBudgetPercent,
+    criticalBudgetPercent, fastBurnRateThresholdMilli, slowBurnRateThresholdMilli,
+    fastBurnMinimumSamples, slowBurnMinimumSamples, excludeMaintenance,
+  }));
   if (updated.kind === "not_found") return NextResponse.json({ error: "SLO not found." }, { status: 404 });
   if (updated.kind === "duplicate") return NextResponse.json({ error: "An SLO with this name already exists for the selected monitor." }, { status: 409 });
-  return NextResponse.json({ slo: updated.row, stateReset: true });
+  if (updated.kind === "invalid_automation") return NextResponse.json({ error: "SLOs can only target active HTTP endpoint monitors in this workspace." }, { status: 400 });
+  return NextResponse.json({ slo: { id: updated.id }, stateReset: true });
 }
