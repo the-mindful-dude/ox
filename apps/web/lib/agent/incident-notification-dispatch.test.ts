@@ -79,12 +79,13 @@ describe("claimed notification dispatch", () => {
   });
 
   it("does not decrypt, send or settle when the pre-send authorization gate rejects a claim", async () => {
-    for (const authorization of ["cancelled", "stale"] as const) {
+    for (const authorization of ["cancelled", "retrying", "stale"] as const) {
       const harness = dependencies(async () => success);
       harness.deps.authorize = vi.fn(async () => authorization);
       const result = await dispatchClaimedIncidentNotificationDeliveries([row()], harness.deps);
       expect(harness.deps.authorize).toHaveBeenCalledWith({
         id: 41, attemptId: 901, claimToken: "11111111-1111-4111-8111-111111111111",
+        encryptedSecret: Buffer.from("encrypted"), keyVersion: "integration-v1",
       });
       expect(harness.deps.decrypt).not.toHaveBeenCalled();
       expect(harness.sendMock).not.toHaveBeenCalled();
@@ -92,6 +93,7 @@ describe("claimed notification dispatch", () => {
       expect(result).toMatchObject({
         claimed: 1,
         cancelled: authorization === "cancelled" ? 1 : 0,
+        retrying: authorization === "retrying" ? 1 : 0,
         staleSettlements: authorization === "stale" ? 1 : 0,
       });
     }

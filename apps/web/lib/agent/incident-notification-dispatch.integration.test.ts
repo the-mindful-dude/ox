@@ -568,6 +568,84 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(claimed.rows.map((row) => Number(row.id))).toEqual([Number(retained.rows[0].id)]);
   });
 
+  it("releases a claimed delivery for immediate retry when its credential snapshot was rotated", async () => {
+    const fixture = await createFixture("credential-rotation-before-send");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `credential-rotation:${randomUUID()}`],
+    );
+    const firstClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(firstClaim.rows).toHaveLength(1);
+    await pool.query(
+      `UPDATE workspace_notification_destinations
+       SET encrypted_secret=$1, key_version='integration-v2'
+       WHERE workspace_id=$2 AND id=$3`,
+      [Buffer.from("rotated-encrypted-secret"), fixture.workspaceId, fixture.destinationId],
+    );
+
+    const decrypted: string[] = [];
+    const sent: string[] = [];
+    const firstDispatch = await dispatchClaimedIncidentNotificationDeliveries(firstClaim.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: () => { decrypted.push("decrypt"); return { url: "https://receiver.example.test/incident" }; },
+      send: async () => {
+        sent.push("send");
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+    expect(firstDispatch).toMatchObject({ claimed: 1, retrying: 1, succeeded: 0, staleSettlements: 0 });
+    expect(decrypted).toEqual([]);
+    expect(sent).toEqual([]);
+
+    const released = await pool.query(
+      "SELECT status, attempt_count, claim_token, claimed_at, last_error_code, available_at <= now() AS immediately_due FROM workspace_notification_deliveries WHERE id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(released.rows[0]).toMatchObject({
+      status: "retrying", attempt_count: 0, claim_token: null, claimed_at: null,
+      last_error_code: "destination_credentials_rotated", immediately_due: true,
+    });
+    const firstAttempt = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(firstAttempt.rows).toEqual([expect.objectContaining({
+      attempt_number: 1, budget_attempt_number: 1, status: "abandoned",
+      error_code: "destination_credentials_rotated",
+    })]);
+
+    const replacementClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(replacementClaim.rows).toHaveLength(1);
+    expect(replacementClaim.rows[0]).toMatchObject({ attempt_count: 1, key_version: "integration-v2" });
+    const replacementDispatch = await dispatchClaimedIncidentNotificationDeliveries(replacementClaim.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: (secret) => {
+        expect(secret).toEqual(Buffer.from("rotated-encrypted-secret"));
+        return { url: "https://receiver.example.test/incident" };
+      },
+      send: async () => {
+        sent.push("send");
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+    expect(replacementDispatch).toMatchObject({ claimed: 1, succeeded: 1, retrying: 0, staleSettlements: 0 });
+    expect(sent).toEqual(["send"]);
+    const history = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id=$1 ORDER BY attempt_number",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(history.rows).toEqual([
+      expect.objectContaining({ attempt_number: 1, budget_attempt_number: 1, status: "abandoned", error_code: "destination_credentials_rotated" }),
+      expect.objectContaining({ attempt_number: 2, budget_attempt_number: 1, status: "succeeded", error_code: null }),
+    ]);
+  });
+
   it("allows an already-authorized request to finish when disablement commits during transport", async () => {
     const fixture = await createFixture("pre-send-authorized");
     fixtures.push(fixture);
