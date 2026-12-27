@@ -127,7 +127,7 @@ export async function reconcileAutomationDispatchHandoff(
       status: workspaceAutomationDispatches.status,
       attemptCount: workspaceAutomationDispatches.attemptCount,
       claimedAt: workspaceAutomationDispatches.claimedAt,
-      leaseExpired: sql`${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')`,
+      leaseExpired: sql<boolean>`${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')`,
       claimToken: workspaceAutomationDispatches.claimToken,
     }).from(workspaceAutomationDispatches).where(and(
       eq(workspaceAutomationDispatches.id, dispatchId),
