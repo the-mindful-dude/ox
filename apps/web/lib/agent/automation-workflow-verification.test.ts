@@ -1,5 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
-import { inspectWorkflowRunStatus } from "./automation-workflow-verification";
+import { inspectWorkflowRun, inspectWorkflowRunStatus } from "./automation-workflow-verification";
+
+describe("inspectWorkflowRun", () => {
+  it("preserves the workflow result only after provider completion", async () => {
+    const lookup = vi.fn(async () => ({
+      status: "completed",
+      returnValue: { processed: true, status: "succeeded" },
+    }));
+    await expect(inspectWorkflowRun("wrun_result", lookup)).resolves.toEqual({
+      status: "completed",
+      returnValue: { processed: true, status: "succeeded" },
+    });
+    expect(lookup).toHaveBeenCalledOnce();
+  });
+
+  it("does not require a return value for an active workflow", async () => {
+    await expect(inspectWorkflowRun("wrun_running", async () => ({
+      status: "running",
+    }))).resolves.toEqual({ status: "running" });
+  });
+
+  it("classifies a failed result lookup as unavailable instead of a workflow failure", async () => {
+    await expect(inspectWorkflowRun("wrun_result_unavailable", async () => {
+      throw new Error("provider result storage unavailable");
+    })).resolves.toEqual({ status: "unavailable" });
+  });
+});
 
 describe("inspectWorkflowRunStatus", () => {
   it.each(["running", "completed", "failed"] as const)("preserves provider status %s", async (status) => {
