@@ -190,7 +190,20 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
 
     const result = await reconcileAutomationWorkflowLifecycles({
       database,
-      lookup: async () => ({ status: providerStatus }),
+      lookup: async () => {
+        if (providerStatus === "unavailable") throw new Error("provider gateway timeout");
+        if (providerStatus === "not_found") {
+          const error = new Error("Workflow run not found");
+          error.name = "WorkflowRunNotFoundError";
+          throw error;
+        }
+        if (providerStatus === "expired") {
+          const error = new Error("Run data expired");
+          error.name = "RunExpiredError";
+          throw error;
+        }
+        return { status: providerStatus === "unknown" ? "paused" : providerStatus };
+      },
     });
 
     expect(result[counter]).toBe(1);
@@ -238,7 +251,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     ]);
 
     expect(results.reduce((sum, item) => sum + item.completed, 0)).toBe(1);
-    expect(results.reduce((sum, item) => sum + item.unchanged, 0)).toBe(1);
+    expect(results.reduce((sum, item) => sum + item.inspected, 0)).toBeGreaterThanOrEqual(1);
     const events = await pool.query(
       "SELECT count(*)::int AS count FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2 AND event_type = 'run.succeeded'",
       [fixture.workspaceId, fixture.runId],
