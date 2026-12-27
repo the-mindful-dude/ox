@@ -12,6 +12,7 @@ import {
 const ALERT_KEYS = [
   "worker_health", "dispatch_queue_age", "step_queue_age",
   "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
+  "dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts",
   "notification_delivery_queue_age", "notification_expired_claims", "notification_dead_lettered",
   "notification_worker_lease_exhaustion", "notification_abandoned_attempts",
   "notification_attempt_history_inconsistent", "stale_monitors",
