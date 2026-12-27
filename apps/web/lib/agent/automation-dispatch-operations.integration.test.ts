@@ -207,6 +207,12 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
     );
 
+    const beforeRetry = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    expect(beforeRetry.dispatches.find((dispatch) => dispatch.id === dispatchId)).toMatchObject({
+      handoffRetryEligible: true,
+      recoveryState: "expired_lease_handoff_retry_available",
+    });
+
     const input = { workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId };
     const [first, duplicate] = await Promise.all([
       retryAmbiguousAutomationDispatchHandoff(input, database),
@@ -230,6 +236,11 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [dispatchId],
     );
     expect(dispatch.rows[0]).toMatchObject({ status: "queued", attempt_count: 7, claim_token: null });
+    const afterRetry = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    expect(afterRetry.dispatches.find((item) => item.id === dispatchId)).toMatchObject({
+      handoffRetryEligible: false,
+      recoveryState: "ready_for_worker",
+    });
     const attempts = await pool.query(
       "SELECT status, error_code, agent_run_id FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1 AND dispatch_id = $2",
       [fixture.workspaceId, dispatchId],
