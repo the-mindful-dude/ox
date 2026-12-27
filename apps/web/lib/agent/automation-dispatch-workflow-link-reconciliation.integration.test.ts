@@ -125,7 +125,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     const fixture = await createFixture("abandoned");
     fixtures.push(fixture);
 
-    const result = await reconcileAutomationDispatchWorkflowLinks({ database });
+    const result = await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId });
 
     expect(result).toEqual({ inspected: 1, repaired: 1, skipped: 0 });
     const attempt = await pool.query(
@@ -143,7 +143,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     expect(audit.rows[0].metadata).toMatchObject({
       attemptId: expect.any(Number), agentRunId: fixture.agentRunId, workflowRunId: fixture.workflowRunId,
     });
-    expect(await reconcileAutomationDispatchWorkflowLinks({ database }))
+    expect(await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId }))
       .toEqual({ inspected: 0, repaired: 0, skipped: 0 });
   });
 
@@ -167,7 +167,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
       [fixture.dispatchId, randomUUID()],
     );
 
-    const result = await reconcileAutomationDispatchWorkflowLinks({ database });
+    const result = await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId });
     expect(result).toEqual({ inspected: 1, repaired: 1, skipped: 0 });
     const attempts = await pool.query(
       "SELECT attempt_number, workflow_run_id FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1 ORDER BY attempt_number",
@@ -193,7 +193,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
       [fixture.dispatchId, randomUUID(), fixture.workflowRunId],
     );
 
-    const result = await reconcileAutomationDispatchWorkflowLinks({ database });
+    const result = await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId });
     expect(result).toEqual({ inspected: 1, repaired: 1, skipped: 0 });
     const attempts = await pool.query(
       "SELECT attempt_number, status, workflow_run_id FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1 ORDER BY attempt_number",
@@ -214,7 +214,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
       [conflictingWorkflowId, fixture.dispatchId],
     );
 
-    const result = await reconcileAutomationDispatchWorkflowLinks({ database });
+    const result = await reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId });
     expect(result).toEqual({ inspected: 0, repaired: 0, skipped: 0 });
     const attempt = await pool.query(
       "SELECT workflow_run_id FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1",
@@ -249,8 +249,8 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     fixtures.push(fixture);
 
     const results = await Promise.all([
-      reconcileAutomationDispatchWorkflowLinks({ database }),
-      reconcileAutomationDispatchWorkflowLinks({ database }),
+      reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId }),
+      reconcileAutomationDispatchWorkflowLinks({ database, workspaceId: fixture.workspaceId }),
     ]);
     expect(results.reduce((sum, item) => sum + item.repaired, 0)).toBe(1);
     const audit = await pool.query(
