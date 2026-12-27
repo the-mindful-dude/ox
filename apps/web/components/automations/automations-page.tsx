@@ -960,8 +960,8 @@ export function AutomationsPage({ role }: { role: string }) {
                   ? <small>{Number(workerHealth.queues.workflowReconciliation.checking_runs).toLocaleString()} inspections have remained in checking for more than five minutes.</small>
                   : <small>Provider inspection failures do not change agent execution status; later checks can recover automatically.</small>}
               </div>
-              <Badge variant={Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) >= 900 || Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0) >= 3 ? "warning" : "success"}>
-                {Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) >= 900 || Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0) >= 3 ? "Needs attention" : "Current"}
+              <Badge variant={workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_reconciliation_backlog" || alert.alert_key === "workflow_provider_unavailable") ? "warning" : "success"}>
+                {workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_reconciliation_backlog" || alert.alert_key === "workflow_provider_unavailable") ? "Alert active" : "Monitored"}
               </Badge>
             </div>
           </div>
