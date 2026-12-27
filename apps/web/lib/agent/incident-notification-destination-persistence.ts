@@ -56,7 +56,7 @@ export async function updateIncidentNotificationDestination(tx: Tx, input: {
 }) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.workspaceId + ":incident-notification-destinations"}, 0))`);
 
-  if (input.enabled === false) {
+  if (input.enabled === false || input.eventTypes !== undefined) {
     await tx.execute(sql`SELECT id FROM workspace_notification_deliveries
       WHERE workspace_id=${input.workspaceId} AND destination_id=${input.destinationId}::uuid
         AND status IN ('queued','retrying')
@@ -85,11 +85,15 @@ export async function updateIncidentNotificationDestination(tx: Tx, input: {
     WHERE workspace_id=${input.workspaceId} AND id=${input.destinationId}::uuid`);
 
   let cancelledPendingDeliveries = 0;
-  if (input.enabled === false) {
+  if (input.enabled === false || input.eventTypes !== undefined) {
     const cancelledResult = await tx.execute(sql`UPDATE workspace_notification_deliveries
       SET status='cancelled', claim_token=NULL, claimed_at=NULL, updated_at=now()
       WHERE workspace_id=${input.workspaceId} AND destination_id=${input.destinationId}::uuid
         AND status IN ('queued','retrying')
+        AND (
+          ${input.enabled === false}
+          OR (${input.eventTypes !== undefined} AND NOT (event_type = ANY(${input.eventTypes ?? []}::text[])))
+        )
       RETURNING id`);
     cancelledPendingDeliveries = (cancelledResult as unknown as Rows<{ id: number }>).rows?.length ?? 0;
   }
@@ -105,7 +109,7 @@ export async function updateIncidentNotificationDestination(tx: Tx, input: {
         enabled: input.enabled ?? null,
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.eventTypes !== undefined ? { eventTypes: input.eventTypes } : {}),
-        ...(disabled ? { cancelledPendingDeliveries } : {}),
+        ...((disabled || input.eventTypes !== undefined) ? { cancelledPendingDeliveries } : {}),
       })}::jsonb)`);
 
   return { kind: "updated" as const, cancelledPendingDeliveries };

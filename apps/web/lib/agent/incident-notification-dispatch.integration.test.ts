@@ -511,6 +511,61 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     });
   });
 
+  it("cancels pending deliveries removed by an event-subscription update and preserves retained subscriptions", async () => {
+    const fixture = await createFixture("destination-subscription-update");
+    fixtures.push(fixture);
+    const removed = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `removed-subscription:${randomUUID()}`],
+    );
+    const retained = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.resolved', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `retained-subscription:${randomUUID()}`],
+    );
+    const database = drizzle(pool);
+    const updated = await database.transaction((tx) => updateIncidentNotificationDestination(tx, {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      destinationId: fixture.destinationId,
+      eventTypes: ["monitor.incident.resolved"],
+    }));
+    expect(updated).toEqual({ kind: "updated", cancelledPendingDeliveries: 1 });
+
+    const deliveries = await pool.query(
+      `SELECT id, status, attempt_count, claim_token
+       FROM workspace_notification_deliveries
+       WHERE id = ANY($1::bigint[])
+       ORDER BY id`,
+      [[Number(removed.rows[0].id), Number(retained.rows[0].id)]],
+    );
+    expect(deliveries.rows).toEqual([
+      expect.objectContaining({ id: removed.rows[0].id, status: "cancelled", attempt_count: 0, claim_token: null }),
+      expect.objectContaining({ id: retained.rows[0].id, status: "queued", attempt_count: 0, claim_token: null }),
+    ]);
+    const destination = await pool.query(
+      "SELECT enabled, event_types FROM workspace_notification_destinations WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(destination.rows[0]).toMatchObject({ enabled: true, event_types: ["monitor.incident.resolved"] });
+    const audit = await pool.query(
+      "SELECT event_type, metadata FROM activity_events WHERE workspace_id = $1 AND entity_id = $2 AND event_type = 'monitor.notification_destination.updated'",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata).toMatchObject({
+      eventTypes: ["monitor.incident.resolved"],
+      cancelledPendingDeliveries: 1,
+    });
+    const claimed = await claimIncidentNotificationDeliveries(4, fixture.workspaceId);
+    expect(claimed.rows.map((row) => Number(row.id))).toEqual([Number(retained.rows[0].id)]);
+  });
+
   it("skips a locked oldest delivery and claims the next eligible row without blocking", async () => {
     const fixture = await createFixture("skip-locked");
     fixtures.push(fixture);
