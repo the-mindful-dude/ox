@@ -236,4 +236,34 @@ describe("automation worker alert transitions", () => {
     expect(planAutomationWorkerAlertTransition("resolved", false)).toBe("unchanged");
     expect(planAutomationWorkerAlertTransition("resolved", true)).toBe("reopen");
   });
+  it("raises recovery-backlog and critical mismatch alerts for dispatch Workflow links", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy",
+      dispatch: {},
+      steps: {},
+      policy,
+      workflowReconciliation: {
+        activeRuns: 2,
+        oldestInspectionAgeSeconds: 0,
+        providerUnavailableLastHour: 0,
+        checkingRuns: 0,
+        workflowLinkRepairable: 26,
+        workflowLinkMismatches: 2,
+      },
+    });
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "workflow_dispatch_link_repair_backlog",
+      "workflow_dispatch_link_mismatch",
+    ]);
+    expect(signals[0]).toMatchObject({
+      severity: "critical", observedValue: 26, thresholdValue: 1,
+      metadata: { repairableLinks: 26 },
+    });
+    expect(signals[1]).toMatchObject({
+      severity: "critical", observedValue: 2, thresholdValue: 0,
+      metadata: { conflictingLinks: 2 },
+    });
+  });
+
 });
