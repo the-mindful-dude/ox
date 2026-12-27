@@ -294,7 +294,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
   it("serializes concurrent terminal observations into one local transition", async () => {
     const fixture = await createFixture("concurrent");
     fixtures.push(fixture);
-    const lookup = async () => ({ status: "completed", returnValue: { processed: true, status: "succeeded" } });
+    const lookup = vi.fn(async () => ({ status: "completed", returnValue: { processed: true, status: "succeeded" } }));
 
     const results = await Promise.all([
       reconcileAutomationWorkflowLifecycles({ database, lookup }),
@@ -302,7 +302,8 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     ]);
 
     expect(results.reduce((sum, item) => sum + item.completed, 0)).toBe(1);
-    expect(results.reduce((sum, item) => sum + item.inspected, 0)).toBeGreaterThanOrEqual(1);
+    expect(results.reduce((sum, item) => sum + item.inspected, 0)).toBe(1);
+    expect(lookup).toHaveBeenCalledOnce();
     const events = await pool.query(
       "SELECT count(*)::int AS count FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2 AND event_type = 'run.succeeded'",
       [fixture.workspaceId, fixture.runId],
