@@ -316,7 +316,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       dispatchId,
       workflowRunId: "workflow-too-early",
     }, database);
-    expect(result).toEqual({ error: "not_reconcilable" });
+    expect(result).toEqual({ error: "claim_lease_active" });
   });
 
   it("replays the complete batch and records one attributable audit event per dispatch", async () => {
