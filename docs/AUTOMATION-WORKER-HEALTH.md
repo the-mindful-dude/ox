@@ -95,3 +95,8 @@ Claim metadata integrity is checked using both the lease timestamp and fencing t
 
 
 Expired claims are further distinguished when the current claim's started attempt already carries an agent-run or workflow-run identifier. Such rows are classified as `expired_lease_handoff_reconciliation`, not ordinary reclaimable work: the existing handoff must be reconciled through the dispatch's idempotent run lookup rather than treated as permission to start a second execution. Retry-cap exhaustion takes precedence because the worker dead-letters those rows before reclaiming them.
+
+
+### Pause-held dispatch attempt history
+
+When a workspace execution pause races with a claimed dispatch, the worker returns the dispatch to the queue and refunds the retry-budget slot. It does not delete the claim's attempt row. The attempt is closed as `abandoned` with `workspace_automation_execution_paused`, a completion timestamp, and measured duration. This preserves lifetime attempt numbering and an auditable record of the pause while ensuring the pause itself does not consume retry budget. Resuming the workspace makes the queued dispatch eligible under its normal schedule.
