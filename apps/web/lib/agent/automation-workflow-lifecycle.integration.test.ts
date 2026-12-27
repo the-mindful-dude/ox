@@ -6,6 +6,8 @@ import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
 import { reconcileAutomationWorkflowLifecycles } from "./automation-workflow-lifecycle";
 
+vi.mock("server-only", () => ({}));
+
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
 let pool: Pool;
@@ -94,7 +96,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
   it("settles a locally active agent run when the provider reports completion and emits one lifecycle event", async () => {
     const fixture = await createFixture("completed");
     fixtures.push(fixture);
-    const lookup = vi.fn(async () => "completed");
+    const lookup = vi.fn(async () => ({ status: "completed", returnValue: { processed: true, status: "succeeded" } }));
 
     const result = await reconcileAutomationWorkflowLifecycles({ database, lookup });
 
@@ -139,7 +141,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
       lookup: async () => "failed",
     });
 
-    expect(result).toMatchObject({ inspected: 1, failed: 1, completed: 0 });
+    expect(result).toMatchObject({ inspected: 1, failed: 1, completed: 0, cancelled: 0 });
     const run = await pool.query(
       "SELECT status, error_code, finished_at IS NOT NULL AS finished FROM workspace_agent_runs WHERE id = $1",
       [fixture.runId],
@@ -186,7 +188,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
   it("serializes concurrent terminal observations into one local transition", async () => {
     const fixture = await createFixture("concurrent");
     fixtures.push(fixture);
-    const lookup = async () => "completed" as const;
+    const lookup = async () => ({ status: "completed", returnValue: { processed: true, status: "succeeded" } });
 
     const results = await Promise.all([
       reconcileAutomationWorkflowLifecycles({ database, lookup }),
