@@ -158,6 +158,24 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       workflowRunId: "workflow-operator-confirmed-001",
       attemptNumber: 2,
     });
+    // Simulate a lost HTTP response: the exact same request must be safe to
+    // retry and must not create another audit event.
+    const repeated = await reconcileAutomationDispatchHandoff({
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      dispatchId,
+      workflowRunId: "workflow-operator-confirmed-001",
+    }, database);
+    expect(repeated).toEqual(result);
+
+    const conflictingRepeat = await reconcileAutomationDispatchHandoff({
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      dispatchId,
+      workflowRunId: "workflow-different-after-commit",
+    }, database);
+    expect(conflictingRepeat).toEqual({ error: "already_reconciled_conflict" });
+
     const state = await pool.query(
       `SELECT dispatch.status, dispatch.claim_token, dispatch.dispatched_at IS NOT NULL AS dispatched,
               run.workflow_run_id, attempt.status AS attempt_status, attempt.workflow_run_id AS attempt_workflow_id,

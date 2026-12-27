@@ -122,3 +122,8 @@ The dispatch row lock and claim-token/status predicates fence concurrent operato
 Retry-cap handling gives unresolved external handoffs precedence over ordinary lease exhaustion. If the expired claim's started attempt already contains an agent-run or workflow-run reference, the worker does not dead-letter it merely because the retry budget is exhausted. It leaves the claim and attempt intact for operator reconciliation; the queue classifies that state as `expired_lease_handoff_reconciliation`. Ordinary expired claims without an external handoff reference continue to dead-letter at the configured cap. PostgreSQL coverage verifies both paths.
 
 The queue exposes a separate handoff-reconciliation eligibility flag, independent of the displayed recovery-state overlay. This keeps the owner/admin confirmation action available when workspace execution is paused: reconciling an already-created workflow only links and settles existing records; it does not resume or start execution. The pause remains in effect for all other queued work.
+
+
+### Idempotent operator handoff reconciliation
+- Exact retries of a committed handoff reconciliation return the persisted success result after a lost client response.
+- Reconciliation retries with a different workflow run ID are rejected, and exact retries do not duplicate operator activity events.

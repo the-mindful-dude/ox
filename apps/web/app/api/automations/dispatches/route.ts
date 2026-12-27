@@ -61,6 +61,7 @@ export async function POST(request: Request) {
         attempt_workflow_already_linked: { message: "The current attempt already has a workflow run ID; refresh the queue and inspect its run history.", status: 409 },
         agent_run_not_reconcilable: { message: "The linked agent run is missing or already linked to another workflow.", status: 409 },
         workflow_run_id_conflict: { message: "That workflow run ID is already linked to another agent run.", status: 409 },
+        already_reconciled_conflict: { message: "This dispatch was already reconciled to a different workflow run. Refresh the queue and inspect its audit history.", status: 409 },
       };
       const issue = issues[result.error] ?? { message: "Invalid workflow handoff reconciliation.", status: 400 };
       return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
