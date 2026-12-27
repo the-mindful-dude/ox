@@ -1071,7 +1071,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     })]);
     expect(first.events).toEqual(expect.arrayContaining([
       expect.objectContaining({ source: "provider_observation", authority: "persisted_provider_observation", eventType: "workflow.provider.observed" }),
-      expect.objectContaining({ source: "activity", authority: "append_only_activity_audit", actor: "Workspace Owner" }),
+      expect.objectContaining({ source: "activity", authority: "workspace_activity_audit_record", actor: "Workspace Owner" }),
     ]));
     expect(JSON.stringify(first.events)).not.toContain("must-not-be-exposed");
 
