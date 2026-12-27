@@ -89,7 +89,17 @@ type WorkerHealth = {
     notificationSuppressions: { activeCount: number; workspaceWideCount: number; automationScopedCount: number; notificationSuppressionCount: number; escalationSuppressionCount: number; details: Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean }> };
   };
   retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
-  queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
+  queues: {
+    dispatch: Record<string, number>;
+    steps: Record<string, number>;
+    notifications: Record<string, number | string | null>;
+    workflowReconciliation: {
+      active_runs: number;
+      oldest_inspection_age_seconds: number;
+      provider_unavailable_last_hour: number;
+      checking_runs: number;
+    };
+  };
 };
 
 const triggerLabels: Record<TriggerType, string> = {
@@ -942,6 +952,18 @@ export function AutomationsPage({ role }: { role: string }) {
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Last invocation</strong><span>{workerHealth.health.latestRun ? workerHealth.health.latestRun.invokedBy.replaceAll("_", " ") + " · " + new Date(workerHealth.health.latestRun.startedAt).toLocaleString() : "No worker invocation has been recorded."}</span></div><Badge variant={workerHealth.health.latestRun?.status === "succeeded" ? "success" : workerHealth.health.latestRun?.status === "partial_failure" || workerHealth.health.latestRun?.status === "failed" ? "destructive" : "outline"}>{workerHealth.health.latestRun?.status ?? "unobserved"}</Badge></div>
             <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Queue age</strong><span>Oldest due dispatch: {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · oldest pending step: {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s</span></div><span className="automation-dispatch-attempts">Expected interval {Math.round(workerHealth.health.expectedIntervalSeconds / 60)} min</span></div>
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Workflow provider reconciliation</strong>
+                <span>{Number(workerHealth.queues.workflowReconciliation.active_runs ?? 0).toLocaleString()} active · oldest inspection {Math.floor(Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) / 60)}m · {Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0).toLocaleString()} provider failures in 1h</span>
+                {Number(workerHealth.queues.workflowReconciliation.checking_runs ?? 0) > 0
+                  ? <small>{Number(workerHealth.queues.workflowReconciliation.checking_runs).toLocaleString()} inspections have remained in checking for more than five minutes.</small>
+                  : <small>Provider inspection failures do not change agent execution status; later checks can recover automatically.</small>}
+              </div>
+              <Badge variant={Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) >= 900 || Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0) >= 3 ? "warning" : "success"}>
+                {Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) >= 900 || Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0) >= 3 ? "Needs attention" : "Current"}
+              </Badge>
+            </div>
           </div>
           {workerHealth.health.latestRun?.stages.length ? <div className="automation-dispatch-list">{workerHealth.health.latestRun.stages.map((stage) => <div className="automation-dispatch-row" key={stage.name}><div className="automation-dispatch-main"><strong>{stage.name.replaceAll("_", " ")}</strong><span>{stage.durationMs}ms</span></div><Badge variant={stage.status === "succeeded" ? "success" : "destructive"}>{stage.status}</Badge></div>)}</div> : null}
           {workerHealth.health.latestRun?.failedStages.length ? <p className="connection-error">Failed worker stages: {workerHealth.health.latestRun.failedStages.join(", ")}</p> : null}
