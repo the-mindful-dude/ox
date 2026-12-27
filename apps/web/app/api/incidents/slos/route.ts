@@ -5,6 +5,7 @@ import { activityEvents, workspaceAutomations, workspaceMonitorSloEvents, worksp
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
+import { setIncidentSloEnabled } from "@/lib/agent/incident-slo-persistence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -168,17 +169,12 @@ export async function PATCH(request: Request) {
   const input = body as Record<string, unknown>;
   if (typeof input.id !== "string" || !UUID.test(input.id)) return NextResponse.json({ error: "A valid SLO ID is required." }, { status: 400 });
   const db = getDb();
-  if (typeof input.enabled === "boolean" && Object.keys(input).every((key) => ["id","enabled"].includes(key))) {
-    const [updated] = await db.update(workspaceMonitorSlos).set({ enabled: input.enabled, updatedAt: new Date() })
-      .where(and(eq(workspaceMonitorSlos.workspaceId, workspace.id), eq(workspaceMonitorSlos.id, input.id)))
-      .returning({ id: workspaceMonitorSlos.id });
+  const enabled = input.enabled;
+  if (typeof enabled === "boolean" && Object.keys(input).every((key) => ["id","enabled"].includes(key))) {
+    const updated = await db.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: workspace.id, actorUserId: session.user.id, sloId: input.id as string, enabled,
+    }));
     if (!updated) return NextResponse.json({ error: "SLO not found." }, { status: 404 });
-    await db.insert(activityEvents).values({
-      workspaceId: workspace.id, actorUserId: session.user.id,
-      eventType: "monitor.slo.updated", entityType: "monitor_slo", entityId: input.id,
-      summary: "Service-level objective " + (input.enabled ? "enabled" : "disabled"),
-      metadata: { enabled: input.enabled },
-    });
     return NextResponse.json({ slo: updated });
   }
 

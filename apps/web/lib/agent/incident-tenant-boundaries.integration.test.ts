@@ -6,12 +6,13 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "./incident-maintenance-persistence";
 import { createIncidentRunbook, updateIncidentRunbook } from "./incident-runbook-persistence";
 import { disableIncidentOnCallRotation } from "./incident-rotation-persistence";
+import { setIncidentSloEnabled } from "./incident-slo-persistence";
 import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
 import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
-import { workspaceMonitorOnCallRotations } from "@/lib/db/schema";
+import { workspaceMonitorOnCallRotations, workspaceMonitorSlos } from "@/lib/db/schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -234,6 +235,43 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(audit.rows).toEqual([{
       event_type: "monitor.on_call_rotation.disabled", entity_id: rotation!.id,
     }]);
+  });
+
+  it("enables and disables SLOs with workspace-scoped atomic audit events", async () => {
+    const owner = await createFixture("slo-toggle-owner");
+    const other = await createFixture("slo-toggle-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const [slo] = await database.insert(workspaceMonitorSlos).values({
+      workspaceId: other.workspaceId, automationId: other.automationId, name: "Availability objective",
+      sliType: "availability", objectiveBasisPoints: 9990, rollingWindowDays: 30,
+      createdBy: other.userId,
+    }).returning({ id: workspaceMonitorSlos.id });
+    expect(slo).toBeDefined();
+    const crossWorkspace = await database.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, sloId: slo!.id, enabled: false,
+    }));
+    expect(crossWorkspace).toBeNull();
+    const disabled = await database.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, sloId: slo!.id, enabled: false,
+    }));
+    expect(disabled).toMatchObject({ id: slo!.id, enabled: false });
+    const enabled = await database.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, sloId: slo!.id, enabled: true,
+    }));
+    expect(enabled).toMatchObject({ id: slo!.id, enabled: true });
+    const audit = await pool.query(
+      "SELECT event_type, entity_id, metadata FROM activity_events WHERE workspace_id=$1 AND entity_type='monitor_slo' ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toHaveLength(2);
+    expect(audit.rows.map((event: { metadata: { enabled: boolean } }) => event.metadata.enabled)).toEqual([false, true]);
+    expect(audit.rows.every((event: { entity_id: string }) => event.entity_id === slo!.id)).toBe(true);
+    const leakedAudit = await pool.query(
+      "SELECT id FROM activity_events WHERE workspace_id=$1 AND entity_id=$2",
+      [owner.workspaceId, slo!.id],
+    );
+    expect(leakedAudit.rows).toHaveLength(0);
   });
 
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {
