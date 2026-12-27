@@ -111,7 +111,13 @@ export async function getAutomationDispatchQueueSnapshot(
       completedAt: workspaceAutomationDispatchAttempts.completedAt,
       durationMs: workspaceAutomationDispatchAttempts.durationMs,
       errorCode: workspaceAutomationDispatchAttempts.errorCode,
-      workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+      workflowRunId: sql<string | null>`COALESCE(
+        ${workspaceAutomationDispatchAttempts.workflowRunId},
+        (SELECT linked_run.workflow_run_id FROM workspace_agent_runs linked_run
+         WHERE linked_run.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+           AND linked_run.id = ${workspaceAutomationDispatchAttempts.agentRunId}
+         LIMIT 1)
+      )`,
       agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
       retryAvailableAt: workspaceAutomationDispatchAttempts.retryAvailableAt,
     }).from(workspaceAutomationDispatchAttempts).where(sql`${workspaceAutomationDispatchAttempts.id} IN (
