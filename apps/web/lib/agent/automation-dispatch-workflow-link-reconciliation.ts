@@ -141,7 +141,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
           || (current.attempt_status === "abandoned" && current.attempt_error_code === "dispatch_claim_lease_expired"))
         || !["queued", "claimed", "dispatched"].includes(current.dispatch_status)
         || new Date(current.workflow_run_linked_at).getTime() < new Date(current.started_at).getTime()
-        || new Date(current.agent_run_updated_at).getTime() > new Date(current.completed_at).getTime()) {
+        || new Date(current.workflow_run_linked_at).getTime() > new Date(current.completed_at).getTime()) {
         return false;
       }
 
