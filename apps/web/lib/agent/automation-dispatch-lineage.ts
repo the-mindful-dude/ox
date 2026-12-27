@@ -57,7 +57,8 @@ export function parseDispatchLineageCursor(value: unknown): LineageCursor | null
     const at = new Date(rawAt);
     const order = Number(rawOrder);
     const sourceId = Number(rawId);
-    if (extra !== undefined || !Number.isFinite(at.getTime()) || !Number.isInteger(order)
+    if (rawAt === undefined || rawOrder === undefined || rawId === undefined
+      || extra !== undefined || !Number.isFinite(at.getTime()) || !Number.isInteger(order)
       || order < 0 || order > 100 || !Number.isSafeInteger(sourceId) || sourceId <= 0) return "invalid";
     return { at, order, sourceId };
   } catch {
@@ -333,6 +334,7 @@ export async function getAutomationDispatchLineage(
 
   const sorted = sortLineageEvents(events);
   const page = sorted.slice(0, AUTOMATION_DISPATCH_LINEAGE_PAGE_SIZE);
+  const lastPageEvent = page.at(-1);
   const hasMore = sorted.length > AUTOMATION_DISPATCH_LINEAGE_PAGE_SIZE
     || attemptStarts.length > 100 || attemptCompletions.length > 100
     || activity.length > 100 || runEvents.length > 100;
@@ -352,7 +354,7 @@ export async function getAutomationDispatchLineage(
     },
     events: page,
     hasMore,
-    nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null,
+    nextCursor: hasMore && lastPageEvent ? encodeCursor(lastPageEvent) : null,
     evidenceLegend: [
       { authority: "dispatch_attempt_ledger", meaning: "Persisted attempt state and timestamps; authoritative for the local dispatch attempt record." },
       { authority: "workspace_activity_audit_record", meaning: "Actor-attributed workspace audit entries associated with this dispatch." },
