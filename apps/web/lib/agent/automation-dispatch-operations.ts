@@ -124,7 +124,7 @@ export async function retryAmbiguousAutomationDispatchHandoff(
       maxAttempts: workspaceAutomationDispatches.maxAttempts,
       claimedAt: workspaceAutomationDispatches.claimedAt,
       claimToken: workspaceAutomationDispatches.claimToken,
-      leaseExpired: sql<boolean>`@@{workspaceAutomationDispatches.claimedAt} <= now() - (@@{AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')`,
+      leaseExpired: sql<boolean>`${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')`,
     }).from(workspaceAutomationDispatches).where(and(
       eq(workspaceAutomationDispatches.id, dispatchId),
       eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
@@ -135,7 +135,7 @@ export async function retryAmbiguousAutomationDispatchHandoff(
 
     // Match worker and pause-operation lock order: dispatch, workspace
     // advisory lock, execution control, attempt, then agent run.
-    await tx.execute(sql`select pg_advisory_xact_lock(@@{input.workspaceId}::bigint)`);
+    await tx.execute(sql`select pg_advisory_xact_lock(${input.workspaceId}::bigint)`);
     const [workspace] = await tx.select({
       automationExecutionEnabled: workspaces.automationExecutionEnabled,
     }).from(workspaces).where(eq(workspaces.id, input.workspaceId)).limit(1);
@@ -175,7 +175,7 @@ export async function retryAmbiguousAutomationDispatchHandoff(
     const [settledAttempt] = await tx.update(workspaceAutomationDispatchAttempts).set({
       status: "abandoned",
       completedAt: now,
-      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (@@{now} - @@{workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
       errorCode: "operator_authorized_idempotent_handoff_retry",
       retryAvailableAt: null,
     }).where(and(
