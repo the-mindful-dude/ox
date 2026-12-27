@@ -869,6 +869,56 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     });
   });
 
+  it("prevents one legacy Workflow run from being assigned to two dispatch attempts concurrently", async () => {
+    const fixture = await createFixture("legacy-link-cross-dispatch-race");
+    fixtures.push(fixture);
+    const firstDispatchId = await insertDispatch(fixture, "queued", 1);
+    const secondDispatchId = await insertDispatch(fixture, "queued", 1);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET status = 'dispatched', dispatched_at = now() WHERE id = ANY($1::bigint[])",
+      [[firstDispatchId, secondDispatchId]],
+    );
+    await pool.query(
+      "UPDATE workspace_agent_runs SET workflow_run_id = 'legacy-shared-provider-run' WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.agentRunId],
+    );
+    await pool.query("ALTER TABLE workspace_agent_runs DISABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    try {
+      await pool.query("UPDATE workspace_agent_runs SET workflow_run_linked_at = NULL WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    } finally {
+      await pool.query("ALTER TABLE workspace_agent_runs ENABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    }
+    const attempts = await Promise.all([firstDispatchId, secondDispatchId].map(async (dispatchId, index) => {
+      const result = await pool.query(
+        `INSERT INTO workspace_automation_dispatch_attempts
+          (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status,
+           agent_run_id, started_at, completed_at, duration_ms)
+         VALUES ($1, $2, 1, 1, $3, 'succeeded', $4, now() - interval '3 minutes', now() - interval '2 minutes', 60000)
+         RETURNING id`,
+        [fixture.workspaceId, dispatchId, randomUUID(), fixture.agentRunId],
+      );
+      return { dispatchId, attemptId: Number(result.rows[0].id), index };
+    }));
+    const input = (item: typeof attempts[number]) => ({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId: item.dispatchId,
+      attemptId: item.attemptId, workflowRunId: "legacy-shared-provider-run",
+    });
+    const results = await Promise.all(attempts.map((item) =>
+      reconcileLegacyAutomationDispatchWorkflowLink(input(item), database, async () => "running")));
+    expect(results.filter((result) => !("error" in result))).toHaveLength(1);
+    expect(results.filter((result) => "error" in result)).toEqual([{ error: "workflow_run_conflict" }]);
+    const linked = await pool.query(
+      "SELECT id, workflow_run_id FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1 AND workflow_run_id = 'legacy-shared-provider-run'",
+      [fixture.workspaceId],
+    );
+    expect(linked.rows).toHaveLength(1);
+    const audit = await pool.query(
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1 AND event_type = 'automation.dispatch.legacy_workflow_link_reconciled'",
+      [fixture.workspaceId],
+    );
+    expect(audit.rows[0].count).toBe(1);
+  });
+
   it("does not mutate a legacy attempt when provider verification is inconclusive or the ID differs", async () => {
     const fixture = await createFixture("legacy-link-rejected");
     fixtures.push(fixture);

@@ -1002,3 +1002,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Preserve up to three eligible legacy Workflow-link candidates per dispatch even when they fall outside the five-attempt recent-history window.
 - [x] Include linked agent-run status and created/started/finished timestamps as clearly labelled investigation context, without presenting them as proof of the original Workflow-link time.
 - [x] Add PostgreSQL coverage for an older-than-window legacy attempt remaining visible with its contextual evidence.
+
+- [x] Reject duplicate attempt-level ownership of a legacy Workflow run ID and cover competing cross-dispatch repairs under PostgreSQL row-lock serialization.

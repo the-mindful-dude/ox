@@ -79,3 +79,6 @@ Owners and admins can reconcile an eligible historical attempt only when its lin
 ### Historical evidence review
 
 The queue keeps the five most recent attempts for ordinary history and additionally retains up to three eligible legacy Workflow-link candidates per dispatch, even when those attempts are older than the ordinary history window. Each candidate includes the linked agent run's persisted status and created/started/finished timestamps as investigation context. These timestamps are not evidence of the original Workflow-link time and are explicitly labelled as context only in the operator interface. The candidate list remains workspace-scoped and bounded.
+
+
+Legacy reconciliation also checks the attempt ledger for an existing owner of the provider run ID before linking. The agent-run row lock serializes competing repairs that reference the same agent run, and the transaction rejects a second attempt-level association instead of allowing duplicate dispatch lineage. PostgreSQL integration coverage exercises two different dispatches competing for the same legacy run.

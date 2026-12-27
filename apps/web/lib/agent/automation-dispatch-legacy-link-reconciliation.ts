@@ -105,6 +105,13 @@ export async function reconcileLegacyAutomationDispatchWorkflowLink(
         || (current.attemptStatus === "abandoned" && current.attemptErrorCode === "dispatch_claim_lease_expired"))
       || !["queued", "claimed", "dispatched"].includes(dispatch.status)) return { error: "not_legacy_candidate" as const };
 
+    const [attemptLinkedElsewhere] = await tx.select({ id: workspaceAutomationDispatchAttempts.id })
+      .from(workspaceAutomationDispatchAttempts)
+      .where(and(
+        eq(workspaceAutomationDispatchAttempts.workflowRunId, workflowRunId),
+        sql`${workspaceAutomationDispatchAttempts.id} <> ${attemptId as number}`,
+      )).limit(1);
+    if (attemptLinkedElsewhere) return { error: "workflow_run_conflict" as const };
     const [linkedElsewhere] = await tx.select({ id: workspaceAgentRuns.id }).from(workspaceAgentRuns)
       .where(and(eq(workspaceAgentRuns.workflowRunId, workflowRunId),
         sql`${workspaceAgentRuns.id} <> ${current.agentRunId}`)).limit(1);
