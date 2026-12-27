@@ -443,14 +443,14 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
         budget_attempt_number: 2,
         status: "retrying",
         workflow_run_id: null,
-        agent_run_id: String(fixture.agentRunId),
+        agent_run_id: fixture.agentRunId,
       },
       {
         attempt_number: 2,
         budget_attempt_number: 3,
         status: "succeeded",
         workflow_run_id: "workflow-created-before-response-loss",
-        agent_run_id: String(fixture.agentRunId),
+        agent_run_id: fixture.agentRunId,
       },
     ]);
   });
