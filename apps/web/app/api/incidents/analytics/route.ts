@@ -1,4 +1,5 @@
 import { buildIncidentServiceMetricsQuery } from "@/lib/agent/incident-analytics-read-model";
+import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentSession } from "@/lib/session";
