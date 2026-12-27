@@ -10,6 +10,39 @@ export type WorkflowProviderRunStatus =
   | "unknown";
 
 export type WorkflowRunStatusLookup = (runId: string) => Promise<unknown>;
+export type WorkflowRunInspection = { status: WorkflowProviderRunStatus; returnValue?: unknown };
+export type WorkflowRunInspectionLookup = (runId: string) => Promise<{ status: unknown; returnValue?: unknown }>;
+
+function mapProviderStatus(status: unknown): WorkflowProviderRunStatus {
+  return status === "running" || status === "completed" || status === "failed" ? status : "unknown";
+}
+
+/**
+ * Inspect a completed workflow's return value as well as its provider state.
+ * A completed orchestration can legitimately return without completing the
+ * agent run (for example, when another valid execution lease is still active).
+ */
+export async function inspectWorkflowRun(
+  runId: string,
+  lookup: WorkflowRunInspectionLookup = async (id) => {
+    const run = getRun(id);
+    const status = await run.status;
+    return {
+      status,
+      ...(status === "completed" ? { returnValue: await run.returnValue } : {}),
+    };
+  },
+): Promise<WorkflowRunInspection> {
+  try {
+    const observation = await lookup(runId);
+    return {
+      status: mapProviderStatus(observation.status),
+      ...(observation.returnValue !== undefined ? { returnValue: observation.returnValue } : {}),
+    };
+  } catch (error) {
+    return { status: classifyLookupError(error) };
+  }
+}
 
 function classifyLookupError(error: unknown): WorkflowProviderRunStatus {
   const name = error instanceof Error ? error.name : "";
@@ -30,8 +63,7 @@ export async function inspectWorkflowRunStatus(
 ): Promise<WorkflowProviderRunStatus> {
   try {
     const status = await lookup(runId);
-    if (status === "running" || status === "completed" || status === "failed") return status;
-    return "unknown";
+    return mapProviderStatus(status);
   } catch (error) {
     return classifyLookupError(error);
   }
