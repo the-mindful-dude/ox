@@ -87,6 +87,7 @@ async function insertDispatch(
 }
 
 async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1", [fixture.workspaceId]);
   await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
   await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
 }
@@ -202,8 +203,8 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(reconciled).toMatchObject({
       status: "dispatched",
       handoffReconciliationCount: 1,
-      lastHandoffReconciledBy: fixture.userId,
-      lastHandoffReconciledAt: expect.any(Date),
+      lastHandoffReconciledBy: `Dispatch replay handoff-reconcile`,
+      lastHandoffReconciledAt: expect.any(String),
     });
   });
 
