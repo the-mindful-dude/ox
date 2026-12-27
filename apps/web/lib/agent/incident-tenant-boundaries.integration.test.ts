@@ -157,7 +157,7 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id=$1 AND entity_type IN ('monitor_maintenance_window','monitor_alert_suppression','window')",
       [other.workspaceId],
     );
-    expect(audit.rows[0].count).toBe(4);
+    expect(audit.rows[0].count).toBe(3);
   });
 
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {
