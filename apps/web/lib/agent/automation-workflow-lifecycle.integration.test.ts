@@ -267,6 +267,10 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
     const lookup = vi.fn(async () => {
       throw new Error("provider gateway timeout");
     });
+    const initial = await pool.query(
+      "SELECT updated_at FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
 
     const first = await reconcileAutomationWorkflowLifecycles({ database, lookup });
     const second = await reconcileAutomationWorkflowLifecycles({ database, lookup });
@@ -287,6 +291,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
       [fixture.runId],
     );
     expect(run.rows[0].status).toBe("running");
+    expect(run.rows[0].updated_at).toEqual(initial.rows[0].updated_at);
     expect(new Date(run.rows[0].workflow_status_checked_at).getTime())
       .toBeGreaterThan(new Date(run.rows[0].updated_at).getTime());
   });
