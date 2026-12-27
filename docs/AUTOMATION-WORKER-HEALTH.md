@@ -132,3 +132,13 @@ The queue exposes a separate handoff-reconciliation eligibility flag, independen
 ## Workflow provider inspection observability
 
 Automation-linked agent runs store `workflow_status_checked_at` and `workflow_status_check_result` independently of the agent execution lifecycle. The health snapshot reports active workflows, oldest inspection age, provider-unavailable inspections in the last hour and inspections stuck in `checking` for more than five minutes. Provider lookup failures are diagnostic only: they do not mutate the agent run status, execution lease or activity timestamp. The alert sweep uses these metrics to detect a stalled reconciliation backlog and recurring provider lookup failures.
+
+
+## Dispatch Workflow link integrity
+
+The worker health snapshot includes two additional workspace-scoped counters:
+
+- `workflow_link_repairable`: latest settled dispatch attempts whose linked agent run has a Workflow ID but whose attempt does not. The worker's bounded repair stage fills these links.
+- `workflow_link_mismatches`: attempts and linked agent runs that both have Workflow IDs but disagree. These are never automatically rewritten and require operator investigation.
+
+The Automations Worker panel exposes both counters. The repair backlog raises a warning (critical at 25 outstanding links); any conflicting Workflow IDs raise a critical alert.
