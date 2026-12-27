@@ -53,6 +53,33 @@ integration("automation worker health read model PostgreSQL integration", () => 
     await pool.end();
   });
 
+  it("alerts on never-checked monitors only after their activation grace period", async () => {
+    fixture = await createFixture();
+    let snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
+    expect(snapshot.monitoring).toMatchObject({
+      activeMonitors: 1, neverChecked: 1, staleMonitors: 0,
+      oldestStaleAgeSeconds: 0, staleMonitorDetails: [],
+    });
+
+    await pool.query(
+      `UPDATE workspace_automations SET updated_at = now() - interval '4 days'
+       WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, fixture.automationId],
+    );
+    snapshot = await getAutomationWorkerHealthSnapshot(fixture.workspaceId);
+    expect(snapshot.monitoring).toMatchObject({
+      activeMonitors: 1, neverChecked: 1, staleMonitors: 1,
+    });
+    expect(snapshot.monitoring.oldestStaleAgeSeconds).toBeGreaterThan(259200);
+    expect(snapshot.monitoring.staleMonitorDetails).toEqual([
+      expect.objectContaining({
+        id: fixture.automationId, monitorType: "http_endpoint",
+        lastCheckedAt: null, ageSeconds: expect.any(Number),
+        staleAfterSeconds: expect.any(Number),
+      }),
+    ]);
+  });
+
   it("reports dispatch claim-attempt integrity mismatches and abandoned lease history", async () => {
     fixture = await createFixture();
     const signal = await pool.query(

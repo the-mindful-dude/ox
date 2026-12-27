@@ -260,7 +260,8 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
             THEN (automation.trigger_config->>'intervalMinutes')::int
             ELSE 60
           END AS interval_minutes,
-          state.last_checked_at
+          state.last_checked_at,
+          automation.updated_at AS monitor_activated_at
         FROM workspace_automations automation
         LEFT JOIN workspace_http_monitor_states state
           ON state.workspace_id = automation.workspace_id AND state.automation_id = automation.id
@@ -270,20 +271,19 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       ), scored AS (
         SELECT *,
           GREATEST(interval_minutes * 120, ${Math.max(120, schedulerPolicy.expectedIntervalSeconds * 2)})::int AS stale_after_seconds,
-          CASE WHEN last_checked_at IS NULL THEN NULL
-            ELSE GREATEST(0, EXTRACT(EPOCH FROM (now() - last_checked_at))::int) END AS age_seconds
+          GREATEST(0, EXTRACT(EPOCH FROM (now() - COALESCE(last_checked_at, monitor_activated_at)))::int) AS age_seconds
         FROM active_monitors
       )
       SELECT count(*)::int AS active_monitors,
         count(*) FILTER (WHERE last_checked_at IS NULL)::int AS never_checked,
-        count(*) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds)::int AS stale_monitors,
-        COALESCE(max(age_seconds) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds),0)::int AS oldest_stale_age_seconds,
+        count(*) FILTER (WHERE age_seconds > stale_after_seconds)::int AS stale_monitors,
+        COALESCE(max(age_seconds) FILTER (WHERE age_seconds > stale_after_seconds),0)::int AS oldest_stale_age_seconds,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id', detail.id, 'name', detail.name,
           'monitorType', detail.monitor_type, 'lastCheckedAt', detail.last_checked_at,
           'ageSeconds', detail.age_seconds, 'staleAfterSeconds', detail.stale_after_seconds)
           ORDER BY detail.age_seconds DESC NULLS FIRST)
-          FROM (SELECT * FROM scored WHERE last_checked_at IS NULL OR age_seconds > stale_after_seconds
-            ORDER BY age_seconds DESC NULLS FIRST LIMIT 20) detail), '[]'::jsonb) AS stale_monitor_details
+          FROM (SELECT * FROM scored WHERE age_seconds > stale_after_seconds
+            ORDER BY age_seconds DESC LIMIT 20) detail), '[]'::jsonb) AS stale_monitor_details
       FROM scored
     `) as unknown as { rows: Array<Record<string, unknown>> };
     const monitorSuppressionResult = await tx.execute(sql`
