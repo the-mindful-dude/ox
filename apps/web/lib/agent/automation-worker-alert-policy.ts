@@ -218,7 +218,7 @@ export function deriveAutomationWorkerAlertSignals(input: {
   if (abandonedDispatchAttemptsLastHour >= input.policy.dispatchAbandonedAttemptThreshold) signals.push({
     key: "dispatch_abandoned_attempts",
     title: "Automation dispatch worker attempts were interrupted",
-    summary: "One or more dispatch attempts lost their worker lease during the last hour; workflow handoff may not have completed.",
+    summary: "One or more dispatch attempts were abandoned during the last hour. Inspect each attempt's recorded reason to distinguish worker interruption, workspace pause, and other causes; an abandoned attempt alone does not establish whether an external handoff occurred.",
     severity: abandonedDispatchAttemptsLastHour >= input.policy.dispatchAbandonedAttemptThreshold * 3 ? "critical" : "warning",
     observedValue: abandonedDispatchAttemptsLastHour,
     thresholdValue: input.policy.dispatchAbandonedAttemptThreshold,

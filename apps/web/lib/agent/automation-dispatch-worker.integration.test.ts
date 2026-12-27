@@ -463,7 +463,9 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       RETURNS trigger
       LANGUAGE plpgsql
       AS 'BEGIN
-        UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        IF NEW.workspace_id = ${fixture.workspaceId} THEN
+          UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        END IF;
         RETURN NEW;
       END;'
     `);
@@ -547,7 +549,9 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       RETURNS trigger
       LANGUAGE plpgsql
       AS 'BEGIN
-        UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        IF NEW.workspace_id = ${fixture.workspaceId} THEN
+          UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        END IF;
         RETURN NEW;
       END;'
     `);

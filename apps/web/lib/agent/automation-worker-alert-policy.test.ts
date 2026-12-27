@@ -153,6 +153,8 @@ describe("automation worker alert policy", () => {
       severity: "warning", observedValue: 1, thresholdValue: 1,
       metadata: { abandonedLastHour: 1, abandonedLast24Hours: 4, oldestAbandonedAgeSeconds: 900 },
     });
+    expect(signals[1]?.summary).toContain("workspace pause");
+    expect(signals[1]?.summary).not.toContain("lost their worker lease");
     const repeated = deriveAutomationWorkerAlertSignals({
       workerStatus: "healthy", steps: {}, policy,
       dispatch: { abandoned_last_hour: 3, abandoned_last_24_hours: 7 },
