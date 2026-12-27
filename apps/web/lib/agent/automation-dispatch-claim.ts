@@ -53,6 +53,19 @@ export async function claimAutomationDispatchBatch(
           AND dispatch.status = 'claimed'
           AND dispatch.claimed_at <= ${expiredBefore}
           AND dispatch.attempt_count >= dispatch.max_attempts
+          -- A started attempt linked to an agent/workflow run is an ambiguous
+          -- external handoff, not an ordinary exhausted retry. Preserve its
+          -- expired claim for operator reconciliation instead of dead-lettering
+          a workflow that may already be executing.
+          AND NOT EXISTS (
+            SELECT 1
+            FROM workspace_automation_dispatch_attempts handoff_attempt
+            WHERE handoff_attempt.workspace_id = dispatch.workspace_id
+              AND handoff_attempt.dispatch_id = dispatch.id
+              AND handoff_attempt.claim_token = dispatch.claim_token
+              AND handoff_attempt.status = 'started'
+              AND (handoff_attempt.agent_run_id IS NOT NULL OR handoff_attempt.workflow_run_id IS NOT NULL)
+          )
           ${workspaceFilter}
         FOR UPDATE OF dispatch
       ),
