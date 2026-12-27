@@ -1,0 +1,207 @@
+import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import {
+  activityEvents,
+  workspaceAgentOutbox,
+  workspaceAgentRunEvents,
+  workspaceAgentRuns,
+  workspaceAutomationRuns,
+} from "@/lib/db/schema";
+import { inspectWorkflowRunStatus, type WorkflowRunStatusLookup } from "./automation-workflow-verification";
+import { recordAgentRunLifecycleEvent } from "./trusted-internal-events";
+
+const DEFAULT_RECONCILIATION_LIMIT = 25;
+const MINIMUM_RUN_AGE_MS = 30_000;
+
+type TerminalProviderStatus = "completed" | "failed";
+
+export type AutomationWorkflowLifecycleReconciliationResult = {
+  inspected: number;
+  completed: number;
+  failed: number;
+  unchanged: number;
+  unavailable: number;
+  notFound: number;
+  expired: number;
+  unknown: number;
+};
+
+/**
+ * Reconcile provider-terminal automation workflows whose local agent-run
+ * record is still active. Provider status is authoritative only for terminal
+ * transitions; missing/expired metadata and provider outages never imply
+ * failure. All local writes are fenced by workspace, run ID and workflow ID.
+ */
+export async function reconcileAutomationWorkflowLifecycles(
+  options: {
+    limit?: number;
+    lookup?: WorkflowRunStatusLookup;
+    database?: ReturnType<typeof getDb>;
+  } = {},
+): Promise<AutomationWorkflowLifecycleReconciliationResult> {
+  const limit = options.limit ?? DEFAULT_RECONCILIATION_LIMIT;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new Error("invalid_workflow_lifecycle_reconciliation_limit");
+  }
+
+  const database = options.database ?? getDb();
+  const candidates = await database.select({
+    workspaceId: workspaceAgentRuns.workspaceId,
+    runId: workspaceAgentRuns.id,
+    workflowRunId: workspaceAgentRuns.workflowRunId,
+    status: workspaceAgentRuns.status,
+    updatedAt: workspaceAgentRuns.updatedAt,
+  }).from(workspaceAutomationRuns).innerJoin(
+    workspaceAgentRuns,
+    and(
+      eq(workspaceAgentRuns.workspaceId, workspaceAutomationRuns.workspaceId),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ),
+  ).where(and(
+    isNotNull(workspaceAgentRuns.workflowRunId),
+    inArray(workspaceAgentRuns.status, ["queued", "running"]),
+    lte(workspaceAgentRuns.updatedAt, sql\`now() - (\${MINIMUM_RUN_AGE_MS} * interval '1 millisecond')\`),
+  )).orderBy(asc(workspaceAgentRuns.updatedAt), asc(workspaceAgentRuns.id)).limit(limit);
+
+  const result: AutomationWorkflowLifecycleReconciliationResult = {
+    inspected: candidates.length,
+    completed: 0,
+    failed: 0,
+    unchanged: 0,
+    unavailable: 0,
+    notFound: 0,
+    expired: 0,
+    unknown: 0,
+  };
+
+  // Keep provider pressure bounded while allowing independent workspaces to
+  // reconcile concurrently. No provider request is made from inside a DB lock.
+  const inspections = await Promise.all(candidates.map(async (candidate) => ({
+    candidate,
+    status: candidate.workflowRunId
+      ? await inspectWorkflowRunStatus(candidate.workflowRunId, options.lookup)
+      : "unknown" as const,
+  })));
+
+  for (const { candidate, status } of inspections) {
+    if (status === "unavailable") {
+      result.unavailable += 1;
+      continue;
+    }
+    if (status === "not_found") {
+      result.notFound += 1;
+      continue;
+    }
+    if (status === "expired") {
+      result.expired += 1;
+      continue;
+    }
+    if (status === "unknown") {
+      result.unknown += 1;
+      continue;
+    }
+    if (status === "running") {
+      result.unchanged += 1;
+      continue;
+    }
+
+    const terminalStatus: TerminalProviderStatus = status;
+    const reconciled = await database.transaction(async (tx) => {
+      await tx.execute(sql\`select pg_advisory_xact_lock(\${candidate.runId}::bigint)\`);
+      const [current] = await tx.select({
+        status: workspaceAgentRuns.status,
+        workflowRunId: workspaceAgentRuns.workflowRunId,
+        requestedBy: workspaceAgentRuns.requestedBy,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.id, candidate.runId),
+        eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+      )).for("update").limit(1);
+
+      // A newer workflow link or a concurrent local terminal transition wins.
+      if (!current || current.workflowRunId !== candidate.workflowRunId
+        || (current.status !== "queued" && current.status !== "running")) return false;
+
+      const now = new Date();
+      const failed = terminalStatus === "failed";
+      const errorCode = failed ? "workflow_provider_failed" : null;
+      const [updated] = await tx.update(workspaceAgentRuns).set({
+        status: failed ? "failed" : "succeeded",
+        errorCode,
+        finishedAt: now,
+        leaseOwner: null,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        updatedAt: now,
+      }).where(and(
+        eq(workspaceAgentRuns.id, candidate.runId),
+        eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentRuns.workflowRunId, candidate.workflowRunId),
+        inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      )).returning({ id: workspaceAgentRuns.id });
+      if (!updated) return false;
+
+      const eventType = failed ? "run.failed" : "run.succeeded";
+      const [lastEvent] = await tx.select({
+        sequence: workspaceAgentRunEvents.sequence,
+      }).from(workspaceAgentRunEvents).where(and(
+        eq(workspaceAgentRunEvents.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentRunEvents.runId, candidate.runId),
+      )).orderBy(sql\`\${workspaceAgentRunEvents.sequence} DESC\`).limit(1);
+      await tx.insert(workspaceAgentRunEvents).values({
+        workspaceId: candidate.workspaceId,
+        runId: candidate.runId,
+        sequence: (lastEvent?.sequence ?? 0) + 1,
+        eventType,
+        payload: {
+          source: "workflow_provider_reconciliation",
+          workflowRunId: candidate.workflowRunId,
+          providerStatus: terminalStatus,
+          ...(errorCode ? { errorCode } : {}),
+        },
+      });
+
+      await tx.insert(activityEvents).values({
+        workspaceId: candidate.workspaceId,
+        actorUserId: current.requestedBy,
+        eventType: failed ? "agent.run.failed" : "agent.run.succeeded",
+        entityType: "agent_run",
+        entityId: String(candidate.runId),
+        summary: failed
+          ? "Agent run failure reconciled from workflow provider"
+          : "Agent run completion reconciled from workflow provider",
+        metadata: {
+          source: "workflow_provider_reconciliation",
+          workflowRunId: candidate.workflowRunId,
+          providerStatus: terminalStatus,
+          ...(errorCode ? { errorCode } : {}),
+        },
+      });
+
+      await recordAgentRunLifecycleEvent(tx, {
+        workspaceId: candidate.workspaceId,
+        runId: candidate.runId,
+        eventType: failed ? "agent.run.failed" : "agent.run.succeeded",
+        payload: {
+          source: "workflow_provider_reconciliation",
+          workflowRunId: candidate.workflowRunId,
+          ...(errorCode ? { errorCode } : {}),
+        },
+      });
+
+      await tx.update(workspaceAgentOutbox).set({
+        completedAt: now,
+        ...(errorCode ? { lastError: errorCode } : {}),
+      }).where(and(
+        eq(workspaceAgentOutbox.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentOutbox.runId, candidate.runId),
+        isNull(workspaceAgentOutbox.completedAt),
+      ));
+      return true;
+    });
+
+    if (reconciled) result[terminalStatus] += 1;
+    else result.unchanged += 1;
+  }
+
+  return result;
+}
