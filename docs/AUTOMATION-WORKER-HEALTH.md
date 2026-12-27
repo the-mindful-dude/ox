@@ -92,3 +92,6 @@ This classification is advisory and is calculated in the same repeatable-read sn
 
 
 Claim metadata integrity is checked using both the lease timestamp and fencing token. A claimed row missing either value is classified as `claim_metadata_inconsistent`, not as an active or reclaimable lease. The five-minute expiry boundary is shared with the worker claim implementation so operator-facing classification cannot silently drift from worker behavior.
+
+
+Expired claims are further distinguished when the current claim's started attempt already carries an agent-run or workflow-run identifier. Such rows are classified as `expired_lease_handoff_reconciliation`, not ordinary reclaimable work: the existing handoff must be reconciled through the dispatch's idempotent run lookup rather than treated as permission to start a second execution. Retry-cap exhaustion takes precedence because the worker dead-letters those rows before reclaiming them.
