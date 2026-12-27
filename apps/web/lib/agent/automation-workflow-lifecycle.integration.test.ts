@@ -138,7 +138,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
 
     const result = await reconcileAutomationWorkflowLifecycles({
       database,
-      lookup: async () => "failed",
+      lookup: async () => ({ status: "failed" }),
     });
 
     expect(result).toMatchObject({ inspected: 1, failed: 1, completed: 0, cancelled: 0 });
@@ -170,7 +170,7 @@ integration("automation workflow provider lifecycle reconciliation PostgreSQL in
 
     const result = await reconcileAutomationWorkflowLifecycles({
       database,
-      lookup: async () => providerStatus,
+      lookup: async () => ({ status: providerStatus }),
     });
 
     expect(result[counter]).toBe(1);
