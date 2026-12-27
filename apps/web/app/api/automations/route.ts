@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomationMonitorCursors, workspaceAutomationRuns, researchRuns, workspaceAutomationSignals, workspaceAutomationVersions, workspaceAutomations, workspaces } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -53,7 +53,18 @@ function validateTriggerConfig(type: string, value: unknown): Record<string, unk
     return Number.isSafeInteger(value.sourceId) && Number(value.sourceId) > 0
       && Array.isArray(value.keywords) && value.keywords.length >= 1 && value.keywords.length <= 20
       && value.keywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)
-      && (value.matchMode === "any" || value.matchMode === "all") ? value : null;
+      && (value.matchMode === "any" || value.matchMode === "all")
+      && (value.excludeKeywords === undefined || (Array.isArray(value.excludeKeywords)
+        && value.excludeKeywords.length <= 20
+        && value.excludeKeywords.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)))
+      && (value.excludeMatchMode === undefined || value.excludeMatchMode === "any" || value.excludeMatchMode === "all")
+      && (value.baselineMode === undefined || value.baselineMode === "suppress_existing" || value.baselineMode === "emit_existing")
+      && (value.quietPeriodMinutes === undefined || (Number.isSafeInteger(value.quietPeriodMinutes)
+        && Number(value.quietPeriodMinutes) >= 0 && Number(value.quietPeriodMinutes) <= 10080))
+      ? { ...value, ...(value.excludeKeywords === undefined ? { excludeKeywords: [] } : {}),
+        ...(value.excludeMatchMode === undefined ? { excludeMatchMode: "any" } : {}),
+        ...(value.baselineMode === undefined ? { baselineMode: "emit_existing" } : {}),
+        ...(value.quietPeriodMinutes === undefined ? { quietPeriodMinutes: 0 } : {}) } : null;
   }
   if (type === "internal_event") {
     return Array.isArray(value.eventTypes) && value.eventTypes.length >= 1 && value.eventTypes.length <= 20
@@ -84,6 +95,117 @@ export async function GET() {
       reason: workspaces.automationExecutionReason,
     }).from(workspaces).where(eq(workspaces.id, workspace.id)).limit(1).then((rows) => rows[0]),
   ]);
+  const monitorSignals = automations.length ? await getDb().select({
+    id: workspaceAutomationSignals.id,
+    automationId: workspaceAutomationSignals.automationId,
+    payload: workspaceAutomationSignals.payload,
+    receivedAt: workspaceAutomationSignals.receivedAt,
+    cursorReceivedAt: sql<string>`${workspaceAutomationSignals.receivedAt}::text`,
+    status: workspaceAutomationSignals.status,
+    eventType: workspaceAutomationSignals.eventType,
+    correlationId: workspaceAutomationSignals.correlationId,
+    causationId: workspaceAutomationSignals.causationId,
+    dispatchId: workspaceAutomationDispatches.id,
+    dispatchStatus: workspaceAutomationDispatches.status,
+    dispatchAttemptCount: workspaceAutomationDispatches.attemptCount,
+    dispatchMaxAttempts: workspaceAutomationDispatches.maxAttempts,
+    dispatchLastErrorCode: workspaceAutomationDispatches.lastErrorCode,
+    dispatchAvailableAt: workspaceAutomationDispatches.availableAt,
+    dispatchClaimedAt: workspaceAutomationDispatches.claimedAt,
+    dispatchDispatchedAt: workspaceAutomationDispatches.dispatchedAt,
+    dispatchDeadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
+    automationRunId: workspaceAutomationRuns.id,
+    agentRunId: workspaceAutomationRuns.agentRunId,
+    agentRunStatus: workspaceAgentRuns.status,
+    agentWorkflowRunId: workspaceAgentRuns.workflowRunId,
+    agentRunErrorCode: workspaceAgentRuns.errorCode,
+  }).from(workspaceAutomationSignals)
+    .leftJoin(workspaceAutomationDispatches, and(
+      eq(workspaceAutomationDispatches.workspaceId, workspace.id),
+      eq(workspaceAutomationDispatches.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationDispatches.automationId, workspaceAutomationSignals.automationId),
+    ))
+    .leftJoin(workspaceAutomationRuns, and(
+      eq(workspaceAutomationRuns.workspaceId, workspace.id),
+      eq(workspaceAutomationRuns.signalId, workspaceAutomationSignals.id),
+      eq(workspaceAutomationRuns.automationId, workspaceAutomationSignals.automationId),
+    ))
+    .leftJoin(workspaceAgentRuns, and(
+      eq(workspaceAgentRuns.workspaceId, workspace.id),
+      eq(workspaceAgentRuns.id, workspaceAutomationRuns.agentRunId),
+    ))
+    .where(and(
+    eq(workspaceAutomationSignals.workspaceId, workspace.id),
+    eq(workspaceAutomationSignals.triggerType, "monitor_condition"),
+    inArray(workspaceAutomationSignals.automationId, automations.map((item) => item.id)),
+  )).orderBy(desc(workspaceAutomationSignals.receivedAt), desc(workspaceAutomationSignals.id)).limit(500) : [];
+  const ingestionRunIds = [...new Set(monitorSignals.flatMap((signal) =>
+    typeof signal.payload.runId === "number" && Number.isSafeInteger(signal.payload.runId) ? [signal.payload.runId] : [],
+  ))];
+  const ingestionRuns = ingestionRunIds.length ? await getDb().select({
+    id: researchRuns.id, sourceId: researchRuns.sourceId, status: researchRuns.status,
+    itemsFound: researchRuns.itemsFound, errorCode: researchRuns.errorCode,
+    startedAt: researchRuns.startedAt, finishedAt: researchRuns.finishedAt, workflowRunId: researchRuns.workflowRunId,
+  }).from(researchRuns).where(and(
+    eq(researchRuns.workspaceId, workspace.id),
+    inArray(researchRuns.id, ingestionRunIds),
+  )) : [];
+  const ingestionRunByKey = new Map(ingestionRuns.map((run) => [`${run.sourceId}:${run.id}`, run]));
+  const monitorDispatchIds = [...new Set(monitorSignals.flatMap((signal) => signal.dispatchId === null ? [] : [signal.dispatchId]))];
+  const monitorDispatchAttempts = monitorDispatchIds.length ? await getDb().select({
+    id: workspaceAutomationDispatchAttempts.id,
+    dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
+    attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+    budgetAttemptNumber: workspaceAutomationDispatchAttempts.budgetAttemptNumber,
+    status: workspaceAutomationDispatchAttempts.status,
+    startedAt: workspaceAutomationDispatchAttempts.startedAt,
+    completedAt: workspaceAutomationDispatchAttempts.completedAt,
+    durationMs: workspaceAutomationDispatchAttempts.durationMs,
+    errorCode: workspaceAutomationDispatchAttempts.errorCode,
+    workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+    agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+    retryAvailableAt: workspaceAutomationDispatchAttempts.retryAvailableAt,
+  }).from(workspaceAutomationDispatchAttempts).where(and(
+    eq(workspaceAutomationDispatchAttempts.workspaceId, workspace.id),
+    sql`${workspaceAutomationDispatchAttempts.id} IN (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY dispatch_id ORDER BY attempt_number DESC, id DESC) AS attempt_rank
+        FROM workspace_automation_dispatch_attempts
+        WHERE workspace_id = ${workspace.id}
+          AND dispatch_id IN (${sql.join(monitorDispatchIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_attempts WHERE attempt_rank <= 8
+    )`,
+  )).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+  const monitorAttemptsByDispatch = new Map<number, typeof monitorDispatchAttempts>();
+  for (const attempt of monitorDispatchAttempts) {
+    const current = monitorAttemptsByDispatch.get(attempt.dispatchId) ?? [];
+    if (current.length < 8) current.push(attempt);
+    monitorAttemptsByDispatch.set(attempt.dispatchId, current);
+  }
+  const monitorSignalsByAutomation = new Map<string, typeof monitorSignals>();
+  for (const signal of monitorSignals) {
+    if (!signal.automationId) continue;
+    const current = monitorSignalsByAutomation.get(signal.automationId) ?? [];
+    if (current.length < 5) current.push(signal);
+    monitorSignalsByAutomation.set(signal.automationId, current);
+  }
+  const monitorCursors = automations.length ? await getDb().select({
+    automationId: workspaceAutomationMonitorCursors.automationId,
+    sourceId: workspaceAutomationMonitorCursors.sourceId,
+    baselineVersion: workspaceAutomationMonitorCursors.baselineVersion,
+    baselineCompletedAt: workspaceAutomationMonitorCursors.baselineCompletedAt,
+    lastSignalAt: workspaceAutomationMonitorCursors.lastSignalAt,
+    quietPeriodMinutes: workspaceAutomationMonitorCursors.quietPeriodMinutes,
+    observedEntryCount: workspaceAutomationMonitorCursors.observedEntryCount,
+    baselineEntryCount: workspaceAutomationMonitorCursors.baselineEntryCount,
+    quietPeriodSuppressedCount: workspaceAutomationMonitorCursors.quietPeriodSuppressedCount,
+    lastObservedAt: workspaceAutomationMonitorCursors.lastObservedAt,
+    lastSuppressedAt: workspaceAutomationMonitorCursors.lastSuppressedAt,
+  }).from(workspaceAutomationMonitorCursors).where(and(
+    eq(workspaceAutomationMonitorCursors.workspaceId, workspace.id),
+    inArray(workspaceAutomationMonitorCursors.automationId, automations.map((item) => item.id)),
+  )) : [];
+  const monitorCursorByAutomationAndSource = new Map(monitorCursors.map((cursor) => [`${cursor.automationId}:${cursor.sourceId}`, cursor]));
   const versions = automations.length ? await getDb().select({
     automationId: workspaceAutomationVersions.automationId,
     version: workspaceAutomationVersions.version,
@@ -100,7 +222,70 @@ export async function GET() {
       ? snapshot.workflow : { version: 1, steps: [] };
     const allowedActionIds = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
       && "allowedActionIds" in snapshot && Array.isArray(snapshot.allowedActionIds) ? snapshot.allowedActionIds : [];
-    return { ...item, workflow, allowedActionIds };
+    const config = item.triggerConfig as Record<string, unknown>;
+    const isResearchMonitor = item.triggerType === "monitor_condition" && Number.isSafeInteger(config.sourceId);
+    const configuredSourceId = Number(config.sourceId);
+    const cursor = isResearchMonitor
+      ? monitorCursorByAutomationAndSource.get(`${item.id}:${configuredSourceId}`)
+      : undefined;
+    const cursorIsCurrent = cursor?.baselineCompletedAt !== null && cursor?.baselineVersion === item.currentVersion;
+    const effectiveQuietPeriodMinutes = cursorIsCurrent
+      ? cursor.quietPeriodMinutes : Number(config.quietPeriodMinutes ?? 0);
+    const effectiveLastSignalAt = cursorIsCurrent ? cursor.lastSignalAt : null;
+    const quietPeriodEndsAt = effectiveLastSignalAt && effectiveQuietPeriodMinutes > 0
+      ? new Date(effectiveLastSignalAt.getTime() + effectiveQuietPeriodMinutes * 60_000) : null;
+    const monitorState = isResearchMonitor ? {
+      sourceId: configuredSourceId,
+      baselineStatus: cursor?.baselineCompletedAt && cursor.baselineVersion === item.currentVersion ? "established" : "awaiting_first_scan",
+      baselineVersion: cursor?.baselineVersion ?? null,
+      baselineCompletedAt: cursor?.baselineCompletedAt ?? null,
+      lastSignalAt: effectiveLastSignalAt ?? null,
+      quietPeriodMinutes: effectiveQuietPeriodMinutes,
+      quietPeriodEndsAt,
+      observedEntryCount: cursor?.observedEntryCount ?? 0,
+      baselineEntryCount: cursor?.baselineEntryCount ?? 0,
+      quietPeriodSuppressedCount: cursor?.quietPeriodSuppressedCount ?? 0,
+      lastObservedAt: cursor?.lastObservedAt ?? null,
+      lastSuppressedAt: cursorIsCurrent ? cursor?.lastSuppressedAt ?? null : null,
+      recentSignals: (monitorSignalsByAutomation.get(item.id) ?? []).map((signal) => ({
+        id: signal.id,
+        title: typeof signal.payload.title === "string" ? signal.payload.title : "Research match detected",
+        runId: typeof signal.payload.runId === "number" ? signal.payload.runId : null,
+        receivedAt: signal.receivedAt,
+        cursorReceivedAt: signal.cursorReceivedAt,
+        status: signal.status,
+        eventType: signal.eventType,
+        automationVersion: Number.isSafeInteger(signal.payload.automationVersion) ? Number(signal.payload.automationVersion) : null,
+        reason: typeof signal.payload.reason === "string" ? signal.payload.reason : null,
+        sourceId: typeof signal.payload.sourceId === "number" ? signal.payload.sourceId : null,
+        externalId: typeof signal.payload.externalId === "string" ? signal.payload.externalId : null,
+        contentHash: typeof signal.payload.contentHash === "string" ? signal.payload.contentHash : null,
+        matched: typeof signal.payload.matched === "boolean" ? signal.payload.matched : signal.eventType === "monitor.condition_matched",
+        correlationId: signal.correlationId,
+        causationId: signal.causationId,
+        ingestion: typeof signal.payload.runId === "number" && typeof signal.payload.sourceId === "number"
+          ? (() => { const run = ingestionRunByKey.get(`${signal.payload.sourceId}:${signal.payload.runId}`); return run ? { id: run.id, status: run.status, itemsFound: run.itemsFound, errorCode: run.errorCode, startedAt: run.startedAt, finishedAt: run.finishedAt, workflowRunId: run.workflowRunId } : null; })()
+          : null,
+        dispatch: signal.dispatchId === null ? null : {
+          id: signal.dispatchId, status: signal.dispatchStatus, attemptCount: signal.dispatchAttemptCount,
+          maxAttempts: signal.dispatchMaxAttempts, lastErrorCode: signal.dispatchLastErrorCode,
+          availableAt: signal.dispatchAvailableAt, claimedAt: signal.dispatchClaimedAt,
+          dispatchedAt: signal.dispatchDispatchedAt, deadLetteredAt: signal.dispatchDeadLetteredAt,
+          attempts: (monitorAttemptsByDispatch.get(signal.dispatchId) ?? []).map((attempt) => ({
+            id: attempt.id, number: attempt.attemptNumber, budgetNumber: attempt.budgetAttemptNumber, status: attempt.status,
+            startedAt: attempt.startedAt, completedAt: attempt.completedAt, durationMs: attempt.durationMs,
+            errorCode: attempt.errorCode, workflowRunId: attempt.workflowRunId, agentRunId: attempt.agentRunId,
+          retryAvailableAt: attempt.retryAvailableAt,
+          })),
+        },
+        execution: signal.automationRunId === null ? null : {
+          automationRunId: signal.automationRunId, agentRunId: signal.agentRunId,
+          status: signal.agentRunStatus, workflowRunId: signal.agentWorkflowRunId,
+          errorCode: signal.agentRunErrorCode,
+        },
+      })),
+    } : null;
+    return { ...item, workflow, allowedActionIds, monitorState };
   });
   return NextResponse.json({
     automations: automationsWithWorkflow,

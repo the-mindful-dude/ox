@@ -356,6 +356,7 @@ export const activityEvents = pgTable("activity_events", {
 }, (table) => [
   uniqueIndex("activity_events_workspace_id_unique").on(table.workspaceId, table.id),
   index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt),
+  index("activity_events_dispatch_replay_lookup_idx").on(table.workspaceId, table.entityId, sql`${table.createdAt} DESC`, sql`${table.id} DESC`).where(sql`${table.eventType} = 'automation.dispatch.replayed' AND ${table.entityType} = 'automation_dispatch'`),
   foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "activity_events_actor_user_id_member_fk" }),
 ]);
 
@@ -765,9 +766,45 @@ export const workspaceAutomationSignals = pgTable("workspace_automation_signals"
   uniqueIndex("workspace_automation_signals_dedup_unique").on(table.workspaceId, table.triggerId, table.deduplicationKey),
   uniqueIndex("workspace_automation_signals_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_automation_signals_workspace_recent_idx").on(table.workspaceId, table.receivedAt),
+  index("workspace_automation_signals_monitor_activity_idx").on(table.workspaceId, table.automationId, table.triggerType, table.receivedAt, table.id),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_signals_automation_workspace_fk" }),
 ]);
 
+
+export const workspaceAutomationMonitorCursors = pgTable("workspace_automation_monitor_cursors", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id").notNull().references(() => workspaceAutomations.id, { onDelete: "cascade" }),
+  sourceId: bigint("source_id", { mode: "number" }).notNull().references(() => researchSources.id, { onDelete: "cascade" }),
+  baselineVersion: integer("baseline_version"),
+  baselineCompletedAt: timestamp("baseline_completed_at", { withTimezone: true }),
+  lastSignalAt: timestamp("last_signal_at", { withTimezone: true }),
+  quietPeriodMinutes: integer("quiet_period_minutes").notNull().default(0),
+  observedEntryCount: integer("observed_entry_count").notNull().default(0),
+  baselineEntryCount: integer("baseline_entry_count").notNull().default(0),
+  quietPeriodSuppressedCount: integer("quiet_period_suppressed_count").notNull().default(0),
+  lastObservedAt: timestamp("last_observed_at", { withTimezone: true }),
+  lastSuppressedAt: timestamp("last_suppressed_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId, table.sourceId] }),
+  foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_monitor_cursors_automation_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.sourceId], foreignColumns: [researchSources.workspaceId, researchSources.id], name: "workspace_automation_monitor_cursors_source_fk" }).onDelete("cascade"),
+  check("workspace_automation_monitor_cursors_quiet_period_check", sql`${table.quietPeriodMinutes} BETWEEN 0 AND 10080`),
+]);
+
+export const workspaceAutomationMonitorObservations = pgTable("workspace_automation_monitor_observations", {
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  automationId: uuid("automation_id").notNull(),
+  sourceId: bigint("source_id", { mode: "number" }).notNull(),
+  externalId: text("external_id").notNull(),
+  contentHash: text("content_hash").notNull(),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.workspaceId, table.automationId, table.sourceId, table.externalId] }),
+  foreignKey({ columns: [table.workspaceId, table.automationId, table.sourceId], foreignColumns: [workspaceAutomationMonitorCursors.workspaceId, workspaceAutomationMonitorCursors.automationId, workspaceAutomationMonitorCursors.sourceId], name: "workspace_automation_monitor_observations_cursor_fk" }).onDelete("cascade"),
+  index("workspace_automation_monitor_observations_seen_idx").on(table.lastSeenAt),
+]);
 
 export const workspaceAutomationDispatches = pgTable("workspace_automation_dispatches", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
@@ -790,12 +827,53 @@ export const workspaceAutomationDispatches = pgTable("workspace_automation_dispa
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("workspace_automation_dispatch_idempotency_unique").on(table.workspaceId, table.automationId, table.idempotencyKey),
+  uniqueIndex("workspace_automation_dispatches_workspace_id_unique").on(table.workspaceId, table.id),
   index("workspace_automation_dispatch_due_idx").on(table.availableAt, table.id).where(sql`${table.status} in ('queued', 'claimed')`),
   index("workspace_automation_dispatch_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_automation_dispatch_signal_trace_idx").on(table.workspaceId, table.signalId, table.automationId),
   index("workspace_automation_dispatch_workspace_due_idx").on(table.workspaceId, table.availableAt).where(sql`${table.status} = 'queued'`),
   index("workspace_automation_dispatch_workspace_claimed_idx").on(table.workspaceId, table.claimedAt).where(sql`${table.status} = 'claimed'`),
   foreignKey({ columns: [table.workspaceId, table.signalId], foreignColumns: [workspaceAutomationSignals.workspaceId, workspaceAutomationSignals.id], name: "workspace_automation_dispatch_signal_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_dispatch_automation_workspace_fk" }).onDelete("cascade"),
+]);
+
+export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation_dispatch_attempts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull(),
+  dispatchId: bigint("dispatch_id", { mode: "number" }).notNull(),
+  attemptNumber: integer("attempt_number").notNull(),
+  budgetAttemptNumber: integer("budget_attempt_number").notNull(),
+  claimToken: uuid("claim_token").notNull(),
+  status: text("status", { enum: ["started", "succeeded", "retrying", "dead_lettered", "abandoned"] }).notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  durationMs: bigint("duration_ms", { mode: "number" }),
+  errorCode: text("error_code"),
+  workflowRunId: text("workflow_run_id"),
+  agentRunId: bigint("agent_run_id", { mode: "number" }),
+  retryAvailableAt: timestamp("retry_available_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("workspace_automation_dispatch_attempt_number_unique").on(table.dispatchId, table.attemptNumber),
+  uniqueIndex("workspace_automation_dispatch_attempt_claim_unique").on(table.dispatchId, table.claimToken),
+  foreignKey({
+    columns: [table.workspaceId, table.dispatchId],
+    foreignColumns: [workspaceAutomationDispatches.workspaceId, workspaceAutomationDispatches.id],
+    name: "workspace_automation_dispatch_attempt_dispatch_workspace_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [table.workspaceId, table.agentRunId],
+    foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id],
+    name: "workspace_automation_dispatch_attempt_agent_run_workspace_fk",
+  }),
+  check("workspace_automation_dispatch_attempt_status_check", sql`${table.status} IN ('started', 'succeeded', 'retrying', 'dead_lettered', 'abandoned')`),
+  check("workspace_automation_dispatch_attempt_duration_check", sql`${table.durationMs} IS NULL OR ${table.durationMs} >= 0`),
+  check("workspace_automation_dispatch_attempt_completion_check", sql`(${table.status} = 'started' AND ${table.completedAt} IS NULL AND ${table.durationMs} IS NULL) OR (${table.status} <> 'started' AND ${table.completedAt} IS NOT NULL AND ${table.durationMs} IS NOT NULL)`),
+  check("workspace_automation_dispatch_attempt_retry_schedule_check", sql`(${table.status} = 'retrying' AND ${table.retryAvailableAt} IS NOT NULL) OR (${table.status} <> 'retrying' AND ${table.retryAvailableAt} IS NULL)`),
+  index("workspace_automation_dispatch_attempts_workspace_dispatch_idx").on(table.workspaceId, table.dispatchId, table.attemptNumber),
+  index("workspace_automation_dispatch_attempts_agent_run_idx").on(table.workspaceId, table.agentRunId).where(sql`${table.agentRunId} IS NOT NULL`),
+  index("workspace_automation_dispatch_attempts_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'started'`),
+  index("workspace_automation_dispatch_attempts_workspace_started_idx").on(table.workspaceId, table.dispatchId, table.claimToken).where(sql`${table.status} = 'started'`),
+  index("workspace_automation_dispatch_attempts_workspace_abandoned_idx").on(table.workspaceId, table.completedAt).where(sql`${table.status} = 'abandoned'`),
 ]);
 
 export const workspaceHttpMonitorStates = pgTable("workspace_http_monitor_states", {
@@ -1299,6 +1377,7 @@ export const workspaceAutomationRuns = pgTable("workspace_automation_runs", {
   uniqueIndex("workspace_automation_runs_agent_run_unique").on(table.agentRunId),
   index("workspace_automation_runs_recent_idx").on(table.workspaceId, table.automationId, table.createdAt),
   index("workspace_automation_runs_workspace_recent_idx").on(table.workspaceId, table.createdAt),
+  index("workspace_automation_runs_signal_trace_idx").on(table.workspaceId, table.signalId, table.automationId),
   index("workspace_automation_runs_requester_snapshot_idx").on(table.workspaceId, table.requestedByUserIdSnapshot, sql`${table.createdAt} DESC`).where(sql`${table.requestedByUserIdSnapshot} IS NOT NULL`),
   foreignKey({ columns: [table.workspaceId, table.automationId], foreignColumns: [workspaceAutomations.workspaceId, workspaceAutomations.id], name: "workspace_automation_runs_automation_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.agentRunId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_automation_runs_agent_workspace_fk" }).onDelete("cascade"),

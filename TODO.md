@@ -175,6 +175,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Make Workflow SDK handoff atomic-idempotent with a deterministic per-workspace agent-run start Hook, retained token ownership and conflict recovery; persist the canonical Workflow run ID without overwriting a different existing identity.
 - [x] Add the Automations UI dispatch queue panel with status counts, recent dispatches, refresh, and owner/admin replay/cancel actions.
 - [x] Add bounded event causation/depth propagation and suppress child events at the recursion boundary. Signed generic webhooks, GitHub repository webhooks, trusted internal events, schedules and keyword/HTTP monitor signal adapters now feed the durable dispatch path; provider-native GitHub App subscription management and a higher-frequency external scheduler remain outstanding.
+- [x] Add a unified research-monitor execution timeline assembled from persisted signal, ingestion, dispatch, attempt, and agent-run lifecycle records; render it in monitor activity details without duplicating event persistence.
+- [x] Bound agent lifecycle history to the latest 100 events per run in monitor timelines, preventing long-running executions from creating unbounded activity responses.
 - [ ] Complete the automation editor, trigger/monitor catalog and full execution timeline; manual, scheduled, signed webhook, GitHub repository webhook, trusted internal-event and keyword/HTTP monitor intake paths now create durable signals/dispatches, but the full cross-trigger editor and operator timeline remain incomplete.
 - [ ] Ship reusable templates for source monitoring, competitor intelligence, service health, customer-feedback triage, content operations and recurring reports.
 - [x] Add PostgreSQL integration coverage for concurrent manual-trigger idempotency, workspace/automation key isolation and atomic rollback; signed webhook/internal-event duplicate and out-of-order tests cover concurrent retries, and webhook tests cover secret revocation/rotation and tenant identity substitution. Lifecycle tests cover causation/correlation propagation and recursion-boundary suppression.
@@ -793,3 +795,139 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Keep external publishing reserved and fail closed; do not enable bounded-autonomous or restricted execution merely because their policy modes are representable.
 - [x] Add unit coverage for role capabilities, autonomy decisions, approval requirements, adapter availability, catalog immutability and strict output contracts.
 - [ ] Verify the expanded catalog and policy enforcement against a migrated Neon Preview dataset with read, write, rejected approval, expired approval and cross-role fixtures.
+
+
+## Research monitor signal filtering (December 2026)
+
+- [x] Add optional exclusion keywords to research monitor conditions so known-noise entries are filtered before signal and dispatch creation.
+- [x] Define deterministic precedence: positive any/all matching must succeed first, then any matching exclusion blocks the entry.
+- [x] Validate exclusion arrays, term bounds and match policy at the authenticated automation-definition API boundary; normalize legacy definitions to empty exclusions.
+- [x] Restore exclusion settings when editing definitions and preserve them in immutable automation versions.
+- [x] Add regression coverage for matching precedence, all-mode exclusions and malformed exclusion policies.
+- [ ] Verify the new monitor editor and filtering behavior against an isolated migrated workspace with matching and excluded research fixtures.
+
+
+## Research monitor baselines and quiet periods (December 2026)
+
+- [x] Persist a per-automation/source baseline cursor with the automation version that established it.
+- [x] Persist observed entry fingerprints so unchanged research results do not repeatedly emit signals.
+- [x] Support first-scan baseline suppression or explicit first-scan triggering, and reset the baseline when the automation definition version changes.
+- [x] Add a configurable per-source quiet period (0–10,080 minutes) with transactional cursor locking so concurrent ingestion runs cannot bypass suppression.
+- [x] Expose baseline and quiet-period controls in the automation editor and validate them at the API boundary.
+- [ ] Verify first-scan, changed-entry, quiet-period expiry and concurrent-run behavior against an isolated migrated PostgreSQL workspace.
+- [x] Prune stale observation fingerprints in bounded batches after 90 days, with an integration test covering cleanup.
+
+
+## Research monitor lifecycle visibility (December 2026)
+
+- [x] Persist cumulative observed-entry, initial-baseline and quiet-period suppression counters on each automation/source cursor.
+- [x] Persist last scan and last quiet-period suppression timestamps for operational inspection.
+- [x] Return version-aware baseline state, current quiet-period expiry and monitor counters from the authenticated automation API.
+- [x] Display baseline readiness, quiet-period status, scan volume, suppression totals and last signal/scan timestamps in each research monitor card.
+- [x] Show the five most recent detected research matches in each monitor card using workspace-scoped signal history.
+- [x] Persist baseline observations and quiet-period suppressions as ignored lifecycle signals, with bounded recent activity visible in monitor cards.
+- [x] Cover baseline and quiet-period lifecycle event persistence in PostgreSQL integration tests.
+- [x] Expose bounded event evidence (source, ingestion run, external entry ID, content fingerprint, match outcome and decision reason) through the workspace-scoped automation API.
+- [x] Add per-event inspection in research monitor cards and verify persisted evidence fields for baseline, detected and quiet-period events.
+- [x] Add workspace-authorized cursor pagination for older research monitor lifecycle events, with a fixed 25-event page size and stable timestamp/UUID ordering.
+- [x] Connect the monitor activity panel to incremental older-event loading and cover multi-page cursor continuity and duplicate-free boundaries in PostgreSQL integration tests.
+- [x] Preserve PostgreSQL microsecond timestamp precision in keyset cursors and add a matching integration fixture so events within the same millisecond cannot be skipped.
+- [x] Correlate research lifecycle signals with their durable dispatch records and automation/agent execution records in both the initial monitor summary and paginated activity API.
+- [x] Join the persisted research ingestion run by workspace, source and run ID; expose ingestion status, item count, error and Workflow run metadata in monitor event inspection.
+- [x] Add composite indexes for workspace/signal/automation trace joins on dispatch and automation-run records, with migration 0089 aligned to Drizzle schema.
+- [x] Show dispatch state, attempts, handoff/dead-letter timestamps, execution status and correlation/causation IDs in event inspection; explain baseline and quiet-period events that correctly have no dispatch.
+- [x] Extend PostgreSQL integration coverage to assert baseline events have no dispatch, detected events link to a queued dispatch, and the dispatch signal can be followed through an automation run to its agent run.
+- [x] Scope matched-signal idempotency to the immutable automation definition version so `emit_existing` re-evaluates unchanged entries after definition edits; cover version transition and same-version deduplication in PostgreSQL integration tests.
+- [x] Persist the immutable definition version on matched, baseline and quiet-period lifecycle events; return and display it in both recent and paginated event inspection.
+- [x] Fingerprint the adapter body hash together with title, description and summary so metadata-only changes to matcher inputs are detected.
+- [x] Restore the 20-dispatch-per-automation-per-ingestion-scan admission bound and leave overflow entries unobserved so later scans can process them.
+- [x] Persist quiet-period denial events even when an entry fingerprint is unchanged, so version-reset and newly qualifying matches remain auditable.
+- [x] Preserve exclusion terms losslessly with one term per line, including literal commas, and reject more than 20 terms without truncation.
+- [x] Keep source cursor selection keyed by automation and configured source; suppress stale quiet-period state when the definition version changes.
+- [x] Refresh enriched automation state after definition/status mutations and reset paginated activity when the recent-event window is refreshed.
+- [x] Reject impossible calendar dates, invalid clock times and invalid UTC offsets in activity cursors before issuing timestamp casts.
+- [x] Add a composite activity-history index aligned with workspace, automation, trigger type and descending timestamp/ID pagination.
+- [x] Preserve exclusion match policy when editing and reject more than 20 exclusion terms without truncation.
+- [x] Extend PostgreSQL integration tests to verify durable baseline and quiet-period counters.
+- [x] Extend monitor event inspection with dispatch lifecycle timestamps, next retry eligibility, agent attempt budgets, execution duration, terminal result summary and Workflow trace ID; keep all linked records workspace-scoped.
+- [ ] Verify the monitor lifecycle panel in a real browser and inspect API query performance with a populated workspace.
+
+
+## Automation dispatch attempt history (December 2026)
+
+- [x] Persist one immutable attempt record per actual worker claim, including attempt number, claim token, start/completion timestamps, duration, terminal classification, error code and Workflow run ID.
+- [x] Distinguish successful handoffs, retryable failures, dead-lettered failures and abandoned claims without treating workspace pause holds as delivery attempts.
+- [x] Close expired claim leases as abandoned before recording a replacement attempt, preserving the history of worker crashes and lease recovery.
+- [x] Keep lifetime attempt numbering monotonic across operator replays while separately recording the retry-budget attempt number, so resetting the budget never overwrites or collides with prior history.
+- [x] Guard attempt finalization with the original claim token so an expired worker cannot overwrite the outcome recorded by a replacement worker.
+- [x] Expose the latest bounded attempt history in research-monitor event inspection, including timing, failure reason and Workflow linkage.
+- [x] Add PostgreSQL integration coverage for successful handoff, retryable enqueue failure, non-retryable dead-lettering and expired-lease recovery.
+- [ ] Verify attempt history and query performance against a populated Neon Preview workspace.
+
+- [x] Persist the workspace-scoped agent run ID on each dispatch attempt as soon as the run is found or created, so failed workflow handoffs remain traceable to the exact agent execution.
+- [x] Enforce the dispatch-attempt-to-agent-run relationship with a composite workspace foreign key and add an index for execution trace lookups.
+- [x] Expose the linked agent run ID alongside workflow run IDs in initial and paginated monitor history; cover both successful and failed handoff correlation in PostgreSQL integration tests.
+- [x] Preserve each retrying attempt's scheduled retry timestamp in the immutable attempt history and show it in monitor inspection, rather than exposing only the dispatch's mutable next-available time.
+- [x] Enforce a database invariant that only retrying attempts carry a scheduled retry timestamp, preventing stale or contradictory retry metadata.
+
+- [x] Assemble a unified monitor execution timeline from persisted signal, ingestion, dispatch, attempt, retry and agent lifecycle records, with deterministic timestamp/sequence ordering and bounded per-run event reads.
+- [x] Include the individual attempt's Workflow run and correlated agent run in the timeline, rather than showing only the dispatch's latest handoff.
+- [x] Scope dispatch-claim fairness integration fixtures to their own workspaces so concurrently running PostgreSQL suites cannot claim unrelated queued work.
+
+- [x] Calculate per-stage monitor timeline latency for signal-to-dispatch queueing, research ingestion, dispatch queue wait, dispatch claim-to-handoff, individual dispatch attempts and agent execution; keep unavailable or inconsistent intervals from appearing as fabricated negative durations.
+- [x] Display stage durations inline in the monitor execution timeline and include ingestion Workflow correlation in the completion detail.
+- [x] Extract duration handling into a shared utility and cover exact milliseconds, missing boundaries, reversed timestamps and invalid dates.
+
+
+## Dispatch retry trajectory diagnostics (December 2026)
+
+- [x] Reconstruct the bounded retry trajectory from immutable attempt records, separating successful deliveries, retryable/terminal failures and abandoned worker leases.
+- [x] Quantify active attempt time, scheduled backoff and observed waiting after retry eligibility without treating missing or inconsistent timestamps as measured time.
+- [x] Expose the retry trajectory in monitor event API responses and the unified execution timeline, including the latest failure code.
+- [x] Clearly label truncated history when a dispatch has more lifetime attempts than the latest eight retained in the monitor detail response.
+- [x] Add unit coverage for successful retry recovery, terminal failure, abandoned leases, backoff/wait calculations, invalid timestamps and empty histories.
+
+
+## Dispatch failure phase attribution (December 2026)
+
+- [x] Classify known dispatch error codes into capacity, workflow handoff, automation configuration, persistence and worker-lease failure phases.
+- [x] Provide phase-specific operator investigation guidance without implying that replay is always safe.
+- [x] Expose dispatch-level and attempt-level failure attribution in monitor activity responses.
+- [x] Display failure phase, summary and suggested investigation beside the relevant dispatch and attempt history.
+- [x] Preserve an explicit unclassified fallback for new or unknown error codes.
+- [x] Extend attribution to agent workflow and provider failures, including lost leases, invalid checkpoints, provider requests and disallowed automation actions.
+- [x] Surface agent-run failure attribution in the execution panel using the same phase taxonomy.
+- [x] Add unit coverage for known categories, unknown codes and absent failures.
+
+
+## Dispatch and monitor correctness hardening (December 2026)
+
+- [x] Persist dispatch attempt durations as PostgreSQL BIGINT and use bigint arithmetic when closing expired leases, preventing overflow for long-running or orphaned claims.
+- [x] Derive attempt duration from persisted started_at/completed_at timestamps rather than an in-memory worker clock, keeping the audit ledger internally consistent after worker recovery.
+- [x] Settle dispatch state and its attempt outcome in one database transaction for successful handoff, retry, dead-letter and existing-run recovery paths; roll back both if attempt settlement fails.
+- [x] Preserve the external Workflow run ID in the attempt record when later workflow-ID persistence detects a conflict.
+- [x] Delete provisional attempt records inside the same transaction that releases a claim because the workspace was paused.
+- [x] Enforce max_attempts during expired-lease recovery; atomically dead-letter exhausted claims and close their final started attempt instead of reclaiming indefinitely.
+- [x] Reconstruct historical claim and handoff timestamps from persisted attempt records when dispatch lease fields have been cleared.
+- [x] Keep emit-existing monitor baselines incomplete when the per-scan dispatch cap leaves previously observed entries unprocessed; later scans drain the remaining version-specific matches.
+- [x] Add PostgreSQL regression coverage for bigint lease durations, retry-cap exhaustion, workflow-ID retention, persisted attempt duration consistency and capped baseline draining.
+
+
+## Dispatch replay lineage (December 2026)
+
+- [x] Project durable replay audit events into the workspace dispatch queue with replay count, most recent replay timestamp and actor attribution.
+- [x] Add a partial workspace/entity/time index for replay-event lookups so queue lineage remains bounded and indexed as the activity ledger grows.
+- [x] Keep replay lineage derived from immutable workspace-scoped activity events rather than introducing a second mutable replay counter.
+- [x] Extend PostgreSQL integration coverage to verify replay metadata is visible immediately after an atomic batch replay.
+
+- [x] Include immutable operator dispatch-replay audit events in the monitor execution timeline, with replay timestamp, prior attempt count, batch size and actor attribution.
+
+
+## Dispatch claim integrity diagnostics (December 2026)
+
+- [x] Compare active dispatch claim tokens with the durable started-attempt ledger in the workspace worker-health snapshot.
+- [x] Report both directions of claim/attempt mismatch, recent abandoned dispatch attempts and oldest abandonment age.
+- [x] Surface dispatch integrity anomalies separately from stale-lease counts and dead-letter backlog in the owner/admin worker panel.
+- [x] Add PostgreSQL integration coverage with mismatched active claims, orphaned started attempts and an abandoned lease.
+- [x] Add partial workspace-scoped indexes for started-attempt token matching and abandoned-attempt age aggregation (migration 0093).
+- [ ] Verify dispatch claim-integrity diagnostics against a populated Neon Preview workspace.

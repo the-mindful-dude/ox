@@ -1,13 +1,16 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
+import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaceAutomations, workspaces } from "../db/schema";
 
-export async function getAutomationDispatchQueueSnapshot(workspaceId: number) {
+export async function getAutomationDispatchQueueSnapshot(
+  workspaceId: number,
+  database: ReturnType<typeof getDb> = getDb(),
+) {
   if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0) {
     throw new Error("automation_dispatch_workspace_id_invalid");
   }
 
-  return getDb().transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     // The status counts, workspace pause state and per-row held overlay must
     // share one snapshot or a concurrent pause/resume can make them disagree.
     await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`);
@@ -39,11 +42,55 @@ export async function getAutomationDispatchQueueSnapshot(workspaceId: number) {
       dispatchedAt: workspaceAutomationDispatches.dispatchedAt,
       deadLetteredAt: workspaceAutomationDispatches.deadLetteredAt,
       held: sql<boolean>`(${workspaceAutomationDispatches.status} IN ('queued', 'claimed') AND ${workspaces.automationExecutionEnabled} = FALSE)`,
+      replayCount: sql<number>`(SELECT count(*)::int FROM activity_events replay_event WHERE replay_event.workspace_id = ${workspaceAutomationDispatches.workspaceId} AND replay_event.entity_type = 'automation_dispatch' AND replay_event.entity_id = ${workspaceAutomationDispatches.id}::text AND replay_event.event_type = 'automation.dispatch.replayed')`,
+      lastReplayedAt: sql<Date | null>`(SELECT replay_event.created_at FROM activity_events replay_event WHERE replay_event.workspace_id = ${workspaceAutomationDispatches.workspaceId} AND replay_event.entity_type = 'automation_dispatch' AND replay_event.entity_id = ${workspaceAutomationDispatches.id}::text AND replay_event.event_type = 'automation.dispatch.replayed' ORDER BY replay_event.created_at DESC, replay_event.id DESC LIMIT 1)`,
+      lastReplayActorName: sql<string | null>`(SELECT COALESCE(replay_event.actor_name_snapshot, replay_event.actor_user_id) FROM activity_events replay_event WHERE replay_event.workspace_id = ${workspaceAutomationDispatches.workspaceId} AND replay_event.entity_type = 'automation_dispatch' AND replay_event.entity_id = ${workspaceAutomationDispatches.id}::text AND replay_event.event_type = 'automation.dispatch.replayed' ORDER BY replay_event.created_at DESC, replay_event.id DESC LIMIT 1)`,
     }).from(workspaceAutomationDispatches).innerJoin(
       workspaceAutomations, eq(workspaceAutomationDispatches.automationId, workspaceAutomations.id),
     ).innerJoin(workspaces, eq(workspaceAutomationDispatches.workspaceId, workspaces.id))
       .where(eq(workspaceAutomationDispatches.workspaceId, workspaceId))
       .orderBy(desc(workspaceAutomationDispatches.createdAt)).limit(100);
+
+    const [queueHealth] = await tx.select({
+      dueQueued: sql<number>`count(*) FILTER (WHERE status = 'queued' AND available_at <= now())::int`,
+      scheduledQueued: sql<number>`count(*) FILTER (WHERE status = 'queued' AND available_at > now())::int`,
+      oldestQueuedAt: sql<Date | null>`min(created_at) FILTER (WHERE status = 'queued')`,
+      oldestDueAt: sql<Date | null>`min(available_at) FILTER (WHERE status = 'queued' AND available_at <= now())`,
+      oldestClaimedAt: sql<Date | null>`min(claimed_at) FILTER (WHERE status = 'claimed')`,
+      oldestDeadLetteredAt: sql<Date | null>`min(dead_lettered_at) FILTER (WHERE status = 'dead_lettered')`,
+      oldestDueAgeMs: sql<number | null>`(extract(epoch FROM now() - (min(available_at) FILTER (WHERE status = 'queued' AND available_at <= now()))) * 1000)::bigint`,
+      oldestClaimAgeMs: sql<number | null>`(extract(epoch FROM now() - (min(claimed_at) FILTER (WHERE status = 'claimed'))) * 1000)::bigint`,
+      oldestDeadLetterAgeMs: sql<number | null>`(extract(epoch FROM now() - (min(dead_lettered_at) FILTER (WHERE status = 'dead_lettered'))) * 1000)::bigint`,
+    }).from(workspaceAutomationDispatches).where(eq(workspaceAutomationDispatches.workspaceId, workspaceId));
+
+    const dispatchIds = dispatches.map((dispatch) => dispatch.id);
+    const attempts = dispatchIds.length ? await tx.select({
+      id: workspaceAutomationDispatchAttempts.id,
+      dispatchId: workspaceAutomationDispatchAttempts.dispatchId,
+      attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+      budgetAttemptNumber: workspaceAutomationDispatchAttempts.budgetAttemptNumber,
+      status: workspaceAutomationDispatchAttempts.status,
+      startedAt: workspaceAutomationDispatchAttempts.startedAt,
+      completedAt: workspaceAutomationDispatchAttempts.completedAt,
+      durationMs: workspaceAutomationDispatchAttempts.durationMs,
+      errorCode: workspaceAutomationDispatchAttempts.errorCode,
+      workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+      agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      retryAvailableAt: workspaceAutomationDispatchAttempts.retryAvailableAt,
+    }).from(workspaceAutomationDispatchAttempts).where(sql`${workspaceAutomationDispatchAttempts.id} IN (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY dispatch_id ORDER BY attempt_number DESC, id DESC) AS attempt_rank
+        FROM workspace_automation_dispatch_attempts
+        WHERE workspace_id = ${workspaceId}
+          AND dispatch_id IN (${sql.join(dispatchIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_attempts WHERE attempt_rank <= 5
+    )`).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
+    const attemptsByDispatch = new Map<number, typeof attempts>();
+    for (const attempt of attempts) {
+      const existing = attemptsByDispatch.get(attempt.dispatchId) ?? [];
+      existing.push(attempt);
+      attemptsByDispatch.set(attempt.dispatchId, existing);
+    }
 
     const countsByStatus = Object.fromEntries(counts.map((item) => [item.status, Number(item.count)]));
     const executionEnabled = workspaceControl?.enabled === true;
@@ -51,12 +98,38 @@ export async function getAutomationDispatchQueueSnapshot(workspaceId: number) {
 
     return {
       counts: { ...countsByStatus, held },
+      queueHealth: {
+        dueQueued: Number(queueHealth?.dueQueued ?? 0),
+        scheduledQueued: Number(queueHealth?.scheduledQueued ?? 0),
+        oldestQueuedAt: queueHealth?.oldestQueuedAt ?? null,
+        oldestDueAt: queueHealth?.oldestDueAt ?? null,
+        oldestClaimedAt: queueHealth?.oldestClaimedAt ?? null,
+        oldestDeadLetteredAt: queueHealth?.oldestDeadLetteredAt ?? null,
+        oldestDueAgeMs: queueHealth?.oldestDueAgeMs === null || queueHealth?.oldestDueAgeMs === undefined ? null : Number(queueHealth.oldestDueAgeMs),
+        oldestClaimAgeMs: queueHealth?.oldestClaimAgeMs === null || queueHealth?.oldestClaimAgeMs === undefined ? null : Number(queueHealth.oldestClaimAgeMs),
+        oldestDeadLetterAgeMs: queueHealth?.oldestDeadLetterAgeMs === null || queueHealth?.oldestDeadLetterAgeMs === undefined ? null : Number(queueHealth.oldestDeadLetterAgeMs),
+      },
       workspaceControl: {
         enabled: executionEnabled,
         updatedAt: workspaceControl?.updatedAt ?? null,
         reason: workspaceControl?.reason ?? null,
       },
-      dispatches,
+      dispatches: dispatches.map((dispatch) => ({
+        ...dispatch,
+        recentAttempts: (attemptsByDispatch.get(dispatch.id) ?? []).map((attempt) => ({
+          id: attempt.id,
+          number: attempt.attemptNumber,
+          budgetNumber: attempt.budgetAttemptNumber,
+          status: attempt.status,
+          startedAt: attempt.startedAt,
+          completedAt: attempt.completedAt,
+          durationMs: attempt.durationMs,
+          errorCode: attempt.errorCode,
+          workflowRunId: attempt.workflowRunId,
+          agentRunId: attempt.agentRunId,
+          retryAvailableAt: attempt.retryAvailableAt,
+        })),
+      })),
     };
   });
 }

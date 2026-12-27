@@ -12,6 +12,7 @@ import {
   workspaceAgentPreferences,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
+  workspaceAutomationDispatchAttempts,
   workspaceAutomationDispatches,
   workspaceAutomationRuns,
   workspaceAutomationSignals,
@@ -76,6 +77,12 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
         eq(workspaceAutomationDispatches.workspaceId, dispatch.workspaceId),
         eq(workspaceAutomationDispatches.status, "claimed"),
         eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
+      ));
+      await tx.delete(workspaceAutomationDispatchAttempts).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+        eq(workspaceAutomationDispatchAttempts.status, "started"),
       ));
       return { paused: true as const };
     }
@@ -394,7 +401,77 @@ async function persistAgentWorkflowRunId(input: {
   }
 }
 
-async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
+async function completeDispatchAttempt(input: {
+  dispatch: ClaimedDispatch;
+  status: "succeeded" | "retrying" | "dead_lettered" | "abandoned";
+  errorCode?: string | null;
+  workflowRunId?: string | null;
+  retryAvailableAt?: Date | null;
+}) {
+  const completedAt = new Date();
+  await getDb().transaction(async (tx) => {
+    await tx.update(workspaceAutomationDispatchAttempts).set({
+      status: input.status,
+      completedAt,
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${completedAt} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      errorCode: input.errorCode ?? null,
+      workflowRunId: input.workflowRunId ?? null,
+      retryAvailableAt: input.status === "retrying" ? input.retryAvailableAt ?? null : null,
+    }).where(and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, input.dispatch.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, input.dispatch.id),
+      eq(workspaceAutomationDispatchAttempts.claimToken, input.dispatch.claimToken),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    ));
+  });
+}
+
+async function settleDispatchAndAttempt(input: {
+  dispatch: ClaimedDispatch;
+  dispatchStatus: "dispatched" | "queued" | "dead_lettered";
+  attemptStatus: "succeeded" | "retrying" | "dead_lettered";
+  errorCode?: string | null;
+  workflowRunId?: string | null;
+  retryAvailableAt?: Date | null;
+}) {
+  const completedAt = new Date();
+  return getDb().transaction(async (tx) => {
+    const [updated] = await tx.update(workspaceAutomationDispatches).set({
+      status: input.dispatchStatus,
+      ...(input.dispatchStatus === "dispatched" ? { dispatchedAt: completedAt, lastErrorCode: null } : {}),
+      ...(input.dispatchStatus === "queued" ? { availableAt: input.retryAvailableAt ?? completedAt, lastErrorCode: input.errorCode ?? null } : {}),
+      ...(input.dispatchStatus === "dead_lettered" ? { deadLetteredAt: completedAt, lastErrorCode: input.errorCode ?? null } : {}),
+      claimToken: null,
+      claimedAt: null,
+      updatedAt: completedAt,
+    }).where(and(
+      eq(workspaceAutomationDispatches.id, input.dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, input.dispatch.workspaceId),
+      eq(workspaceAutomationDispatches.status, "claimed"),
+      eq(workspaceAutomationDispatches.claimToken, input.dispatch.claimToken),
+    )).returning({ id: workspaceAutomationDispatches.id });
+
+    const attemptStatus = updated ? input.attemptStatus : "abandoned";
+    const [attempt] = await tx.update(workspaceAutomationDispatchAttempts).set({
+      status: attemptStatus,
+      completedAt,
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${completedAt} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      errorCode: updated ? input.errorCode ?? null : "dispatch_claim_lease_lost",
+      workflowRunId: input.workflowRunId ?? null,
+      retryAvailableAt: updated && attemptStatus === "retrying" ? input.retryAvailableAt ?? null : null,
+    }).where(and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, input.dispatch.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, input.dispatch.id),
+      eq(workspaceAutomationDispatchAttempts.claimToken, input.dispatch.claimToken),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    )).returning({ id: workspaceAutomationDispatchAttempts.id });
+
+    if (updated && !attempt) throw new Error("dispatch_attempt_settlement_missing");
+    return { updated: Boolean(updated), attemptSettled: Boolean(attempt) };
+  });
+}
+
+async function settleDispatchFailure(dispatch: ClaimedDispatch, error: unknown, workflowRunId: string | null) {
   const code = error instanceof Error && /^[a-z0-9_]{1,80}$/.test(error.message)
     ? error.message
     : "automation_dispatch_failed";
@@ -407,19 +484,18 @@ async function failClaim(dispatch: ClaimedDispatch, error: unknown) {
     failure: { retryable, code },
     now: new Date(),
   });
-  await getDb().update(workspaceAutomationDispatches).set({
-    status: retry.status,
-    availableAt: retry.availableAt ?? new Date(),
-    claimToken: null,
-    claimedAt: null,
-    lastErrorCode: retry.errorCode,
-    deadLetteredAt: retry.status === "dead_lettered" ? new Date() : null,
-    updatedAt: new Date(),
-  }).where(and(
-    eq(workspaceAutomationDispatches.id, dispatch.id),
-    eq(workspaceAutomationDispatches.status, "claimed"),
-    eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
-  ));
+  const result = await settleDispatchAndAttempt({
+    dispatch,
+    dispatchStatus: retry.status,
+    attemptStatus: retry.status === "queued" ? "retrying" : "dead_lettered",
+    errorCode: retry.errorCode,
+    workflowRunId,
+    retryAvailableAt: retry.availableAt ?? null,
+  });
+  return {
+    status: retry.status === "queued" ? "retrying" as const : "dead_lettered" as const,
+    updated: result.updated,
+  };
 }
 
 export async function processAutomationDispatchQueue(workspaceIds?: readonly number[]) {
@@ -431,22 +507,44 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
   let paused = 0;
 
   for (const dispatch of claimed) {
+    let workflowRunId: string | null = null;
     try {
       const result = await createOrLoadAgentRun(dispatch);
-      if ("stale" in result) { stale += 1; continue; }
-      if ("paused" in result) { paused += 1; continue; }
+      if ("stale" in result) {
+        await completeDispatchAttempt({ dispatch, status: "abandoned", errorCode: "dispatch_claim_stale" });
+        stale += 1;
+        continue;
+      }
+      if ("paused" in result) {
+        paused += 1;
+        continue;
+      }
+      const linkedAgentRunId = "existing" in result ? result.existing.agentRunId : result.created.agentRunId;
+      await getDb().update(workspaceAutomationDispatchAttempts).set({
+        agentRunId: linkedAgentRunId,
+      }).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+        eq(workspaceAutomationDispatchAttempts.status, "started"),
+      ));
       if ("existing" in result) {
         if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
-          await getDb().update(workspaceAutomationDispatches).set({
-            status: "dispatched", dispatchedAt: new Date(), claimToken: null, claimedAt: null, updatedAt: new Date(),
-          }).where(and(eq(workspaceAutomationDispatches.id, dispatch.id), eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken)));
-          dispatched += 1;
+          workflowRunId = result.existing.workflowRunId;
+          const settled = await settleDispatchAndAttempt({
+            dispatch,
+            dispatchStatus: "dispatched",
+            attemptStatus: "succeeded",
+            workflowRunId,
+          });
+          if (settled.updated) dispatched += 1;
+          else stale += 1;
           continue;
         }
         const [owner] = await getDb().select({ ownerUserId: workspaces.ownerUserId })
           .from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
         if (!owner) throw new Error("dispatch_workspace_missing");
-        const workflowRunId = await startOrRecoverAgentWorkflow({
+        workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.existing.agentRunId,
           workspaceId: dispatch.workspaceId,
           userId: owner.ownerUserId,
@@ -457,7 +555,7 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
           workflowRunId,
         });
       } else {
-        const workflowRunId = await startOrRecoverAgentWorkflow({
+        workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.created.agentRunId,
           workspaceId: dispatch.workspaceId,
           userId: result.created.userId,
@@ -469,24 +567,18 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         });
       }
 
-      const [completed] = await getDb().update(workspaceAutomationDispatches).set({
-        status: "dispatched",
-        dispatchedAt: new Date(),
-        claimToken: null,
-        claimedAt: null,
-        lastErrorCode: null,
-        updatedAt: new Date(),
-      }).where(and(
-        eq(workspaceAutomationDispatches.id, dispatch.id),
-        eq(workspaceAutomationDispatches.status, "claimed"),
-        eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
-      )).returning({ id: workspaceAutomationDispatches.id });
-      if (completed) dispatched += 1;
+      const settled = await settleDispatchAndAttempt({
+        dispatch,
+        dispatchStatus: "dispatched",
+        attemptStatus: "succeeded",
+        workflowRunId,
+      });
+      if (settled.updated) dispatched += 1;
       else stale += 1;
     } catch (error) {
-      await failClaim(dispatch, error);
-      if (dispatch.attemptCount >= dispatch.maxAttempts || !(error instanceof Error) ||
-        !["workspace_daily_run_budget_exhausted", "workspace_concurrency_budget_exhausted", "workflow_enqueue_failed"].includes(error.message)) deadLettered += 1;
+      const failure = await settleDispatchFailure(dispatch, error, workflowRunId);
+      if (!failure.updated) stale += 1;
+      else if (failure.status === "dead_lettered") deadLettered += 1;
       else retried += 1;
     }
   }

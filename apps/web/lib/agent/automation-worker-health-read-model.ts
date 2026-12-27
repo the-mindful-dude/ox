@@ -90,14 +90,52 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
     }> }> };
     const dispatchResult = await tx.execute(sql`
       SELECT
-        count(*) FILTER (WHERE status = 'queued')::int AS queued,
-        count(*) FILTER (WHERE status = 'queued' AND available_at <= now())::int AS due,
-        count(*) FILTER (WHERE status = 'claimed')::int AS claimed,
-        count(*) FILTER (WHERE status = 'claimed' AND claimed_at <= now() - interval '5 minutes')::int AS stale_claims,
-        count(*) FILTER (WHERE status = 'dead_lettered')::int AS dead_lettered,
-        COALESCE(EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status = 'queued')))::int, 0) AS oldest_queued_age_seconds,
-        COALESCE(EXTRACT(EPOCH FROM (now() - min(available_at) FILTER (WHERE status = 'queued' AND available_at <= now())))::int, 0) AS oldest_due_age_seconds
-      FROM workspace_automation_dispatches WHERE workspace_id = ${workspaceId}
+        count(*) FILTER (WHERE dispatch.status = 'queued')::int AS queued,
+        count(*) FILTER (WHERE dispatch.status = 'queued' AND dispatch.available_at <= now())::int AS due,
+        count(*) FILTER (WHERE dispatch.status = 'claimed')::int AS claimed,
+        count(*) FILTER (WHERE dispatch.status = 'claimed' AND dispatch.claimed_at <= now() - interval '5 minutes')::int AS stale_claims,
+        count(*) FILTER (WHERE dispatch.status = 'dead_lettered')::int AS dead_lettered,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(dispatch.created_at) FILTER (WHERE dispatch.status = 'queued')))::int, 0) AS oldest_queued_age_seconds,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(dispatch.available_at) FILTER (WHERE dispatch.status = 'queued' AND dispatch.available_at <= now())))::int, 0) AS oldest_due_age_seconds,
+        count(*) FILTER (WHERE dispatch.status = 'claimed' AND NOT EXISTS (
+          SELECT 1 FROM workspace_automation_dispatch_attempts attempt
+          WHERE attempt.workspace_id = dispatch.workspace_id
+            AND attempt.dispatch_id = dispatch.id
+            AND attempt.claim_token = dispatch.claim_token
+            AND attempt.status = 'started'
+        ))::int AS claimed_without_started_attempt,
+        (
+          SELECT count(*)::int
+          FROM workspace_automation_dispatch_attempts attempt
+          WHERE attempt.workspace_id = ${workspaceId}
+            AND attempt.status = 'started'
+            AND NOT EXISTS (
+              SELECT 1 FROM workspace_automation_dispatches dispatch
+              WHERE dispatch.workspace_id = attempt.workspace_id
+                AND dispatch.id = attempt.dispatch_id
+                AND dispatch.status = 'claimed'
+                AND dispatch.claim_token = attempt.claim_token
+            )
+        ) AS started_attempts_without_active_claim,
+        (
+          SELECT count(*) FILTER (WHERE attempt.completed_at >= now() - interval '1 hour')::int
+          FROM workspace_automation_dispatch_attempts attempt
+          WHERE attempt.workspace_id = ${workspaceId} AND attempt.status = 'abandoned'
+        ) AS abandoned_last_hour,
+        (
+          SELECT count(*) FILTER (WHERE attempt.completed_at >= now() - interval '24 hours')::int
+          FROM workspace_automation_dispatch_attempts attempt
+          WHERE attempt.workspace_id = ${workspaceId} AND attempt.status = 'abandoned'
+        ) AS abandoned_last_24_hours,
+        COALESCE((
+          SELECT EXTRACT(EPOCH FROM (now() - min(attempt.completed_at) FILTER (
+            WHERE attempt.completed_at >= now() - interval '24 hours'
+          )))::int
+          FROM workspace_automation_dispatch_attempts attempt
+          WHERE attempt.workspace_id = ${workspaceId} AND attempt.status = 'abandoned'
+        ), 0) AS oldest_abandoned_age_seconds
+      FROM workspace_automation_dispatches dispatch
+      WHERE dispatch.workspace_id = ${workspaceId}
     `) as unknown as { rows: Array<Record<string, number>> };
     const stepResult = await tx.execute(sql`
       SELECT
