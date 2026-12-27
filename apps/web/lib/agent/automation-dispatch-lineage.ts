@@ -194,7 +194,7 @@ export async function getAutomationDispatchLineage(
     }).from(workspaceAutomationDispatchAttempts).where(and(
       eq(workspaceAutomationDispatchAttempts.workspaceId, input.workspaceId),
       eq(workspaceAutomationDispatchAttempts.dispatchId, input.dispatchId),
-      isNotNull(workspaceAutomationDispatchAttempts.agentRunId),
+      or(isNotNull(workspaceAutomationDispatchAttempts.agentRunId), isNotNull(workspaceAutomationDispatchAttempts.workflowRunId)),
     )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)).limit(501),
   ]);
 
@@ -322,7 +322,7 @@ export async function getAutomationDispatchLineage(
   for (const attempt of attemptRows) {
     const run = attempt.agentRunId ? runsById.get(attempt.agentRunId) : undefined;
     const conflict = Boolean(attempt.workflowRunId && run?.workflowRunId && attempt.workflowRunId !== run.workflowRunId);
-    const missingRun = Boolean(attempt.agentRunId && !run);
+    const missingRun = Boolean((attempt.agentRunId && !run) || (attempt.workflowRunId && !attempt.agentRunId));
     const missingLink = Boolean(attempt.agentRunId && run && (Boolean(attempt.workflowRunId) !== Boolean(run.workflowRunId)));
     const state = conflict ? "workflow_id_conflict" : missingRun ? "agent_run_missing" : missingLink ? "workflow_link_missing" : "consistent";
     lineageSignals.push({
