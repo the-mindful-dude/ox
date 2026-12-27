@@ -68,8 +68,8 @@ export async function reconcileAutomationDispatchWorkflowLinks(
         OR (attempt.status = 'abandoned' AND attempt.error_code = 'dispatch_claim_lease_expired')
       )
       AND agent_run.workflow_run_id IS NOT NULL
-      AND agent_run.updated_at >= attempt.started_at
-      AND agent_run.updated_at <= attempt.completed_at
+      AND agent_run.workflow_run_linked_at >= attempt.started_at
+      AND agent_run.workflow_run_linked_at <= attempt.completed_at
       ${workspaceFilter}
     ORDER BY attempt.id ASC
     LIMIT ${limit}
@@ -90,7 +90,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
           attempt.error_code AS attempt_error_code,
           attempt.started_at,
           attempt.completed_at,
-          agent_run.updated_at AS agent_run_updated_at,
+          agent_run.workflow_run_linked_at AS agent_run_updated_at,
           agent_run.workflow_run_id AS agent_workflow_run_id
         FROM workspace_automation_dispatch_attempts attempt
         JOIN workspace_automation_dispatches dispatch
