@@ -78,7 +78,15 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
         eq(workspaceAutomationDispatches.status, "claimed"),
         eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
       ));
-      await tx.delete(workspaceAutomationDispatchAttempts).where(and(
+      // A workspace pause is an operator-controlled hold, not a worker crash.
+      // Preserve the attempt as an abandoned audit record while refunding its
+      // retry-budget slot; lifetime attempt numbering remains monotonic.
+      await tx.update(workspaceAutomationDispatchAttempts).set({
+        status: "abandoned",
+        completedAt: new Date(),
+        durationMs: sql`GREATEST(0, floor(extract(epoch FROM (now() - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+        errorCode: "workspace_automation_execution_paused",
+      }).where(and(
         eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
         eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
         eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
