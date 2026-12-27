@@ -956,3 +956,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL worker integration coverage for the real pause-after-claim race, attempt audit retention, retry-budget refund, and successful execution after resume.
 
 - [x] Cover pause-after-claim during expired-lease recovery, proving only the current paused attempt is refunded while previously consumed retry budget remains accounted for.
+
+- [x] Add PostgreSQL integration coverage for ambiguous workflow-start outcomes: retryable enqueue failure followed by deterministic hook conflict, persisted workflow-run reconciliation, and no duplicate logical execution.
