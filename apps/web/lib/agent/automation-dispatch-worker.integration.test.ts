@@ -389,7 +389,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     }]);
 
     await pool.query(
-      "UPDATE workspace_automation_dispatches SET available_at = now() WHERE id = $1",
+      "UPDATE workspace_automation_dispatches SET available_at = now() - interval '1 second' WHERE id = $1",
       [fixture.dispatchId],
     );
     const retryState = await pool.query(
