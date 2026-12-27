@@ -965,3 +965,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add dispatch queue controls that require an operator-supplied verified workflow run ID and explain the provider-side verification requirement.
 - [x] Add PostgreSQL integration coverage for successful reconciliation, concurrent conflicting submissions, and rejection of an unexpired claim.
 - [x] Surface handoff reconciliation audit count, latest timestamp and operator in the dispatch queue after refresh.
+- [x] Prevent retry-cap lease cleanup from dead-lettering an expired claim whose started attempt is already linked to an agent/workflow run; preserve it for operator reconciliation and prioritize that recovery state in the queue read model.
