@@ -55,7 +55,7 @@ export async function POST(request: Request) {
         not_found: { message: "Dispatch not found in this workspace.", status: 404 },
         workflow_run_missing: { message: "No persisted workflow run is linked to this dispatch yet.", status: 409 },
       };
-      const issue = issues[result.error];
+      const issue = issues[result.error] ?? { message: "Unable to verify the workflow provider status.", status: 502 };
       return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
     }
     return NextResponse.json({ verification: result }, { headers: { "Cache-Control": "private, no-store" } });

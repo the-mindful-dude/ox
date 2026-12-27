@@ -989,7 +989,7 @@ export function AutomationsPage({ role }: { role: string }) {
                   {dispatchActionId === dispatch.id ? "Checking provider…" : "Verify workflow status"}
                 </Button>
                 {workflowVerifications[dispatch.id] && <small className="text-muted-foreground">
-                  Provider: {workflowVerifications[dispatch.id].status.replaceAll("_", " ")} · checked {new Date(workflowVerifications[dispatch.id].checkedAt).toLocaleTimeString()}
+                  Provider: {workflowVerifications[dispatch.id]?.status.replaceAll("_", " ")} · checked {workflowVerifications[dispatch.id]?.checkedAt ? new Date(workflowVerifications[dispatch.id]!.checkedAt).toLocaleTimeString() : "just now"}
                 </small>}
               </div>}
               {dispatch.handoffReconciliationEligible && <div className="flex flex-wrap items-center gap-2">
