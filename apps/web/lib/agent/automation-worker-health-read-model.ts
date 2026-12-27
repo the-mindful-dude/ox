@@ -169,15 +169,13 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         count(*) FILTER (
           WHERE attempt.workflow_run_id IS NULL
             AND agent_run.workflow_run_id IS NOT NULL
-            AND dispatch.status IN ('queued', 'dispatched')
-            AND attempt.status IN ('succeeded', 'abandoned')
-            AND NOT EXISTS (
-              SELECT 1
-              FROM workspace_automation_dispatch_attempts newer
-              WHERE newer.workspace_id = attempt.workspace_id
-                AND newer.dispatch_id = attempt.dispatch_id
-                AND newer.attempt_number > attempt.attempt_number
+            AND dispatch.status IN ('queued', 'claimed', 'dispatched')
+            AND (
+              attempt.status = 'succeeded'
+              OR (attempt.status = 'abandoned' AND attempt.error_code = 'dispatch_claim_lease_expired')
             )
+            AND agent_run.updated_at >= attempt.started_at
+            AND agent_run.updated_at <= attempt.completed_at
         )::int AS workflow_link_repairable
       FROM workspace_automation_dispatch_attempts attempt
       JOIN workspace_automation_dispatches dispatch
