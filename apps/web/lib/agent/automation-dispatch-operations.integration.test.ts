@@ -525,11 +525,19 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     fixtures.push(fixture);
     const queuedId = await insertDispatch(fixture, "queued", 0);
     const claimedId = await insertDispatch(fixture, "queued", 1);
+    const pausedHandoffToken = randomUUID();
     await pool.query(
       `UPDATE workspace_automation_dispatches
        SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2
        WHERE workspace_id = $1 AND id = $3`,
-      [fixture.workspaceId, randomUUID(), claimedId],
+      [fixture.workspaceId, pausedHandoffToken, claimedId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id)
+       VALUES ($1, $2, 1, 1, $3, 'started', $4)`,
+      [fixture.workspaceId, claimedId, pausedHandoffToken, fixture.agentRunId],
     );
     await pool.query(
       "UPDATE workspaces SET automation_execution_enabled = false WHERE id = $1",
@@ -540,6 +548,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     const recoveryById = new Map(snapshot.dispatches.map((dispatch) => [dispatch.id, dispatch.recoveryState]));
     expect(recoveryById.get(queuedId)).toBe("held_by_workspace_pause");
     expect(recoveryById.get(claimedId)).toBe("held_by_workspace_pause");
+    expect(snapshot.dispatches.find((dispatch) => dispatch.id === claimedId)?.handoffReconciliationEligible).toBe(true);
     expect(snapshot.dispatches.filter((dispatch) => [queuedId, claimedId].includes(dispatch.id)).every((dispatch) => dispatch.held)).toBe(true);
   });
 
