@@ -130,7 +130,7 @@ export async function retryAmbiguousAutomationDispatchHandoff(
       eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
     )).for("update").limit(1);
     if (!dispatch) return { error: "not_found" as const };
-    if (dispatch.status !== "claimed" || !dispatch.claimToken || !dispatch.claimedAt || dispatch.attemptCount < dispatch.maxAttempts) return { error: "not_reconcilable" as const };
+    if (dispatch.status !== "claimed" || !dispatch.claimToken || !dispatch.claimedAt || dispatch.attemptCount !== dispatch.maxAttempts) return { error: "not_reconcilable" as const };
     if (!dispatch.leaseExpired) return { error: "claim_lease_active" as const };
 
     // Match worker and pause-operation lock order: dispatch, workspace

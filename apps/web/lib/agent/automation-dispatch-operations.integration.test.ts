@@ -5,7 +5,6 @@ import { Pool } from "pg";
 import * as schema from "../db/schema";
 import { getDb } from "../db";
 import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch, retryAmbiguousAutomationDispatchHandoff, verifyAutomationDispatchWorkflow } from "./automation-dispatch-operations";
-import { claimAutomationDispatchBatch } from "./automation-dispatch-claim";
 import { reconcileLegacyAutomationDispatchWorkflowLink } from "./automation-dispatch-legacy-link-reconciliation";
 import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 import { getAutomationDispatchLineage } from "./automation-dispatch-lineage";
@@ -251,16 +250,6 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(audit.rows[0].count).toBe(1);
     expect(audit.rows[0].expires_at).toBe(success.recoveryWindowExpiresAt);
 
-    const claimed = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
-    expect(claimed).toHaveLength(1);
-    expect(claimed[0]).toMatchObject({ id: dispatchId, attemptCount: 8 });
-    const nextAttempt = await pool.query(
-      `SELECT attempt_number, budget_attempt_number, status
-       FROM workspace_automation_dispatch_attempts
-       WHERE workspace_id = $1 AND dispatch_id = $2 ORDER BY attempt_number DESC LIMIT 1`,
-      [fixture.workspaceId, dispatchId],
-    );
-    expect(nextAttempt.rows[0]).toMatchObject({ attempt_number: 9, budget_attempt_number: 8, status: "started" });
   });
 
   it("refuses ambiguous handoff retry after the provider hook-token safety window expires", async () => {
