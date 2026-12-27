@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MonitorHealthSummary } from "./monitor-health-summary";
+import { DispatchLineagePanel } from "./dispatch-lineage-panel";
 import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
 import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
 import { instantToLocalDateTime, localDateTimeToInstant } from "@/lib/agent/automation-schedule";
@@ -134,6 +135,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchHealth, setDispatchHealth] = useState<{ dueQueued: number; scheduledQueued: number; oldestQueuedAt: string | null; oldestDueAt: string | null; oldestClaimedAt: string | null; oldestDeadLetteredAt: string | null; oldestDueAgeMs: number | null; oldestClaimAgeMs: number | null; oldestDeadLetterAgeMs: number | null }>({ dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null, oldestDueAgeMs: null, oldestClaimAgeMs: null, oldestDeadLetterAgeMs: null });
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [expandedLineageDispatchId, setExpandedLineageDispatchId] = useState<number | null>(null);
   const [handoffWorkflowRunIds, setHandoffWorkflowRunIds] = useState<Record<number, string>>({});
   const [legacyWorkflowRunIds, setLegacyWorkflowRunIds] = useState<Record<number, string>>({});
   const [workflowVerifications, setWorkflowVerifications] = useState<Record<number, { status: string; checkedAt: string; workflowRunId: string }>>({});
@@ -1027,10 +1029,15 @@ export function AutomationsPage({ role }: { role: string }) {
             </div>
           </div>}
           <div className="automation-dispatch-list">
-          {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
+          {dispatches.map((dispatch) => <div className="space-y-2" key={dispatch.id}>
+            <div className="automation-dispatch-row">
             <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}<small>Recovery state: {dispatch.recoveryState.replaceAll("_", " ")}</small>{dispatch.recentAttempts.length > 0 && <small>Recent attempts: {dispatch.recentAttempts.slice().reverse().map((attempt) => `#${attempt.number} ${attempt.status}${attempt.errorCode ? ` (${attempt.errorCode})` : ""}${attempt.durationMs !== null ? ` · ${Math.round(attempt.durationMs)}ms` : ""}`).join(" → ")}</small>}{dispatch.status === "queued" && <small>{new Date(dispatch.availableAt).getTime() > Date.now() ? `Next retry eligible ${new Date(dispatch.availableAt).toLocaleString()}` : "Eligible for dispatch"}</small>}{dispatch.replayCount > 0 && <small>Replayed {dispatch.replayCount} {dispatch.replayCount === 1 ? "time" : "times"} · latest {dispatch.lastReplayedAt ? new Date(dispatch.lastReplayedAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastReplayActorName ? ` · by ${dispatch.lastReplayActorName}` : ""}</small>}{dispatch.handoffReconciliationCount > 0 && <small>Workflow handoff reconciled {dispatch.handoffReconciliationCount} {dispatch.handoffReconciliationCount === 1 ? "time" : "times"} · latest {dispatch.lastHandoffReconciledAt ? new Date(dispatch.lastHandoffReconciledAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastHandoffReconciledBy ? ` · by ${dispatch.lastHandoffReconciledBy}` : ""}</small>}</div>
             <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
+            <Button size="sm" variant={expandedLineageDispatchId === dispatch.id ? "secondary" : "ghost"} aria-expanded={expandedLineageDispatchId === dispatch.id}
+              onClick={() => setExpandedLineageDispatchId((current) => current === dispatch.id ? null : dispatch.id)}>
+              <History size={12} /> {expandedLineageDispatchId === dispatch.id ? "Hide lineage" : "Investigate"}
+            </Button>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
               {dispatch.recentAttempts.filter((attempt) => attempt.legacyWorkflowLinkReviewEligible && attempt.agentRunId).map((attempt) => <div key={attempt.id} className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
@@ -1074,6 +1081,8 @@ export function AutomationsPage({ role }: { role: string }) {
               </div>}
               {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
             </div>}
+            </div>
+            {expandedLineageDispatchId === dispatch.id && <DispatchLineagePanel dispatchId={dispatch.id} />}
           </div>)}
           </div>
         </>}
