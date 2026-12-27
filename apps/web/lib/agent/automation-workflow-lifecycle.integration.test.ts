@@ -1,0 +1,204 @@
+import { randomUUID } from "node:crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Pool } from "pg";
+import * as schema from "@/lib/db/schema";
+import { getDb } from "@/lib/db";
+import { reconcileAutomationWorkflowLifecycles } from "./automation-workflow-lifecycle";
+
+const databaseUrl = process.env.DATABASE_URL;
+const integration = describe.skipIf(!databaseUrl);
+let pool: Pool;
+let database: ReturnType<typeof getDb>;
+
+type Fixture = {
+  userId: string;
+  workspaceId: number;
+  runId: number;
+  workflowRunId: string;
+};
+
+async function createFixture(label: string): Promise<Fixture> {
+  const userId = \`workflow_lifecycle_it_\${randomUUID().replaceAll("-", "")}\`;
+  await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $2, $3)', [
+    userId, \`Workflow lifecycle \${label}\`, \`\${userId}@example.test\`,
+  ]);
+  const workspace = await pool.query(
+    "INSERT INTO workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id",
+    [\`Workflow lifecycle \${label}\`, \`workflow-lifecycle-\${randomUUID()}\`, userId],
+  );
+  const workspaceId = Number(workspace.rows[0].id);
+  await pool.query(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    [workspaceId, userId],
+  );
+
+  const automationId = randomUUID();
+  await pool.query(
+    \`INSERT INTO workspace_automations
+      (id, workspace_id, created_by, name, status, trigger_type)
+     VALUES ($1, $2, $3, $4, 'active', 'manual')\`,
+    [automationId, workspaceId, userId, \`Workflow lifecycle \${label}\`],
+  );
+  const conversation = await pool.query(
+    \`INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+     VALUES ($1, $2, $3) RETURNING id\`,
+    [workspaceId, userId, \`Workflow lifecycle \${label}\`],
+  );
+  const workflowRunId = \`wrun_lifecycle_\${randomUUID().replaceAll("-", "")}\`;
+  const run = await pool.query(
+    \`INSERT INTO workspace_agent_runs
+      (workspace_id, conversation_id, requested_by, idempotency_key, status,
+       workflow_run_id, input_snapshot, started_at, updated_at, lease_owner,
+       lease_token, lease_expires_at)
+     VALUES ($1, $2, $3, $4, 'running', $5, '{}'::jsonb,
+       now() - interval '3 minutes', now() - interval '2 minutes',
+       'agent-workflow', $6, now() + interval '3 minutes')
+     RETURNING id\`,
+    [workspaceId, conversation.rows[0].id, userId, \`workflow-lifecycle:\${randomUUID()}\`, workflowRunId, randomUUID()],
+  );
+  const runId = Number(run.rows[0].id);
+  await pool.query(
+    \`INSERT INTO workspace_automation_runs
+      (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot, requested_by)
+     VALUES ($1, $2, $3, 1, $4, '{}'::jsonb, $5)\`,
+    [workspaceId, automationId, runId, \`automation-run:\${randomUUID()}\`, userId],
+  );
+  return { userId, workspaceId, runId, workflowRunId };
+}
+
+async function destroyFixture(fixture: Fixture) {
+  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
+  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+}
+
+integration("automation workflow provider lifecycle reconciliation PostgreSQL integration", () => {
+  const fixtures: Fixture[] = [];
+
+  beforeAll(() => {
+    pool = new Pool({ connectionString: databaseUrl, max: 8 });
+    database = drizzle(pool, { schema });
+  });
+
+  afterEach(async () => {
+    while (fixtures.length) {
+      const fixture = fixtures.pop();
+      if (fixture) await destroyFixture(fixture);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("settles a locally active agent run when the provider reports completion and emits one lifecycle event", async () => {
+    const fixture = await createFixture("completed");
+    fixtures.push(fixture);
+    const lookup = vi.fn(async () => "completed");
+
+    const result = await reconcileAutomationWorkflowLifecycles({ database, lookup });
+
+    expect(result).toMatchObject({ inspected: 1, completed: 1, failed: 0 });
+    const run = await pool.query(
+      "SELECT status, error_code, lease_token, lease_expires_at IS NULL AS lease_cleared FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(run.rows[0]).toEqual({
+      status: "succeeded",
+      error_code: null,
+      lease_token: null,
+      lease_cleared: true,
+    });
+    const events = await pool.query(
+      "SELECT event_type, payload->>'source' AS source FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(events.rows).toEqual([{ event_type: "run.succeeded", source: "workflow_provider_reconciliation" }]);
+    const activity = await pool.query(
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id = $1 AND entity_type = 'agent_run' AND entity_id = $2 AND event_type = 'agent.run.succeeded'",
+      [fixture.workspaceId, String(fixture.runId)],
+    );
+    expect(activity.rows[0].count).toBe(1);
+    const signals = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_automation_signals WHERE workspace_id = $1 AND trigger_id = 'agent.lifecycle' AND event_type = 'agent.run.succeeded'",
+      [fixture.workspaceId],
+    );
+    expect(signals.rows[0].count).toBe(1);
+
+    const repeated = await reconcileAutomationWorkflowLifecycles({ database, lookup });
+    expect(repeated.inspected).toBe(0);
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles provider failures without inventing provider error details", async () => {
+    const fixture = await createFixture("failed");
+    fixtures.push(fixture);
+
+    const result = await reconcileAutomationWorkflowLifecycles({
+      database,
+      lookup: async () => "failed",
+    });
+
+    expect(result).toMatchObject({ inspected: 1, failed: 1, completed: 0 });
+    const run = await pool.query(
+      "SELECT status, error_code, finished_at IS NOT NULL AS finished FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(run.rows[0]).toEqual({
+      status: "failed",
+      error_code: "workflow_provider_failed",
+      finished: true,
+    });
+    const event = await pool.query(
+      "SELECT event_type, payload->>'errorCode' AS error_code FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(event.rows[0]).toEqual({ event_type: "run.failed", error_code: "workflow_provider_failed" });
+  });
+
+  it.each([
+    ["provider outage", "unavailable", "unavailable"],
+    ["missing provider run", "not_found", "notFound"],
+    ["expired provider data", "expired", "expired"],
+    ["unknown provider state", "unknown", "unknown"],
+    ["still running", "running", "unchanged"],
+  ] as const)("does not mutate local state for %s", async (_label, providerStatus, counter) => {
+    const fixture = await createFixture(\`nonterminal-\${counter}\`);
+    fixtures.push(fixture);
+
+    const result = await reconcileAutomationWorkflowLifecycles({
+      database,
+      lookup: async () => providerStatus,
+    });
+
+    expect(result[counter]).toBe(1);
+    const run = await pool.query(
+      "SELECT status, error_code, lease_token FROM workspace_agent_runs WHERE id = $1",
+      [fixture.runId],
+    );
+    expect(run.rows[0]).toMatchObject({
+      status: "running",
+      error_code: null,
+    });
+    expect(run.rows[0].lease_token).not.toBeNull();
+  });
+
+  it("serializes concurrent terminal observations into one local transition", async () => {
+    const fixture = await createFixture("concurrent");
+    fixtures.push(fixture);
+    const lookup = async () => "completed" as const;
+
+    const results = await Promise.all([
+      reconcileAutomationWorkflowLifecycles({ database, lookup }),
+      reconcileAutomationWorkflowLifecycles({ database, lookup }),
+    ]);
+
+    expect(results.reduce((sum, item) => sum + item.completed, 0)).toBe(1);
+    expect(results.reduce((sum, item) => sum + item.unchanged, 0)).toBe(1);
+    const events = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_agent_run_events WHERE workspace_id = $1 AND run_id = $2 AND event_type = 'run.succeeded'",
+      [fixture.workspaceId, fixture.runId],
+    );
+    expect(events.rows[0].count).toBe(1);
+  });
+});
