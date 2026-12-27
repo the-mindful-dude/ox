@@ -157,7 +157,9 @@ integration("automation worker alerts PostgreSQL integration", () => {
       [fixture.workspaceId],
     );
     expect(alerts.rows).toHaveLength(1);
-    expect(alerts.rows[0]).toMatchObject({ status: "active", severity: "critical", observed_value: 1, threshold_value: 0 });
+    expect(alerts.rows[0]).toMatchObject({ status: "active", severity: "critical" });
+    expect(Number(alerts.rows[0].observed_value)).toBe(1);
+    expect(Number(alerts.rows[0].threshold_value)).toBe(0);
     const openedDelivery = await pool.query(
       `SELECT count(*)::int AS count FROM workspace_notification_deliveries
        WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.opened'
