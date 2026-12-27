@@ -75,8 +75,16 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
         eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
         eq(workspaceAutomationDispatchAttempts.status, "started"),
         or(isNull(workspaceAutomationDispatchAttempts.agentRunId), eq(workspaceAutomationDispatchAttempts.agentRunId, agentRunId)),
-      )).returning({ id: workspaceAutomationDispatchAttempts.id });
-      return Boolean(updated);
+      )).returning({
+        id: workspaceAutomationDispatchAttempts.id,
+        status: workspaceAutomationDispatchAttempts.status,
+        agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      });
+      if (!updated) return false;
+      if (updated.status !== "started" || updated.agentRunId !== agentRunId) {
+        throw new Error("dispatch_attempt_agent_run_link_conflict");
+      }
+      return true;
     };
 
     // The workspace lock is shared with the operator pause/resume transaction.

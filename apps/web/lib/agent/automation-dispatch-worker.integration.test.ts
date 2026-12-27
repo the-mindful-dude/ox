@@ -455,6 +455,74 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     ]);
   });
 
+  it("rolls back newly created agent work when the attempt lineage link cannot be committed", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    const identity = await pool.query(
+      "SELECT idempotency_key FROM workspace_automation_dispatches WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    const idempotencyKey = identity.rows[0].idempotency_key as string;
+    await pool.query(
+      "DELETE FROM workspace_automation_runs WHERE workspace_id = $1 AND idempotency_key = $2",
+      [fixture.workspaceId, idempotencyKey],
+    );
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET status = 'queued', attempt_count = 0, claim_token = NULL, claimed_at = NULL WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    await pool.query(`
+      CREATE FUNCTION test_reject_dispatch_attempt_agent_link()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS $test$
+      BEGIN
+        IF NEW.workspace_id = ${fixture.workspaceId} AND NEW.agent_run_id IS NOT NULL THEN
+          RAISE EXCEPTION 'integration_forced_attempt_link_failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $test$
+    `);
+    await pool.query(`
+      CREATE TRIGGER test_reject_dispatch_attempt_agent_link
+      BEFORE UPDATE OF agent_run_id ON workspace_automation_dispatch_attempts
+      FOR EACH ROW EXECUTE FUNCTION test_reject_dispatch_attempt_agent_link()
+    `);
+
+    try {
+      const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+      expect(result.claimed).toBe(1);
+      expect(result.dispatched).toBe(0);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS test_reject_dispatch_attempt_agent_link ON workspace_automation_dispatch_attempts");
+      await pool.query("DROP FUNCTION IF EXISTS test_reject_dispatch_attempt_agent_link()");
+    }
+
+    expect(workflowMock.start).not.toHaveBeenCalled();
+    const [automationRuns, generatedConversations, generatedOutbox] = await Promise.all([
+      pool.query(
+        "SELECT id FROM workspace_automation_runs WHERE workspace_id = $1 AND idempotency_key = $2",
+        [fixture.workspaceId, idempotencyKey],
+      ),
+      pool.query(
+        "SELECT id FROM workspace_agent_conversations WHERE workspace_id = $1 AND title = 'Automation: Dispatch replay integration'",
+        [fixture.workspaceId],
+      ),
+      pool.query(
+        `SELECT outbox.id FROM workspace_agent_outbox outbox
+         INNER JOIN workspace_agent_runs run ON run.id = outbox.run_id AND run.workspace_id = outbox.workspace_id
+         INNER JOIN workspace_agent_conversations conversation
+           ON conversation.id = run.conversation_id AND conversation.workspace_id = run.workspace_id
+         WHERE outbox.workspace_id = $1 AND conversation.title = 'Automation: Dispatch replay integration'`,
+        [fixture.workspaceId],
+      ),
+    ]);
+    expect(automationRuns.rows).toHaveLength(0);
+    expect(generatedConversations.rows).toHaveLength(0);
+    expect(generatedOutbox.rows).toHaveLength(0);
+  });
+
   it("holds a dispatch when the workspace pauses after agent-run linkage but before Workflow start", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
