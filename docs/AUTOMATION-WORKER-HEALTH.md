@@ -138,7 +138,7 @@ Automation-linked agent runs store `workflow_status_checked_at` and `workflow_st
 
 The worker health snapshot includes two additional workspace-scoped counters:
 
-- `workflow_link_repairable`: latest settled dispatch attempts whose linked agent run has a Workflow ID but whose attempt does not. The worker's bounded repair stage fills these links.
+- `workflow_link_repairable`: settled dispatch attempts whose linked agent run has a Workflow ID but whose attempt does not, provided the agent-run Workflow ID was persisted during that attempt's own start/completion window. Expired-lease abandonments are eligible; ordinary retry and pause records are not. The worker's bounded repair stage fills these links.
 - `workflow_link_mismatches`: attempts and linked agent runs that both have Workflow IDs but disagree. These are never automatically rewritten and require operator investigation.
 
 The Automations Worker panel exposes both counters. The repair backlog raises a warning (critical at 25 outstanding links); any conflicting Workflow IDs raise a critical alert.
