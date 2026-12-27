@@ -549,6 +549,124 @@ integration("automation worker alerts PostgreSQL integration", () => {
     );
   });
 
+  it("alerts and recovers when dispatch claim integrity diverges and attempts are abandoned", async () => {
+    if (!fixture) throw new Error("worker_alert_fixture_missing");
+    const automationId = randomUUID();
+    await pool.query(
+      `INSERT INTO workspace_automations
+        (id, workspace_id, created_by, name, status, trigger_type, autonomy)
+       VALUES ($1, $2, $3, 'Dispatch integrity fixture', 'active', 'manual', 'observe')`,
+      [automationId, fixture.workspaceId, fixture.userId],
+    );
+    const signal = await pool.query(
+      `INSERT INTO workspace_automation_signals
+        (workspace_id, automation_id, trigger_id, trigger_type, event_type, source_id,
+         occurred_at, deduplication_key, status)
+       VALUES ($1, $2, 'dispatch-integrity-test', 'manual', 'dispatch.integrity.test',
+         'worker-alert-test', now(), $3, 'matched')
+       RETURNING id`,
+      [fixture.workspaceId, automationId, randomUUID()],
+    );
+    const signalId = signal.rows[0].id as string;
+    const activeClaimToken = randomUUID();
+    const dispatches = await pool.query(
+      `INSERT INTO workspace_automation_dispatches
+        (workspace_id, signal_id, automation_id, automation_version, idempotency_key,
+         definition_snapshot, status, claimed_at, claim_token, attempt_count, created_at)
+       VALUES
+        ($1, $2, $3, 1, $4, '{"steps":[]}'::jsonb, 'claimed', now() - interval '7 minutes', $5, 1, now() - interval '10 minutes'),
+        ($1, $2, $3, 1, $6, '{"steps":[]}'::jsonb, 'queued', NULL, NULL, 1, now() - interval '10 minutes')
+       RETURNING id, status`,
+      [fixture.workspaceId, signalId, automationId, `claimed:${randomUUID()}`, activeClaimToken, `queued:${randomUUID()}`],
+    );
+    const claimed = dispatches.rows.find((row) => row.status === "claimed");
+    const queued = dispatches.rows.find((row) => row.status === "queued");
+    if (!claimed || !queued) throw new Error("dispatch_integrity_fixture_insert_failed");
+    const claimedId = Number(claimed.id);
+    const queuedId = Number(queued.id);
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, started_at, completed_at, duration_ms, error_code)
+       VALUES
+        ($1, $2, 1, 1, $3, 'abandoned', now() - interval '2 hours', now() - interval '110 minutes', 10000, 'dispatch_claim_lease_expired'),
+        ($1, $4, 1, 1, $5, 'started', now() - interval '1 minute', NULL, NULL, NULL)`,
+      [fixture.workspaceId, claimedId, randomUUID(), queuedId, randomUUID()],
+    );
+
+    await runSweepForFixture();
+    const active = await pool.query(
+      `SELECT alert_key, status, severity, observed_value, metadata
+       FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = ANY($2::text[])`,
+      [fixture.workspaceId, ["dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts"]],
+    );
+    expect(active.rows).toHaveLength(2);
+    const byKey = new Map(active.rows.map((row) => [row.alert_key, row]));
+    expect(byKey.get("dispatch_attempt_history_inconsistent")).toMatchObject({ status: "active", severity: "critical" });
+    expect(Number(byKey.get("dispatch_attempt_history_inconsistent")?.observed_value)).toBe(2);
+    expect(byKey.get("dispatch_attempt_history_inconsistent")?.metadata).toMatchObject({
+      claimedWithoutStartedAttempt: 1,
+      startedAttemptsWithoutActiveClaim: 1,
+    });
+    expect(byKey.get("dispatch_abandoned_attempts")).toMatchObject({ status: "active", severity: "warning" });
+    expect(Number(byKey.get("dispatch_abandoned_attempts")?.observed_value)).toBe(1);
+    const opened = await pool.query(
+      `SELECT payload->>'alertKey' AS alert_key, count(*)::int AS count
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.opened'
+         AND payload->>'alertKey' = ANY($2::text[])
+       GROUP BY payload->>'alertKey'`,
+      [fixture.workspaceId, ["dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts"]],
+    );
+    expect(opened.rows).toHaveLength(2);
+    expect(opened.rows.every((row) => row.count === 1)).toBe(true);
+
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status, started_at)
+       VALUES ($1, $2, 1, 1, $3, 'started', now())`,
+      [fixture.workspaceId, claimedId, activeClaimToken],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatch_attempts
+       SET status = 'abandoned', completed_at = now(), duration_ms = 0, error_code = 'integration_repaired'
+       WHERE workspace_id = $1 AND dispatch_id = $2 AND status = 'started'`,
+      [fixture.workspaceId, queuedId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'queued', claimed_at = NULL, claim_token = NULL
+       WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, claimedId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatch_attempts
+       SET completed_at = now() - interval '2 hours'
+       WHERE workspace_id = $1 AND status = 'abandoned'`,
+      [fixture.workspaceId],
+    );
+
+    await runSweepForFixture();
+    const recovered = await pool.query(
+      `SELECT alert_key, status, resolved_at FROM automation_worker_alerts
+       WHERE workspace_id = $1 AND alert_key = ANY($2::text[])`,
+      [fixture.workspaceId, ["dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts"]],
+    );
+    expect(recovered.rows).toHaveLength(2);
+    expect(recovered.rows.every((row) => row.status === "resolved" && row.resolved_at !== null)).toBe(true);
+    const recoveryEvents = await pool.query(
+      `SELECT payload->>'alertKey' AS alert_key, count(*)::int AS count
+       FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND event_type = 'automation.worker.alert.recovered'
+         AND payload->>'alertKey' = ANY($2::text[])
+       GROUP BY payload->>'alertKey'`,
+      [fixture.workspaceId, ["dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts"]],
+    );
+    expect(recoveryEvents).toHaveLength(2);
+    expect(recoveryEvents.every((row) => row.count === 1)).toBe(true);
+  });
+
   it("alerts and recovers when active notification claims and durable attempt history diverge", async () => {
     if (!fixture) throw new Error("worker_alert_fixture_missing");
     const claimedToken = randomUUID();
