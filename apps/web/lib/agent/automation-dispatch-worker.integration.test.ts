@@ -526,14 +526,14 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
         budget_attempt_number: 1,
         status: "abandoned",
         error_code: "workspace_automation_execution_paused",
-        agent_run_id: fixture.agentRunId,
+        agent_run_id: String(fixture.agentRunId),
       },
       {
         attempt_number: 2,
         budget_attempt_number: 1,
         status: "succeeded",
         error_code: null,
-        agent_run_id: fixture.agentRunId,
+        agent_run_id: String(fixture.agentRunId),
       },
     ]);
   });
