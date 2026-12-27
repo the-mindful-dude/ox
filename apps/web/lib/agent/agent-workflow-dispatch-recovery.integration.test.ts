@@ -6,6 +6,7 @@ import * as schema from "../db/schema";
 import { getDb } from "../db";
 import { AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS } from "./agent-dispatch-policy";
 import { recoverExhaustedAgentWorkflowDispatch } from "./agent-workflow-dispatch-recovery";
+import { deriveAgentWorkflowRecoveryHistory } from "./agent-workflow-investigation";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -165,6 +166,52 @@ integration("agent Workflow dispatch recovery PostgreSQL integration", () => {
       idempotencyKey: `second-recovery:${randomUUID()}`,
     }, database);
     expect(secondOperatorRecovery).toEqual({ error: "not_recoverable" });
+
+    await pool.query(
+      `UPDATE workspace_agent_runs
+       SET status = 'succeeded', error_code = NULL, result_summary = 'Validated task result',
+           workflow_run_id = 'wrun-recovery-observed', workflow_status_check_result = 'completed',
+           finished_at = now()
+       WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, fixture.runId],
+    );
+    const persistedAudit = await pool.query(
+      `SELECT created_at, actor_name_snapshot, metadata
+       FROM activity_events
+       WHERE workspace_id = $1 AND entity_type = 'agent_run' AND entity_id = $2
+         AND event_type = 'agent.run.dispatch_recovery_requested'
+       ORDER BY created_at ASC`,
+      [fixture.workspaceId, String(fixture.runId)],
+    );
+    const persistedRun = await pool.query(
+      `SELECT status, finished_at, error_code, result_summary, workflow_run_id, workflow_status_check_result
+       FROM workspace_agent_runs WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, fixture.runId],
+    );
+    const history = deriveAgentWorkflowRecoveryHistory({
+      events: persistedAudit.rows.map((event) => ({
+        createdAt: event.created_at,
+        actorNameSnapshot: event.actor_name_snapshot,
+        metadata: event.metadata,
+      })),
+      run: {
+        status: persistedRun.rows[0].status,
+        finishedAt: persistedRun.rows[0].finished_at,
+        errorCode: persistedRun.rows[0].error_code,
+        resultSummary: persistedRun.rows[0].result_summary,
+        workflowRunId: persistedRun.rows[0].workflow_run_id,
+        providerObservation: persistedRun.rows[0].workflow_status_check_result,
+      },
+    });
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({
+      previousDispatchAttempts: AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS,
+      executionReplay: "deterministic_hook_reuse",
+      currentOutcome: "succeeded",
+      resultSummary: "Validated task result",
+      workflowRunId: "wrun-recovery-observed",
+      providerObservation: "completed",
+    });
   });
 
   it("rejects expired hook-retention windows and already-linked Workflows", async () => {

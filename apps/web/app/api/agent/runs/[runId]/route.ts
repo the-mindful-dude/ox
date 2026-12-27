@@ -1,12 +1,12 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentOutbox, workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentOutbox, workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
 import { AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS } from "@/lib/agent/agent-dispatch-policy";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { listAgentTraceSpans } from "@/lib/agent/agent-tracing";
-import { deriveAgentWorkflowInvestigation } from "@/lib/agent/agent-workflow-investigation";
+import { deriveAgentWorkflowInvestigation, deriveAgentWorkflowRecoveryHistory } from "@/lib/agent/agent-workflow-investigation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,6 +72,28 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
   )).orderBy(asc(workspaceAgentRunEvents.sequence)).limit(100);
 
+  const recoveryEvents = await getDb().select({
+    createdAt: activityEvents.createdAt,
+    actorNameSnapshot: activityEvents.actorNameSnapshot,
+    metadata: activityEvents.metadata,
+  }).from(activityEvents).where(and(
+    eq(activityEvents.workspaceId, workspace.id),
+    eq(activityEvents.entityType, "agent_run"),
+    eq(activityEvents.entityId, String(runId)),
+    eq(activityEvents.eventType, "agent.run.dispatch_recovery_requested"),
+  )).orderBy(asc(activityEvents.createdAt)).limit(10);
+  const recoveryHistory = deriveAgentWorkflowRecoveryHistory({
+    events: recoveryEvents,
+    run: {
+      status: run.status,
+      finishedAt: run.finishedAt,
+      errorCode: run.errorCode,
+      resultSummary: run.resultSummary,
+      workflowRunId: run.workflowRunId,
+      providerObservation: run.workflowStatusCheckResult,
+    },
+  });
+
   const trace = await listAgentTraceSpans({ workspaceId: workspace.id, runId });
   const investigation = deriveAgentWorkflowInvestigation({
     runStatus: run.status,
@@ -87,7 +109,7 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     })),
   });
 
-  return NextResponse.json({ run, events, trace, investigation }, {
+  return NextResponse.json({ run, events, trace, investigation: { ...investigation, recoveryHistory } }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

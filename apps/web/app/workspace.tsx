@@ -37,6 +37,17 @@ type Section = "overview" | "activity" | "agent" | "automations" | "incidents" |
 type Draft = { id: number; revision: number; platform: "LinkedIn" | "X" | "Facebook" | "daily.dev"; title: string; body: string; status: "Needs review" | "Approved" | "Rejected" | "Scheduled"; updated: string; kind: string };
 type AgentConversation = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
 type RecoverableAgentRun = { id: number; conversationId: number };
+type AgentRecoveryHistoryItem = {
+  runId: number;
+  requestedAt: string;
+  requestedBy: string;
+  previousDispatchAttempts: number;
+  currentOutcome: string;
+  outcomeAt: string | null;
+  errorCode: string | null;
+  workflowRunId: string | null;
+  providerObservation: string | null;
+};
 type WorkspaceOverviewMetrics = {
   connectedAccounts: number; researchSignals: number; draftsToReview: number;
   publishedThisMonth: number; activeAgentRuns: number;
@@ -101,7 +112,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [sendingMessage, setSendingMessage] = useState(false);
   const [activeAgentRunId, setActiveAgentRunId] = useState<number | null>(null);
   const [agentRunStatus, setAgentRunStatus] = useState<string | null>(null);
-  const [recoverableAgentRuns, setRecoverableAgentRuns] = useState<RecoverableAgentRun[]>([]);
+  const [recoverableAgentRuns, setRecoverableAgentRuns] = useState<RecoverableAgentRun[]>([]);\n  const [agentRecoveryHistory, setAgentRecoveryHistory] = useState<AgentRecoveryHistoryItem[]>([]);
   const [recoveringAgentRunId, setRecoveringAgentRunId] = useState<number | null>(null);
   const [recoveryRequest, setRecoveryRequest] = useState<{ runId: number; key: string } | null>(null);
   const [recoveryFeedback, setRecoveryFeedback] = useState<string | null>(null);
@@ -378,7 +389,19 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
           id: number;
           conversationId: number;
           status: string;
-          investigation?: { recovery?: { operatorDispatchRetryEligible?: boolean } };
+          investigation?: {
+            recovery?: { operatorDispatchRetryEligible?: boolean };
+            recoveryHistory?: Array<{
+              requestedAt: string;
+              requestedBy: string;
+              previousDispatchAttempts: number;
+              currentOutcome: string;
+              outcomeAt: string | null;
+              errorCode: string | null;
+              workflowRunId: string | null;
+              providerObservation: string | null;
+            }>;
+          };
         }> }
         : null)
       .then((payload) => {
@@ -386,6 +409,19 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
         setRecoverableAgentRuns(payload.runs
           .filter((run) => run.investigation?.recovery?.operatorDispatchRetryEligible)
           .map((run) => ({ id: run.id, conversationId: run.conversationId })));
+        setAgentRecoveryHistory(payload.runs.flatMap((run) =>
+          (run.investigation?.recoveryHistory ?? []).map((entry) => ({
+            runId: run.id,
+            requestedAt: entry.requestedAt,
+            requestedBy: entry.requestedBy,
+            previousDispatchAttempts: entry.previousDispatchAttempts,
+            currentOutcome: entry.currentOutcome,
+            outcomeAt: entry.outcomeAt,
+            errorCode: entry.errorCode,
+            workflowRunId: entry.workflowRunId,
+            providerObservation: entry.providerObservation,
+          })),
+        ).sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt)));
         const activeRun = payload.runs.find((run) => ["queued", "running", "waiting_for_approval"].includes(run.status));
         if (activeRun) {
           setActiveAgentRunId(activeRun.id);
@@ -432,11 +468,26 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
             const recoveryPayload = await recoveryResponse.json() as { runs: Array<{
               id: number;
               conversationId: number;
-              investigation?: { recovery?: { operatorDispatchRetryEligible?: boolean } };
+              investigation?: {
+                recovery?: { operatorDispatchRetryEligible?: boolean };
+                recoveryHistory?: Array<{
+                  requestedAt: string; requestedBy: string; previousDispatchAttempts: number;
+                  currentOutcome: string; outcomeAt: string | null; errorCode: string | null;
+                  workflowRunId: string | null; providerObservation: string | null;
+                }>;
+              };
             }> };
             setRecoverableAgentRuns(recoveryPayload.runs
               .filter((candidate) => candidate.investigation?.recovery?.operatorDispatchRetryEligible)
               .map((candidate) => ({ id: candidate.id, conversationId: candidate.conversationId })));
+            setAgentRecoveryHistory(recoveryPayload.runs.flatMap((run) =>
+              (run.investigation?.recoveryHistory ?? []).map((entry) => ({
+                runId: run.id, requestedAt: entry.requestedAt, requestedBy: entry.requestedBy,
+                previousDispatchAttempts: entry.previousDispatchAttempts, currentOutcome: entry.currentOutcome,
+                outcomeAt: entry.outcomeAt, errorCode: entry.errorCode, workflowRunId: entry.workflowRunId,
+                providerObservation: entry.providerObservation,
+              })),
+            ).sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt)));
           }
           setActiveAgentRunId(null);
           return;
@@ -706,7 +757,7 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
               {section === "overview" && <OverviewPage drafts={drafts} pending={pending} sources={sourceList} overview={overview} onApprove={approve} onNavigate={setSection} />}
               {section === "automations" && <AutomationsPage role={workspace.role} />}
                {section === "incidents" && <div className="page-stack"><MonitorIncidentPanel role={workspace.role} /><ServiceCatalogPanel canManage={workspace.role === "owner" || workspace.role === "admin"} /><MonitorIncidentAnalyticsPanel canManage={workspace.role === "owner" || workspace.role === "admin"} /></div>}
-              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} recoverableRuns={recoverableAgentRuns} canRecoverRuns={workspace.role === "owner" || workspace.role === "admin"} recoveringRunId={recoveringAgentRunId} recoveryFeedback={recoveryFeedback} recoveryError={recoveryError} onRecoverRun={recoverAgentRun} />}
+              {section === "agent" && <AgentPage messages={messages} prompt={prompt} setPrompt={setPrompt} onSend={sendMessage} sending={sendingMessage} activeRunId={activeAgentRunId} runStatus={agentRunStatus} onCancelRun={cancelAgentRun} sourceCount={sourceList.length} conversations={conversations.filter((item) => item.status === "active")} conversationId={conversationId} onNewConversation={startNewConversation} onSelectConversation={openConversation} onCreateDraft={createDraft} recoverableRuns={recoverableAgentRuns} recoveryHistory={agentRecoveryHistory} canRecoverRuns={workspace.role === "owner" || workspace.role === "admin"} recoveringRunId={recoveringAgentRunId} recoveryFeedback={recoveryFeedback} recoveryError={recoveryError} onRecoverRun={recoverAgentRun} />}
               {section === "research" && <ResearchPage onNavigate={setSection} />}
               {section === "sources" && <SourcesPage sourceName={sourceName} setSourceName={setSourceName} sourceType={sourceTypeToAdd} setSourceType={setSourceTypeToAdd} sourceList={sourceList} onAdd={addSource} onAddCatalog={addCatalogSource} onRemove={removeSource} />}
               {section === "content" && <ContentPage drafts={visibleDrafts} allDrafts={drafts} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onApprove={approve} onReject={rejectDraft} onCreateDraft={createDraft} onEditDraft={updateDraft} />}
@@ -1018,7 +1069,7 @@ function DraftList({ drafts, onApprove, onReject, onEdit, empty = "No drafts to 
   ))}</div>;
 }
 
-function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, runStatus, onCancelRun, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft, recoverableRuns, canRecoverRuns, recoveringRunId, recoveryFeedback, recoveryError, onRecoverRun }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; activeRunId: number | null; runStatus: string | null; onCancelRun: () => void; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; recoverableRuns: RecoverableAgentRun[]; canRecoverRuns: boolean; recoveringRunId: number | null; recoveryFeedback: string | null; recoveryError: string | null; onRecoverRun: (run: RecoverableAgentRun) => void }) {
+function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, runStatus, onCancelRun, sourceCount, conversations, conversationId, onNewConversation, onSelectConversation, onCreateDraft, recoverableRuns, recoveryHistory, canRecoverRuns, recoveringRunId, recoveryFeedback, recoveryError, onRecoverRun }: { messages: { role: string; text: string }[]; prompt: string; setPrompt: (value: string) => void; onSend: () => void; sending: boolean; activeRunId: number | null; runStatus: string | null; onCancelRun: () => void; sourceCount: number; conversations: AgentConversation[]; conversationId: number | null; onNewConversation: () => void; onSelectConversation: (id: number) => void; onCreateDraft: (input: { platform: string; body: string }) => Promise<boolean>; recoverableRuns: RecoverableAgentRun[]; recoveryHistory: AgentRecoveryHistoryItem[]; canRecoverRuns: boolean; recoveringRunId: number | null; recoveryFeedback: string | null; recoveryError: string | null; onRecoverRun: (run: RecoverableAgentRun) => void }) {
   return <div className="page-stack"><PageIntro eyebrow="OX AGENT" title={<>Think clearly. <span className="title-accent">Move deliberately.</span></>} description="Investigate questions, work with workspace context and prepare permitted actions for review." action={<Badge variant="success">Workspace model</Badge>} />
     <div className="agent-workspace-grid">
       <Card className="agent-chat-card">
@@ -1058,11 +1109,11 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, 
             ))}
           </CardContent>
         </Card>
-        {canRecoverRuns && (recoverableRuns.length > 0 || recoveryFeedback || recoveryError) && <Card>
+        {canRecoverRuns && (recoverableRuns.length > 0 || recoveryHistory.length > 0 || recoveryFeedback || recoveryError) && <Card>
           <CardHeader>
             <div className="section-kicker">OPERATOR RECOVERY</div>
-            <CardTitle>Exhausted Workflow dispatch</CardTitle>
-            <CardDescription>These runs can be safely returned to the dispatch queue using their existing deterministic Workflow identity.</CardDescription>
+            <CardTitle>{recoverableRuns.length > 0 ? "Exhausted Workflow dispatch" : "Dispatch recovery history"}</CardTitle>
+            <CardDescription>{recoverableRuns.length > 0 ? "Eligible runs can be returned to the dispatch queue using their existing deterministic Workflow identity." : "Review operator authorizations and the latest persisted outcomes of recovered runs."}</CardDescription>
           </CardHeader>
           <CardContent className="agent-history-list">
             {recoverableRuns.map((run) => <div className="agent-history-item" key={run.id}>
@@ -1073,6 +1124,16 @@ function AgentPage({ messages, prompt, setPrompt, onSend, sending, activeRunId, 
             </div>)}
             {recoveryFeedback && <p className="connection-muted">{recoveryFeedback}</p>}
             {recoveryError && <p className="form-error">{recoveryError}</p>}
+            {recoveryHistory.length > 0 && <div className="agent-recovery-history">
+              <div className="section-kicker">RECENT RECOVERY OUTCOMES</div>
+              {recoveryHistory.slice(0, 5).map((entry) => <div className="agent-history-item" key={entry.runId}>
+                <span>
+                  <strong>Run #{entry.runId} · {entry.currentOutcome.replaceAll("_", " ")}</strong>
+                  <small>{entry.requestedBy} · {entry.previousDispatchAttempts} dispatch attempts · {new Date(entry.requestedAt).toLocaleString()}</small>
+                  <small>{entry.workflowRunId ? `Workflow linked: ${entry.workflowRunId}` : entry.providerObservation ? `Provider: ${entry.providerObservation}` : entry.errorCode ? `Failure: ${entry.errorCode}` : "No provider handoff confirmed yet"}</small>
+                </span>
+              </div>)}
+            </div>}
           </CardContent>
         </Card>}
         <Card><CardHeader><div className="section-kicker">RUN CONTEXT</div><CardTitle>Workspace context</CardTitle><CardDescription>What OX will use to guide its work.</CardDescription></CardHeader><CardContent className="context-list"><ContextRow label="Brand profile" value="Not configured" /><ContextRow label="Research sources" value={sourceCount + " selected"} /><ContextRow label="Approval policy" value="Always required" /><ContextRow label="Execution mode" value="Workspace model preference" /></CardContent></Card>

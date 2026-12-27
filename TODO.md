@@ -1104,3 +1104,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Surface database-derived recovery eligibility in active-run and run-detail investigation projections, including eligible failed runs in the bounded run list.
 - [x] Add an owner/admin-only recovery card to the agent workspace, retain the request idempotency key across ambiguous HTTP failures, and refresh recovery candidates after a run settles.
 - [x] Cover concurrent idempotency, single audit, outbox reopening, hook-retention expiry, existing Workflow links, active outbox claims and workspace isolation with PostgreSQL integration tests.
+
+
+## Agent Workflow recovery outcome observability (December 2026)
+
+- [x] Project immutable operator dispatch-recovery authorization events into agent-run investigation responses with actor attribution, authorization time and prior dispatch-attempt count.
+- [x] Correlate each recovery authorization with the current persisted local execution outcome, terminal timestamp, error/result summary, linked Workflow ID and latest provider observation without conflating handoff with agent success.
+- [x] Expose recent recovery outcomes in the owner/admin agent workspace after eligible recovery actions leave the pending-recovery list.
+- [x] Omit request idempotency keys from read models and bound list/detail history queries.
+- [x] Add a partial workspace/entity/time index for recovery audit lookup (migration 0098), plus unit and PostgreSQL projection coverage.

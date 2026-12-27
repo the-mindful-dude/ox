@@ -30,6 +30,19 @@ export type AgentWorkflowInvestigation = {
   };
 };
 
+export type AgentWorkflowRecoveryHistoryEntry = {
+  requestedAt: string;
+  requestedBy: string;
+  previousDispatchAttempts: number;
+  executionReplay: "deterministic_hook_reuse" | "unknown";
+  currentOutcome: "queued" | "running" | "waiting_for_approval" | "succeeded" | "failed" | "cancelled";
+  outcomeAt: string | null;
+  errorCode: string | null;
+  resultSummary: string | null;
+  workflowRunId: string | null;
+  providerObservation: string | null;
+};
+
 type Timestamp = Date | string | null | undefined;
 
 function toIso(value: Timestamp): string | null {
@@ -40,6 +53,58 @@ function toIso(value: Timestamp): string | null {
 
 function isActiveRun(status: string) {
   return status === "queued" || status === "running";
+}
+
+
+/**
+ * Project immutable operator authorization records alongside the current run
+ * outcome. The outcome is a live snapshot, not a claim that the dispatch
+ * handoff or agent execution succeeded.
+ */
+export function deriveAgentWorkflowRecoveryHistory(input: {
+  events: Array<{
+    createdAt: Timestamp;
+    actorNameSnapshot?: string | null;
+    metadata: Record<string, unknown>;
+  }>;
+  run: {
+    status: string;
+    finishedAt: Timestamp;
+    errorCode: string | null;
+    resultSummary: string | null;
+    workflowRunId: string | null;
+    providerObservation: string | null;
+  };
+}): AgentWorkflowRecoveryHistoryEntry[] {
+  const validStatuses = new Set(["queued", "running", "waiting_for_approval", "succeeded", "failed", "cancelled"]);
+  if (!validStatuses.has(input.run.status)) return [];
+  return [...input.events]
+    .sort((a, b) => {
+      const left = toIso(a.createdAt);
+      const right = toIso(b.createdAt);
+      return (left ? Date.parse(left) : 0) - (right ? Date.parse(right) : 0);
+    })
+    .flatMap((event) => {
+      const requestedAt = toIso(event.createdAt);
+      if (!requestedAt) return [];
+      const attempts = event.metadata.previousDispatchAttempts;
+      return [{
+        requestedAt,
+        requestedBy: event.actorNameSnapshot?.trim() || "Workspace operator",
+        previousDispatchAttempts: typeof attempts === "number" && Number.isSafeInteger(attempts) && attempts >= 0
+          ? attempts
+          : 0,
+        executionReplay: event.metadata.executionReplay === "deterministic_hook_reuse"
+          ? "deterministic_hook_reuse" as const
+          : "unknown" as const,
+        currentOutcome: input.run.status as AgentWorkflowRecoveryHistoryEntry["currentOutcome"],
+        outcomeAt: toIso(input.run.finishedAt),
+        errorCode: input.run.errorCode,
+        resultSummary: input.run.resultSummary,
+        workflowRunId: input.run.workflowRunId,
+        providerObservation: input.run.providerObservation,
+      }];
+    });
 }
 
 /**

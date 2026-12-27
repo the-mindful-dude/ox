@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveAgentWorkflowInvestigation } from "./agent-workflow-investigation";
+import { deriveAgentWorkflowInvestigation, deriveAgentWorkflowRecoveryHistory } from "./agent-workflow-investigation";
 
 const now = new Date("2026-12-27T12:00:00.000Z");
 
@@ -123,6 +123,89 @@ describe("agent Workflow investigation", () => {
       classification: "locally_settled",
       executionEvidence: "terminal_event",
       lease: { state: "not_applicable" },
+    });
+  });
+});
+
+
+describe("agent Workflow recovery history", () => {
+  it("correlates immutable operator authorization with the current execution outcome", () => {
+    const history = deriveAgentWorkflowRecoveryHistory({
+      events: [{
+        createdAt: now,
+        actorNameSnapshot: "Workspace owner",
+        metadata: {
+          previousDispatchAttempts: 6,
+          executionReplay: "deterministic_hook_reuse",
+          idempotencyKey: "must-not-be-projected",
+        },
+      }],
+      run: {
+        status: "succeeded",
+        finishedAt: new Date("2026-12-27T12:05:00.000Z"),
+        errorCode: null,
+        resultSummary: "Task completed with a validated result.",
+        workflowRunId: "wrun-recovered",
+        providerObservation: "completed",
+      },
+    });
+
+    expect(history).toEqual([{
+      requestedAt: now.toISOString(),
+      requestedBy: "Workspace owner",
+      previousDispatchAttempts: 6,
+      executionReplay: "deterministic_hook_reuse",
+      currentOutcome: "succeeded",
+      outcomeAt: "2026-12-27T12:05:00.000Z",
+      errorCode: null,
+      resultSummary: "Task completed with a validated result.",
+      workflowRunId: "wrun-recovered",
+      providerObservation: "completed",
+    }]);
+    expect(JSON.stringify(history)).not.toContain("must-not-be-projected");
+  });
+
+  it("keeps a recovered dispatch pending distinct from agent execution success", () => {
+    const history = deriveAgentWorkflowRecoveryHistory({
+      events: [{ createdAt: now, metadata: { previousDispatchAttempts: 6 } }],
+      run: {
+        status: "queued",
+        finishedAt: null,
+        errorCode: null,
+        resultSummary: null,
+        workflowRunId: null,
+        providerObservation: null,
+      },
+    });
+    expect(history[0]).toMatchObject({
+      currentOutcome: "queued",
+      outcomeAt: null,
+      workflowRunId: null,
+      executionReplay: "unknown",
+    });
+  });
+
+  it("ignores malformed audit timestamps and safely normalizes metadata", () => {
+    const history = deriveAgentWorkflowRecoveryHistory({
+      events: [
+        { createdAt: "not-a-date", metadata: { previousDispatchAttempts: "6" } },
+        { createdAt: now, metadata: { previousDispatchAttempts: -1 } },
+      ],
+      run: {
+        status: "failed",
+        finishedAt: "invalid",
+        errorCode: "model_execution_failed",
+        resultSummary: null,
+        workflowRunId: "wrun-failed",
+        providerObservation: "failed",
+      },
+    });
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({
+      requestedBy: "Workspace operator",
+      previousDispatchAttempts: 0,
+      outcomeAt: null,
+      currentOutcome: "failed",
     });
   });
 });
