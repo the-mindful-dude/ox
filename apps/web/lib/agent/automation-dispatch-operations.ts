@@ -461,7 +461,15 @@ export async function verifyAutomationDispatchWorkflow(
     ),
   )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)).limit(1);
 
-  if (!record) return { error: "not_found" };
+  if (!record) {
+    const [dispatch] = await database.select({
+      id: workspaceAutomationDispatches.id,
+    }).from(workspaceAutomationDispatches).where(and(
+      eq(workspaceAutomationDispatches.id, input.dispatchId),
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+    )).limit(1);
+    return dispatch ? { error: "workflow_run_missing" } : { error: "not_found" };
+  }
   const workflowRunId = record.attemptWorkflowRunId ?? record.agentWorkflowRunId;
   if (!workflowRunId || !record.agentRunId) return { error: "workflow_run_missing" };
 
