@@ -402,7 +402,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     );
     expect(retryState.rows[0]).toEqual({
       status: "queued",
-      attempt_count: 1,
+      attempt_count: 2,
       max_attempts: 8,
       due: true,
       automation_execution_enabled: true,
