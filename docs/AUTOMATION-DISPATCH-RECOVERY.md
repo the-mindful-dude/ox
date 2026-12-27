@@ -47,6 +47,6 @@ The automation worker includes a bounded provider reconciliation stage. It inspe
 - Both terminal transitions clear the local execution lease, append a run timeline event, write workspace activity, close the pending agent outbox item, and emit the existing trusted agent lifecycle event in the same transaction.
 - The update is fenced by workspace, agent-run ID and exact workflow run ID under the run advisory lock. Concurrent observations converge on one terminal transition.
 - running, not_found, expired, unavailable and unknown provider states do not mutate the agent run. In particular, missing/expired metadata and provider outages are not treated as execution failures.
-- Provider lookups happen before database locks and are bounded to 25 concurrent reads per worker invocation. Records updated within the previous 30 seconds are skipped to avoid racing a newly-started workflow handoff.
+- Provider lookups happen before database locks; at most five requests run concurrently, with no more than 25 candidates inspected per worker invocation. Records updated within the previous 30 seconds are skipped to avoid racing a newly-started workflow handoff.
 
 The stage runs whenever the automation-dispatch worker is invoked. The built-in Vercel Hobby cron remains daily; higher-frequency automatic reconciliation requires an external scheduler to call the existing authenticated worker POST endpoint, as documented in the worker route. The manual queue verification action remains available for an operator to inspect a specific workflow without changing its state.
