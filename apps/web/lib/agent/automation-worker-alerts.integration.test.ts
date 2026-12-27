@@ -670,8 +670,8 @@ integration("automation worker alerts PostgreSQL integration", () => {
        GROUP BY payload->>'alertKey'`,
       [fixture.workspaceId, ["dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts"]],
     );
-    expect(recoveryEvents).toHaveLength(2);
-    expect(recoveryEvents.every((row) => row.count === 1)).toBe(true);
+    expect(recoveryEvents.rows).toHaveLength(2);
+    expect(recoveryEvents.rows.every((row) => row.count === 1)).toBe(true);
   });
 
   it("alerts and recovers when active notification claims and durable attempt history diverge", async () => {
