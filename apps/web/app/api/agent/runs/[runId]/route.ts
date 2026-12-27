@@ -1,7 +1,8 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
+import { workspaceAgentOutbox, workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
+import { AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS } from "@/lib/agent/agent-dispatch-policy";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { listAgentTraceSpans } from "@/lib/agent/agent-tracing";
@@ -21,6 +22,17 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
   }
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
+  const dispatchRecoveryEligible = sql<boolean>`
+    ${workspaceAgentRuns.status} = 'failed'
+    AND ${workspaceAgentRuns.errorCode} = 'workflow_dispatch_attempts_exhausted'
+    AND ${workspaceAgentRuns.workflowRunId} IS NULL
+    AND ${workspaceAgentRuns.createdAt} >= now() - interval '27 days'
+    AND ${workspaceAgentOutbox.completedAt} IS NOT NULL
+    AND ${workspaceAgentOutbox.claimedAt} IS NULL
+    AND ${workspaceAgentOutbox.claimToken} IS NULL
+    AND ${workspaceAgentOutbox.attemptCount} >= ${AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS}
+    AND ${workspaceAgentOutbox.lastError} = 'workflow_dispatch_attempts_exhausted'
+  `;
   const [run] = await getDb().select({
     id: workspaceAgentRuns.id,
     conversationId: workspaceAgentRuns.conversationId,
@@ -39,7 +51,12 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     createdAt: workspaceAgentRuns.createdAt,
     startedAt: workspaceAgentRuns.startedAt,
     finishedAt: workspaceAgentRuns.finishedAt,
-  }).from(workspaceAgentRuns).where(and(
+    dispatchRecoveryEligible,
+  }).from(workspaceAgentRuns).leftJoin(workspaceAgentOutbox, and(
+    eq(workspaceAgentOutbox.workspaceId, workspaceAgentRuns.workspaceId),
+    eq(workspaceAgentOutbox.runId, workspaceAgentRuns.id),
+    eq(workspaceAgentOutbox.eventType, "agent.run.requested"),
+  )).where(and(
     eq(workspaceAgentRuns.id, runId),
     eq(workspaceAgentRuns.workspaceId, workspace.id),
   )).limit(1);
@@ -62,6 +79,7 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     providerObservation: run.workflowStatusCheckResult,
     providerCheckedAt: run.workflowStatusCheckedAt,
     leaseExpiresAt: run.leaseExpiresAt,
+    dispatchRecoveryEligible: run.dispatchRecoveryEligible,
     events: events.map((event) => ({
       sequence: event.sequence,
       eventType: event.eventType,

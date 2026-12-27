@@ -63,6 +63,37 @@ describe("agent Workflow investigation", () => {
     expect(result.recovery.automaticReplay).toBe(false);
   });
 
+  it("surfaces operator dispatch recovery only when the persisted read model authorizes it", () => {
+    const eligible = deriveAgentWorkflowInvestigation({
+      runStatus: "failed",
+      workflowRunId: null,
+      providerObservation: null,
+      providerCheckedAt: null,
+      leaseExpiresAt: null,
+      dispatchRecoveryEligible: true,
+      now,
+      events: [{ sequence: 2, eventType: "run.failed", createdAt: now }],
+    });
+    expect(eligible).toMatchObject({
+      classification: "dispatch_recovery_available",
+      recovery: { automaticReplay: false, operatorDispatchRetryEligible: true },
+    });
+    expect(eligible.recovery.action).toContain("deterministic 30-day Workflow hook token");
+
+    const ineligible = deriveAgentWorkflowInvestigation({
+      runStatus: "failed",
+      workflowRunId: null,
+      providerObservation: null,
+      providerCheckedAt: null,
+      leaseExpiresAt: null,
+      dispatchRecoveryEligible: false,
+      now,
+      events: [],
+    });
+    expect(ineligible.classification).toBe("locally_settled");
+    expect(ineligible.recovery.operatorDispatchRetryEligible).toBe(false);
+  });
+
   it("keeps approval-waiting runs inside the approval workflow", () => {
     const result = deriveAgentWorkflowInvestigation({
       runStatus: "waiting_for_approval",

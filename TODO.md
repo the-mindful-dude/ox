@@ -1092,3 +1092,14 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add unit coverage for evidence classification, lease state, provider ambiguity, approval waits and locally settled runs.
 - [x] Correct the exact-handoff concurrency integration fixture to use a genuinely expired claim lease.
 - [x] Pause the workspace in the provider-ID conflict integration fixture before inserting dispatch attempts, preventing global SKIP LOCKED workers from racing its foreign-key locks.
+
+
+## Agent Workflow operator dispatch recovery (December 2026)
+
+- [x] Add an owner/admin-only recovery endpoint for agent runs failed specifically by exhausted Workflow enqueue attempts.
+- [x] Reuse the original deterministic Workflow hook token; limit recovery to 27 days inside the 30-day provider hook retention window.
+- [x] Revalidate run status, exact failure reason, missing Workflow link, cancellation/lease absence, outbox exhaustion and idle claim state under database locks.
+- [x] Reopen the existing outbox record and queue the same agent run; do not create a replacement run or workflow identity.
+- [x] Require a caller idempotency key, serialize concurrent requests, replay committed results and write actor-attributed activity plus run timeline audit events.
+- [x] Surface database-derived recovery eligibility in active-run and run-detail investigation projections, including eligible failed runs in the bounded run list.
+- [x] Cover concurrent idempotency, single audit, outbox reopening, hook-retention expiry, existing Workflow links, active outbox claims and workspace isolation with PostgreSQL integration tests.

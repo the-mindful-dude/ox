@@ -1,6 +1,7 @@
 export type AgentWorkflowInvestigation = {
   classification:
     | "locally_settled"
+    | "dispatch_recovery_available"
     | "awaiting_approval"
     | "workflow_handoff_unlinked"
     | "provider_inspection_pending"
@@ -23,6 +24,7 @@ export type AgentWorkflowInvestigation = {
   provider: { workflowRunLinked: boolean; observation: string | null; checkedAt: string | null };
   recovery: {
     automaticReplay: false;
+    operatorDispatchRetryEligible: boolean;
     action: string;
     rationale: string;
   };
@@ -52,6 +54,7 @@ export function deriveAgentWorkflowInvestigation(input: {
   providerCheckedAt: Timestamp;
   leaseExpiresAt: Timestamp;
   events: Array<{ sequence: number; eventType: string; createdAt: Timestamp }>;
+  dispatchRecoveryEligible?: boolean;
   now?: Date;
 }): AgentWorkflowInvestigation {
   const events = [...input.events].sort((a, b) => a.sequence - b.sequence);
@@ -70,7 +73,11 @@ export function deriveAgentWorkflowInvestigation(input: {
   let classification: AgentWorkflowInvestigation["classification"];
   let action: string;
   let rationale: string;
-  if (input.runStatus === "waiting_for_approval") {
+  if (input.dispatchRecoveryEligible) {
+    classification = "dispatch_recovery_available";
+    action = "An owner or admin may authorize one retry. The dispatcher reuses the deterministic 30-day Workflow hook token, so an earlier ambiguous start is recovered instead of duplicated.";
+    rationale = "The run failed specifically because Workflow enqueue attempts were exhausted, no Workflow ID was linked, the outbox is idle and the original hook remains inside its guarded recovery window.";
+  } else if (input.runStatus === "waiting_for_approval") {
     classification = "awaiting_approval";
     action = "Resolve the pending approval through the normal approval workflow; do not replay the agent run.";
     rationale = "The agent run is paused at an explicit approval boundary.";
@@ -145,6 +152,6 @@ export function deriveAgentWorkflowInvestigation(input: {
       observation: input.providerObservation,
       checkedAt: toIso(input.providerCheckedAt),
     },
-    recovery: { automaticReplay: false, action, rationale },
+    recovery: { automaticReplay: false, operatorDispatchRetryEligible: Boolean(input.dispatchRecoveryEligible), action, rationale },
   };
 }

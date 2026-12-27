@@ -7,6 +7,10 @@ A message submission creates a workspace-scoped run, user message, initial event
 - `GET /api/agent/runs`: active runs for the authenticated workspace, used to restore in-flight work after reload.
 - `GET /api/agent/runs/:runId`: workspace-scoped run state and ordered audit events.
 - `POST /api/agent/runs/:runId/cancel`: requests cancellation for a running run or terminally cancels a queued run.
+
+- `POST /api/agent/runs/:runId/recover`: owner/admin-only, idempotent recovery for a run failed specifically by exhausted Workflow dispatch attempts. It reopens the existing outbox record and relies on the same deterministic Workflow hook token; it is not a model-execution retry.
+
+Operator dispatch recovery is limited to 27 days after run creation inside the Workflow SDK's 30-day hook retention. The service revalidates the failed reason, missing Workflow ID, absence of cancellation/lease, completed and unclaimed outbox state, and exhausted dispatch attempt count under database locks. Each recovery carries a caller-supplied idempotency key and writes both a run timeline event and actor-attributed activity audit event. Only owners/admins can invoke it. Other failed runs and any run with a linked Workflow ID remain ineligible.
 - `POST /api/agent/conversations/:conversationId/messages`: idempotently persists the message and queues the workflow.
 
 OX remains authoritative for conversations, messages, workspace ownership, run state, idempotency, event history and model selection. The Workflow SDK provides durable orchestration and a checkpoint around the execution step.

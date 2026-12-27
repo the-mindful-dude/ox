@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentRuns } from "@/lib/db/schema";
+import { workspaceAgentOutbox, workspaceAgentRuns } from "@/lib/db/schema";
+import { AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS } from "@/lib/agent/agent-dispatch-policy";
 import { deriveAgentWorkflowInvestigation } from "@/lib/agent/agent-workflow-investigation";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -14,6 +15,17 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const workspace = await ensurePersonalWorkspace(session.user.id);
 
+  const dispatchRecoveryEligible = sql<boolean>`
+    ${workspaceAgentRuns.status} = 'failed'
+    AND ${workspaceAgentRuns.errorCode} = 'workflow_dispatch_attempts_exhausted'
+    AND ${workspaceAgentRuns.workflowRunId} IS NULL
+    AND ${workspaceAgentRuns.createdAt} >= now() - interval '27 days'
+    AND ${workspaceAgentOutbox.completedAt} IS NOT NULL
+    AND ${workspaceAgentOutbox.claimedAt} IS NULL
+    AND ${workspaceAgentOutbox.claimToken} IS NULL
+    AND ${workspaceAgentOutbox.attemptCount} >= ${AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS}
+    AND ${workspaceAgentOutbox.lastError} = 'workflow_dispatch_attempts_exhausted'
+  `;
   const runs = await getDb().select({
     id: workspaceAgentRuns.id,
     conversationId: workspaceAgentRuns.conversationId,
@@ -30,9 +42,17 @@ export async function GET() {
     createdAt: workspaceAgentRuns.createdAt,
     startedAt: workspaceAgentRuns.startedAt,
     finishedAt: workspaceAgentRuns.finishedAt,
-  }).from(workspaceAgentRuns).where(and(
+    dispatchRecoveryEligible,
+  }).from(workspaceAgentRuns).leftJoin(workspaceAgentOutbox, and(
+    eq(workspaceAgentOutbox.workspaceId, workspaceAgentRuns.workspaceId),
+    eq(workspaceAgentOutbox.runId, workspaceAgentRuns.id),
+    eq(workspaceAgentOutbox.eventType, "agent.run.requested"),
+  )).where(and(
     eq(workspaceAgentRuns.workspaceId, workspace.id),
-    inArray(workspaceAgentRuns.status, ["queued", "running", "waiting_for_approval"]),
+    or(
+      inArray(workspaceAgentRuns.status, ["queued", "running", "waiting_for_approval"]),
+      dispatchRecoveryEligible,
+    ),
   )).orderBy(desc(workspaceAgentRuns.createdAt)).limit(10);
 
   const eventResult = runs.length
@@ -70,6 +90,7 @@ export async function GET() {
       providerObservation: run.workflowStatusCheckResult,
       providerCheckedAt: run.workflowStatusCheckedAt,
       leaseExpiresAt: run.leaseExpiresAt,
+      dispatchRecoveryEligible: run.dispatchRecoveryEligible,
       events: eventsByRun.get(run.id) ?? [],
     }),
   }));
