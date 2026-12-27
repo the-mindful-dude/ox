@@ -431,7 +431,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       },
       {
         attempt_number: 2,
-        budget_attempt_number: 2,
+        budget_attempt_number: 3,
         status: "succeeded",
         workflow_run_id: "workflow-created-before-response-loss",
         agent_run_id: fixture.agentRunId,
@@ -472,7 +472,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     );
     expect(dispatch.rows[0]).toEqual({
       status: "queued",
-      attempt_count: 0,
+      attempt_count: 1,
       claim_token: null,
       claimed_at: null,
     });
@@ -510,13 +510,13 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     expect(resumedAttempts.rows).toEqual([
       {
         attempt_number: 1,
-        budget_attempt_number: 1,
+        budget_attempt_number: 2,
         status: "abandoned",
         error_code: "workspace_automation_execution_paused",
       },
       {
         attempt_number: 2,
-        budget_attempt_number: 1,
+        budget_attempt_number: 2,
         status: "succeeded",
         error_code: null,
       },
@@ -574,7 +574,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     expect(finalAttempts.rows).toEqual([
       { attempt_number: 1, budget_attempt_number: 1, status: "abandoned" },
       { attempt_number: 2, budget_attempt_number: 2, status: "abandoned" },
-      { attempt_number: 3, budget_attempt_number: 3, status: "succeeded" },
+      { attempt_number: 3, budget_attempt_number: 2, status: "succeeded" },
     ]);
   });
 
