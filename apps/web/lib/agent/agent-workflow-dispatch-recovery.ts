@@ -35,31 +35,35 @@ export async function recoverExhaustedAgentWorkflowDispatch(
   if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0 || !input.actorUserId.trim()) {
     return { error: "invalid_scope" };
   }
+  const runId = input.runId;
+  const workspaceId = input.workspaceId;
+  const actorUserId = input.actorUserId;
+  const idempotencyKey = input.idempotencyKey;
 
   return database.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
+    await tx.execute(sql`select pg_advisory_xact_lock(${runId}::bigint)`);
 
     const [priorRecovery] = await tx.select({
       id: activityEvents.id,
       metadata: activityEvents.metadata,
     }).from(activityEvents).where(and(
-      eq(activityEvents.workspaceId, input.workspaceId),
+      eq(activityEvents.workspaceId, workspaceId),
       eq(activityEvents.entityType, "agent_run"),
-      eq(activityEvents.entityId, String(input.runId)),
+      eq(activityEvents.entityId, String(runId)),
       eq(activityEvents.eventType, "agent.run.dispatch_recovery_requested"),
-      sql`${activityEvents.metadata}->>'idempotencyKey' = ${input.idempotencyKey}`,
+      sql`${activityEvents.metadata}->>'idempotencyKey' = ${idempotencyKey}`,
     )).orderBy(desc(activityEvents.id)).limit(1);
 
     if (priorRecovery) {
       const [currentRun] = await tx.select({ status: workspaceAgentRuns.status })
         .from(workspaceAgentRuns).where(and(
-          eq(workspaceAgentRuns.id, input.runId),
-          eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+          eq(workspaceAgentRuns.id, runId),
+          eq(workspaceAgentRuns.workspaceId, workspaceId),
         )).limit(1);
       if (!currentRun) return { error: "not_found" as const };
       const previousAttempts = priorRecovery.metadata.previousDispatchAttempts;
       return {
-        runId: input.runId,
+        runId: runId,
         status: currentRun.status,
         replayed: true,
         previousDispatchAttempts: typeof previousAttempts === "number" ? previousAttempts : AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS,
@@ -69,9 +73,9 @@ export async function recoverExhaustedAgentWorkflowDispatch(
     const [priorOperatorRecoveries] = await tx.select({
       count: sql<number>`count(*)::int`,
     }).from(activityEvents).where(and(
-      eq(activityEvents.workspaceId, input.workspaceId),
+      eq(activityEvents.workspaceId, workspaceId),
       eq(activityEvents.entityType, "agent_run"),
-      eq(activityEvents.entityId, String(input.runId)),
+      eq(activityEvents.entityId, String(runId)),
       eq(activityEvents.eventType, "agent.run.dispatch_recovery_requested"),
     ));
     if ((priorOperatorRecoveries?.count ?? 0) >= 1) {
@@ -88,8 +92,8 @@ export async function recoverExhaustedAgentWorkflowDispatch(
       leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
       hookWindowOpen: sql<boolean>`${workspaceAgentRuns.createdAt} >= now() - (${AGENT_WORKFLOW_HOOK_RECOVERY_WINDOW_MS} * interval '1 millisecond')`,
     }).from(workspaceAgentRuns).where(and(
-      eq(workspaceAgentRuns.id, input.runId),
-      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, runId),
+      eq(workspaceAgentRuns.workspaceId, workspaceId),
     )).for("update").limit(1);
 
     if (!run) return { error: "not_found" as const };
@@ -107,8 +111,8 @@ export async function recoverExhaustedAgentWorkflowDispatch(
       claimToken: workspaceAgentOutbox.claimToken,
       lastError: workspaceAgentOutbox.lastError,
     }).from(workspaceAgentOutbox).where(and(
-      eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
-      eq(workspaceAgentOutbox.runId, input.runId),
+      eq(workspaceAgentOutbox.workspaceId, workspaceId),
+      eq(workspaceAgentOutbox.runId, runId),
       eq(workspaceAgentOutbox.eventType, "agent.run.requested"),
     )).for("update").limit(1);
 
@@ -128,8 +132,8 @@ export async function recoverExhaustedAgentWorkflowDispatch(
       leaseExpiresAt: null,
       updatedAt: now,
     }).where(and(
-      eq(workspaceAgentRuns.id, input.runId),
-      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, runId),
+      eq(workspaceAgentRuns.workspaceId, workspaceId),
       eq(workspaceAgentRuns.status, "failed"),
       eq(workspaceAgentRuns.errorCode, "workflow_dispatch_attempts_exhausted"),
       isNull(workspaceAgentRuns.workflowRunId),
@@ -156,30 +160,30 @@ export async function recoverExhaustedAgentWorkflowDispatch(
     const [lastEvent] = await tx.select({
       sequence: workspaceAgentRunEvents.sequence,
     }).from(workspaceAgentRunEvents).where(and(
-      eq(workspaceAgentRunEvents.workspaceId, input.workspaceId),
-      eq(workspaceAgentRunEvents.runId, input.runId),
+      eq(workspaceAgentRunEvents.workspaceId, workspaceId),
+      eq(workspaceAgentRunEvents.runId, runId),
     )).orderBy(desc(workspaceAgentRunEvents.sequence)).limit(1);
 
     await tx.insert(workspaceAgentRunEvents).values({
-      workspaceId: input.workspaceId,
-      runId: input.runId,
+      workspaceId: workspaceId,
+      runId: runId,
       sequence: (lastEvent?.sequence ?? 0) + 1,
       eventType: "run.dispatch_recovery_requested",
       payload: {
-        requestedBy: input.actorUserId,
+        requestedBy: actorUserId,
         previousDispatchAttempts: outbox.attemptCount,
       },
     });
 
     await tx.insert(activityEvents).values({
-      workspaceId: input.workspaceId,
-      actorUserId: input.actorUserId,
+      workspaceId: workspaceId,
+      actorUserId: actorUserId,
       eventType: "agent.run.dispatch_recovery_requested",
       entityType: "agent_run",
-      entityId: String(input.runId),
+      entityId: String(runId),
       summary: "Operator authorized an idempotent retry of an exhausted agent Workflow dispatch",
       metadata: {
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey: idempotencyKey,
         previousDispatchAttempts: outbox.attemptCount,
         hookRetentionWindowDays: 30,
         recoverySafetyWindowDays: 27,
@@ -188,7 +192,7 @@ export async function recoverExhaustedAgentWorkflowDispatch(
     });
 
     return {
-      runId: input.runId,
+      runId: runId,
       status: "queued" as const,
       replayed: false,
       previousDispatchAttempts: outbox.attemptCount,
