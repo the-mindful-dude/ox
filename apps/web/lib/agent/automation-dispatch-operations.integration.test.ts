@@ -220,7 +220,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(persisted.rows[0]).toMatchObject({ status: "dispatched", audit_count: 1 });
   });
 
-  it("rejects workflow IDs already owned elsewhere and terminal agent runs", async () => {
+  it("rejects workflow IDs already owned elsewhere but reconciles verified terminal runs", async () => {
     const fixture = await createFixture("handoff-conflict");
     fixtures.push(fixture);
     const dispatchId = await insertDispatch(fixture, "queued", 1);
@@ -265,7 +265,13 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       dispatchId,
       workflowRunId: "workflow-terminal-agent-run",
     }, database);
-    expect(terminal).toEqual({ error: "agent_run_not_reconcilable" });
+    expect(terminal).toMatchObject({
+      id: dispatchId,
+      status: "dispatched",
+      agentRunId: fixture.agentRunId,
+      workflowRunId: "workflow-terminal-agent-run",
+      attemptNumber: 1,
+    });
 
     const state = await pool.query(
       `SELECT dispatch.status, attempt.status AS attempt_status, run.workflow_run_id
@@ -278,9 +284,9 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [dispatchId, claimToken, fixture.agentRunId],
     );
     expect(state.rows[0]).toEqual({
-      status: "claimed",
-      attempt_status: "started",
-      workflow_run_id: null,
+      status: "dispatched",
+      attempt_status: "succeeded",
+      workflow_run_id: "workflow-terminal-agent-run",
     });
   });
 
