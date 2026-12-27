@@ -96,7 +96,7 @@ export async function replayAutomationDispatchBatch(
 
 
 export type AutomationDispatchHandoffReconciliationResult =
-  | { error: "invalid_input" | "invalid_scope" | "not_found" | "not_reconcilable" | "agent_run_not_reconcilable" | "workflow_run_id_conflict" }
+  | { error: "invalid_input" | "invalid_scope" | "not_found" | "not_reconcilable" | "claim_lease_active" | "attempt_not_reconcilable" | "agent_run_not_reconcilable" | "workflow_run_id_conflict" }
   | { id: number; status: "dispatched"; agentRunId: number; workflowRunId: string; attemptNumber: number };
 
 /**
@@ -134,9 +134,10 @@ export async function reconcileAutomationDispatchHandoff(
       eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
     )).for("update").limit(1);
     if (!dispatch) return { error: "not_found" as const };
-    if (dispatch.status !== "claimed" || !dispatch.claimToken || !dispatch.claimedAt || !dispatch.leaseExpired) {
+    if (dispatch.status !== "claimed" || !dispatch.claimToken || !dispatch.claimedAt) {
       return { error: "not_reconcilable" as const };
     }
+    if (!dispatch.leaseExpired) return { error: "claim_lease_active" as const };
 
     const [attempt] = await tx.select({
       id: workspaceAutomationDispatchAttempts.id,
@@ -149,7 +150,7 @@ export async function reconcileAutomationDispatchHandoff(
       eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
       eq(workspaceAutomationDispatchAttempts.status, "started"),
     )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber)).for("update").limit(1);
-    if (!attempt?.agentRunId || attempt.workflowRunId) return { error: "not_reconcilable" as const };
+    if (!attempt?.agentRunId || attempt.workflowRunId) return { error: "attempt_not_reconcilable" as const };
 
     const [agentRun] = await tx.select({
       id: workspaceAgentRuns.id,
