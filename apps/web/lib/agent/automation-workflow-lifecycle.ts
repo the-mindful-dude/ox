@@ -65,7 +65,7 @@ export async function reconcileAutomationWorkflowLifecycles(
   ).where(and(
     isNotNull(workspaceAgentRuns.workflowRunId),
     inArray(workspaceAgentRuns.status, ["queued", "running"]),
-    lte(workspaceAgentRuns.updatedAt, sql\`now() - (\${MINIMUM_RUN_AGE_MS} * interval '1 millisecond')\`),
+    lte(workspaceAgentRuns.updatedAt, sql`now() - (${MINIMUM_RUN_AGE_MS} * interval '1 millisecond')`),
   )).orderBy(asc(workspaceAgentRuns.updatedAt), asc(workspaceAgentRuns.id)).limit(limit);
 
   const result: AutomationWorkflowLifecycleReconciliationResult = {
@@ -128,7 +128,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       continue;
     }
     const reconciled = await database.transaction(async (tx) => {
-      await tx.execute(sql\`select pg_advisory_xact_lock(\${candidate.runId}::bigint)\`);
+      await tx.execute(sql`select pg_advisory_xact_lock(${candidate.runId}::bigint)`);
       const [current] = await tx.select({
         status: workspaceAgentRuns.status,
         workflowRunId: workspaceAgentRuns.workflowRunId,
@@ -168,7 +168,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       }).from(workspaceAgentRunEvents).where(and(
         eq(workspaceAgentRunEvents.workspaceId, candidate.workspaceId),
         eq(workspaceAgentRunEvents.runId, candidate.runId),
-      )).orderBy(sql\`\${workspaceAgentRunEvents.sequence} DESC\`).limit(1);
+      )).orderBy(sql`${workspaceAgentRunEvents.sequence} DESC`).limit(1);
       await tx.insert(workspaceAgentRunEvents).values({
         workspaceId: candidate.workspaceId,
         runId: candidate.runId,
