@@ -88,7 +88,7 @@ export async function claimAutomationDispatchBatch(
         UPDATE workspace_automation_dispatch_attempts attempt
         SET status = 'dead_lettered',
             completed_at = ${now},
-            duration_ms = GREATEST(0, floor(extract(epoch FROM (${now} - attempt.started_at)) * 1000)::bigint),
+            duration_ms = GREATEST(0, floor(extract(epoch FROM (now() - attempt.started_at)) * 1000)::bigint),
             error_code = 'dispatch_max_attempts_exhausted_after_lease_expiry'
         FROM exhausted
         INNER JOIN exhausted_candidates candidate

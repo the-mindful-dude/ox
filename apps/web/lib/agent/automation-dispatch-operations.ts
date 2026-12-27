@@ -175,7 +175,7 @@ export async function retryAmbiguousAutomationDispatchHandoff(
     const [settledAttempt] = await tx.update(workspaceAutomationDispatchAttempts).set({
       status: "abandoned",
       completedAt: now,
-      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (${now} - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (now() - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
       errorCode: "operator_authorized_idempotent_handoff_retry",
       retryAvailableAt: null,
     }).where(and(
