@@ -112,7 +112,8 @@ export function Workspace({ user, workspace }: { user: { name: string; email: st
   const [sendingMessage, setSendingMessage] = useState(false);
   const [activeAgentRunId, setActiveAgentRunId] = useState<number | null>(null);
   const [agentRunStatus, setAgentRunStatus] = useState<string | null>(null);
-  const [recoverableAgentRuns, setRecoverableAgentRuns] = useState<RecoverableAgentRun[]>([]);\n  const [agentRecoveryHistory, setAgentRecoveryHistory] = useState<AgentRecoveryHistoryItem[]>([]);
+  const [recoverableAgentRuns, setRecoverableAgentRuns] = useState<RecoverableAgentRun[]>([]);
+  const [agentRecoveryHistory, setAgentRecoveryHistory] = useState<AgentRecoveryHistoryItem[]>([]);
   const [recoveringAgentRunId, setRecoveringAgentRunId] = useState<number | null>(null);
   const [recoveryRequest, setRecoveryRequest] = useState<{ runId: number; key: string } | null>(null);
   const [recoveryFeedback, setRecoveryFeedback] = useState<string | null>(null);
