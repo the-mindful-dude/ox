@@ -19,6 +19,8 @@ The worker evaluates workspace-scoped operational signals on each authenticated 
 | Expired notification claims | Any claim older than five minutes | Critical |
 | Dead-lettered notification deliveries | 1 or more | Critical |
 | Notification attempts exhausted by worker lease expiry | Any | Critical |
+| Oldest active workflow provider inspection age | 900 seconds | Warning; critical at 4× |
+| Failed workflow provider inspections in the last hour | 3 (configurable) | Warning; critical at 3× |
 
 Queue-age checks require due dispatches or pending steps respectively; an old non-due dispatch does not trigger a queue-delay alert. Notification queue-age checks include due queued deliveries and due retries; future-scheduled retries do not trigger an age alert. Configure automation thresholds with `AUTOMATION_DISPATCH_QUEUE_AGE_ALERT_SECONDS`, `AUTOMATION_STEP_QUEUE_AGE_ALERT_SECONDS`, and `AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD`. Configure dispatch abandoned-attempt alerting with `AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD` (default 1, range 1–10,000). Configure notification thresholds with `INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS` and `INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD`. Both age thresholds default to 900 seconds and accept 60 seconds through 7 days; dead-letter thresholds default to one. Invalid values fall back to defaults.
 
@@ -141,3 +143,10 @@ Stage metrics are derived from the durable `stage_results` JSON recorded for eac
 Dispatch worker anomalies now participate in the same workspace-scoped alert lifecycle as notification-delivery anomalies. A critical alert opens when a claimed dispatch lacks its matching started attempt or a started attempt no longer owns an active claim. A separate rolling-window alert opens when abandoned dispatch attempts in the last hour meet `AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD` (default 1, bounded from 1 to 10,000). Three times the configured threshold escalates the abandoned-attempt alert to critical severity. The last-24-hour count and oldest recent abandonment age are retained in alert metadata for investigation.
 
 Both conditions use the existing durable alert and notification outbox. Repeated sweeps update one active occurrence; recovery emits one recovery delivery; a later recurrence reopens the alert and increments its occurrence. These are diagnostic alerts only: no dispatch is replayed, reclaimed or modified by alert reconciliation.
+
+
+## Workflow lifecycle reconciliation
+
+Automation-linked agent runs persist the last provider inspection timestamp and outcome separately from their execution status. The worker health snapshot reports the active workflow count, age of the oldest provider inspection, recent provider-unavailable results and inspections left in `checking` beyond five minutes. These metrics feed two durable workspace alerts: `workflow_reconciliation_backlog` and `workflow_provider_unavailable`.
+
+The backlog alert defaults to 900 seconds and is configurable with `AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS` (60 seconds through 7 days). Repeated provider lookup failures default to a threshold of three in one hour and are configurable with `AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD` (1–10,000). Provider outages never mark the local agent run failed; a later successful inspection clears the provider-failure alert. Alert recovery is delivered through the existing notification outbox.
