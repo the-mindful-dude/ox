@@ -41,7 +41,6 @@ async function createFixture(input: {
   automationStatus?: "active" | "paused";
   priorAttempt?: boolean;
   replayed?: boolean;
-  workspaceExecutionEnabled?: boolean;
 } = {}): Promise<Fixture> {
   const userId = `dispatch_replay_${randomUUID().replaceAll("-", "")}`;
   await pool.query(
@@ -57,12 +56,6 @@ async function createFixture(input: {
     "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
     [workspaceId, userId],
   );
-  if (input.workspaceExecutionEnabled === false) {
-    await pool.query(
-      "UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1",
-      [workspaceId],
-    );
-  }
   const automation = await pool.query(
     `INSERT INTO workspace_automations
       (workspace_id, created_by, name, description, status, trigger_type, autonomy, current_version)
