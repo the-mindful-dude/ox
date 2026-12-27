@@ -1102,4 +1102,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Reopen the existing outbox record and queue the same agent run; do not create a replacement run or workflow identity.
 - [x] Require a caller idempotency key, serialize concurrent requests, replay committed results and write actor-attributed activity plus run timeline audit events.
 - [x] Surface database-derived recovery eligibility in active-run and run-detail investigation projections, including eligible failed runs in the bounded run list.
+- [x] Add an owner/admin-only recovery card to the agent workspace, retain the request idempotency key across ambiguous HTTP failures, and refresh recovery candidates after a run settles.
 - [x] Cover concurrent idempotency, single audit, outbox reopening, hook-retention expiry, existing Workflow links, active outbox claims and workspace isolation with PostgreSQL integration tests.
