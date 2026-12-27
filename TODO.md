@@ -966,3 +966,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage for successful reconciliation, concurrent conflicting submissions, and rejection of an unexpired claim.
 - [x] Surface handoff reconciliation audit count, latest timestamp and operator in the dispatch queue after refresh.
 - [x] Prevent retry-cap lease cleanup from dead-lettering an expired claim whose started attempt is already linked to an agent/workflow run; preserve it for operator reconciliation and prioritize that recovery state in the queue read model.
+- [x] Keep operator handoff reconciliation available for eligible expired claims even while the workspace pause overlay is active; verify the action eligibility independently from the held display state.
