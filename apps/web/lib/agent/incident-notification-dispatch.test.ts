@@ -15,6 +15,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   previous_status: "queued",
   recovery_status: "claimed",
   encrypted_secret: Buffer.from("encrypted"),
+  key_version: "integration-v1",
   idempotency_key: "event-key-41",
   event_type: "monitor.incident.opened",
   incident_id: "incident-41",
