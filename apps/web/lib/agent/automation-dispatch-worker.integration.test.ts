@@ -372,10 +372,29 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
   });
 
   it("preserves an abandoned attempt when a workspace pause releases a claimed dispatch", async () => {
-    const fixture = await createFixture({ workspaceExecutionEnabled: false });
+    const fixture = await createFixture();
     fixtures.push(fixture);
+    await pool.query(`
+      CREATE FUNCTION test_pause_workspace_after_dispatch_claim() RETURNS trigger AS $
+      BEGIN
+        UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        RETURN NEW;
+      END;
+      $ LANGUAGE plpgsql
+    `);
+    await pool.query(`
+      CREATE TRIGGER test_pause_workspace_after_dispatch_claim
+      AFTER INSERT ON workspace_automation_dispatch_attempts
+      FOR EACH ROW EXECUTE FUNCTION test_pause_workspace_after_dispatch_claim()
+    `);
 
-    const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+    let result;
+    try {
+      result = await processAutomationDispatchQueue([fixture.workspaceId]);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS test_pause_workspace_after_dispatch_claim ON workspace_automation_dispatch_attempts");
+      await pool.query("DROP FUNCTION IF EXISTS test_pause_workspace_after_dispatch_claim()");
+    }
 
     expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 0, paused: 1 });
     const dispatch = await pool.query(
