@@ -7,18 +7,23 @@ import {
   workspaceAgentRuns,
   workspaceAutomationRuns,
 } from "@/lib/db/schema";
-import { inspectWorkflowRunStatus, type WorkflowRunStatusLookup } from "./automation-workflow-verification";
+import { inspectWorkflowRun, type WorkflowRunInspectionLookup } from "./automation-workflow-verification";
 import { recordAgentRunLifecycleEvent } from "./trusted-internal-events";
 
 const DEFAULT_RECONCILIATION_LIMIT = 25;
 const MINIMUM_RUN_AGE_MS = 30_000;
 
-type TerminalProviderStatus = "completed" | "failed";
+type TerminalAgentStatus = "succeeded" | "failed" | "cancelled";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export type AutomationWorkflowLifecycleReconciliationResult = {
   inspected: number;
   completed: number;
   failed: number;
+  cancelled: number;
   unchanged: number;
   unavailable: number;
   notFound: number;
@@ -35,7 +40,7 @@ export type AutomationWorkflowLifecycleReconciliationResult = {
 export async function reconcileAutomationWorkflowLifecycles(
   options: {
     limit?: number;
-    lookup?: WorkflowRunStatusLookup;
+    lookup?: WorkflowRunInspectionLookup;
     database?: ReturnType<typeof getDb>;
   } = {},
 ): Promise<AutomationWorkflowLifecycleReconciliationResult> {
@@ -67,6 +72,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     inspected: candidates.length,
     completed: 0,
     failed: 0,
+    cancelled: 0,
     unchanged: 0,
     unavailable: 0,
     notFound: 0,
@@ -78,12 +84,13 @@ export async function reconcileAutomationWorkflowLifecycles(
   // reconcile concurrently. No provider request is made from inside a DB lock.
   const inspections = await Promise.all(candidates.map(async (candidate) => ({
     candidate,
-    status: candidate.workflowRunId
-      ? await inspectWorkflowRunStatus(candidate.workflowRunId, options.lookup)
-      : "unknown" as const,
+    observation: candidate.workflowRunId
+      ? await inspectWorkflowRun(candidate.workflowRunId, options.lookup)
+      : { status: "unknown" as const },
   })));
 
-  for (const { candidate, status } of inspections) {
+  for (const { candidate, observation } of inspections) {
+    const status = observation.status;
     if (status === "unavailable") {
       result.unavailable += 1;
       continue;
@@ -105,7 +112,21 @@ export async function reconcileAutomationWorkflowLifecycles(
       continue;
     }
 
-    const terminalStatus: TerminalProviderStatus = status;
+    let terminalStatus: TerminalAgentStatus | null = null;
+    if (status === "failed") terminalStatus = "failed";
+    if (status === "completed" && isRecord(observation.returnValue) && observation.returnValue.processed === true) {
+      const returnedStatus = observation.returnValue.status;
+      if (returnedStatus === "succeeded" || returnedStatus === "failed" || returnedStatus === "cancelled") {
+        terminalStatus = returnedStatus;
+      }
+    }
+    // Provider completion describes the orchestration, not necessarily the
+    // agent execution. Only a positive terminal result from the workflow body
+    // is allowed to settle the local agent run.
+    if (!terminalStatus) {
+      result.unchanged += 1;
+      continue;
+    }
     const reconciled = await database.transaction(async (tx) => {
       await tx.execute(sql\`select pg_advisory_xact_lock(\${candidate.runId}::bigint)\`);
       const [current] = await tx.select({
@@ -123,9 +144,10 @@ export async function reconcileAutomationWorkflowLifecycles(
 
       const now = new Date();
       const failed = terminalStatus === "failed";
+      const cancelled = terminalStatus === "cancelled";
       const errorCode = failed ? "workflow_provider_failed" : null;
       const [updated] = await tx.update(workspaceAgentRuns).set({
-        status: failed ? "failed" : "succeeded",
+        status: terminalStatus,
         errorCode,
         finishedAt: now,
         leaseOwner: null,
@@ -140,7 +162,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       )).returning({ id: workspaceAgentRuns.id });
       if (!updated) return false;
 
-      const eventType = failed ? "run.failed" : "run.succeeded";
+      const eventType = failed ? "run.failed" : cancelled ? "run.cancelled" : "run.succeeded";
       const [lastEvent] = await tx.select({
         sequence: workspaceAgentRunEvents.sequence,
       }).from(workspaceAgentRunEvents).where(and(
@@ -163,12 +185,14 @@ export async function reconcileAutomationWorkflowLifecycles(
       await tx.insert(activityEvents).values({
         workspaceId: candidate.workspaceId,
         actorUserId: current.requestedBy,
-        eventType: failed ? "agent.run.failed" : "agent.run.succeeded",
+        eventType: failed ? "agent.run.failed" : cancelled ? "agent.run.cancelled" : "agent.run.succeeded",
         entityType: "agent_run",
         entityId: String(candidate.runId),
         summary: failed
           ? "Agent run failure reconciled from workflow provider"
-          : "Agent run completion reconciled from workflow provider",
+          : cancelled
+            ? "Agent run cancellation reconciled from workflow provider"
+            : "Agent run completion reconciled from workflow provider",
         metadata: {
           source: "workflow_provider_reconciliation",
           workflowRunId: candidate.workflowRunId,
@@ -180,7 +204,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       await recordAgentRunLifecycleEvent(tx, {
         workspaceId: candidate.workspaceId,
         runId: candidate.runId,
-        eventType: failed ? "agent.run.failed" : "agent.run.succeeded",
+        eventType: failed ? "agent.run.failed" : cancelled ? "agent.run.cancelled" : "agent.run.succeeded",
         payload: {
           source: "workflow_provider_reconciliation",
           workflowRunId: candidate.workflowRunId,
@@ -199,8 +223,10 @@ export async function reconcileAutomationWorkflowLifecycles(
       return true;
     });
 
-    if (reconciled) result[terminalStatus] += 1;
-    else result.unchanged += 1;
+    if (reconciled) {
+      if (terminalStatus === "succeeded") result.completed += 1;
+      else result[terminalStatus] += 1;
+    } else result.unchanged += 1;
   }
 
   return result;
