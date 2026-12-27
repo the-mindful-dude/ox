@@ -82,3 +82,10 @@ The UI deliberately separates queue pressure, retry/dead-letter outcomes and cla
 The same repeatable-read workspace snapshot checks dispatch claim tokens against the immutable attempt ledger. It reports claimed dispatches without a matching started attempt, started attempts without a matching active claim, abandoned attempts over the last hour and 24 hours, and the age of the oldest recent abandonment. These are read-only diagnostics: a mismatch is not automatically repaired because the attempt may represent an expired worker, a concurrent recovery transition or a persistence defect. Inspect the dispatch timeline and attempt history before taking an operator action.
 
 The integration suite creates deliberately inconsistent claim/attempt pairs and an abandoned lease record, then verifies that the workspace health snapshot classifies each anomaly without changing queue state. Partial indexes on `(workspace_id, dispatch_id, claim_token)` for started attempts and `(workspace_id, completed_at)` for abandoned attempts keep these checks bounded to the relevant workspace and lifecycle subset.
+
+
+## Dispatch recovery classification
+
+The dispatch queue snapshot exposes a read-only `recoveryState` for each listed dispatch. It distinguishes work ready for a worker, scheduled behind retry backoff, actively claimed, reclaimable after the five-minute lease, expired at the retry cap, dead-lettered and awaiting operator replay, held by the workspace execution pause, completed, and cancelled. A claimed row with missing claim-time metadata is surfaced as inconsistent rather than being presented as recoverable.
+
+This classification is advisory and is calculated in the same repeatable-read snapshot as queue counts, workspace pause state and attempt history. It does not change dispatch status or bypass retry backoff. The dashboard displays the classification alongside the attempt trajectory so operators can distinguish safe next steps from work that should remain untouched.
