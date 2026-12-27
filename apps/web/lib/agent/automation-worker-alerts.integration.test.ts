@@ -590,7 +590,7 @@ integration("automation worker alerts PostgreSQL integration", () => {
         (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
          status, started_at, completed_at, duration_ms, error_code)
        VALUES
-        ($1, $2, 1, 1, $3, 'abandoned', now() - interval '2 hours', now() - interval '110 minutes', 10000, 'dispatch_claim_lease_expired'),
+        ($1, $2, 1, 1, $3, 'abandoned', now() - interval '2 hours', now() - interval '20 minutes', 10000, 'dispatch_claim_lease_expired'),
         ($1, $4, 1, 1, $5, 'started', now() - interval '1 minute', NULL, NULL, NULL)`,
       [fixture.workspaceId, claimedId, randomUUID(), queuedId, randomUUID()],
     );
