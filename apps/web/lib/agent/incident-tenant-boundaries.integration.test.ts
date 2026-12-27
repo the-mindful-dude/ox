@@ -148,16 +148,21 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       id: String(created?.id), enabled: false, operation: "updated",
     }));
     expect(sameWorkspaceUpdate).toMatchObject({ enabled: false });
+    const disabledSuppression = await database.transaction((tx) => updateMaintenanceRule(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, kind: "suppression",
+      id: String(suppression?.id), enabled: false, operation: "disabled",
+    }));
+    expect(disabledSuppression).toMatchObject({ enabled: false });
     const persisted = await pool.query(
       "SELECT enabled FROM workspace_monitor_maintenance_windows WHERE workspace_id=$1 AND id=$2::uuid",
       [other.workspaceId, created?.id],
     );
     expect(persisted.rows[0]).toMatchObject({ enabled: false });
     const audit = await pool.query(
-      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id=$1 AND entity_type IN ('monitor_maintenance_window','monitor_alert_suppression','window')",
+      "SELECT count(*)::int AS count FROM activity_events WHERE workspace_id=$1 AND entity_type IN ('monitor_maintenance_window','monitor_alert_suppression','window','suppression')",
       [other.workspaceId],
     );
-    expect(audit.rows[0].count).toBe(3);
+    expect(audit.rows[0].count).toBe(4);
   });
 
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {
