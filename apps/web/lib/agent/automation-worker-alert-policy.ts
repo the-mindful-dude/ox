@@ -52,6 +52,8 @@ export function deriveAutomationWorkerAlertSignals(input: {
     oldestInspectionAgeSeconds: number;
     providerUnavailableLastHour: number;
     checkingRuns: number;
+    workflowLinkRepairable?: number;
+    workflowLinkMismatches?: number;
   };
   monitoring?: {
     staleMonitors: number;
@@ -119,6 +121,31 @@ export function deriveAutomationWorkerAlertSignals(input: {
         unavailableLastHour: unavailableWorkflowInspections,
         activeRuns: activeWorkflowRuns,
       },
+    });
+  }
+
+  const workflowLinkRepairable = Math.max(0, Number(workflowReconciliation?.workflowLinkRepairable ?? 0));
+  const workflowLinkMismatches = Math.max(0, Number(workflowReconciliation?.workflowLinkMismatches ?? 0));
+  if (workflowLinkRepairable > 0) {
+    signals.push({
+      key: "workflow_dispatch_link_repair_backlog",
+      title: "Automation dispatch Workflow links need recovery",
+      summary: "The latest dispatch attempt is missing a Workflow ID already persisted on its linked agent run. The worker will repair the link without rewriting earlier attempts.",
+      severity: workflowLinkRepairable >= 25 ? "critical" : "warning",
+      observedValue: workflowLinkRepairable,
+      thresholdValue: 1,
+      metadata: { repairableLinks: workflowLinkRepairable },
+    });
+  }
+  if (workflowLinkMismatches > 0) {
+    signals.push({
+      key: "workflow_dispatch_link_mismatch",
+      title: "Automation dispatch and agent Workflow IDs disagree",
+      summary: "A dispatch attempt and its linked agent run contain different non-empty Workflow IDs. Automatic repair is intentionally blocked to preserve both records for operator investigation.",
+      severity: "critical",
+      observedValue: workflowLinkMismatches,
+      thresholdValue: 0,
+      metadata: { conflictingLinks: workflowLinkMismatches },
     });
   }
 
