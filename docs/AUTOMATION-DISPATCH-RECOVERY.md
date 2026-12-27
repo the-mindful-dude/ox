@@ -58,9 +58,9 @@ The stage runs whenever the automation-dispatch worker is invoked. The built-in 
 The automation worker runs a bounded dispatch Workflow-link reconciliation stage after dispatch processing. It repairs a missing `workspace_automation_dispatch_attempts.workflow_run_id` only when all of the following are true:
 
 - The attempt is settled as `succeeded`, or is an expired-lease abandonment with error code `dispatch_claim_lease_expired`.
-- The linked agent run's `updated_at` falls between the attempt's `started_at` and `completed_at`, proving that the Workflow ID was persisted during that attempt.
-- The dispatch is queued for recovery or already dispatched.
+- The linked agent run's immutable `workflow_run_linked_at` falls between the attempt's `started_at` and `completed_at`, proving that the Workflow ID was persisted during that attempt.
+- The dispatch is queued, currently claimed by a replacement worker, or already dispatched.
 - The attempt is linked to the same workspace-scoped agent run as the durable automation run.
 - The agent run has a non-empty Workflow ID while the attempt does not.
 
-Each repair locks and revalidates the dispatch, attempt and agent run in one transaction, updates only the missing attempt field, and appends an immutable activity event. Older retry history is not backfilled, and a conflicting non-empty Workflow ID is never overwritten. The stage processes at most 50 records per worker invocation; repeated invocations converge safely.
+Each repair locks and revalidates the dispatch, attempt and agent run in one transaction, updates only the missing attempt field, and appends an immutable activity event. Ordinary retry history and pause/stale abandonments are not backfilled. An older expired-lease attempt is repaired only when its immutable link timestamp proves the provider ID was persisted during that exact attempt. A conflicting non-empty Workflow ID is never overwritten. The stage processes at most 50 records per worker invocation; repeated invocations converge safely.
