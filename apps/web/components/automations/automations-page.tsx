@@ -963,8 +963,8 @@ export function AutomationsPage({ role }: { role: string }) {
                   ? <small>{Number(workerHealth.queues.workflowReconciliation.checking_runs).toLocaleString()} inspections have remained in checking for more than five minutes.</small>
                   : <small>Provider inspection failures do not change agent execution status; later checks can recover automatically.</small>}
               </div>
-              <Badge variant={workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "warning" : "success"}>
-                {workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "Alert active" : "Monitored"}
+              <Badge variant={workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_dispatch_link_mismatch") ? "destructive" : workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "warning" : "success"}>
+                {workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_dispatch_link_mismatch") ? "Link conflict" : workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "Alert active" : "Monitored"}
               </Badge>
             </div>
           </div>
