@@ -249,7 +249,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(attempts.rows[0]).toMatchObject({
       status: "abandoned",
       error_code: "operator_authorized_idempotent_handoff_retry",
-      agent_run_id: fixture.agentRunId,
+      agent_run_id: String(fixture.agentRunId),
     });
     const audit = await pool.query(
       `SELECT count(*)::int AS count, max(metadata->>'recoveryWindowExpiresAt') AS expires_at
