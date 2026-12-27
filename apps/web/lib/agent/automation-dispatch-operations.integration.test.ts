@@ -197,6 +197,14 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
         confirmation: "operator_verified_existing_workflow_run",
       },
     });
+    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    const reconciled = snapshot.dispatches.find((dispatch) => dispatch.id === dispatchId);
+    expect(reconciled).toMatchObject({
+      status: "dispatched",
+      handoffReconciliationCount: 1,
+      lastHandoffReconciledBy: fixture.userId,
+      lastHandoffReconciledAt: expect.any(Date),
+    });
   });
 
   it("fences concurrent handoff reconciliation so only one workflow ID can win", async () => {
