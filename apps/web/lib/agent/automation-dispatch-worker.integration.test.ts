@@ -368,7 +368,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     const fixture = await createFixture({ agentRunStatus: "queued", workflowRunId: null });
     fixtures.push(fixture);
     workflowMock.start
-      .mockRejectedValueOnce(new Error("workflow_enqueue_response_lost"))
+      .mockRejectedValueOnce(new Error("workflow_enqueue_failed"))
       .mockRejectedValueOnce(new HookConflictError("workflow-created-before-response-loss"));
 
     const first = await processAutomationDispatchQueue([fixture.workspaceId]);
@@ -382,7 +382,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     );
     expect(firstAttempt.rows).toEqual([{
       status: "retrying",
-      error_code: "workflow_enqueue_response_lost",
+      error_code: "workflow_enqueue_failed",
       agent_run_id: fixture.agentRunId,
       workflow_run_id: null,
       completed: true,
