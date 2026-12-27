@@ -5,6 +5,7 @@ import { workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { listAgentTraceSpans } from "@/lib/agent/agent-tracing";
+import { deriveAgentWorkflowInvestigation } from "@/lib/agent/agent-workflow-investigation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,9 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     errorCode: workspaceAgentRuns.errorCode,
     attemptCount: workspaceAgentRuns.attemptCount,
     workflowRunId: workspaceAgentRuns.workflowRunId,
+    workflowStatusCheckedAt: workspaceAgentRuns.workflowStatusCheckedAt,
+    workflowStatusCheckResult: workspaceAgentRuns.workflowStatusCheckResult,
+    leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     traceId: workspaceAgentRuns.traceId,
     cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
     createdAt: workspaceAgentRuns.createdAt,
@@ -52,8 +56,20 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
   )).orderBy(asc(workspaceAgentRunEvents.sequence)).limit(100);
 
   const trace = await listAgentTraceSpans({ workspaceId: workspace.id, runId });
+  const investigation = deriveAgentWorkflowInvestigation({
+    runStatus: run.status,
+    workflowRunId: run.workflowRunId,
+    providerObservation: run.workflowStatusCheckResult,
+    providerCheckedAt: run.workflowStatusCheckedAt,
+    leaseExpiresAt: run.leaseExpiresAt,
+    events: events.map((event) => ({
+      sequence: event.sequence,
+      eventType: event.eventType,
+      createdAt: event.createdAt,
+    })),
+  });
 
-  return NextResponse.json({ run, events, trace }, {
+  return NextResponse.json({ run, events, trace, investigation }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

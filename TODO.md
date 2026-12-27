@@ -1081,3 +1081,13 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Exclude agent runs with a persisted Workflow ID from replacement dispatch; reconcile their provider state before selecting new work.
 - [x] Run bounded provider lifecycle reconciliation for ordinary agent runs as well as automation-backed runs.
 - [x] Add PostgreSQL coverage proving ordinary agent runs without an automation-run row are still reconciled.
+
+
+## Agent Workflow recovery investigation (December 2026)
+
+- [x] Add a read-only investigation projection to authenticated agent-run detail, correlating local status, provider observation, execution lease and sequenced event evidence.
+- [x] Distinguish missing/expired provider history, provider outages, active provider execution, provider completion without an agent result, terminal provider/local disagreement, unlinked handoffs and approval waits.
+- [x] Summarize model, tool, checkpoint and terminal-event evidence without using arbitrary event payloads or inferring success from partial activity.
+- [x] Keep every ambiguous path explicitly non-replayable; the projection does not mutate execution state or authorize recovery.
+- [x] Add unit coverage for evidence classification, lease state, provider ambiguity, approval waits and locally settled runs.
+- [x] Correct the exact-handoff concurrency integration fixture to use a genuinely expired claim lease.

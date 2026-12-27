@@ -502,7 +502,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     const claimToken = randomUUID();
     await pool.query(
       `UPDATE workspace_automation_dispatches
-       SET status = 'claimed', claimed_at = now() - interval '10 minutes',
+       SET status = 'claimed', claimed_at = now() - interval '30 minutes',
            claim_token = $2, attempt_count = 1
        WHERE id = $1`,
       [dispatchId, claimToken],
