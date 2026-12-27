@@ -111,6 +111,20 @@ export async function getAutomationDispatchQueueSnapshot(
       completedAt: workspaceAutomationDispatchAttempts.completedAt,
       durationMs: workspaceAutomationDispatchAttempts.durationMs,
       errorCode: workspaceAutomationDispatchAttempts.errorCode,
+      legacyWorkflowLinkReviewEligible: sql<boolean>`(
+        ${workspaceAutomationDispatchAttempts.workflowRunId} IS NULL
+        AND ${workspaceAutomationDispatchAttempts.agentRunId} IS NOT NULL
+        AND ${workspaceAutomationDispatchAttempts.status} IN ('succeeded', 'abandoned')
+        AND (${workspaceAutomationDispatchAttempts.status} = 'succeeded'
+          OR ${workspaceAutomationDispatchAttempts.errorCode} = 'dispatch_claim_lease_expired')
+        AND EXISTS (
+          SELECT 1 FROM workspace_agent_runs legacy_agent_run
+          WHERE legacy_agent_run.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+            AND legacy_agent_run.id = ${workspaceAutomationDispatchAttempts.agentRunId}
+            AND legacy_agent_run.workflow_run_id IS NOT NULL
+            AND legacy_agent_run.workflow_run_linked_at IS NULL
+        )
+      )`,
       workflowRunId: sql<string | null>`COALESCE(
         ${workspaceAutomationDispatchAttempts.workflowRunId},
         (SELECT linked_run.workflow_run_id FROM workspace_agent_runs linked_run
@@ -169,6 +183,7 @@ export async function getAutomationDispatchQueueSnapshot(
           durationMs: attempt.durationMs,
           errorCode: attempt.errorCode,
           workflowRunId: attempt.workflowRunId,
+          legacyWorkflowLinkReviewEligible: attempt.legacyWorkflowLinkReviewEligible,
           agentRunId: attempt.agentRunId,
           retryAvailableAt: attempt.retryAvailableAt,
         })),

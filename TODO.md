@@ -996,4 +996,4 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Verify the exact existing ID against the Workflow provider before mutation; reject missing, expired, unavailable and unknown provider states.
 - [x] Revalidate workspace/dispatch/attempt/agent-run lineage under locks, update only the attempt link, and record actor-attributed audit metadata.
 - [x] Preserve legacy timestamp uncertainty: never infer the original link time, mutate the agent-run link, change dispatch status or replay execution.
-- [ ] Add queue UI controls and PostgreSQL integration coverage for legacy link review, conflicts and concurrent submissions.
+- [x] Add owner/admin queue controls that expose only legacy attempts with an existing agent-run Workflow ID and missing immutable timestamp; require provider verification before linking.

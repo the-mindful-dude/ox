@@ -22,7 +22,7 @@ type Automation = {
   triggerType: TriggerType; triggerConfig: Record<string, unknown>; autonomy: string;
   currentVersion: number; createdAt: string; updatedAt: string; monitorState?: MonitorState | null; workflow?: { version: 1; steps: AutomationWorkflowStep[] }; allowedActionIds?: string[];
 };
-type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; automationVersion: number | null; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null; createdAt: string; updatedAt: string; attemptTrajectory?: { sampledAttempts: number; firstAttemptNumber: number | null; lastAttemptNumber: number | null; retryCount: number; succeededCount: number; failedCount: number; abandonedCount: number; inProgressCount: number; totalAttemptDurationMs: number; scheduledBackoffMs: number; observedRetryWaitMs: number; lastFailureCode: string | null; latestOutcome: string | null }; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; attempts?: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> } | null; execution?: { automationRunId: number; automationRunCreatedAt: string; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; resultSummary: string | null; attemptCount: number; maxAttempts: number; traceId: string; startedAt: string | null; finishedAt: string | null; durationMs: number | null } | null; timeline?: Array<{ key: string; kind: string; label: string; at: string; detail: string | null; durationMs: number | null }> };
+type MonitorActivityEvent = { id: string; title: string; runId: number | null; receivedAt: string; cursorReceivedAt: string; status: string; eventType: string; automationVersion: number | null; reason: string | null; sourceId: number | null; externalId: string | null; contentHash: string | null; matched: boolean; ingestion?: { id: number; status: string; itemsFound: number; errorCode: string | null; startedAt: string; finishedAt: string | null; workflowRunId: string | null } | null; correlationId?: string; causationId?: string | null; dispatch?: { id: number; status: string; attemptCount: number; maxAttempts: number; lastErrorCode: string | null; availableAt: string; claimedAt: string | null; dispatchedAt: string | null; deadLetteredAt: string | null; createdAt: string; updatedAt: string; attemptTrajectory?: { sampledAttempts: number; firstAttemptNumber: number | null; lastAttemptNumber: number | null; retryCount: number; succeededCount: number; failedCount: number; abandonedCount: number; inProgressCount: number; totalAttemptDurationMs: number; scheduledBackoffMs: number; observedRetryWaitMs: number; lastFailureCode: string | null; latestOutcome: string | null }; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; attempts?: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; workflowRunId: string | null; legacyWorkflowLinkReviewEligible: boolean; agentRunId: number | null; retryAvailableAt: string | null }> } | null; execution?: { automationRunId: number; automationRunCreatedAt: string; agentRunId: number; status: string; workflowRunId: string | null; errorCode: string | null; failureAttribution?: { phase: string; summary: string; operatorAction: string } | null; resultSummary: string | null; attemptCount: number; maxAttempts: number; traceId: string; startedAt: string | null; finishedAt: string | null; durationMs: number | null } | null; timeline?: Array<{ key: string; kind: string; label: string; at: string; detail: string | null; durationMs: number | null }> };
 type MonitorActivityPage = { events: MonitorActivityEvent[]; nextCursor: { before: string; beforeId: string } | null; hasMore: boolean };
 type MonitorState = {
   sourceId: number;
@@ -135,6 +135,7 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
   const [handoffWorkflowRunIds, setHandoffWorkflowRunIds] = useState<Record<number, string>>({});
+  const [legacyWorkflowRunIds, setLegacyWorkflowRunIds] = useState<Record<number, string>>({});
   const [workflowVerifications, setWorkflowVerifications] = useState<Record<number, { status: string; checkedAt: string; workflowRunId: string }>>({});
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
   const [bulkReplayBusy, setBulkReplayBusy] = useState(false);
@@ -567,6 +568,29 @@ export function AutomationsPage({ role }: { role: string }) {
       setNotice(`Dispatch #${dispatch.id} reconciled to existing workflow run ${payload.dispatch.workflowRunId}. The operator confirmation was recorded in the activity log.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to reconcile the workflow handoff.");
+    } finally { setDispatchActionId(null); }
+  }
+
+  async function reconcileLegacyDispatchWorkflowLink(dispatch: Dispatch, attempt: Dispatch["recentAttempts"][number]) {
+    const workflowRunId = legacyWorkflowRunIds[attempt.id]?.trim();
+    if (!workflowRunId) {
+      setError("Enter the existing Workflow ID already shown on the linked agent run.");
+      return;
+    }
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, attemptId: attempt.id, action: "reconcile_legacy_workflow_link", workflowRunId }),
+      });
+      const payload = await response.json() as { reconciliation?: { workflowRunId: string; providerStatus: string }; error?: string };
+      if (!response.ok || !payload.reconciliation) throw new Error(payload.error || "Unable to reconcile the legacy Workflow link.");
+      setLegacyWorkflowRunIds((current) => { const next = { ...current }; delete next[attempt.id]; return next; });
+      await refresh();
+      setNotice(`Legacy attempt #${attempt.number} linked to verified Workflow run ${payload.reconciliation.workflowRunId} (${payload.reconciliation.providerStatus}). No execution was replayed.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reconcile the legacy Workflow link.");
     } finally { setDispatchActionId(null); }
   }
 
@@ -1009,6 +1033,20 @@ export function AutomationsPage({ role }: { role: string }) {
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
+              {dispatch.recentAttempts.filter((attempt) => attempt.legacyWorkflowLinkReviewEligible && attempt.agentRunId).map((attempt) => <div key={attempt.id} className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+                <small className="basis-full text-muted-foreground">Legacy attempt #{attempt.number}: provider link timestamp unavailable. Confirm only the exact Workflow ID already persisted on agent run #{attempt.agentRunId}.</small>
+                <Input
+                  className="h-8 w-56"
+                  aria-label={`Existing Workflow run ID for legacy attempt #${attempt.number}`}
+                  placeholder="Existing Workflow run ID"
+                  value={legacyWorkflowRunIds[attempt.id] ?? ""}
+                  onChange={(event) => setLegacyWorkflowRunIds((current) => ({ ...current, [attempt.id]: event.target.value }))}
+                  disabled={dispatchActionId === dispatch.id}
+                />
+                <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id || !legacyWorkflowRunIds[attempt.id]?.trim()} onClick={() => void reconcileLegacyDispatchWorkflowLink(dispatch, attempt)}>
+                  {dispatchActionId === dispatch.id ? "Verifying…" : "Verify and link legacy attempt"}
+                </Button>
+              </div>)}
               {dispatch.recentAttempts.some((attempt) => Boolean(attempt.workflowRunId)) && <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void verifyDispatchWorkflow(dispatch)}>
                   {dispatchActionId === dispatch.id ? "Checking provider…" : "Verify workflow status"}
