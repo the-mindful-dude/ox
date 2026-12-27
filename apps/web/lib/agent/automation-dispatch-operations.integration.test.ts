@@ -183,6 +183,155 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+
+  it("authorizes a budget-neutral idempotent retry for an exhausted ambiguous handoff and serializes duplicate operator requests", async () => {
+    const fixture = await createFixture("ambiguous-handoff-retry");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 8);
+    const claimToken = randomUUID();
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2, max_attempts = 8
+       WHERE id = $1`,
+      [dispatchId, claimToken],
+    );
+    await pool.query(
+      `UPDATE workspace_agent_runs SET created_at = now() - interval '10 days'
+       WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, fixture.agentRunId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, started_at)
+       VALUES ($1, $2, 8, 8, $3, 'started', $4, now() - interval '10 minutes')`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+
+    const input = { workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId };
+    const [first, duplicate] = await Promise.all([
+      retryAmbiguousAutomationDispatchHandoff(input, database),
+      retryAmbiguousAutomationDispatchHandoff(input, database),
+    ]);
+    const success = "error" in first ? duplicate : first;
+    const rejected = "error" in first ? first : duplicate;
+    expect("error" in success).toBe(false);
+    if ("error" in success) throw new Error("expected one successful idempotent handoff retry");
+    expect(success).toMatchObject({
+      id: dispatchId,
+      status: "queued",
+      agentRunId: fixture.agentRunId,
+      attemptNumber: 8,
+      budgetAttemptNumber: 8,
+    });
+    expect(rejected).toEqual({ error: "not_reconcilable" });
+
+    const dispatch = await pool.query(
+      "SELECT status, attempt_count, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [dispatchId],
+    );
+    expect(dispatch.rows[0]).toMatchObject({ status: "queued", attempt_count: 7, claim_token: null });
+    const attempts = await pool.query(
+      "SELECT status, error_code, agent_run_id FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1 AND dispatch_id = $2",
+      [fixture.workspaceId, dispatchId],
+    );
+    expect(attempts.rows).toHaveLength(1);
+    expect(attempts.rows[0]).toMatchObject({
+      status: "abandoned",
+      error_code: "operator_authorized_idempotent_handoff_retry",
+      agent_run_id: fixture.agentRunId,
+    });
+    const audit = await pool.query(
+      `SELECT count(*)::int AS count, max(metadata->>'recoveryWindowExpiresAt') AS expires_at
+       FROM activity_events
+       WHERE workspace_id = $1 AND entity_type = 'automation_dispatch' AND entity_id = $2
+         AND event_type = 'automation.dispatch.handoff_retry_authorized'`,
+      [fixture.workspaceId, String(dispatchId)],
+    );
+    expect(audit.rows[0].count).toBe(1);
+    expect(audit.rows[0].expires_at).toBe(success.recoveryWindowExpiresAt);
+
+    const claimed = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0]).toMatchObject({ id: dispatchId, attemptCount: 8 });
+    const nextAttempt = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2 ORDER BY attempt_number DESC LIMIT 1`,
+      [fixture.workspaceId, dispatchId],
+    );
+    expect(nextAttempt.rows[0]).toMatchObject({ attempt_number: 9, budget_attempt_number: 8, status: "started" });
+  });
+
+  it("refuses ambiguous handoff retry after the provider hook-token safety window expires", async () => {
+    const fixture = await createFixture("ambiguous-handoff-expired-window");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 8);
+    const claimToken = randomUUID();
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2, max_attempts = 8
+       WHERE id = $1`,
+      [dispatchId, claimToken],
+    );
+    await pool.query(
+      `UPDATE workspace_agent_runs SET created_at = now() - interval '28 days'
+       WHERE workspace_id = $1 AND id = $2`,
+      [fixture.workspaceId, fixture.agentRunId],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, started_at)
+       VALUES ($1, $2, 8, 8, $3, 'started', $4, now() - interval '10 minutes')`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+
+    const result = await retryAmbiguousAutomationDispatchHandoff({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId,
+    }, database);
+    expect(result).toEqual({ error: "hook_recovery_window_expired" });
+    const dispatch = await pool.query(
+      "SELECT status, attempt_count, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [dispatchId],
+    );
+    expect(dispatch.rows[0]).toMatchObject({ status: "claimed", attempt_count: 8, claim_token: claimToken });
+  });
+
+  it("does not authorize an ambiguous handoff retry while workspace execution is paused", async () => {
+    const fixture = await createFixture("ambiguous-handoff-paused");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 8);
+    const claimToken = randomUUID();
+    await pool.query(
+      `UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = $1`,
+      [fixture.workspaceId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatches
+       SET status = 'claimed', claimed_at = now() - interval '10 minutes', claim_token = $2, max_attempts = 8
+       WHERE id = $1`,
+      [dispatchId, claimToken],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, started_at)
+       VALUES ($1, $2, 8, 8, $3, 'started', $4, now() - interval '10 minutes')`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+
+    const result = await retryAmbiguousAutomationDispatchHandoff({
+      workspaceId: fixture.workspaceId, actorUserId: fixture.userId, dispatchId,
+    }, database);
+    expect(result).toEqual({ error: "workspace_paused" });
+    const dispatch = await pool.query(
+      "SELECT status, attempt_count, claim_token FROM workspace_automation_dispatches WHERE id = $1",
+      [dispatchId],
+    );
+    expect(dispatch.rows[0]).toMatchObject({ status: "claimed", attempt_count: 8, claim_token: claimToken });
+  });
+
   it("atomically reconciles an expired handoff and records operator confirmation", async () => {
     const fixture = await createFixture("handoff-reconcile");
     fixtures.push(fixture);

@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { inspectWorkflowRunStatus, type WorkflowProviderRunStatus, type WorkflowRunStatusLookup } from "./automation-workflow-verification";
-import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches } from "../db/schema";
-import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS } from "./automation-dispatch-claim";
+import { activityEvents, workspaceAgentRuns, workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaces } from "../db/schema";
+import { AUTOMATION_DISPATCH_CLAIM_LEASE_MS, AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS } from "./automation-dispatch-claim";
 
 export const MAX_AUTOMATION_DISPATCH_REPLAY_BATCH = 25;
 
@@ -92,6 +92,140 @@ export async function replayAutomationDispatchBatch(
       },
     })));
     return { ids: selection.ids, count: selected.length, status: "queued" as const };
+  });
+}
+
+
+
+export type AutomationDispatchHandoffRetryResult =
+  | { error: "invalid_input" | "invalid_scope" | "not_found" | "not_reconcilable" | "claim_lease_active" | "workspace_paused" | "attempt_not_found" | "attempt_agent_run_missing" | "agent_run_not_reconcilable" | "workflow_already_linked" | "hook_recovery_window_expired" }
+  | { id: number; status: "queued"; agentRunId: number; attemptNumber: number; budgetAttemptNumber: number; recoveryWindowExpiresAt: string };
+
+/**
+ * Requeue an exhausted ambiguous handoff without creating a new logical agent
+ * run. The deterministic Workflow hook token is retained for 30 days; limit
+ * this operation to 27 days from agent-run creation for a three-day margin.
+ * One retry-budget slot is restored, while lifetime attempt numbering and
+ * actor-attributed audit history remain monotonic.
+ */
+export async function retryAmbiguousAutomationDispatchHandoff(
+  input: { workspaceId: number; actorUserId: string; dispatchId: unknown },
+  database: ReturnType<typeof getDb> = getDb(),
+): Promise<AutomationDispatchHandoffRetryResult> {
+  const dispatchId = input.dispatchId;
+  if (typeof dispatchId !== "number" || !Number.isSafeInteger(dispatchId) || dispatchId <= 0) return { error: "invalid_input" };
+  if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0 || !input.actorUserId.trim()) return { error: "invalid_scope" };
+
+  return database.transaction(async (tx) => {
+    const [dispatch] = await tx.select({
+      id: workspaceAutomationDispatches.id,
+      status: workspaceAutomationDispatches.status,
+      attemptCount: workspaceAutomationDispatches.attemptCount,
+      maxAttempts: workspaceAutomationDispatches.maxAttempts,
+      claimedAt: workspaceAutomationDispatches.claimedAt,
+      claimToken: workspaceAutomationDispatches.claimToken,
+      leaseExpired: sql<boolean>`@@{workspaceAutomationDispatches.claimedAt} <= now() - (@@{AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond')`,
+    }).from(workspaceAutomationDispatches).where(and(
+      eq(workspaceAutomationDispatches.id, dispatchId),
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+    )).for("update").limit(1);
+    if (!dispatch) return { error: "not_found" as const };
+    if (dispatch.status !== "claimed" || !dispatch.claimToken || !dispatch.claimedAt || dispatch.attemptCount < dispatch.maxAttempts) return { error: "not_reconcilable" as const };
+    if (!dispatch.leaseExpired) return { error: "claim_lease_active" as const };
+
+    // Match worker and pause-operation lock order: dispatch, workspace
+    // advisory lock, execution control, attempt, then agent run.
+    await tx.execute(sql`select pg_advisory_xact_lock(@@{input.workspaceId}::bigint)`);
+    const [workspace] = await tx.select({
+      automationExecutionEnabled: workspaces.automationExecutionEnabled,
+    }).from(workspaces).where(eq(workspaces.id, input.workspaceId)).limit(1);
+    if (!workspace?.automationExecutionEnabled) return { error: "workspace_paused" as const };
+
+    const [attempt] = await tx.select({
+      id: workspaceAutomationDispatchAttempts.id,
+      attemptNumber: workspaceAutomationDispatchAttempts.attemptNumber,
+      budgetAttemptNumber: workspaceAutomationDispatchAttempts.budgetAttemptNumber,
+      agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      workflowRunId: workspaceAutomationDispatchAttempts.workflowRunId,
+    }).from(workspaceAutomationDispatchAttempts).where(and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, input.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+      eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    )).for("update").limit(1);
+    if (!attempt) return { error: "attempt_not_found" as const };
+    if (!attempt.agentRunId) return { error: "attempt_agent_run_missing" as const };
+    if (attempt.workflowRunId) return { error: "workflow_already_linked" as const };
+
+    const [agentRun] = await tx.select({
+      id: workspaceAgentRuns.id,
+      workflowRunId: workspaceAgentRuns.workflowRunId,
+      createdAt: workspaceAgentRuns.createdAt,
+    }).from(workspaceAgentRuns).where(and(
+      eq(workspaceAgentRuns.workspaceId, input.workspaceId),
+      eq(workspaceAgentRuns.id, attempt.agentRunId),
+    )).for("update").limit(1);
+    if (!agentRun) return { error: "agent_run_not_reconcilable" as const };
+    if (agentRun.workflowRunId) return { error: "workflow_already_linked" as const };
+
+    const now = new Date();
+    const recoveryWindowExpiresAt = new Date(agentRun.createdAt.getTime() + AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS);
+    if (now.getTime() >= recoveryWindowExpiresAt.getTime()) return { error: "hook_recovery_window_expired" as const };
+
+    const [settledAttempt] = await tx.update(workspaceAutomationDispatchAttempts).set({
+      status: "abandoned",
+      completedAt: now,
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (@@{now} - @@{workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      errorCode: "operator_authorized_idempotent_handoff_retry",
+      retryAvailableAt: null,
+    }).where(and(
+      eq(workspaceAutomationDispatchAttempts.id, attempt.id),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    )).returning({ id: workspaceAutomationDispatchAttempts.id });
+    if (!settledAttempt) throw new Error("dispatch_handoff_retry_attempt_fence_lost");
+
+    const [queuedDispatch] = await tx.update(workspaceAutomationDispatches).set({
+      status: "queued",
+      availableAt: now,
+      claimedAt: null,
+      claimToken: null,
+      attemptCount: Math.max(0, dispatch.attemptCount - 1),
+      lastErrorCode: "operator_authorized_idempotent_handoff_retry",
+      deadLetteredAt: null,
+      updatedAt: now,
+    }).where(and(
+      eq(workspaceAutomationDispatches.id, dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
+      eq(workspaceAutomationDispatches.status, "claimed"),
+      eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
+    )).returning({ id: workspaceAutomationDispatches.id });
+    if (!queuedDispatch) throw new Error("dispatch_handoff_retry_claim_fence_lost");
+
+    await tx.insert(activityEvents).values({
+      workspaceId: input.workspaceId,
+      actorUserId: input.actorUserId,
+      eventType: "automation.dispatch.handoff_retry_authorized",
+      entityType: "automation_dispatch",
+      entityId: String(dispatch.id),
+      summary: "Idempotent automation workflow handoff retry authorized",
+      metadata: {
+        agentRunId: agentRun.id,
+        attemptNumber: attempt.attemptNumber,
+        previousAttemptCount: dispatch.attemptCount,
+        restoredBudgetAttempt: dispatch.attemptCount,
+        recoveryWindowExpiresAt: recoveryWindowExpiresAt.toISOString(),
+        hookTokenPolicy: "same_agent_run_deterministic_token_within_27_day_safety_window",
+      },
+    });
+
+    return {
+      id: dispatch.id,
+      status: "queued" as const,
+      agentRunId: agentRun.id,
+      attemptNumber: attempt.attemptNumber,
+      budgetAttemptNumber: attempt.budgetAttemptNumber,
+      recoveryWindowExpiresAt: recoveryWindowExpiresAt.toISOString(),
+    };
   });
 }
 
