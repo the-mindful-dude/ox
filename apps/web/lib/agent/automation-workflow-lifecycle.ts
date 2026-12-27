@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import {
   activityEvents,
@@ -12,6 +12,7 @@ import { recordAgentRunLifecycleEvent } from "./trusted-internal-events";
 
 const DEFAULT_RECONCILIATION_LIMIT = 25;
 const MINIMUM_RUN_AGE_MS = 30_000;
+const MINIMUM_RECHECK_INTERVAL_MS = 60_000;
 const PROVIDER_LOOKUP_CONCURRENCY = 5;
 
 type TerminalAgentStatus = "succeeded" | "failed" | "cancelled";
@@ -57,6 +58,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     workflowRunId: workspaceAgentRuns.workflowRunId,
     status: workspaceAgentRuns.status,
     updatedAt: workspaceAgentRuns.updatedAt,
+    workflowStatusCheckedAt: workspaceAgentRuns.workflowStatusCheckedAt,
   }).from(workspaceAutomationRuns).innerJoin(
     workspaceAgentRuns,
     and(
@@ -67,7 +69,15 @@ export async function reconcileAutomationWorkflowLifecycles(
     isNotNull(workspaceAgentRuns.workflowRunId),
     inArray(workspaceAgentRuns.status, ["queued", "running"]),
     lte(workspaceAgentRuns.updatedAt, sql`now() - (${MINIMUM_RUN_AGE_MS} * interval '1 millisecond')`),
-  )).orderBy(asc(workspaceAgentRuns.updatedAt), asc(workspaceAgentRuns.id)).limit(limit);
+    or(
+      isNull(workspaceAgentRuns.workflowStatusCheckedAt),
+      lte(workspaceAgentRuns.workflowStatusCheckedAt, sql`now() - (${MINIMUM_RECHECK_INTERVAL_MS} * interval '1 millisecond')`),
+    ),
+  )).orderBy(
+    sql`${workspaceAgentRuns.workflowStatusCheckedAt} ASC NULLS FIRST`,
+    asc(workspaceAgentRuns.updatedAt),
+    asc(workspaceAgentRuns.id),
+  ).limit(limit);
 
   const result: AutomationWorkflowLifecycleReconciliationResult = {
     inspected: candidates.length,
@@ -99,23 +109,39 @@ export async function reconcileAutomationWorkflowLifecycles(
 
   for (const { candidate, observation } of inspections) {
     const status = observation.status;
+    const markChecked = async () => {
+      if (!candidate.workflowRunId) return;
+      await database.update(workspaceAgentRuns).set({
+        workflowStatusCheckedAt: new Date(),
+      }).where(and(
+        eq(workspaceAgentRuns.id, candidate.runId),
+        eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentRuns.workflowRunId, candidate.workflowRunId),
+        inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      ));
+    };
     if (status === "unavailable") {
+      await markChecked();
       result.unavailable += 1;
       continue;
     }
     if (status === "not_found") {
+      await markChecked();
       result.notFound += 1;
       continue;
     }
     if (status === "expired") {
+      await markChecked();
       result.expired += 1;
       continue;
     }
     if (status === "unknown") {
+      await markChecked();
       result.unknown += 1;
       continue;
     }
     if (status === "running") {
+      await markChecked();
       result.unchanged += 1;
       continue;
     }
@@ -132,6 +158,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     // agent execution. Only a positive terminal result from the workflow body
     // is allowed to settle the local agent run.
     if (!terminalStatus) {
+      await markChecked();
       result.unchanged += 1;
       continue;
     }
@@ -162,6 +189,7 @@ export async function reconcileAutomationWorkflowLifecycles(
       const [updated] = await tx.update(workspaceAgentRuns).set({
         status: terminalStatus,
         errorCode,
+        workflowStatusCheckedAt: now,
         finishedAt: now,
         leaseOwner: null,
         leaseToken: null,
