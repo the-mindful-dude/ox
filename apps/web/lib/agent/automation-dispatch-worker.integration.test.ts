@@ -452,12 +452,13 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     const fixture = await createFixture({ priorAttempt: true });
     fixtures.push(fixture);
     await pool.query(`
-      CREATE FUNCTION test_pause_workspace_after_dispatch_claim() RETURNS trigger AS $
-      BEGIN
+      CREATE FUNCTION test_pause_workspace_after_dispatch_claim()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS 'BEGIN
         UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
         RETURN NEW;
-      END;
-      $ LANGUAGE plpgsql
+      END;'
     `);
     await pool.query(`
       CREATE TRIGGER test_pause_workspace_after_dispatch_claim
