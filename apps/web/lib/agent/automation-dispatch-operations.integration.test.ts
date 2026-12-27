@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import * as schema from "../db/schema";
 import { getDb } from "../db";
-import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch } from "./automation-dispatch-operations";
+import { reconcileAutomationDispatchHandoff, replayAutomationDispatchBatch, verifyAutomationDispatchWorkflow } from "./automation-dispatch-operations";
 import { getAutomationDispatchQueueSnapshot } from "./automation-dispatch-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -109,6 +109,71 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("verifies the latest workspace-linked workflow against the provider without accepting client run IDs", async () => {
+    const fixture = await createFixture("workflow-provider-verification");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 2);
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, workflow_run_id, started_at, completed_at, duration_ms)
+       VALUES
+        ($1, $2, 1, 1, $3, 'succeeded', $5, 'wrun_older-attempt', now() - interval '3 minutes', now() - interval '2 minutes', 60000),
+        ($1, $2, 2, 2, $4, 'succeeded', $5, 'wrun_latest-attempt', now() - interval '2 minutes', now() - interval '1 minute', 60000)`,
+      [fixture.workspaceId, dispatchId, randomUUID(), randomUUID(), fixture.agentRunId],
+    );
+
+    const lookedUp: string[] = [];
+    const result = await verifyAutomationDispatchWorkflow({
+      workspaceId: fixture.workspaceId,
+      dispatchId,
+    }, database, async (runId) => {
+      lookedUp.push(runId);
+      return "completed";
+    });
+
+    expect(result).toMatchObject({
+      dispatchId,
+      workflowRunId: "wrun_latest-attempt",
+      agentRunId: fixture.agentRunId,
+      status: "completed",
+      checkedAt: expect.any(String),
+    });
+    expect(lookedUp).toEqual(["wrun_latest-attempt"]);
+
+    const otherWorkspace = await createFixture("workflow-provider-foreign");
+    fixtures.push(otherWorkspace);
+    const foreign = await verifyAutomationDispatchWorkflow({
+      workspaceId: otherWorkspace.workspaceId,
+      dispatchId,
+    }, database, async () => {
+      throw new Error("provider_lookup_must_not_run_for_foreign_dispatch");
+    });
+    expect(foreign).toEqual({ error: "not_found" });
+  });
+
+  it("refuses provider verification when no workflow ID has been persisted", async () => {
+    const fixture = await createFixture("workflow-provider-no-run");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 1);
+    const claimToken = randomUUID();
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, agent_run_id, started_at, completed_at, duration_ms)
+       VALUES ($1, $2, 1, 1, $3, 'succeeded', $4, now() - interval '1 minute', now(), 60000)`,
+      [fixture.workspaceId, dispatchId, claimToken, fixture.agentRunId],
+    );
+
+    const lookup = vi.fn(async () => "running");
+    const result = await verifyAutomationDispatchWorkflow({
+      workspaceId: fixture.workspaceId,
+      dispatchId,
+    }, database, lookup);
+    expect(result).toEqual({ error: "workflow_run_missing" });
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   it("atomically reconciles an expired handoff and records operator confirmation", async () => {
