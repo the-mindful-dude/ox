@@ -52,7 +52,7 @@ export async function getAutomationDispatchQueueSnapshot(
             AND handoff_attempt.dispatch_id = ${workspaceAutomationDispatches.id}
             AND handoff_attempt.claim_token = ${workspaceAutomationDispatches.claimToken}
             AND handoff_attempt.status = 'started'
-            AND (handoff_attempt.workflow_run_id IS NOT NULL OR handoff_attempt.agent_run_id IS NOT NULL)
+            AND (handoff_attempt.agent_run_id IS NOT NULL AND handoff_attempt.workflow_run_id IS NULL)
         )
       )`,
       recoveryState: sql<string>`CASE
@@ -66,7 +66,7 @@ export async function getAutomationDispatchQueueSnapshot(
             AND handoff_attempt.dispatch_id = ${workspaceAutomationDispatches.id}
             AND handoff_attempt.claim_token = ${workspaceAutomationDispatches.claimToken}
             AND handoff_attempt.status = 'started'
-            AND (handoff_attempt.agent_run_id IS NOT NULL AND handoff_attempt.workflow_run_id IS NULL)
+            AND (handoff_attempt.workflow_run_id IS NOT NULL OR handoff_attempt.agent_run_id IS NOT NULL)
         ) THEN 'expired_lease_handoff_reconciliation'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') AND ${workspaceAutomationDispatches.attemptCount} >= ${workspaceAutomationDispatches.maxAttempts} THEN 'expired_lease_retry_exhausted'
         WHEN ${workspaceAutomationDispatches.status} = 'claimed' AND ${workspaceAutomationDispatches.claimedAt} <= now() - (${AUTOMATION_DISPATCH_CLAIM_LEASE_MS} * interval '1 millisecond') THEN 'expired_lease_reclaimable'
