@@ -83,7 +83,8 @@ export async function reconcileAutomationWorkflowLifecycles(
   // provider calls. Concurrent worker invocations therefore do not duplicate
   // lookups, and a crashed invocation becomes eligible again after the
   // bounded recheck interval.
-  const claimedCandidates: typeof candidates = [];
+  type ClaimedWorkflowCandidate = (typeof candidates)[number] & { workflowRunId: string };
+  const claimedCandidates: ClaimedWorkflowCandidate[] = [];
   for (const candidate of candidates) {
     if (!candidate.workflowRunId) continue;
     const [claimed] = await database.update(workspaceAgentRuns).set({
@@ -98,7 +99,7 @@ export async function reconcileAutomationWorkflowLifecycles(
         lte(workspaceAgentRuns.workflowStatusCheckedAt, sql`now() - (${MINIMUM_RECHECK_INTERVAL_MS} * interval '1 millisecond')`),
       ),
     )).returning({ id: workspaceAgentRuns.id });
-    if (claimed) claimedCandidates.push(candidate);
+    if (claimed) claimedCandidates.push({ ...candidate, workflowRunId: candidate.workflowRunId });
   }
 
   const result: AutomationWorkflowLifecycleReconciliationResult = {
@@ -123,7 +124,7 @@ export async function reconcileAutomationWorkflowLifecycles(
     const batch = claimedCandidates.slice(offset, offset + PROVIDER_LOOKUP_CONCURRENCY);
     inspections.push(...await Promise.all(batch.map(async (candidate) => ({
       candidate,
-      observation: await inspectWorkflowRun(candidate.workflowRunId as string, options.lookup),
+      observation: await inspectWorkflowRun(candidate.workflowRunId, options.lookup),
     }))));
   }
 
