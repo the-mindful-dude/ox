@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "./incident-maintenance-persistence";
+import { createIncidentRunbook, updateIncidentRunbook } from "./incident-runbook-persistence";
 import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
 import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
@@ -165,6 +166,40 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     expect(audit.rows).toHaveLength(4);
     expect(audit.rows.every((event: { entity_id: string | null }) => Boolean(event.entity_id))).toBe(true);
     expect(audit.rows.map((event: { entity_id: string }) => event.entity_id)).toEqual(expect.arrayContaining([String(created?.id), String(suppression?.id)]));
+  });
+
+  it("commits runbook lifecycle changes with entity-linked audit events and enforces workspace scope", async () => {
+    const owner = await createFixture("runbook-owner");
+    const other = await createFixture("runbook-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const created = await database.transaction((tx) => createIncidentRunbook(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, automationId: other.automationId,
+      title: "Transactional runbook", markdown: "Inspect the service and restore it.", severity: "warning",
+    }));
+    expect(created).toMatchObject({ title: "Transactional runbook", severity: "warning", enabled: true });
+    const crossWorkspace = await database.transaction((tx) => updateIncidentRunbook(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, id: String(created?.id), enabled: false,
+    }));
+    expect(crossWorkspace).toBeNull();
+    const updated = await database.transaction((tx) => updateIncidentRunbook(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, id: String(created?.id),
+      title: "Updated runbook", markdown: "Inspect logs, mitigate, and verify recovery.", severity: "critical",
+    }));
+    expect(updated).toMatchObject({ title: "Updated runbook", severity: "critical" });
+    const disabled = await database.transaction((tx) => updateIncidentRunbook(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, id: String(created?.id), enabled: false,
+    }));
+    expect(disabled).toMatchObject({ enabled: false });
+    const audit = await pool.query(
+      "SELECT event_type, entity_id FROM activity_events WHERE workspace_id=$1 AND entity_type='monitor_runbook' ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toHaveLength(3);
+    expect(audit.rows.every((event: { entity_id: string | null }) => event.entity_id === String(created?.id))).toBe(true);
+    expect(audit.rows.map((event: { event_type: string }) => event.event_type)).toEqual([
+      "monitor.runbook.created", "monitor.runbook.updated", "monitor.runbook.disabled",
+    ]);
   });
 
   it("keeps service catalog incident aggregates inside the requested workspace", async () => {

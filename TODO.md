@@ -43,7 +43,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
 - [x] Add workspace-scoped brand profile editing with optimistic version checks.
 - [x] Add PostgreSQL integration coverage for cross-workspace actor injection and member-removal retention across research, content, agent and automation records.
-- [ ] Add tenant-isolation and authorization tests before onboarding real users.
+- [ ] Add tenant-isolation and authorization tests before onboarding real users. Runbook create/update/enable/disable operations now commit entity-linked audit events atomically and reject cross-workspace mutation; on-call rotation disablement now commits its audit event with the state change.
 
 ## Phase 2 — Brand and social account registry
 
