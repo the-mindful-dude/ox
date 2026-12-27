@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import {
   parseAutomationDispatchReplaySelection,
   replayAutomationDispatchBatch,
+  reconcileAutomationDispatchHandoff,
 } from "@/lib/agent/automation-dispatch-operations";
 import { getDb } from "@/lib/db";
 import { getAutomationDispatchQueueSnapshot } from "@/lib/agent/automation-dispatch-read-model";
@@ -41,6 +42,27 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const id = typeof input.id === "number" && Number.isSafeInteger(input.id) && input.id > 0 ? input.id : null;
   const action = input.action;
+  if (action === "reconcile_handoff") {
+    const result = await reconcileAutomationDispatchHandoff({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      dispatchId: id,
+      workflowRunId: input.workflowRunId,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch ID and verified workflow run ID are required. Workflow run IDs are limited to 256 characters.", status: 400 },
+        invalid_scope: { message: "The handoff reconciliation requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "Dispatch not found in this workspace.", status: 404 },
+        not_reconcilable: { message: "This dispatch does not have an expired claim with an unresolved started attempt. Refresh the queue before retrying.", status: 409 },
+        agent_run_not_reconcilable: { message: "The linked agent run is missing, terminal, or already linked to another workflow.", status: 409 },
+        workflow_run_id_conflict: { message: "That workflow run ID is already linked to another agent run.", status: 409 },
+      };
+      const issue = issues[result.error];
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ dispatch: result });
+  }
   if (action === "replay_many") {
     const selection = parseAutomationDispatchReplaySelection(input.ids);
     if (!selection.valid) {
