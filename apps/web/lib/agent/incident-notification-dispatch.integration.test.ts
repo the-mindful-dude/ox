@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { queueIncidentDestinationTest, updateIncidentNotificationDestination } from "./incident-notification-destination-persistence";
+import { enqueueIncidentNotification } from "./incident-notifications";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
@@ -446,6 +447,21 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
        RETURNING id`,
       [fixture.workspaceId, fixture.destinationId, `disabled-retrying-${randomUUID()}`],
     );
+    const database = drizzle(pool);
+    await database.transaction((tx) => enqueueIncidentNotification(tx, {
+      workspaceId: fixture.workspaceId,
+      eventType: "monitor.incident.opened",
+      idempotencyKey: `normal-enqueue-disabled-race:${randomUUID()}`,
+      payload: { title: "Incident opened before destination disablement" },
+    }));
+    const normalEnqueued = await pool.query(
+      `SELECT id FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND destination_id = $2 AND event_type = 'monitor.incident.opened'
+         AND idempotency_key LIKE 'normal-enqueue-disabled-race:%'`,
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(normalEnqueued.rows).toHaveLength(1);
+
     const activeToken = randomUUID();
     const active = await pool.query(
       `INSERT INTO workspace_notification_deliveries
@@ -456,14 +472,13 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [fixture.workspaceId, fixture.destinationId, `disabled-active-${randomUUID()}`, activeToken],
     );
 
-    const database = drizzle(pool);
     const disabled = await database.transaction((tx) => updateIncidentNotificationDestination(tx, {
       workspaceId: fixture.workspaceId,
       actorUserId: fixture.userId,
       destinationId: fixture.destinationId,
       enabled: false,
     }));
-    expect(disabled).toEqual({ kind: "updated", cancelledPendingDeliveries: 2 });
+    expect(disabled).toEqual({ kind: "updated", cancelledPendingDeliveries: 3 });
 
     const recovered = await claimIncidentNotificationDeliveries(8, fixture.workspaceId);
     expect(recovered.rows).toHaveLength(0);
@@ -472,14 +487,14 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [fixture.workspaceId, fixture.destinationId],
     );
     expect(audit.rows).toHaveLength(1);
-    expect(audit.rows[0].metadata.cancelledPendingDeliveries).toBe(2);
+    expect(audit.rows[0].metadata.cancelledPendingDeliveries).toBe(3);
 
     const states = await pool.query(
       `SELECT id, status, attempt_count, claim_token, claimed_at
        FROM workspace_notification_deliveries
        WHERE id = ANY($1::bigint[])
        ORDER BY id ASC`,
-      [[Number(queued.rows[0].id), Number(retrying.rows[0].id), Number(active.rows[0].id)]],
+      [[Number(queued.rows[0].id), Number(retrying.rows[0].id), Number(active.rows[0].id), Number(normalEnqueued.rows[0].id)]],
     );
     const byId = new Map(states.rows.map((row) => [Number(row.id), row]));
     expect(byId.get(Number(queued.rows[0].id))).toMatchObject({
@@ -490,6 +505,9 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     });
     expect(byId.get(Number(active.rows[0].id))).toMatchObject({
       status: "claimed", attempt_count: 2, claim_token: activeToken,
+    });
+    expect(byId.get(Number(normalEnqueued.rows[0].id))).toMatchObject({
+      status: "cancelled", attempt_count: 0, claim_token: null, claimed_at: null,
     });
   });
 

@@ -32,14 +32,22 @@ export async function enqueueIncidentNotification(
     : { notifications: false, escalations: false };
   if (suppression.notifications) return;
   await tx.execute(sql`
+    WITH enabled_destinations AS MATERIALIZED (
+      -- Hold a shared destination lock through delivery insertion. Disablement
+      -- takes the same row exclusively after locking existing deliveries, so
+      -- it either wins first or waits and cancels this newly inserted delivery.
+      SELECT d.workspace_id, d.id
+      FROM workspace_notification_destinations d
+      WHERE d.workspace_id = ${input.workspaceId}
+        AND d.enabled = true
+        AND ${input.eventType} = ANY(d.event_types)
+      FOR SHARE OF d
+    )
     INSERT INTO workspace_notification_deliveries
       (workspace_id, destination_id, event_type, incident_id, idempotency_key, payload)
     SELECT d.workspace_id, d.id, ${input.eventType}, ${input.incidentId ?? null}::uuid,
       ${input.idempotencyKey}, ${JSON.stringify(input.payload)}::jsonb
-    FROM workspace_notification_destinations d
-    WHERE d.workspace_id = ${input.workspaceId}
-      AND d.enabled = true
-      AND ${input.eventType} = ANY(d.event_types)
+    FROM enabled_destinations d
     ON CONFLICT (destination_id, idempotency_key) DO NOTHING
   `);
 }
