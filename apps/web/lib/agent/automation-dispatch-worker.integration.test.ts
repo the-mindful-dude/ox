@@ -293,10 +293,11 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       },
     );
     const persisted = await pool.query(
-      "SELECT workflow_run_id FROM workspace_agent_runs WHERE id = $1",
+      "SELECT workflow_run_id, workflow_run_linked_at FROM workspace_agent_runs WHERE id = $1",
       [fixture.agentRunId],
     );
     expect(persisted.rows[0].workflow_run_id).toBe("wrun_automation_handoff_created");
+    expect(persisted.rows[0].workflow_run_linked_at).toBeInstanceOf(Date);
   });
 
   it("retains a created workflow ID when later persistence detects a conflicting run ID", async () => {
