@@ -408,6 +408,7 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
   workflowRunId: text("workflow_run_id"),
+  workflowRunLinkedAt: timestamp("workflow_run_linked_at", { withTimezone: true }),
   workflowStatusCheckedAt: timestamp("workflow_status_checked_at", { withTimezone: true }),
   workflowStatusCheckResult: text("workflow_status_check_result"),
   traceId: uuid("trace_id").notNull().defaultRandom(),
