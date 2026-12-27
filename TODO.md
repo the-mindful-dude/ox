@@ -982,3 +982,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Persist workflow provider inspection outcomes independently of agent execution status; expose active-run inspection freshness and provider failures in the worker health snapshot.
 - [x] Add durable, deduplicated workflow reconciliation backlog and provider-unavailable alerts with notification delivery, recovery transitions, bounded configuration and PostgreSQL integration coverage.
+
+
+- [x] Add a bounded worker stage that repairs missing Workflow IDs on the latest settled dispatch attempt using the authoritative workspace-linked agent-run ID; preserve earlier retry history, never overwrite conflicts, and write an activity audit event transactionally.
+- [x] Expose repairable and conflicting dispatch-to-agent Workflow links in the workspace worker health snapshot, alert lifecycle and owner/admin panel.
+- [x] Cover abandoned-handoff repair, latest-attempt-only behavior, conflict preservation, concurrent idempotency and health diagnostics with PostgreSQL integration tests.
