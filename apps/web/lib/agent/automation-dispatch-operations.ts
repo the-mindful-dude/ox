@@ -153,13 +153,12 @@ export async function reconcileAutomationDispatchHandoff(
 
     const [agentRun] = await tx.select({
       id: workspaceAgentRuns.id,
-      status: workspaceAgentRuns.status,
       workflowRunId: workspaceAgentRuns.workflowRunId,
     }).from(workspaceAgentRuns).where(and(
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
       eq(workspaceAgentRuns.id, attempt.agentRunId),
     )).for("update").limit(1);
-    if (!agentRun || !["queued", "running"].includes(agentRun.status) || agentRun.workflowRunId) {
+    if (!agentRun || agentRun.workflowRunId) {
       return { error: "agent_run_not_reconcilable" as const };
     }
 
