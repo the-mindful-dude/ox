@@ -69,7 +69,8 @@ integration("automation worker alerts PostgreSQL integration", () => {
 
   afterEach(async () => {
     if (fixture) {
-      await pool.query("DELETE FROM workspace_automations WHERE workspace_id = $1 AND name = 'Stale DNS monitor'", [fixture.workspaceId]);
+      await pool.query("DELETE FROM workspace_automations WHERE workspace_id = $1 AND name IN ('Stale DNS monitor', 'Dispatch integrity fixture')", [fixture.workspaceId]);
+      await pool.query("DELETE FROM workspace_automation_signals WHERE workspace_id = $1 AND trigger_id = 'dispatch-integrity-test'", [fixture.workspaceId]);
       await pool.query("DELETE FROM workspace_notification_deliveries WHERE workspace_id = $1", [fixture.workspaceId]);
       await pool.query("DELETE FROM automation_worker_alerts WHERE workspace_id = $1", [fixture.workspaceId]);
     }
