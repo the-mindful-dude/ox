@@ -34,7 +34,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; secure invitations, member directory, role administration and member removal are implemented.
 - [x] Enforce workspace scope in source and draft API operations.
 - [x] Enforce workspace-member ownership for human attribution across monitoring, research, content, agent runtime and automation records; repair legacy cross-workspace references without deleting operational history.
-- [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access. Research item/run, brief analysis and semantic-ranking source joins now include workspace identity as part of each join; continue the audit across the remaining domain APIs.
+- [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access. Research read joins and automation run-to-agent-run joins/updates now carry explicit workspace identity; PostgreSQL coverage rejects cross-workspace automation-run linkage. Research item/run, brief analysis and semantic-ranking source joins now include workspace identity as part of each join; continue the audit across the remaining domain APIs.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
 - [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
 - [x] Add typed Drizzle persistence for workspaces, sources, drafts, approvals and activity.
