@@ -1049,3 +1049,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Correct PostgreSQL bigint/string expectations in the pause-before-handoff integration assertions.
 - [x] Add an integration race that replaces the dispatch claim after agent-run linkage and proves the stale worker neither starts a Workflow nor releases or mutates the replacement claim/attempt.
+
+
+## Atomic dispatch lineage persistence (December 2026)
+
+- [x] Link the current started dispatch attempt to the idempotent agent run inside the same transaction that creates or loads the run.
+- [x] Lock and validate the attempt row against the current claim token; reject conflicting non-null agent-run ownership instead of overwriting it.
+- [x] Roll back newly created conversation/run/events/outbox/automation-run records if the attempt link cannot be committed, eliminating unlinked orphan runs in the normal creation path.
+- [x] Retain bounded legacy link repair for historical records and executions interrupted before this transaction boundary was introduced.

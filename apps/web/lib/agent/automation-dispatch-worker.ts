@@ -54,6 +54,31 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       return { stale: true as const };
     }
 
+    const linkAttemptToAgentRun = async (agentRunId: number) => {
+      const [attempt] = await tx.select({
+        status: workspaceAutomationDispatchAttempts.status,
+        agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      }).from(workspaceAutomationDispatchAttempts).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+      )).for("update").limit(1);
+      if (!attempt || attempt.status !== "started") return false;
+      if (attempt.agentRunId !== null && attempt.agentRunId !== agentRunId) {
+        throw new Error("dispatch_attempt_agent_run_conflict");
+      }
+      const [updated] = await tx.update(workspaceAutomationDispatchAttempts).set({
+        agentRunId,
+      }).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+        eq(workspaceAutomationDispatchAttempts.status, "started"),
+        or(isNull(workspaceAutomationDispatchAttempts.agentRunId), eq(workspaceAutomationDispatchAttempts.agentRunId, agentRunId)),
+      )).returning({ id: workspaceAutomationDispatchAttempts.id });
+      return Boolean(updated);
+    };
+
     // The workspace lock is shared with the operator pause/resume transaction.
     // Check it before loading/restarting an existing run so a held dispatch
     // cannot bypass a pause during workflow handoff recovery.
@@ -107,7 +132,10 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       eq(workspaceAutomationRuns.automationId, dispatch.automationId),
       eq(workspaceAutomationRuns.idempotencyKey, dispatch.idempotencyKey),
     )).limit(1);
-    if (existing) return { existing };
+    if (existing) {
+      if (!await linkAttemptToAgentRun(existing.agentRunId)) return { stale: true as const };
+      return { existing };
+    }
 
     const [automation] = await tx.select({
       status: workspaceAutomations.status,
@@ -345,6 +373,12 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       summary: "Automation run queued",
       metadata: { dispatchId: dispatch.id, automationRunId: automationRun.id, agentRunId: agentRun.id, signalId: dispatch.signalId, correlationId: correlation.correlationId, causationId: correlation.causationId ?? null, definitionDigest: validatedDefinition.digest },
     });
+
+    if (!await linkAttemptToAgentRun(agentRun.id)) {
+      // Roll back the complete run/conversation/outbox creation if this claim
+      // no longer owns a started attempt. Never leave an unlinked orphan run.
+      throw new Error("dispatch_attempt_agent_run_link_failed");
+    }
 
     return { created: { id: automationRun.id, agentRunId: agentRun.id, userId: workspace.ownerUserId, traceId: agentRun.traceId } };
   });
@@ -589,14 +623,8 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         continue;
       }
       const linkedAgentRunId = "existing" in result ? result.existing.agentRunId : result.created.agentRunId;
-      await getDb().update(workspaceAutomationDispatchAttempts).set({
-        agentRunId: linkedAgentRunId,
-      }).where(and(
-        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
-        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
-        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
-        eq(workspaceAutomationDispatchAttempts.status, "started"),
-      ));
+      // Agent-run lineage is committed atomically with create/load above.
+      // Keep the local identifier for the handoff path; no second write window.
       if ("existing" in result) {
         if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
           workflowRunId = result.existing.workflowRunId;

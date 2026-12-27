@@ -116,3 +116,8 @@ The worker checks workspace execution control both when it creates or loads the 
 ### Workflow handoff claim fencing
 
 The pre-handoff gate must re-read the dispatch under row lock and compare the current claim token with the worker's token before checking workspace pause state. A worker whose claim has been replaced must not start/recover the Workflow, release the newer claim, decrement its retry budget or mutate the newer attempt. The original attempt/agent-run linkage remains available for the current claimant's idempotent recovery path.
+
+
+### Atomic dispatch-attempt to agent-run linkage
+
+New dispatch processing now writes the attempt's agent-run foreign key inside the same PostgreSQL transaction that creates or loads the idempotent automation/agent run. The attempt row is locked, must still be in the started state for the current claim token, and cannot be rebound from one non-null agent-run ID to another. If a newly created run cannot be linked, the transaction rolls back its conversation, run, events, outbox and automation-run records together. This closes the former commit gap between agent-run creation and attempt linkage; the bounded repair worker remains necessary for historical rows and previously interrupted executions.
