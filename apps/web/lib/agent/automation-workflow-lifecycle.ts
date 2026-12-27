@@ -118,7 +118,7 @@ export async function reconcileAutomationWorkflowLifecycles(
   // Keep provider pressure bounded while allowing independent workspaces to
   // reconcile concurrently. No provider request is made from inside a DB lock.
   const inspections: Array<{
-    candidate: (typeof candidates)[number];
+    candidate: ClaimedWorkflowCandidate;
     observation: Awaited<ReturnType<typeof inspectWorkflowRun>>;
   }> = [];
   for (let offset = 0; offset < claimedCandidates.length; offset += PROVIDER_LOOKUP_CONCURRENCY) {
