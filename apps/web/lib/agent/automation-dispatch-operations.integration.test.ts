@@ -829,6 +829,46 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     });
   });
 
+  it("keeps older legacy handoffs visible beyond the five-attempt recent-history window with evidence context", async () => {
+    const fixture = await createFixture("legacy-history-window");
+    fixtures.push(fixture);
+    const dispatchId = await insertDispatch(fixture, "queued", 7);
+    await pool.query("UPDATE workspace_automation_dispatches SET status = 'dispatched', dispatched_at = now() WHERE id = $1", [dispatchId]);
+    await pool.query("UPDATE workspace_agent_runs SET status = 'succeeded', workflow_run_id = 'legacy-history-run', started_at = now() - interval '9 minutes', finished_at = now() - interval '8 minutes' WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    await pool.query("ALTER TABLE workspace_agent_runs DISABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    try {
+      await pool.query("UPDATE workspace_agent_runs SET workflow_run_linked_at = NULL WHERE workspace_id = $1 AND id = $2", [fixture.workspaceId, fixture.agentRunId]);
+    } finally {
+      await pool.query("ALTER TABLE workspace_agent_runs ENABLE TRIGGER workspace_agent_run_workflow_link_guard");
+    }
+    for (let attemptNumber = 1; attemptNumber <= 7; attemptNumber += 1) {
+      await pool.query(
+        `INSERT INTO workspace_automation_dispatch_attempts
+          (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status,
+           error_code, agent_run_id, started_at, completed_at, duration_ms)
+         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, now() - interval '10 minutes' + ($3 * interval '1 minute'),
+                 now() - interval '9 minutes' + ($3 * interval '1 minute'), 60000)`,
+        [fixture.workspaceId, dispatchId, attemptNumber, randomUUID(),
+          attemptNumber === 1 ? "succeeded" : "retrying",
+          attemptNumber === 1 ? null : "provider_timeout",
+          attemptNumber === 1 ? fixture.agentRunId : null],
+      );
+    }
+
+    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    const dispatch = snapshot.dispatches.find((item) => item.id === dispatchId);
+    expect(dispatch?.recentAttempts.map((attempt) => attempt.number)).toEqual([7, 6, 5, 4, 3, 1]);
+    expect(dispatch?.recentAttempts.find((attempt) => attempt.number === 1)).toMatchObject({
+      legacyWorkflowLinkReviewEligible: true,
+      workflowRunId: "legacy-history-run",
+      agentRunId: fixture.agentRunId,
+      legacyAgentRunStatus: "succeeded",
+      legacyAgentRunCreatedAt: expect.any(String),
+      legacyAgentRunStartedAt: expect.any(String),
+      legacyAgentRunFinishedAt: expect.any(String),
+    });
+  });
+
   it("does not mutate a legacy attempt when provider verification is inconclusive or the ID differs", async () => {
     const fixture = await createFixture("legacy-link-rejected");
     fixtures.push(fixture);

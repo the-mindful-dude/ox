@@ -125,6 +125,30 @@ export async function getAutomationDispatchQueueSnapshot(
             AND legacy_agent_run.workflow_run_linked_at IS NULL
         )
       )`,
+      legacyAgentRunStatus: sql<string | null>`(
+        SELECT legacy_agent_run.status FROM workspace_agent_runs legacy_agent_run
+        WHERE legacy_agent_run.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+          AND legacy_agent_run.id = ${workspaceAutomationDispatchAttempts.agentRunId}
+        LIMIT 1
+      )`,
+      legacyAgentRunCreatedAt: sql<Date | null>`(
+        SELECT legacy_agent_run.created_at FROM workspace_agent_runs legacy_agent_run
+        WHERE legacy_agent_run.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+          AND legacy_agent_run.id = ${workspaceAutomationDispatchAttempts.agentRunId}
+        LIMIT 1
+      )`,
+      legacyAgentRunStartedAt: sql<Date | null>`(
+        SELECT legacy_agent_run.started_at FROM workspace_agent_runs legacy_agent_run
+        WHERE legacy_agent_run.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+          AND legacy_agent_run.id = ${workspaceAutomationDispatchAttempts.agentRunId}
+        LIMIT 1
+      )`,
+      legacyAgentRunFinishedAt: sql<Date | null>`(
+        SELECT legacy_agent_run.finished_at FROM workspace_agent_runs legacy_agent_run
+        WHERE legacy_agent_run.workspace_id = ${workspaceAutomationDispatchAttempts.workspaceId}
+          AND legacy_agent_run.id = ${workspaceAutomationDispatchAttempts.agentRunId}
+        LIMIT 1
+      )`,
       workflowRunId: sql<string | null>`COALESCE(
         ${workspaceAutomationDispatchAttempts.workflowRunId},
         (SELECT linked_run.workflow_run_id FROM workspace_agent_runs linked_run
@@ -136,11 +160,43 @@ export async function getAutomationDispatchQueueSnapshot(
       retryAvailableAt: workspaceAutomationDispatchAttempts.retryAvailableAt,
     }).from(workspaceAutomationDispatchAttempts).where(sql`${workspaceAutomationDispatchAttempts.id} IN (
       SELECT id FROM (
-        SELECT id, row_number() OVER (PARTITION BY dispatch_id ORDER BY attempt_number DESC, id DESC) AS attempt_rank
-        FROM workspace_automation_dispatch_attempts
-        WHERE workspace_id = ${workspaceId}
-          AND dispatch_id IN (${sql.join(dispatchIds.map((id) => sql`${id}`), sql`, `)})
-      ) ranked_attempts WHERE attempt_rank <= 5
+        SELECT candidate_attempt.id,
+          row_number() OVER (PARTITION BY candidate_attempt.dispatch_id ORDER BY candidate_attempt.attempt_number DESC, candidate_attempt.id DESC) AS attempt_rank,
+          (
+            candidate_attempt.workflow_run_id IS NULL
+            AND candidate_attempt.agent_run_id IS NOT NULL
+            AND candidate_attempt.status IN ('succeeded', 'abandoned')
+            AND (candidate_attempt.status = 'succeeded' OR candidate_attempt.error_code = 'dispatch_claim_lease_expired')
+            AND EXISTS (
+              SELECT 1 FROM workspace_agent_runs legacy_agent_run
+              WHERE legacy_agent_run.workspace_id = candidate_attempt.workspace_id
+                AND legacy_agent_run.id = candidate_attempt.agent_run_id
+                AND legacy_agent_run.workflow_run_id IS NOT NULL
+                AND legacy_agent_run.workflow_run_linked_at IS NULL
+            )
+          ) AS legacy_candidate,
+          row_number() OVER (
+            PARTITION BY candidate_attempt.dispatch_id
+            ORDER BY CASE WHEN (
+              candidate_attempt.workflow_run_id IS NULL
+              AND candidate_attempt.agent_run_id IS NOT NULL
+              AND candidate_attempt.status IN ('succeeded', 'abandoned')
+              AND (candidate_attempt.status = 'succeeded' OR candidate_attempt.error_code = 'dispatch_claim_lease_expired')
+              AND EXISTS (
+                SELECT 1 FROM workspace_agent_runs legacy_agent_run
+                WHERE legacy_agent_run.workspace_id = candidate_attempt.workspace_id
+                  AND legacy_agent_run.id = candidate_attempt.agent_run_id
+                  AND legacy_agent_run.workflow_run_id IS NOT NULL
+                  AND legacy_agent_run.workflow_run_linked_at IS NULL
+              )
+            ) THEN 0 ELSE 1 END,
+            candidate_attempt.attempt_number DESC, candidate_attempt.id DESC
+          ) AS legacy_review_rank
+        FROM workspace_automation_dispatch_attempts candidate_attempt
+        WHERE candidate_attempt.workspace_id = ${workspaceId}
+          AND candidate_attempt.dispatch_id IN (${sql.join(dispatchIds.map((id) => sql`${id}`), sql`, `)})
+      ) ranked_attempts
+      WHERE attempt_rank <= 5 OR (legacy_candidate AND legacy_review_rank <= 3)
     )`).orderBy(desc(workspaceAutomationDispatchAttempts.dispatchId), desc(workspaceAutomationDispatchAttempts.attemptNumber), desc(workspaceAutomationDispatchAttempts.id)) : [];
     const attemptsByDispatch = new Map<number, typeof attempts>();
     for (const attempt of attempts) {
@@ -184,6 +240,10 @@ export async function getAutomationDispatchQueueSnapshot(
           errorCode: attempt.errorCode,
           workflowRunId: attempt.workflowRunId,
           legacyWorkflowLinkReviewEligible: attempt.legacyWorkflowLinkReviewEligible,
+          legacyAgentRunStatus: attempt.legacyAgentRunStatus,
+          legacyAgentRunCreatedAt: attempt.legacyAgentRunCreatedAt,
+          legacyAgentRunStartedAt: attempt.legacyAgentRunStartedAt,
+          legacyAgentRunFinishedAt: attempt.legacyAgentRunFinishedAt,
           agentRunId: attempt.agentRunId,
           retryAvailableAt: attempt.retryAvailableAt,
         })),

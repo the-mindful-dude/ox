@@ -997,3 +997,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Revalidate workspace/dispatch/attempt/agent-run lineage under locks, update only the attempt link, and record actor-attributed audit metadata.
 - [x] Preserve legacy timestamp uncertainty: never infer the original link time, mutate the agent-run link, change dispatch status or replay execution.
 - [x] Add owner/admin queue controls that expose only legacy attempts with an existing agent-run Workflow ID and missing immutable timestamp; require provider verification before linking.
+
+
+- [x] Preserve up to three eligible legacy Workflow-link candidates per dispatch even when they fall outside the five-attempt recent-history window.
+- [x] Include linked agent-run status and created/started/finished timestamps as clearly labelled investigation context, without presenting them as proof of the original Workflow-link time.
+- [x] Add PostgreSQL coverage for an older-than-window legacy attempt remaining visible with its contextual evidence.
