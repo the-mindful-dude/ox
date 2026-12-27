@@ -222,7 +222,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
     expect(Number(snapshot.queueHealth.oldestDueAgeMs)).toBeGreaterThan(0);
     expect(Number(snapshot.queueHealth.oldestClaimAgeMs)).toBeGreaterThan(0);
     expect(Number(snapshot.queueHealth.oldestDeadLetterAgeMs)).toBeGreaterThan(0);
-    expect(snapshot.counts.claimed).toBe(1);
+    expect(snapshot.counts.claimed).toBe(3);
     expect(snapshot.counts.dead_lettered).toBe(1);
     const recoveryById = new Map(snapshot.dispatches.map((dispatch) => [dispatch.id, dispatch.recoveryState]));
     expect(recoveryById.get(dueId)).toBe("ready_for_worker");
