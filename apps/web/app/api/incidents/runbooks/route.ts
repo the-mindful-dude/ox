@@ -62,9 +62,10 @@ export async function PATCH(request: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "A runbook action is required." }, { status: 400 });
   const input = body as Record<string, unknown>;
   if (typeof input.id !== "string" || !UUID.test(input.id)) return NextResponse.json({ error: "A valid runbook ID is required." }, { status: 400 });
-  if (typeof input.enabled === "boolean" && Object.keys(input).every((key) => ["id","enabled"].includes(key))) {
+  const enabled = input.enabled;
+  if (typeof enabled === "boolean" && Object.keys(input).every((key) => ["id","enabled"].includes(key))) {
     const row = await getDb().transaction((tx) => updateIncidentRunbook(tx, {
-      workspaceId: workspace.id, actorUserId: session.user.id, id: input.id as string, enabled: input.enabled,
+      workspaceId: workspace.id, actorUserId: session.user.id, id: input.id as string, enabled,
     }));
     return row ? NextResponse.json({ runbook: row }) : NextResponse.json({ error: "Runbook not found." }, { status: 404 });
   }
