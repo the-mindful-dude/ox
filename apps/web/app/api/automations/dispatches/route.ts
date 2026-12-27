@@ -58,7 +58,7 @@ export async function POST(request: Request) {
         agent_run_not_reconcilable: { message: "The linked agent run is missing, terminal, or already linked to another workflow.", status: 409 },
         workflow_run_id_conflict: { message: "That workflow run ID is already linked to another agent run.", status: 409 },
       };
-      const issue = issues[result.error];
+      const issue = issues[result.error] ?? { message: "Invalid workflow handoff reconciliation.", status: 400 };
       return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
     }
     return NextResponse.json({ dispatch: result });
