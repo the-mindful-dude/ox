@@ -374,7 +374,13 @@ async function startOrRecoverAgentWorkflow(input: {
     });
     return workflow.runId;
   } catch (error) {
-    if (!HookConflictError.is(error)) throw error;
+    if (!HookConflictError.is(error)) {
+      // A transport failure can happen after the workflow platform accepted
+      // the run but before this process received its run ID. Treat start
+      // failures as retryable and let the deterministic hook token reconcile
+      // the next attempt instead of dead-lettering an ambiguous handoff.
+      throw new Error("workflow_enqueue_failed", { cause: error });
+    }
     const conflictingRunId = error.conflictingRunId;
     if (typeof conflictingRunId !== "string" || conflictingRunId.length === 0) {
       throw new Error("workflow_enqueue_conflict_missing_run_id");
