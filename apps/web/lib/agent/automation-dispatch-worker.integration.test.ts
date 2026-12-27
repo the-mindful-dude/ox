@@ -447,6 +447,60 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
     ]);
   });
 
+  it("refunds only the paused lease-recovery attempt while preserving prior consumed budget", async () => {
+    const fixture = await createFixture({ priorAttempt: true });
+    fixtures.push(fixture);
+    await pool.query(`
+      CREATE FUNCTION test_pause_workspace_after_dispatch_claim() RETURNS trigger AS $
+      BEGIN
+        UPDATE workspaces SET automation_execution_enabled = FALSE WHERE id = NEW.workspace_id;
+        RETURN NEW;
+      END;
+      $ LANGUAGE plpgsql
+    `);
+    await pool.query(`
+      CREATE TRIGGER test_pause_workspace_after_dispatch_claim
+      AFTER INSERT ON workspace_automation_dispatch_attempts
+      FOR EACH ROW EXECUTE FUNCTION test_pause_workspace_after_dispatch_claim()
+    `);
+
+    try {
+      const paused = await processAutomationDispatchQueue([fixture.workspaceId]);
+      expect(paused).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 0, paused: 1 });
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS test_pause_workspace_after_dispatch_claim ON workspace_automation_dispatch_attempts");
+      await pool.query("DROP FUNCTION IF EXISTS test_pause_workspace_after_dispatch_claim()");
+    }
+
+    const heldAttempts = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status, error_code
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2 ORDER BY attempt_number`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(heldAttempts.rows).toEqual([
+      { attempt_number: 1, budget_attempt_number: 1, status: "abandoned", error_code: "dispatch_claim_lease_expired" },
+      { attempt_number: 2, budget_attempt_number: 2, status: "abandoned", error_code: "workspace_automation_execution_paused" },
+    ]);
+
+    workflowMock.start.mockResolvedValue({ runId: "wrun_after_recovered_workspace_resume" });
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = TRUE WHERE id = $1", [fixture.workspaceId]);
+    const resumed = await processAutomationDispatchQueue([fixture.workspaceId]);
+    expect(resumed).toMatchObject({ claimed: 1, dispatched: 1, retried: 0, deadLettered: 0, paused: 0 });
+
+    const finalAttempts = await pool.query(
+      `SELECT attempt_number, budget_attempt_number, status
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2 ORDER BY attempt_number`,
+      [fixture.workspaceId, fixture.dispatchId],
+    );
+    expect(finalAttempts.rows).toEqual([
+      { attempt_number: 1, budget_attempt_number: 1, status: "abandoned" },
+      { attempt_number: 2, budget_attempt_number: 2, status: "abandoned" },
+      { attempt_number: 3, budget_attempt_number: 2, status: "succeeded" },
+    ]);
+  });
+
   it("records non-retryable dispatch failures as dead-lettered attempts", async () => {
     const fixture = await createFixture({ automationStatus: "paused" });
     fixtures.push(fixture);
