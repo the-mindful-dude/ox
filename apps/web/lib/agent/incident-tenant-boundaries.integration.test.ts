@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
+import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
@@ -116,6 +117,27 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
       available_checks: 1,
       server_error_checks: 0,
     });
+  });
+  it("keeps service catalog incident aggregates inside the requested workspace", async () => {
+    const owner = await createFixture("service-catalog-owner");
+    const other = await createFixture("service-catalog-other");
+    fixtures.push(owner, other);
+    for (const [fixture, name, slug] of [[owner, "Owner service", "owner"], [other, "Other service", "other"]] as const) {
+      const serviceId = randomUUID();
+      await pool.query(
+        "INSERT INTO workspace_monitor_services (id, workspace_id, name, slug, tier, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
+        [serviceId, fixture.workspaceId, name, slug + "-" + serviceId.slice(0, 8), "standard", fixture.userId],
+      );
+      await pool.query(
+        "INSERT INTO workspace_monitor_service_monitors (workspace_id, service_id, automation_id, relationship) VALUES ($1, $2, $3, $4)",
+        [fixture.workspaceId, serviceId, fixture.automationId, "primary"],
+      );
+    }
+
+    const query = new PgDialect().sqlToQuery(buildMonitorServiceCatalogQuery(owner.workspaceId));
+    const result = await pool.query(query.sql, query.params);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ name: "Owner service", monitorCount: 1, activeIncidents: 1, resolvedIncidents: 0 });
   });
   it("rejects an incident that combines one workspace with another workspace's automation", async () => {
     const first = await createFixture("first");
