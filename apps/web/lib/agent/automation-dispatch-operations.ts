@@ -96,7 +96,7 @@ export async function replayAutomationDispatchBatch(
 
 
 export type AutomationDispatchHandoffReconciliationResult =
-  | { error: "invalid_input" | "invalid_scope" | "not_found" | "not_reconcilable" | "claim_lease_active" | "attempt_not_reconcilable" | "agent_run_not_reconcilable" | "workflow_run_id_conflict" }
+  | { error: "invalid_input" | "invalid_scope" | "not_found" | "not_reconcilable" | "claim_lease_active" | "attempt_not_found" | "attempt_agent_run_missing" | "attempt_workflow_already_linked" | "agent_run_not_reconcilable" | "workflow_run_id_conflict" }
   | { id: number; status: "dispatched"; agentRunId: number; workflowRunId: string; attemptNumber: number };
 
 /**
@@ -150,7 +150,9 @@ export async function reconcileAutomationDispatchHandoff(
       eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
       eq(workspaceAutomationDispatchAttempts.status, "started"),
     )).orderBy(desc(workspaceAutomationDispatchAttempts.attemptNumber)).for("update").limit(1);
-    if (!attempt?.agentRunId || attempt.workflowRunId) return { error: "attempt_not_reconcilable" as const };
+    if (!attempt) return { error: "attempt_not_found" as const };
+    if (!attempt.agentRunId) return { error: "attempt_agent_run_missing" as const };
+    if (attempt.workflowRunId) return { error: "attempt_workflow_already_linked" as const };
 
     const [agentRun] = await tx.select({
       id: workspaceAgentRuns.id,
