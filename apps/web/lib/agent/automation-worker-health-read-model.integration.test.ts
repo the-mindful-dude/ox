@@ -61,8 +61,10 @@ integration("automation worker health read model PostgreSQL integration", () => 
       oldestStaleAgeSeconds: 0, staleMonitorDetails: [],
     });
 
+    // Definition edits update updated_at, but must not restart activation grace.
     await pool.query(
-      `UPDATE workspace_automations SET updated_at = now() - interval '4 days'
+      `UPDATE workspace_automations
+       SET updated_at = now(), activated_at = now() - interval '4 days'
        WHERE workspace_id = $1 AND id = $2`,
       [fixture.workspaceId, fixture.automationId],
     );

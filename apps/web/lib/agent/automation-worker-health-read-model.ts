@@ -261,7 +261,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
             ELSE 60
           END AS interval_minutes,
           state.last_checked_at,
-          automation.updated_at AS monitor_activated_at
+          COALESCE(automation.activated_at, automation.created_at) AS monitor_activated_at
         FROM workspace_automations automation
         LEFT JOIN workspace_http_monitor_states state
           ON state.workspace_id = automation.workspace_id AND state.automation_id = automation.id

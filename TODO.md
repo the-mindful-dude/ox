@@ -724,6 +724,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
 - [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
+- [x] Persist a dedicated monitor activation timestamp; definition edits no longer restart first-check grace, and pause/resume establishes a new activation window (migration 0099).
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
 - [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
 - [x] Cover active suppression scope and expiry in the PostgreSQL-backed worker-health integration test; stale thresholds continue to incorporate the configured scheduler cadence.

@@ -725,6 +725,7 @@ export const workspaceAutomations = pgTable("workspace_automations", {
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
   status: text("status", { enum: ["draft", "active", "paused", "archived"] }).notNull().default("draft"),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
   triggerType: text("trigger_type", { enum: ["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] }).notNull(),
   triggerConfig: jsonb("trigger_config").$type<Record<string, unknown>>().notNull().default({}),
   autonomy: text("autonomy", { enum: ["observe", "prepare", "execute_approved", "bounded_autonomous", "restricted"] }).notNull().default("observe"),
