@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { queueIncidentDestinationTest } from "./incident-notification-destination-persistence";
+import { queueIncidentDestinationTest, updateIncidentNotificationDestination } from "./incident-notification-destination-persistence";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
@@ -456,15 +456,23 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [fixture.workspaceId, fixture.destinationId, `disabled-active-${randomUUID()}`, activeToken],
     );
 
-    await pool.query(
-      "UPDATE workspace_notification_destinations SET enabled = false WHERE id = $1 AND workspace_id = $2",
-      [fixture.destinationId, fixture.workspaceId],
-    );
+    const database = drizzle(pool);
+    const disabled = await database.transaction((tx) => updateIncidentNotificationDestination(tx, {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      destinationId: fixture.destinationId,
+      enabled: false,
+    }));
+    expect(disabled).toEqual({ kind: "updated", cancelledPendingDeliveries: 2 });
 
     const recovered = await claimIncidentNotificationDeliveries(8, fixture.workspaceId);
-    expect(recovered.rows).toHaveLength(2);
-    expect(recovered.rows.every((row) => row.recovery_status === "cancelled")).toBe(true);
-    expect(recovered.rows.every((row) => row.attempt_count === 0 || row.attempt_count === 3)).toBe(true);
+    expect(recovered.rows).toHaveLength(0);
+    const audit = await pool.query(
+      "SELECT event_type, metadata FROM activity_events WHERE workspace_id = $1 AND entity_id = $2 AND event_type = 'monitor.notification_destination.disabled'",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata.cancelledPendingDeliveries).toBe(2);
 
     const states = await pool.query(
       `SELECT id, status, attempt_count, claim_token, claimed_at

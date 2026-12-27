@@ -38,3 +38,75 @@ export async function queueIncidentDestinationTest(tx: Tx, input: {
       ${JSON.stringify({ deliveryId: delivery.id })}::jsonb)`);
   return { kind: "queued" as const, id: delivery.id };
 }
+
+
+/**
+ * Updates a destination using the same delivery-then-destination lock order as
+ * the worker claim query. Pending work is cancelled before the destination is
+ * disabled; a second cancellation after taking the destination lock also
+ * catches test deliveries that committed while this transaction was waiting.
+ */
+export async function updateIncidentNotificationDestination(tx: Tx, input: {
+  workspaceId: number;
+  actorUserId: string;
+  destinationId: string;
+  enabled?: boolean;
+  name?: string;
+  eventTypes?: string[];
+}) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.workspaceId + ":incident-notification-destinations"}, 0))`);
+
+  if (input.enabled === false) {
+    await tx.execute(sql`SELECT id FROM workspace_notification_deliveries
+      WHERE workspace_id=${input.workspaceId} AND destination_id=${input.destinationId}::uuid
+        AND status IN ('queued','retrying')
+      ORDER BY id FOR UPDATE`);
+  }
+
+  const destinationResult = await tx.execute(sql`SELECT enabled FROM workspace_notification_destinations
+    WHERE workspace_id=${input.workspaceId} AND id=${input.destinationId}::uuid
+    FOR UPDATE`);
+  const destination = (destinationResult as unknown as Rows<{ enabled: boolean }>).rows?.[0];
+  if (!destination) return { kind: "not_found" as const };
+
+  if (input.enabled === true && !destination.enabled) {
+    const activeCountResult = await tx.execute(sql`SELECT count(*)::int AS count
+      FROM workspace_notification_destinations
+      WHERE workspace_id=${input.workspaceId} AND enabled=true`);
+    const activeCount = Number((activeCountResult as unknown as Rows<{ count: number }>).rows?.[0]?.count ?? 0);
+    if (activeCount >= 20) return { kind: "limit" as const };
+  }
+
+  await tx.execute(sql`UPDATE workspace_notification_destinations
+    SET enabled=COALESCE(${input.enabled ?? null}::boolean, enabled),
+        name=COALESCE(${input.name ?? null}::text, name),
+        event_types=COALESCE(${input.eventTypes ?? null}::text[], event_types),
+        updated_at=now()
+    WHERE workspace_id=${input.workspaceId} AND id=${input.destinationId}::uuid`);
+
+  let cancelledPendingDeliveries = 0;
+  if (input.enabled === false) {
+    const cancelledResult = await tx.execute(sql`UPDATE workspace_notification_deliveries
+      SET status='cancelled', claim_token=NULL, claimed_at=NULL, updated_at=now()
+      WHERE workspace_id=${input.workspaceId} AND destination_id=${input.destinationId}::uuid
+        AND status IN ('queued','retrying')
+      RETURNING id`);
+    cancelledPendingDeliveries = (cancelledResult as unknown as Rows<{ id: number }>).rows?.length ?? 0;
+  }
+
+  const disabled = input.enabled === false;
+  await tx.execute(sql`INSERT INTO activity_events
+    (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+    VALUES (${input.workspaceId},${input.actorUserId},
+      ${disabled ? "monitor.notification_destination.disabled" : "monitor.notification_destination.updated"},
+      'notification_destination',${input.destinationId},
+      ${disabled ? "Incident notification destination disabled" : "Incident notification destination updated"},
+      ${JSON.stringify({
+        enabled: input.enabled ?? null,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.eventTypes !== undefined ? { eventTypes: input.eventTypes } : {}),
+        ...(disabled ? { cancelledPendingDeliveries } : {}),
+      })}::jsonb)`);
+
+  return { kind: "updated" as const, cancelledPendingDeliveries };
+}
