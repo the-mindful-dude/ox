@@ -25,7 +25,7 @@ const SOURCE_ORDER = {
 } as const;
 
 export type DispatchLineageAuthority =
-  | "append_only_activity_audit"
+  | "workspace_activity_audit_record"
   | "durable_agent_event"
   | "persisted_provider_observation"
   | "immutable_workflow_link_timestamp"
@@ -113,6 +113,7 @@ export async function getAutomationDispatchLineage(
     workspaceAutomations,
     eq(workspaceAutomations.id, workspaceAutomationDispatches.automationId),
   ).where(and(
+    eq(workspaceAutomations.workspaceId, workspaceAutomationDispatches.workspaceId),
     eq(workspaceAutomationDispatches.workspaceId, input.workspaceId),
     eq(workspaceAutomationDispatches.id, input.dispatchId),
   )).limit(1);
@@ -288,7 +289,7 @@ export async function getAutomationDispatchLineage(
 
   for (const row of activity) add({
     key: `activity:${row.id}`, at: row.createdAt.toISOString(),
-    source: "activity", authority: "append_only_activity_audit",
+    source: "activity", authority: "workspace_activity_audit_record",
     eventType: row.eventType, title: row.summary,
     detail: null, actor: row.actor, sourceId: row.id, order: SOURCE_ORDER.activity,
   });
@@ -354,7 +355,7 @@ export async function getAutomationDispatchLineage(
     nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null,
     evidenceLegend: [
       { authority: "dispatch_attempt_ledger", meaning: "Persisted attempt state and timestamps; authoritative for the local dispatch attempt record." },
-      { authority: "append_only_activity_audit", meaning: "Actor-attributed workspace audit entries associated with this dispatch." },
+      { authority: "workspace_activity_audit_record", meaning: "Actor-attributed workspace audit entries associated with this dispatch." },
       { authority: "durable_agent_event", meaning: "Sequenced agent-run event record; event payloads are intentionally not exposed here." },
       { authority: "immutable_workflow_link_timestamp", meaning: "Database-enforced first-persisted Workflow ID timestamp; strongest local evidence of link time." },
       { authority: "persisted_provider_observation", meaning: "A historical provider response persisted at the recorded check time; not a live provider query." },
