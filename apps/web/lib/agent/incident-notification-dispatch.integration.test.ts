@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { queueIncidentDestinationTest } from "./incident-notification-destination-persistence";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
@@ -74,6 +76,46 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("serializes test enqueue with destination state and enforces workspace scope and the rolling rate limit", async () => {
+    const owner = await createFixture("destination-test-owner");
+    const other = await createFixture("destination-test-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const input = {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId,
+      destinationId: owner.destinationId, idempotencyKey: "test:" + randomUUID(),
+    };
+
+    const foreign = await database.transaction((tx) => queueIncidentDestinationTest(tx, {
+      ...input, workspaceId: other.workspaceId,
+    }));
+    expect(foreign).toEqual({ kind: "not_found" });
+
+    const first = await database.transaction((tx) => queueIncidentDestinationTest(tx, input));
+    const second = await database.transaction((tx) => queueIncidentDestinationTest(tx, { ...input, idempotencyKey: "test:" + randomUUID() }));
+    const third = await database.transaction((tx) => queueIncidentDestinationTest(tx, { ...input, idempotencyKey: "test:" + randomUUID() }));
+    const fourth = await database.transaction((tx) => queueIncidentDestinationTest(tx, { ...input, idempotencyKey: "test:" + randomUUID() }));
+    expect([first.kind, second.kind, third.kind, fourth.kind]).toEqual(["queued", "queued", "queued", "rate_limited"]);
+
+    const persisted = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_notification_deliveries WHERE workspace_id=$1 AND destination_id=$2 AND event_type='monitor.incident.test'",
+      [owner.workspaceId, owner.destinationId],
+    );
+    expect(persisted.rows[0].count).toBe(3);
+    const audit = await pool.query(
+      "SELECT entity_id,metadata FROM activity_events WHERE workspace_id=$1 AND event_type='monitor.notification_destination.test_queued' AND entity_id=$2",
+      [owner.workspaceId, owner.destinationId],
+    );
+    expect(audit.rows).toHaveLength(3);
+    expect(audit.rows.every((row) => Number(row.metadata.deliveryId) > 0)).toBe(true);
+
+    await pool.query("UPDATE workspace_notification_destinations SET enabled=false WHERE workspace_id=$1 AND id=$2", [owner.workspaceId, owner.destinationId]);
+    const disabled = await database.transaction((tx) => queueIncidentDestinationTest(tx, {
+      ...input, idempotencyKey: "test:" + randomUUID(),
+    }));
+    expect(disabled).toEqual({ kind: "not_found" });
   });
 
   it("recovers an accepted-but-timed-out delivery through the real claim, transport and settlement path", async () => {
