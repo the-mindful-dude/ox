@@ -4,6 +4,8 @@ Workspace owners and admins can replay one dead-lettered dispatch or select a bo
 
 ## Batch contract
 
+Dispatch batches may contain work from several workspaces. After selecting and row-locking candidate dispatches, the claimant acquires all distinct workspace execution-control advisory locks in ascending workspace ID order before checking pause state or mutating attempts. This global lock order prevents overlapping multi-workspace batches from acquiring the same workspace locks in opposite orders. Keep this order deterministic if batch selection or fairness rotation changes.
+
 - The API accepts only unique positive safe-integer dispatch IDs and rejects empty, duplicate, malformed or oversized selections before opening a transaction.
 - Every selected row is locked in ascending ID order and scoped to the authenticated workspace.
 - The operation is all-or-nothing: every row must still exist in the workspace and be `dead_lettered`. A stale selection or mixed-state batch returns a conflict and leaves every dispatch unchanged.

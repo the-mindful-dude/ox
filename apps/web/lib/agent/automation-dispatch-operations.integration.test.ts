@@ -631,7 +631,22 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
       [inconsistentClaimId],
     );
 
-    const snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    // Keep the worker's global SKIP LOCKED claimant away from this fixture
+    // while the read-model snapshot is being asserted. Other integration files
+    // run concurrently against the same PostgreSQL service.
+    const isolationClient = await pool.connect();
+    let snapshot: Awaited<ReturnType<typeof getAutomationDispatchQueueSnapshot>>;
+    try {
+      await isolationClient.query("BEGIN");
+      await isolationClient.query(
+        "SELECT id FROM workspace_automation_dispatches WHERE workspace_id = $1 FOR UPDATE",
+        [fixture.workspaceId],
+      );
+      snapshot = await getAutomationDispatchQueueSnapshot(fixture.workspaceId, database);
+    } finally {
+      await isolationClient.query("ROLLBACK");
+      isolationClient.release();
+    }
     expect(snapshot.queueHealth.dueQueued).toBe(1);
     expect(snapshot.queueHealth.scheduledQueued).toBe(1);
     expect(snapshot.queueHealth.oldestDueAt).not.toBeNull();

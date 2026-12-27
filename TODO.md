@@ -1024,3 +1024,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Scope PostgreSQL pause-race test triggers to their own fixture workspace so concurrent integration fixtures cannot be paused as a side effect.
 - [x] Correct worker-health documentation: unresolved external handoffs are preserved for operator reconciliation even when the retry budget is exhausted; ordinary expired claims still dead-letter at the cap.
 - [x] Add regression assertions for cause-neutral alert wording and keep both pause-race integration cases isolated.
+
+## Dispatch worker concurrency and integration isolation (December 2026)
+
+- [x] Acquire multi-workspace execution-control advisory locks in ascending workspace ID order to prevent cross-batch lock-order deadlocks.
+- [x] Add a PostgreSQL concurrency test for overlapping multi-workspace claim batches, asserting unique claims and complete dispatch coverage.
+- [x] Isolate queue snapshot integration assertions from concurrent global SKIP LOCKED workers by holding fixture dispatch row locks during the read.

@@ -258,6 +258,31 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     });
   });
 
+  it("claims concurrent multi-workspace batches without advisory-lock order deadlocks", async () => {
+    const first = await createWorkspace("Concurrent claim workspace one");
+    const second = await createWorkspace("Concurrent claim workspace two");
+    fixtures.push(first, second);
+    const firstAutomation = await createAutomation(first);
+    const secondAutomation = await createAutomation(second);
+    const dispatches = [
+      await createDispatch(first, firstAutomation),
+      await createDispatch(first, firstAutomation),
+      await createDispatch(second, secondAutomation),
+      await createDispatch(second, secondAutomation),
+    ];
+
+    const workspaceIds = [first.workspaceId, second.workspaceId];
+    const [left, right] = await Promise.all([
+      claimAutomationDispatchBatch(2, workspaceIds),
+      claimAutomationDispatchBatch(2, workspaceIds),
+    ]);
+    const claimed = [...left, ...right];
+    expect(claimed).toHaveLength(4);
+    expect(new Set(claimed.map((item) => item.id))).toEqual(new Set(dispatches.map((item) => item.id)));
+    expect(new Set(claimed.map((item) => item.workspaceId))).toEqual(new Set(workspaceIds));
+    expect(new Set(claimed.map((item) => item.claimToken)).size).toBe(4);
+  });
+
   it("allocates the first claim slot across workspaces before a second slot to a busy workspace", async () => {
     const busy = await createWorkspace("Busy dispatch workspace");
     const quiet = await createWorkspace("Quiet dispatch workspace");

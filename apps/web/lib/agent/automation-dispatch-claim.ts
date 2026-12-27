@@ -144,11 +144,19 @@ export async function claimAutomationDispatchBatch(
       return { ...item, id, workspaceId };
     });
 
+    // Acquire every workspace control lock in one globally consistent order.
+    // The candidate query has already locked dispatch rows; taking advisory
+    // locks in per-batch randomized order here can deadlock two workers whose
+    // batches contain the same workspaces in opposite orders.
+    const workspaceLockIds = [...new Set(candidates.map((item) => item.workspaceId))].sort((a, b) => a - b);
+    for (const workspaceId of workspaceLockIds) {
+      await tx.execute(sql`select pg_advisory_xact_lock(${workspaceId}::bigint)`);
+    }
+
     const claimed: ClaimedDispatch[] = [];
     for (const item of candidates) {
       // Serialize a claim with the owner/admin workspace pause operation, then
       // re-read the durable control while holding the same transaction lock.
-      await tx.execute(sql`select pg_advisory_xact_lock(${item.workspaceId}::bigint)`);
       const [executionControl] = await tx.select({
         enabled: workspaces.automationExecutionEnabled,
       }).from(workspaces).where(eq(workspaces.id, item.workspaceId)).limit(1);
