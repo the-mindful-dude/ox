@@ -227,7 +227,9 @@ export async function reconcileAutomationWorkflowLifecycles(
 
       await tx.update(workspaceAgentOutbox).set({
         completedAt: now,
-        ...(errorCode ? { lastError: errorCode } : {}),
+        claimedAt: now,
+        claimToken: "workflow-provider-reconciliation",
+        lastError: errorCode,
       }).where(and(
         eq(workspaceAgentOutbox.workspaceId, candidate.workspaceId),
         eq(workspaceAgentOutbox.runId, candidate.runId),
