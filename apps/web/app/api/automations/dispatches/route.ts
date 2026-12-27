@@ -56,7 +56,9 @@ export async function POST(request: Request) {
         not_found: { message: "Dispatch not found in this workspace.", status: 404 },
         not_reconcilable: { message: "This dispatch does not have an expired claim with an unresolved started attempt. Refresh the queue before retrying.", status: 409 },
         claim_lease_active: { message: "The dispatch claim is still within its worker lease. Wait for lease expiry before reconciling it.", status: 409 },
-        attempt_not_reconcilable: { message: "The current claim has no unresolved started attempt linked to an agent run.", status: 409 },
+        attempt_not_found: { message: "The current claim has no started attempt record.", status: 409 },
+        attempt_agent_run_missing: { message: "The current attempt is not linked to an agent run.", status: 409 },
+        attempt_workflow_already_linked: { message: "The current attempt already has a workflow run ID; refresh the queue and inspect its run history.", status: 409 },
         agent_run_not_reconcilable: { message: "The linked agent run is missing or already linked to another workflow.", status: 409 },
         workflow_run_id_conflict: { message: "That workflow run ID is already linked to another agent run.", status: 409 },
       };
