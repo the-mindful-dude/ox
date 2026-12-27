@@ -498,6 +498,8 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
   it("returns the same committed result to concurrent exact handoff retries", async () => {
     const fixture = await createFixture("handoff-idempotent-race");
     fixtures.push(fixture);
+    // Keep global dispatch workers away from the manually assembled expired-lease fixture.
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = false WHERE id = $1", [fixture.workspaceId]);
     const dispatchId = await insertDispatch(fixture, "queued", 1);
     const claimToken = randomUUID();
     await pool.query(
