@@ -24,6 +24,7 @@ type Candidate = {
 export async function reconcileAutomationDispatchWorkflowLinks(
   options: {
     limit?: number;
+    workspaceId?: number;
     database?: ReturnType<typeof getDb>;
   } = {},
 ) {
@@ -32,7 +33,14 @@ export async function reconcileAutomationDispatchWorkflowLinks(
     throw new Error("automation_dispatch_workflow_link_reconciliation_limit_invalid");
   }
 
+  if (options.workspaceId !== undefined
+    && (!Number.isSafeInteger(options.workspaceId) || options.workspaceId <= 0)) {
+    throw new Error("automation_dispatch_workflow_link_workspace_id_invalid");
+  }
   const database = options.database ?? getDb();
+  const workspaceFilter = options.workspaceId === undefined
+    ? sql` `
+    : sql`AND dispatch.workspace_id = ${options.workspaceId}`;
   const candidatesResult = await database.execute(sql`
     SELECT
       attempt.id AS attempt_id,
@@ -62,6 +70,7 @@ export async function reconcileAutomationDispatchWorkflowLinks(
       AND agent_run.workflow_run_id IS NOT NULL
       AND agent_run.updated_at >= attempt.started_at
       AND agent_run.updated_at <= attempt.completed_at
+      ${workspaceFilter}
     ORDER BY attempt.id ASC
     LIMIT ${limit}
   `) as unknown as { rows?: Candidate[] };
