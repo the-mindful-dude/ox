@@ -146,7 +146,7 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
   });
 
   it("repairs only the latest attempt and leaves older retry history untouched", async () => {
-    const fixture = await createFixture("latest-only");
+    const fixture = await createFixture("latest-only", "succeeded");
     fixtures.push(fixture);
     await pool.query(
       `UPDATE workspace_automation_dispatch_attempts
