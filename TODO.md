@@ -958,3 +958,5 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Cover pause-after-claim during expired-lease recovery, proving only the current paused attempt is refunded while previously consumed retry budget remains accounted for.
 
 - [x] Add PostgreSQL integration coverage for ambiguous workflow-start outcomes: retryable enqueue failure followed by deterministic hook conflict, persisted workflow-run reconciliation, and no duplicate logical execution.
+
+- [x] Normalize non-hook workflow-start exceptions to the bounded retryable enqueue-failure path, preserving the original exception as its cause so ambiguous transport outcomes are reconciled by the deterministic hook token rather than immediately dead-lettered.
