@@ -210,7 +210,6 @@ export async function getAutomationDispatchLineage(
       createdAt: workspaceAgentRuns.createdAt,
       startedAt: workspaceAgentRuns.startedAt,
       finishedAt: workspaceAgentRuns.finishedAt,
-      resultSummary: workspaceAgentRuns.resultSummary,
       errorCode: workspaceAgentRuns.errorCode,
       requestedByName: workspaceAgentRuns.requestedByNameSnapshot,
     }).from(workspaceAgentRuns).where(and(
@@ -298,7 +297,7 @@ export async function getAutomationDispatchLineage(
     const lifecycle = [
       { at: run.createdAt, source: "agent_created" as const, order: SOURCE_ORDER.agent_created, eventType: "agent.run.created", title: "Agent run created", authority: "mutable_agent_lifecycle_context" as const, detail: run.requestedByName ? `Requested by ${run.requestedByName}` : null },
       ...(run.startedAt ? [{ at: run.startedAt, source: "agent_started" as const, order: SOURCE_ORDER.agent_started, eventType: "agent.run.started", title: "Agent run started", authority: "mutable_agent_lifecycle_context" as const, detail: null }] : []),
-      ...(run.finishedAt ? [{ at: run.finishedAt, source: "agent_finished" as const, order: SOURCE_ORDER.agent_finished, eventType: `agent.run.${run.status}`, title: `Agent run ${run.status.replaceAll("_", " ")}`, authority: "mutable_agent_lifecycle_context" as const, detail: run.errorCode ?? run.resultSummary }] : []),
+      ...(run.finishedAt ? [{ at: run.finishedAt, source: "agent_finished" as const, order: SOURCE_ORDER.agent_finished, eventType: `agent.run.${run.status}`, title: `Agent run ${run.status.replaceAll("_", " ")}`, authority: "mutable_agent_lifecycle_context" as const, detail: run.errorCode }] : []),
       ...(run.workflowRunLinkedAt ? [{ at: run.workflowRunLinkedAt, source: "workflow_link" as const, order: SOURCE_ORDER.workflow_link, eventType: "agent.workflow.linked", title: "Workflow ID first persisted", authority: "immutable_workflow_link_timestamp" as const, detail: run.workflowRunId ? `Workflow ${run.workflowRunId}` : "Timestamp exists without a visible Workflow ID." }] : []),
       ...(run.workflowStatusCheckedAt ? [{ at: run.workflowStatusCheckedAt, source: "provider_observation" as const, order: SOURCE_ORDER.provider_observation, eventType: "workflow.provider.observed", title: "Workflow provider status observed", authority: "persisted_provider_observation" as const, detail: `Provider reported ${run.workflowStatusCheckResult ?? "unknown"} for ${run.workflowRunId ?? "an unlinked workflow"}; this is a historical observation, not a live lookup.` }] : []),
     ];
@@ -335,7 +334,7 @@ export async function getAutomationDispatchLineage(
   const page = sorted.slice(0, AUTOMATION_DISPATCH_LINEAGE_PAGE_SIZE);
   const hasMore = sorted.length > AUTOMATION_DISPATCH_LINEAGE_PAGE_SIZE
     || attemptStarts.length > 100 || attemptCompletions.length > 100
-    || activity.length > 100 || runEvents.length > 100 || attemptRows.length > 500;
+    || activity.length > 100 || runEvents.length > 100;
   return {
     dispatch: {
       id: dispatch.id, status: dispatch.status, automationId: dispatch.automationId,
