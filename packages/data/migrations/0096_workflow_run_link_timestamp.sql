@@ -20,10 +20,16 @@ BEGIN
     END IF;
   END IF;
 
-  IF NEW.workflow_run_id IS NOT NULL
-    AND NEW.workflow_run_linked_at IS NULL
-    AND (TG_OP = 'INSERT' OR OLD.workflow_run_id IS NULL) THEN
-    NEW.workflow_run_linked_at := now();
+  IF NEW.workflow_run_id IS NULL AND NEW.workflow_run_linked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'workflow_run_link_timestamp_requires_workflow_id';
+  END IF;
+
+  IF NEW.workflow_run_id IS NOT NULL AND NEW.workflow_run_linked_at IS NULL THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.workflow_run_linked_at := now();
+    ELSIF OLD.workflow_run_id IS NULL THEN
+      NEW.workflow_run_linked_at := now();
+    END IF;
   END IF;
 
   RETURN NEW;
