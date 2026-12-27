@@ -1043,3 +1043,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Recheck durable workspace execution control under the shared advisory lock immediately before external Workflow start/recovery, after the idempotent agent run has been linked.
 - [x] Fence the handoff against replaced claim tokens; on a committed pause, release the claim, retain the abandoned attempt and agent-run lineage, and refund only that claim's retry-budget slot.
 - [x] Add PostgreSQL integration coverage for pause after agent-run linkage but before Workflow start, proving no external handoff occurs and resume recovers the same agent run.
+
+
+## Workflow handoff claim-token fencing (December 2026)
+
+- [x] Correct PostgreSQL bigint/string expectations in the pause-before-handoff integration assertions.
+- [x] Add an integration race that replaces the dispatch claim after agent-run linkage and proves the stale worker neither starts a Workflow nor releases or mutates the replacement claim/attempt.

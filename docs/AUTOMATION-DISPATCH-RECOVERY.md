@@ -111,3 +111,8 @@ Queue snapshot integration fixtures that must retain queued/claimed rows during 
 ### Workflow handoff pause boundary
 
 The worker checks workspace execution control both when it creates or loads the idempotent agent run and again immediately before starting/recovering its external Workflow. The second check is the handoff linearization point: if a pause commits first, the dispatch claim is released, its attempt is retained as abandoned with the pause reason, and the retry-budget slot is refunded. The linked agent run is retained so resume can recover the same logical execution. A pause committed after this check applies to subsequent work; it does not retroactively cancel an external handoff already authorized at that boundary.
+
+
+### Workflow handoff claim fencing
+
+The pre-handoff gate must re-read the dispatch under row lock and compare the current claim token with the worker's token before checking workspace pause state. A worker whose claim has been replaced must not start/recover the Workflow, release the newer claim, decrement its retry budget or mutate the newer attempt. The original attempt/agent-run linkage remains available for the current claimant's idempotent recovery path.

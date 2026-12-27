@@ -443,14 +443,14 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
         budget_attempt_number: 2,
         status: "retrying",
         workflow_run_id: null,
-        agent_run_id: fixture.agentRunId,
+        agent_run_id: String(fixture.agentRunId),
       },
       {
         attempt_number: 2,
         budget_attempt_number: 3,
         status: "succeeded",
         workflow_run_id: "workflow-created-before-response-loss",
-        agent_run_id: fixture.agentRunId,
+        agent_run_id: String(fixture.agentRunId),
       },
     ]);
   });
@@ -505,7 +505,7 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
       claim_token: null,
       attempt_status: "abandoned",
       error_code: "workspace_automation_execution_paused",
-      agent_run_id: fixture.agentRunId,
+      agent_run_id: String(fixture.agentRunId),
     });
 
     workflowMock.start.mockResolvedValue({ runId: "wrun_after_handoff_pause_resume" });
@@ -536,6 +536,64 @@ integration("automation dispatch worker replay PostgreSQL integration", () => {
         agent_run_id: fixture.agentRunId,
       },
     ]);
+  });
+
+  it("does not release or start a dispatch after its claim token has been replaced", async () => {
+    const fixture = await createFixture();
+    fixtures.push(fixture);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET status = 'queued', attempt_count = 0, claim_token = NULL, claimed_at = NULL WHERE id = $1",
+      [fixture.dispatchId],
+    );
+    await pool.query(`
+      CREATE FUNCTION test_replace_dispatch_claim_after_agent_run_link()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS 'BEGIN
+        IF NEW.workspace_id = ${fixture.workspaceId} AND NEW.agent_run_id IS NOT NULL THEN
+          UPDATE workspace_automation_dispatches
+          SET claim_token = 'replacement-worker-claim'
+          WHERE id = NEW.dispatch_id AND workspace_id = NEW.workspace_id;
+        END IF;
+        RETURN NEW;
+      END;'
+    `);
+    await pool.query(`
+      CREATE TRIGGER test_replace_dispatch_claim_after_agent_run_link
+      AFTER UPDATE OF agent_run_id ON workspace_automation_dispatch_attempts
+      FOR EACH ROW EXECUTE FUNCTION test_replace_dispatch_claim_after_agent_run_link()
+    `);
+
+    try {
+      const result = await processAutomationDispatchQueue([fixture.workspaceId]);
+      expect(result).toMatchObject({ claimed: 1, dispatched: 0, retried: 0, deadLettered: 0, stale: 1, paused: 0 });
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS test_replace_dispatch_claim_after_agent_run_link ON workspace_automation_dispatch_attempts");
+      await pool.query("DROP FUNCTION IF EXISTS test_replace_dispatch_claim_after_agent_run_link()");
+    }
+
+    expect(workflowMock.start).not.toHaveBeenCalled();
+    const state = await pool.query(
+      `SELECT dispatch.status, dispatch.claim_token, dispatch.attempt_count,
+              attempt.status AS attempt_status, attempt.claim_token AS attempt_claim_token,
+              attempt.agent_run_id
+       FROM workspace_automation_dispatches dispatch
+       INNER JOIN workspace_automation_dispatch_attempts attempt
+         ON attempt.workspace_id = dispatch.workspace_id
+        AND attempt.dispatch_id = dispatch.id
+       WHERE dispatch.id = $1`,
+      [fixture.dispatchId],
+    );
+    expect(state.rows).toHaveLength(1);
+    expect(state.rows[0]).toMatchObject({
+      status: "claimed",
+      claim_token: "replacement-worker-claim",
+      attempt_count: 1,
+      attempt_status: "started",
+      attempt_claim_token: expect.any(String),
+      agent_run_id: String(fixture.agentRunId),
+    });
+    expect(state.rows[0].attempt_claim_token).not.toBe("replacement-worker-claim");
   });
 
   it("preserves an abandoned attempt when a workspace pause releases a claimed dispatch", async () => {
