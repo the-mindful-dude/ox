@@ -846,7 +846,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
         `INSERT INTO workspace_automation_dispatch_attempts
           (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token, status,
            error_code, agent_run_id, started_at, completed_at, duration_ms)
-         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, now() - interval '10 minutes' + ($3 * interval '1 minute'),
+         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, now() - interval '10 minutes' + ($3::int * interval '1 minute'),
                  now() - interval '9 minutes' + ($3 * interval '1 minute'), 60000)`,
         [fixture.workspaceId, dispatchId, attemptNumber, randomUUID(),
           attemptNumber === 1 ? "succeeded" : "retrying",
