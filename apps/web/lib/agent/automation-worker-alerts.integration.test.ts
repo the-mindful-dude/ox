@@ -643,6 +643,12 @@ integration("automation worker alerts PostgreSQL integration", () => {
     );
     await pool.query(
       `UPDATE workspace_automation_dispatch_attempts
+       SET status = 'abandoned', completed_at = now(), duration_ms = 0, error_code = 'integration_repaired'
+       WHERE workspace_id = $1 AND dispatch_id = $2 AND status = 'started'`,
+      [fixture.workspaceId, claimedId],
+    );
+    await pool.query(
+      `UPDATE workspace_automation_dispatch_attempts
        SET completed_at = now() - interval '2 hours'
        WHERE workspace_id = $1 AND status = 'abandoned'`,
       [fixture.workspaceId],
