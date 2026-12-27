@@ -57,8 +57,8 @@ The stage runs whenever the automation-dispatch worker is invoked. The built-in 
 
 The automation worker runs a bounded dispatch Workflow-link reconciliation stage after dispatch processing. It repairs a missing `workspace_automation_dispatch_attempts.workflow_run_id` only when all of the following are true:
 
-- The attempt is the latest attempt for its dispatch.
-- The attempt is already settled as `succeeded` or `abandoned`.
+- The attempt is settled as `succeeded`, or is an expired-lease abandonment with error code `dispatch_claim_lease_expired`.
+- The linked agent run's `updated_at` falls between the attempt's `started_at` and `completed_at`, proving that the Workflow ID was persisted during that attempt.
 - The dispatch is queued for recovery or already dispatched.
 - The attempt is linked to the same workspace-scoped agent run as the durable automation run.
 - The agent run has a non-empty Workflow ID while the attempt does not.
