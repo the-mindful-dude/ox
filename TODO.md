@@ -1004,3 +1004,8 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL coverage for an older-than-window legacy attempt remaining visible with its contextual evidence.
 
 - [x] Reject duplicate attempt-level ownership of a legacy Workflow run ID and cover competing cross-dispatch repairs under PostgreSQL row-lock serialization.
+
+
+- [x] Enforce globally unique provider Workflow ownership across dispatch-attempt rows with a partial unique index; fail migration explicitly if legacy duplicate ownership needs manual reconciliation.
+- [x] Align historical legacy Workflow-link recovery visibility with the mutation service's allowed dispatch states, retaining terminal dispatch history without advertising an invalid recovery action.
+- [x] Add PostgreSQL concurrency coverage for the database uniqueness boundary and integration coverage for terminal-dispatch recovery visibility.
