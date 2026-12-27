@@ -49,6 +49,10 @@ async function createFixture(label: string): Promise<IncidentFixture> {
     [workspaceId, userId, `Incident monitor ${label}`],
   );
   const automationId = String(automation.rows[0].id);
+  await pool.query(
+    "UPDATE workspace_automations SET trigger_config=jsonb_build_object('monitorType','http_endpoint') WHERE workspace_id=$1 AND id=$2",
+    [workspaceId, automationId],
+  );
   const runbook = await pool.query(
     `INSERT INTO workspace_monitor_runbooks
       (workspace_id, automation_id, title, body_markdown, created_by)
