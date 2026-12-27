@@ -62,8 +62,9 @@ async function createFixture(label: string, attemptStatus: "succeeded" | "abando
   const run = await pool.query(
     `INSERT INTO workspace_agent_runs
       (workspace_id, conversation_id, requested_by, idempotency_key, status,
-       workflow_run_id, input_snapshot, started_at)
-     VALUES ($1, $2, $3, $4, 'running', $5, '{}'::jsonb, now() - interval '10 minutes')
+       workflow_run_id, input_snapshot, started_at, updated_at)
+     VALUES ($1, $2, $3, $4, 'running', $5, '{}'::jsonb,
+       now() - interval '10 minutes', now() - interval '7 minutes 30 seconds')
      RETURNING id`,
     [workspaceId, conversation.rows[0].id, userId, `agent:${randomUUID()}`, workflowRunId],
   );
@@ -87,10 +88,11 @@ async function createFixture(label: string, attemptStatus: "succeeded" | "abando
   await pool.query(
     `INSERT INTO workspace_automation_dispatch_attempts
       (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
-       status, started_at, completed_at, duration_ms, agent_run_id)
+       status, started_at, completed_at, duration_ms, error_code, agent_run_id)
      VALUES ($1, $2, 1, 1, $3, $4, now() - interval '8 minutes',
-       now() - interval '7 minutes', 60000, $5)`,
-    [workspaceId, dispatchId, randomUUID(), attemptStatus, agentRunId],
+       now() - interval '7 minutes', 60000, $6, $5)`,
+    [workspaceId, dispatchId, randomUUID(), attemptStatus, agentRunId,
+      attemptStatus === "abandoned" ? "dispatch_claim_lease_expired" : null],
   );
   return { userId, workspaceId, dispatchId, agentRunId, workflowRunId };
 }
@@ -145,12 +147,12 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
       .toEqual({ inspected: 0, repaired: 0, skipped: 0 });
   });
 
-  it("repairs only the latest attempt and leaves older retry history untouched", async () => {
+  it("repairs the handoff attempt and leaves ordinary retry history untouched", async () => {
     const fixture = await createFixture("latest-only", "succeeded");
     fixtures.push(fixture);
     await pool.query(
       `UPDATE workspace_automation_dispatch_attempts
-       SET attempt_number = 2, status = 'abandoned'
+       SET attempt_number = 2
        WHERE dispatch_id = $1`,
       [fixture.dispatchId],
     );
@@ -174,6 +176,32 @@ integration("automation dispatch Workflow link reconciliation PostgreSQL integra
     expect(attempts.rows).toEqual([
       { attempt_number: 1, workflow_run_id: null },
       { attempt_number: 2, workflow_run_id: fixture.workflowRunId },
+    ]);
+  });
+
+  it("backfills the expired handoff attempt after a later claim recovers the same agent run", async () => {
+    const fixture = await createFixture("expired-handoff");
+    fixtures.push(fixture);
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, started_at, completed_at, duration_ms, workflow_run_id, agent_run_id)
+       SELECT workspace_id, dispatch_id, 2, 2, $2, 'succeeded',
+         now() - interval '6 minutes', now() - interval '5 minutes', 60000,
+         $3, agent_run_id
+       FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1`,
+      [fixture.dispatchId, randomUUID(), fixture.workflowRunId],
+    );
+
+    const result = await reconcileAutomationDispatchWorkflowLinks({ database });
+    expect(result).toEqual({ inspected: 1, repaired: 1, skipped: 0 });
+    const attempts = await pool.query(
+      "SELECT attempt_number, status, workflow_run_id FROM workspace_automation_dispatch_attempts WHERE dispatch_id = $1 ORDER BY attempt_number",
+      [fixture.dispatchId],
+    );
+    expect(attempts.rows).toEqual([
+      { attempt_number: 1, status: "abandoned", workflow_run_id: fixture.workflowRunId },
+      { attempt_number: 2, status: "succeeded", workflow_run_id: fixture.workflowRunId },
     ]);
   });
 
