@@ -7,6 +7,7 @@ import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notifi
 import { decryptCredential } from "../integrations/credential-vault";
 import { postPinnedIncidentNotification, type IncidentNotificationDestinationConfig } from "./incident-notification-transport";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
+import { authorizeIncidentNotificationDelivery } from "./incident-notification-authorization";
 
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 export type IncidentNotificationEvent =
@@ -67,6 +68,7 @@ export async function processIncidentNotificationDeliveries(limit = 4) {
     stage = "dispatch";
     const dispatchStartedAt = Date.now();
     const outcome = await dispatchClaimedIncidentNotificationDeliveries(rows, {
+      authorize: authorizeIncidentNotificationDelivery,
       decrypt: (secret, context) => decryptCredential<IncidentNotificationDestinationConfig>(secret, context),
       send: (config, provider, payload) => postPinnedIncidentNotification(config.url, provider, config, payload),
       settle: settleIncidentNotificationDelivery,

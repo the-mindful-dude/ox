@@ -9,6 +9,7 @@ import { enqueueIncidentNotification } from "./incident-notifications";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
+import { authorizeIncidentNotificationDelivery } from "./incident-notification-authorization";
 import { postPinnedIncidentNotification } from "./incident-notification-transport";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -50,6 +51,7 @@ function dispatchDependencies(sendRequest: (input: { headers: Record<string, str
   ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string;
 }>) {
   return {
+    authorize: authorizeIncidentNotificationDelivery,
     decrypt: () => ({ url: "https://receiver.example.test/incident" }),
     send: (config: { url: string }, provider: string, payload: Parameters<typeof postPinnedIncidentNotification>[3]) =>
       postPinnedIncidentNotification(config.url, provider, config, payload, {
@@ -564,6 +566,57 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     });
     const claimed = await claimIncidentNotificationDeliveries(4, fixture.workspaceId);
     expect(claimed.rows.map((row) => Number(row.id))).toEqual([Number(retained.rows[0].id)]);
+  });
+
+  it("cancels a claimed delivery at the pre-send gate when its destination was disabled", async () => {
+    const fixture = await createFixture("pre-send-disabled");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `pre-send-disabled:${randomUUID()}`],
+    );
+    const claimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(claimed.rows).toHaveLength(1);
+    const claim = claimed.rows[0];
+    await pool.query(
+      "UPDATE workspace_notification_destinations SET enabled=false WHERE workspace_id=$1 AND id=$2",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+
+    const sent: string[] = [];
+    const decrypted: string[] = [];
+    const outcome = await dispatchClaimedIncidentNotificationDeliveries(claimed.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: () => { decrypted.push("decrypt"); return { url: "https://receiver.example.test/incident" }; },
+      send: async () => {
+        sent.push("send");
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+    expect(outcome).toMatchObject({ claimed: 1, cancelled: 1, succeeded: 0, staleSettlements: 0 });
+    expect(decrypted).toEqual([]);
+    expect(sent).toEqual([]);
+
+    const delivery = await pool.query(
+      "SELECT status, claim_token, claimed_at, attempt_count, last_error_code FROM workspace_notification_deliveries WHERE id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(delivery.rows[0]).toMatchObject({
+      status: "cancelled", claim_token: null, claimed_at: null,
+      attempt_count: 1, last_error_code: "destination_disabled",
+    });
+    const attempts = await pool.query(
+      "SELECT status, error_code, completed_at, duration_ms FROM workspace_notification_delivery_attempts WHERE delivery_id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(attempts.rows).toHaveLength(1);
+    expect(attempts.rows[0]).toMatchObject({ status: "abandoned", error_code: "destination_disabled" });
+    expect(attempts.rows[0].completed_at).toBeTruthy();
+    expect(attempts.rows[0].duration_ms).toBeGreaterThanOrEqual(0);
   });
 
   it("skips a locked oldest delivery and claims the next eligible row without blocking", async () => {

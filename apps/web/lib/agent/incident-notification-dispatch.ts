@@ -19,6 +19,7 @@ type SettlementInput = {
   responseExcerpt: string;
 };
 export type IncidentNotificationDispatchDependencies = {
+  authorize: (input: { id: number; attemptId: number; claimToken: string }) => Promise<"authorized" | "cancelled" | "stale">;
   decrypt: (encryptedSecret: Buffer, context: string) => IncidentNotificationDestinationConfig;
   send: (
     config: IncidentNotificationDestinationConfig,
@@ -54,6 +55,10 @@ export async function dispatchClaimedIncidentNotificationDeliveries(
     const provider = String(row.provider);
     const attemptCount = Number(row.attempt_count);
     const maxAttempts = Number(row.max_attempts);
+
+    const authorization = await dependencies.authorize({ id, attemptId, claimToken });
+    if (authorization === "cancelled") return "cancelled" as const;
+    if (authorization === "stale") return "stale" as const;
 
     let result: IncidentNotificationSendResult;
     let config: IncidentNotificationDestinationConfig | null = null;
