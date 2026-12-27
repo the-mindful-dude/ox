@@ -1017,3 +1017,10 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Report attempt/agent Workflow ID conflicts, missing agent-run references and one-sided Workflow links without silently preferring an identifier or inventing a mismatch timestamp.
 - [x] Add a bounded 50-entry cursor-paginated timeline API and an operator investigation panel in the dispatch queue; omit arbitrary agent event payloads.
 - [x] Add PostgreSQL integration coverage for mixed evidence, identifier conflicts, payload omission, cursor pagination and workspace isolation, plus cursor validation unit tests.
+
+## Dispatch recovery review corrections (December 2026)
+
+- [x] Make abandoned-attempt alerts cause-neutral: a pause-triggered abandonment is not mislabeled as a lost worker lease, and the alert directs operators to the recorded reason.
+- [x] Scope PostgreSQL pause-race test triggers to their own fixture workspace so concurrent integration fixtures cannot be paused as a side effect.
+- [x] Correct worker-health documentation: unresolved external handoffs are preserved for operator reconciliation even when the retry budget is exhausted; ordinary expired claims still dead-letter at the cap.
+- [x] Add regression assertions for cause-neutral alert wording and keep both pause-race integration cases isolated.
