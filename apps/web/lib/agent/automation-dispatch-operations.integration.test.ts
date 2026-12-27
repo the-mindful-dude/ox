@@ -849,7 +849,7 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
          VALUES ($1, $2, $3, $3, $4, $5, $6, $7, now() - interval '10 minutes' + ($3::int * interval '1 minute'),
                  now() - interval '9 minutes' + ($3 * interval '1 minute'), 60000)`,
         [fixture.workspaceId, dispatchId, attemptNumber, randomUUID(),
-          attemptNumber === 1 ? "succeeded" : "retrying",
+          attemptNumber === 1 ? "succeeded" : "dead_lettered",
           attemptNumber === 1 ? null : "provider_timeout",
           attemptNumber === 1 ? fixture.agentRunId : null],
       );
