@@ -114,3 +114,27 @@ Every stage must satisfy the relevant gates:
 - At-least-once orchestration is not exactly-once side-effect execution.
 - Unknown provider behavior must be treated conservatively.
 - No connector or trigger should be advertised as available before implementation and verification.
+
+
+## OX v1 — Chat-first agent experience
+
+The v1 product direction is conversation-first. The user describes an outcome in chat; OX selects authorized context and capabilities, performs bounded research or work, and returns structured artifacts. The composer plus menu exposes optional resources and configuration. The authenticated workspace retains a minimal tab layout, proposed as Chat, Work and Automations. Existing domain capabilities are reorganized contextually rather than deleted.
+
+The v1 delivery sequence and issue links are maintained in [TODO.md](../TODO.md). Detailed interaction contracts are in [CHAT-EXPERIENCE.md](CHAT-EXPERIENCE.md) and [RICH-RESPONSES-AND-RESEARCH.md](RICH-RESPONSES-AND-RESEARCH.md).
+
+### Product delivery principles
+
+- Make chat the default authenticated entry and keep the composer anchored at the bottom of the initial/chat experience.
+- Transition first submission into a durable conversation without duplicate messages or runs.
+- Keep the plus menu as the contextual resource/configuration launcher.
+- Keep primary tabs minimal; represent research, content, approvals and other records as contextual work.
+- Render truthful background activity from real execution events.
+- Introduce a versioned typed renderer for rich artifacts and responsive spatial composition.
+- Make research an autonomous, evidence-grounded conversational workflow; do not require manual brief/evidence record creation.
+- Share typed capability contracts across agent and automation execution.
+- Preserve the existing landing page visual design; update product messaging only.
+- Enforce modular frontend/application boundaries throughout implementation.
+
+### v1 does not mean unrestricted autonomy
+
+The agent may plan and choose authorized tools, but the model is not an authority. Workspace policy, connector grants, action classification, budgets, approval requirements, idempotency, audit and external-effect reconciliation remain server-enforced. Live research, rendering types and integrations are advertised only after implementation and verification.
