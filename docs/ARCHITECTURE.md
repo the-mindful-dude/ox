@@ -196,3 +196,23 @@ Interactive agent execution and automation execution should consume shared capab
 Research is a conversational use case over the research domain and source adapters. The agent plans a bounded task; application services discover/retrieve available sources, normalize material, preserve provenance, extract and compare claims, and compose a report. Source adapters remain behind integration ports. Search over saved evidence, configured-source ingestion and live public-web discovery are distinct operations and must be represented separately in capability contracts and user-facing claims.
 
 A research artifact retains references to source/evidence records and the originating conversation/run. Claims without retrieved supporting evidence must be labeled as analysis, inference or uncertainty rather than presented as sourced fact.
+
+
+## Public API and external clients
+
+The public API is a first-class transport boundary over OX application services. Web, Android and external clients must converge on the same use cases and domain contracts; API handlers must not implement their own agent, research, automation or authorization logic.
+
+The initial versioned API should provide stable contracts for:
+- Authentication and principal/workspace scope.
+- Conversation creation and continuation, message submission and history.
+- Durable run submission, status, cancellation and event observation.
+- Artifact and evidence-linked result retrieval.
+- Capability discovery, schemas and availability metadata.
+
+Long-running agent work is asynchronous. A request submits or resumes a durable operation and returns a stable identifier; execution continues independently of the caller's HTTP connection. Clients can poll status or subscribe through a reliable event/webhook mechanism. Delivery is at-least-once; consumers and OX handlers must use stable event identifiers, deduplication and idempotent processing.
+
+Security and operational controls apply equally to all clients: scoped credentials or OAuth, revocation, least privilege, workspace/principal binding, capability authorization, connector grants, approvals, budgets, audit, idempotency, cancellation, payload bounds, rate limits and concurrency limits. Never expose internal database structures, raw provider credentials or unrestricted internal tools.
+
+For scale, keep API request handling stateless where practical and rely on durable shared persistence and queue/worker abstractions for execution. Instrument latency, error rates, queue depth, run duration, usage and provider cost with secret-safe telemetry. Version contracts and document compatibility/deprecation policy. Preserve modular service boundaries, but do not split into microservices without measured evidence that independent deployment or scaling is needed.
+
+The public API MVP is tracked in [issue #73](https://github.com/the-mindful-dude/ox/issues/73). It is planned work; current API availability must be verified before being advertised.
