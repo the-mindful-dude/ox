@@ -1246,3 +1246,21 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose recent recovery outcomes in the owner/admin agent workspace after eligible recovery actions leave the pending-recovery list.
 - [x] Omit request idempotency keys from read models and bound list/detail history queries.
 - [x] Add a partial workspace/entity/time index for recovery audit lookup (migration 0098), plus unit and PostgreSQL projection coverage.
+
+## Phase V1.10 — Public API MVP and scalable external access
+
+Issue: [#73 — Establish a versioned public API for external OX clients and integrations](https://github.com/the-mindful-dude/ox/issues/73)
+
+- [ ] Treat OX as both a standalone chat-first product and a capability platform for external software, agents and future clients.
+- [ ] Define a versioned public API and stable resource contracts for conversations, messages, runs, artifacts and capability discovery.
+- [ ] Support authenticated conversation creation/continuation, prompt submission, durable run status/events, cancellation and artifact retrieval.
+- [ ] Provide scoped credentials or OAuth, principal/workspace binding, least-privilege scopes and revocation.
+- [ ] Reuse the same application use cases and policy enforcement as first-party clients; do not create a second execution engine.
+- [ ] Expose capability schemas and availability while rechecking permissions and policy at invocation time.
+- [ ] Define idempotency, pagination, payload limits, timeouts, consistent errors, rate limits, quotas and concurrency budgets.
+- [ ] Support reliable observation of long-running work through polling and/or signed, retryable webhooks with deduplication and replay protection.
+- [ ] Publish OpenAPI documentation, authentication guidance, quickstart examples and an SDK strategy.
+- [ ] Design for stateless API instances and durable shared execution; measure before splitting services.
+- [ ] Add API contract, authorization, tenant isolation, abuse/rate-limit, idempotency and end-to-end tests.
+- [ ] Define contract compatibility, deprecation, observability, retention and operational capacity policies.
+- [ ] Do not promise public availability or unlimited throughput before security and capacity gates are met.
