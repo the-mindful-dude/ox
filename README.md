@@ -158,6 +158,8 @@ The use cases described above show what the platform is designed to support. The
 ## Explore the project
 
 - [Product definition and workflows](docs/PRODUCT.md)
+- [Chat-first experience](docs/CHAT-EXPERIENCE.md)
+- [Rich responses and conversational research](docs/RICH-RESPONSES-AND-RESEARCH.md)
 - [System architecture](docs/ARCHITECTURE.md)
 - [Automation and trigger model](docs/AUTOMATION-MODEL.md)
 - [Agent runtime model](docs/AGENT-RUNTIME.md)
