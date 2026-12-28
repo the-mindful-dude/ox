@@ -1,12 +1,12 @@
 # OX product and platform roadmap
 
-OX is an agentic operations platform. The roadmap is organized around platform capabilities that enable many solution areas, rather than a sequence of social-media-only features.
+OX v1 is a chat-first agent and researcher built on durable agentic operations capabilities. The roadmap prioritizes the user experience and the shared capabilities that make it work; it does not treat every backend subsystem as a separate product destination.
 
 This document describes the intended product progression. The repository's [TODO.md](../TODO.md) is the implementation checklist and remains authoritative for what is actually complete.
 
 ## Product north star
 
-A person or team should be able to configure OX to observe selected systems, detect meaningful signals, investigate with the right context, execute bounded workflows, request approval when needed, verify outcomes and report what happened.
+A user should be able to describe an outcome in conversation. OX should resolve authorized context, investigate or execute bounded work, communicate truthful progress, render a useful artifact, request approval when needed, verify outcomes and retain a durable record.
 
 The platform should support a range of operational domains—social and brand operations, research and intelligence, service monitoring, customer/community workflows, knowledge operations and internal coordination—using the same underlying trigger, run, tool, connector, policy and audit model.
 
