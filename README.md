@@ -177,3 +177,8 @@ OX is being shaped into a coherent agent experience: one conversation where peop
 ## License
 
 No open-source license has been selected. Until a license is added, all rights are reserved by the repository owner.
+
+
+## OX as a capability platform
+
+OX is intended to be accessible beyond its own interface. A versioned public API will allow external tools, software, agents and future clients to use OX's authorized capabilities while sharing the same conversations, durable runs, artifacts, policy enforcement and audit model. The API is a planned MVP, not a claim that public API access is currently available. See [the public API delivery issue](https://github.com/the-mindful-dude/ox/issues/73).
