@@ -1,5 +1,135 @@
 # OX delivery checklist
 
+# OX v1 — Chat-first product reset and delivery plan
+
+> **Current product direction:** OX v1 is a chat-first agent and researcher. The authenticated entry state centers on a premium prompt composer anchored near the bottom of the screen. Chat is the primary experience; the plus button exposes optional resources and configuration; a minimal tab layout keeps Chat, Work and Automations available. OX chooses authorized capabilities based on user intent, performs research and work, and presents rich structured artifacts. Background activity is visible through truthful event-driven ambient surfaces.
+>
+> This v1 section supersedes conflicting older product/UX assumptions in this checklist. Historical completed engineering work remains valid and must not be discarded. Existing backend capabilities are preserved and reorganized; this plan does not authorize a rewrite or removal of working features.
+>
+> **No product implementation is part of this documentation-planning change.** The linked issues define implementation work. All work remains on the existing dev branch; do not create feature branches.
+
+## Phase V1.1 — Chat-first authenticated entry and durable conversation lifecycle
+
+Issue: [#64 — Establish the chat-first authenticated entry and conversation lifecycle](https://github.com/the-mindful-dude/ox/issues/64)
+
+- [ ] Replace dashboard-first authenticated entry with a quiet chat-first state.
+- [ ] Make the prompt composer the primary entry action, anchored near the bottom of the viewport.
+- [ ] Submit the first prompt through the existing durable conversation/run APIs.
+- [ ] Transition to the canonical chat route without duplicate/lost messages or duplicate runs.
+- [ ] Restore conversation history and active run state after reload/navigation.
+- [ ] Preserve all existing capabilities and route access during transition.
+- [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
+
+## Phase V1.2 — Premium composer and contextual plus menu
+
+Issue: [#65 — Build the premium prompt composer and contextual plus menu](https://github.com/the-mindful-dude/ox/issues/65)
+
+- [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
+- [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
+- [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
+- [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.
+- [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
+- [ ] Add component and browser tests for keyboard, touch, menu, focus and viewport states.
+
+## Phase V1.3 — Minimal contextual tabs and unified work surfaces
+
+Issue: [#66 — Replace dashboard navigation with minimal contextual workspace tabs](https://github.com/the-mindful-dude/ox/issues/66)
+
+- [ ] Keep tab-based navigation but reduce primary destinations to a minimal coherent set, proposed as Chat, Work and Automations.
+- [ ] Make Chat the default and dominant destination.
+- [ ] Consolidate research reports, evidence, drafts, approvals, calendar and delivery into contextual Work views and artifact details.
+- [ ] Keep monitors, automation definitions and run history under Automations and contextual details.
+- [ ] Move connections, source configuration and agent preferences into plus-menu/settings surfaces.
+- [ ] Map every existing route and capability; preserve records, authorization and deep links.
+- [ ] Add navigation/resource map and route migration tests.
+
+## Phase V1.4 — Truthful ambient background activity
+
+Issue: [#67 — Render truthful ambient execution activity in chat](https://github.com/the-mindful-dude/ox/issues/67)
+
+- [ ] Define a typed activity projection over existing durable run/tool/research events.
+- [ ] Render restrained translucent/blurred activity cards in a secondary chat layer.
+- [ ] Animate cards only from actual operation state transitions.
+- [ ] Represent queued, active, completed, failed, cancelled and approval-waiting states truthfully.
+- [ ] Handle duplicate/out-of-order events, reconnect, reload and missing granular event data.
+- [ ] Keep activity subordinate to conversation content and accessible without motion.
+- [ ] Add browser coverage for progress, cancellation, failure, reconnection, reduced motion and responsive behavior.
+
+## Phase V1.5 — Typed rich-response renderer and spatial artifact composition
+
+Issue: [#68 — Introduce a typed rich-response renderer and spatial artifact canvas](https://github.com/the-mindful-dude/ox/issues/68)
+
+- [ ] Define a versioned response envelope and allowlisted typed block registry.
+- [ ] Prioritize a verified v1 set of prose, citations, evidence panels, tables, charts, reports and selected visual/interactive blocks.
+- [ ] Support semantic placement hints for center, top, bottom and left, plus bounded scale/emphasis/grouping.
+- [ ] Map placement to responsive layouts; never accept arbitrary model-provided coordinates or CSS.
+- [ ] Validate payload schemas, sizes, nesting, URLs and component-specific bounds.
+- [ ] Provide safe fallback for unsupported/invalid blocks.
+- [ ] Ensure accessibility, keyboard navigation, reduced motion and provenance.
+- [ ] Add visual regression tests for each supported composition and narrow screens.
+
+## Phase V1.6 — Autonomous evidence-grounded research through chat
+
+Issue: [#69 — Make OX a proactive, evidence-grounded researcher through chat](https://github.com/the-mindful-dude/ox/issues/69)
+
+- [ ] Let users initiate research entirely through natural-language conversation.
+- [ ] Build bounded research plans and ask clarifying questions only when necessary.
+- [ ] Distinguish saved-evidence search, configured-source ingestion and live web discovery.
+- [ ] Implement only verified/authorized source discovery and retrieval capabilities; do not describe RSS/site ingestion as general web search.
+- [ ] Extract claims, preserve provenance, compare evidence and surface contradictions/gaps.
+- [ ] Iterate within explicit time, token, request and source budgets.
+- [ ] Produce rich evidence-linked reports directly in chat.
+- [ ] Persist research records and artifacts automatically and link them to conversation/run.
+- [ ] Support cancellation, resume and browser closure.
+- [ ] Test citation binding, source integrity, prompt injection, malicious URLs, source failure, duplicate retrieval, budgets and tenant isolation.
+
+## Phase V1.7 — Shared capability catalog, integrations and agent settings
+
+Issue: [#70 — Unify agent capabilities, integrations and settings behind the composer](https://github.com/the-mindful-dude/ox/issues/70)
+
+- [ ] Establish shared typed capability contracts for agent and automation execution.
+- [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
+- [ ] Ensure the agent selects from the server-authorized capability set.
+- [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
+- [ ] Preserve deeper settings and security controls outside transient popovers.
+- [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
+- [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
+
+## Phase V1.8 — Public messaging aligned with v1
+
+Issue: [#71 — Refresh public product messaging without redesigning the landing page](https://github.com/the-mindful-dude/ox/issues/71)
+
+- [ ] Update landing-page copy to explain chat-first delegation, research, rich outputs and background work.
+- [ ] Preserve the current landing page visual design, hero, layout, motion and visual identity.
+- [ ] Align README and public product descriptions.
+- [ ] Keep current implemented capabilities distinct from planned v1 capabilities.
+- [ ] Verify copy changes do not introduce layout/accessibility regressions.
+
+## Phase V1.9 — Modular boundaries and end-to-end verification
+
+Issue: [#72 — Enforce modular frontend boundaries and verify the complete experience](https://github.com/the-mindful-dude/ox/issues/72)
+
+- [ ] Keep route files as thin composition points.
+- [ ] Separate conversation orchestration, message presentation, composer state, plus-menu resources, activity projection and artifact rendering.
+- [ ] Keep research orchestration and business logic outside React components.
+- [ ] Separate domain/application logic, persistence and provider adapters.
+- [ ] Reuse shared capability contracts and avoid duplicated sources of truth.
+- [ ] Avoid monolithic page/component files and responsibility creep.
+- [ ] Run typecheck, lint/format, unit/integration tests and production build.
+- [ ] Run browser tests and responsive visual review at mobile, tablet and desktop sizes.
+- [ ] Verify keyboard, screen-reader, contrast and reduced-motion behavior.
+- [ ] Re-verify existing agent, automation, research, approval, publishing and monitoring behavior.
+- [ ] Do not deploy or create preview deployments as part of this phase.
+
+## v1 completion gate
+
+OX v1 is not complete because the new chat screen looks polished. It is complete only when a user can describe a meaningful task, OX can select authorized capabilities, perform and persist the work, communicate truthful progress, render an appropriate artifact, preserve evidence and provenance, request approval when required, and resume the conversation/run after interruption.
+
+The visual experience, backend capability model, durable execution, security boundaries and research integrity must work as one system.
+
+---
+
+
 This checklist records implementation state. Do not mark an item complete because it is planned, mocked or represented in the UI.
 
 ## Phase 0 — Repository and interface foundation
@@ -1116,131 +1246,3 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose recent recovery outcomes in the owner/admin agent workspace after eligible recovery actions leave the pending-recovery list.
 - [x] Omit request idempotency keys from read models and bound list/detail history queries.
 - [x] Add a partial workspace/entity/time index for recovery audit lookup (migration 0098), plus unit and PostgreSQL projection coverage.
-
-
-# OX v1 — Chat-first product reset and delivery plan
-
-> **Current product direction:** OX v1 is a chat-first agent and researcher. The authenticated entry state centers on a premium prompt composer anchored near the bottom of the screen. Chat is the primary experience; the plus button exposes optional resources and configuration; a minimal tab layout keeps Chat, Work and Automations available. OX chooses authorized capabilities based on user intent, performs research and work, and presents rich structured artifacts. Background activity is visible through truthful event-driven ambient surfaces.
->
-> This v1 section supersedes conflicting older product/UX assumptions in this checklist. Historical completed engineering work remains valid and must not be discarded. Existing backend capabilities are preserved and reorganized; this plan does not authorize a rewrite or removal of working features.
->
-> **No product implementation is part of this documentation-planning change.** The linked issues define implementation work. All work remains on the existing dev branch; do not create feature branches.
-
-## Phase V1.1 — Chat-first authenticated entry and durable conversation lifecycle
-
-Issue: [#64 — Establish the chat-first authenticated entry and conversation lifecycle](https://github.com/the-mindful-dude/ox/issues/64)
-
-- [ ] Replace dashboard-first authenticated entry with a quiet chat-first state.
-- [ ] Make the prompt composer the primary entry action, anchored near the bottom of the viewport.
-- [ ] Submit the first prompt through the existing durable conversation/run APIs.
-- [ ] Transition to the canonical chat route without duplicate/lost messages or duplicate runs.
-- [ ] Restore conversation history and active run state after reload/navigation.
-- [ ] Preserve all existing capabilities and route access during transition.
-- [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
-
-## Phase V1.2 — Premium composer and contextual plus menu
-
-Issue: [#65 — Build the premium prompt composer and contextual plus menu](https://github.com/the-mindful-dude/ox/issues/65)
-
-- [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
-- [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
-- [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
-- [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.
-- [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
-- [ ] Add component and browser tests for keyboard, touch, menu, focus and viewport states.
-
-## Phase V1.3 — Minimal contextual tabs and unified work surfaces
-
-Issue: [#66 — Replace dashboard navigation with minimal contextual workspace tabs](https://github.com/the-mindful-dude/ox/issues/66)
-
-- [ ] Keep tab-based navigation but reduce primary destinations to a minimal coherent set, proposed as Chat, Work and Automations.
-- [ ] Make Chat the default and dominant destination.
-- [ ] Consolidate research reports, evidence, drafts, approvals, calendar and delivery into contextual Work views and artifact details.
-- [ ] Keep monitors, automation definitions and run history under Automations and contextual details.
-- [ ] Move connections, source configuration and agent preferences into plus-menu/settings surfaces.
-- [ ] Map every existing route and capability; preserve records, authorization and deep links.
-- [ ] Add navigation/resource map and route migration tests.
-
-## Phase V1.4 — Truthful ambient background activity
-
-Issue: [#67 — Render truthful ambient execution activity in chat](https://github.com/the-mindful-dude/ox/issues/67)
-
-- [ ] Define a typed activity projection over existing durable run/tool/research events.
-- [ ] Render restrained translucent/blurred activity cards in a secondary chat layer.
-- [ ] Animate cards only from actual operation state transitions.
-- [ ] Represent queued, active, completed, failed, cancelled and approval-waiting states truthfully.
-- [ ] Handle duplicate/out-of-order events, reconnect, reload and missing granular event data.
-- [ ] Keep activity subordinate to conversation content and accessible without motion.
-- [ ] Add browser coverage for progress, cancellation, failure, reconnection, reduced motion and responsive behavior.
-
-## Phase V1.5 — Typed rich-response renderer and spatial artifact composition
-
-Issue: [#68 — Introduce a typed rich-response renderer and spatial artifact canvas](https://github.com/the-mindful-dude/ox/issues/68)
-
-- [ ] Define a versioned response envelope and allowlisted typed block registry.
-- [ ] Prioritize a verified v1 set of prose, citations, evidence panels, tables, charts, reports and selected visual/interactive blocks.
-- [ ] Support semantic placement hints for center, top, bottom and left, plus bounded scale/emphasis/grouping.
-- [ ] Map placement to responsive layouts; never accept arbitrary model-provided coordinates or CSS.
-- [ ] Validate payload schemas, sizes, nesting, URLs and component-specific bounds.
-- [ ] Provide safe fallback for unsupported/invalid blocks.
-- [ ] Ensure accessibility, keyboard navigation, reduced motion and provenance.
-- [ ] Add visual regression tests for each supported composition and narrow screens.
-
-## Phase V1.6 — Autonomous evidence-grounded research through chat
-
-Issue: [#69 — Make OX a proactive, evidence-grounded researcher through chat](https://github.com/the-mindful-dude/ox/issues/69)
-
-- [ ] Let users initiate research entirely through natural-language conversation.
-- [ ] Build bounded research plans and ask clarifying questions only when necessary.
-- [ ] Distinguish saved-evidence search, configured-source ingestion and live web discovery.
-- [ ] Implement only verified/authorized source discovery and retrieval capabilities; do not describe RSS/site ingestion as general web search.
-- [ ] Extract claims, preserve provenance, compare evidence and surface contradictions/gaps.
-- [ ] Iterate within explicit time, token, request and source budgets.
-- [ ] Produce rich evidence-linked reports directly in chat.
-- [ ] Persist research records and artifacts automatically and link them to conversation/run.
-- [ ] Support cancellation, resume and browser closure.
-- [ ] Test citation binding, source integrity, prompt injection, malicious URLs, source failure, duplicate retrieval, budgets and tenant isolation.
-
-## Phase V1.7 — Shared capability catalog, integrations and agent settings
-
-Issue: [#70 — Unify agent capabilities, integrations and settings behind the composer](https://github.com/the-mindful-dude/ox/issues/70)
-
-- [ ] Establish shared typed capability contracts for agent and automation execution.
-- [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
-- [ ] Ensure the agent selects from the server-authorized capability set.
-- [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
-- [ ] Preserve deeper settings and security controls outside transient popovers.
-- [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
-- [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
-
-## Phase V1.8 — Public messaging aligned with v1
-
-Issue: [#71 — Refresh public product messaging without redesigning the landing page](https://github.com/the-mindful-dude/ox/issues/71)
-
-- [ ] Update landing-page copy to explain chat-first delegation, research, rich outputs and background work.
-- [ ] Preserve the current landing page visual design, hero, layout, motion and visual identity.
-- [ ] Align README and public product descriptions.
-- [ ] Keep current implemented capabilities distinct from planned v1 capabilities.
-- [ ] Verify copy changes do not introduce layout/accessibility regressions.
-
-## Phase V1.9 — Modular boundaries and end-to-end verification
-
-Issue: [#72 — Enforce modular frontend boundaries and verify the complete experience](https://github.com/the-mindful-dude/ox/issues/72)
-
-- [ ] Keep route files as thin composition points.
-- [ ] Separate conversation orchestration, message presentation, composer state, plus-menu resources, activity projection and artifact rendering.
-- [ ] Keep research orchestration and business logic outside React components.
-- [ ] Separate domain/application logic, persistence and provider adapters.
-- [ ] Reuse shared capability contracts and avoid duplicated sources of truth.
-- [ ] Avoid monolithic page/component files and responsibility creep.
-- [ ] Run typecheck, lint/format, unit/integration tests and production build.
-- [ ] Run browser tests and responsive visual review at mobile, tablet and desktop sizes.
-- [ ] Verify keyboard, screen-reader, contrast and reduced-motion behavior.
-- [ ] Re-verify existing agent, automation, research, approval, publishing and monitoring behavior.
-- [ ] Do not deploy or create preview deployments as part of this phase.
-
-## v1 completion gate
-
-OX v1 is not complete because the new chat screen looks polished. It is complete only when a user can describe a meaningful task, OX can select authorized capabilities, perform and persist the work, communicate truthful progress, render an appropriate artifact, preserve evidence and provenance, request approval when required, and resume the conversation/run after interruption.
-
-The visual experience, backend capability model, durable execution, security boundaries and research integrity must work as one system.
