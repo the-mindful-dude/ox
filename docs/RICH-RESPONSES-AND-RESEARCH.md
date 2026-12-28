@@ -21,7 +21,7 @@ Do not mark a block family as available until its schema, renderer, fallback, ac
 
 ## Spatial composition
 
-The response envelope may express semantic placement preferences such as center, top, bottom and left, plus bounded size/emphasis and grouping. The client maps these hints to responsive regions and chooses a safe composition based on viewport dimensions and content importance.
+The response envelope may express semantic placement preferences such as center, top, bottom and left, plus bounded size/scale, emphasis/highlight, focus and grouping. The client maps these hints to responsive regions and chooses a safe composition based on viewport dimensions and content importance.
 
 These hints are not raw x/y coordinates, arbitrary CSS, z-index instructions or absolute positioning. The renderer retains a logical reading order even when the visual composition differs. On narrow screens, side regions may become stacked or inline. The conversation must remain navigable and readable.
 
