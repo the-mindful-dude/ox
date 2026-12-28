@@ -92,3 +92,15 @@ These instructions apply to every human and AI contributor working in this repos
 - Do not duplicate capability definitions between agent and automation runtimes. If a shared contract cannot be introduced safely in the current phase, document the temporary boundary and avoid drift.
 - When an existing file is already large, do not append another unrelated feature to it. Extract the relevant responsibility with tests as part of the implementation.
 - Before finishing, inspect changed files for responsibility creep, duplicated state, circular imports and accidental coupling. Update the relevant architecture/experience docs when a boundary changes.
+
+
+## Public API and platform evolution
+
+- Treat OX as both a standalone chat-first product and a capability platform for external software, agents and future clients.
+- Public API routes are thin transport adapters over the same application use cases used by first-party clients; never duplicate domain logic or expose internal persistence directly.
+- Version public contracts. Authenticate external principals, bind every request to authorized workspace scope, enforce least-privilege scopes and support credential revocation.
+- Apply the same capability authorization, connector grants, approval, budgets, audit, idempotency, cancellation and tenant-isolation rules to API-originated work as to UI-originated work.
+- Long-running work must use durable asynchronous runs with stable identifiers and independently retrievable status, events and artifacts. Do not hold an HTTP request open as the execution lifecycle.
+- Define rate limits, quotas, concurrency limits, payload bounds, pagination, timeouts and consistent errors. Instrument latency, failures, queue depth, run duration and usage without exposing secrets.
+- Prefer stateless API instances and durable shared infrastructure behind explicit module boundaries. Do not introduce microservices without measured operational justification.
+- Public API availability, throughput and service guarantees must not be claimed until security, operations and capacity have been verified.
