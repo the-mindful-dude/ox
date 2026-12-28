@@ -150,3 +150,16 @@ TODO.md and the linked OX v1 GitHub issues are the implementation plan. Product 
 - Integrations and settings are discoverable through the plus menu without overwhelming the chat.
 - Human approval, tenant isolation, audit, idempotency and external-action safeguards remain intact.
 - The existing landing page visual design is preserved while its copy is aligned with v1.
+
+
+## OX as a capability platform
+
+OX is both a standalone chat-first product and a capability platform. The chat interface is the primary human experience, but external software, developer tools, agents and future clients should also be able to use OX through a documented public API.
+
+The public API is a planned MVP and must expose supported application capabilities rather than internal tables or unrestricted infrastructure. External clients should be able to authenticate, discover capabilities available to their principal, create or continue conversations, submit work, track durable runs, cancel eligible work and retrieve resulting artifacts. API-originated work must behave like work initiated through the OX interface.
+
+The API must not become a second agent runtime or source of truth. It should call the same application use cases, capability catalog, policy checks and durable execution services used by first-party clients. Workspace membership, connector grants, action approval, budgets, audit, idempotency and tenant isolation remain authoritative on the server.
+
+Scaling is an architectural requirement, not a promise of unlimited capacity. Prefer stateless request-serving instances, durable asynchronous execution, shared persistence/queue abstractions, per-principal and per-workspace limits, and observable operational budgets. Version public contracts and establish compatibility/deprecation rules. Avoid premature microservices; split components only when measured load or operational needs justify it.
+
+The initial API scope and acceptance criteria are tracked in [issue #73](https://github.com/the-mindful-dude/ox/issues/73). Public availability and service guarantees remain deferred until security, operational readiness and capacity are verified.
