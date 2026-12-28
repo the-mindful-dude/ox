@@ -138,3 +138,10 @@ The v1 delivery sequence and issue links are maintained in [TODO.md](../TODO.md)
 ### v1 does not mean unrestricted autonomy
 
 The agent may plan and choose authorized tools, but the model is not an authority. Workspace policy, connector grants, action classification, budgets, approval requirements, idempotency, audit and external-effect reconciliation remain server-enforced. Live research, rendering types and integrations are advertised only after implementation and verification.
+
+
+## Stage H — Public API and external capability access
+
+Expose OX through a versioned public API so external tools, software, agents and future clients can use the same capabilities as first-party clients. Start with authenticated conversations, prompt submission, durable run lifecycle, capability discovery and artifact retrieval. Add reliable event/webhook delivery, OpenAPI documentation and practical integration examples.
+
+Scale through stateless API instances, durable asynchronous execution, explicit per-principal/workspace budgets, idempotent operations and observable queues. Maintain a single application and policy layer across all clients. Defer microservice decomposition until measured workload or operational constraints justify it. The API MVP is tracked in [issue #73](https://github.com/the-mindful-dude/ox/issues/73); public service guarantees remain gated on security and capacity readiness.
