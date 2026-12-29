@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lte, lt, or, sql } from "drizz
 import { getAutomationAllowedToolNames, isAutomationToolAllowed, isAutomationToolExecutionAllowed } from "../../../../packages/agent-runtime/src/automation";
 import { getDb } from "@/lib/db";
 import { buildImageAttachmentContent } from "@/lib/agent/image-attachment-content";
+import { extractPdfAttachmentText } from "@/lib/agent/pdf-attachment-text";
 import { parseAgentFileIds } from "@/lib/agent/file-storage-policy";
 
 import {
@@ -493,7 +494,7 @@ export async function processGatewayRun(input: {
     if (!attachmentIds) {
       throw new ModelGatewayError("attachment_reference_invalid", "This run contains invalid attachment references.");
     }
-    const attachedImages = userMessageIds.length && attachmentIds.length
+    const attachedFiles = userMessageIds.length && attachmentIds.length
       ? await db.select({
           messageId: workspaceAgentFiles.messageId,
           fileName: workspaceAgentFiles.fileName,
@@ -504,15 +505,26 @@ export async function processGatewayRun(input: {
           eq(workspaceAgentFiles.conversationId, claimed.conversationId),
           inArray(workspaceAgentFiles.id, attachmentIds),
           inArray(workspaceAgentFiles.messageId, userMessageIds),
-          inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp"]),
+          inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp", "application/pdf"]),
         )).orderBy(asc(workspaceAgentFiles.createdAt))
       : [];
-    const imagesByMessage = new Map<number, typeof attachedImages>();
-    for (const image of attachedImages) {
-      if (image.messageId === null) continue;
-      const current = imagesByMessage.get(image.messageId) ?? [];
-      current.push(image);
-      imagesByMessage.set(image.messageId, current);
+    const imagesByMessage = new Map<number, typeof attachedFiles>();
+    const pdfTextByMessage = new Map<number, string[]>();
+    for (const file of attachedFiles) {
+      if (file.messageId === null) continue;
+      if (file.contentType === "application/pdf") {
+        const extracted = await extractPdfAttachmentText({
+          name: file.fileName,
+          bytes: new Uint8Array(file.content),
+        });
+        const current = pdfTextByMessage.get(file.messageId) ?? [];
+        current.push(extracted);
+        pdfTextByMessage.set(file.messageId, current);
+        continue;
+      }
+      const current = imagesByMessage.get(file.messageId) ?? [];
+      current.push(file);
+      imagesByMessage.set(file.messageId, current);
     }
 
     const referencedConversationIds = Array.isArray(claimed.inputSnapshot.referencedConversationIds)
@@ -571,9 +583,11 @@ export async function processGatewayRun(input: {
         if (message.role !== "user" && message.role !== "assistant") return [];
         if (message.role !== "user") return [{ role: message.role, content: message.content }];
         const images = imagesByMessage.get(message.id) ?? [];
+        const extractedPdfs = pdfTextByMessage.get(message.id) ?? [];
+        const messageText = [message.content, ...extractedPdfs].filter(Boolean).join("\n\n");
         return [{
           role: "user",
-          content: buildImageAttachmentContent(message.content, images.map((image) => ({
+          content: buildImageAttachmentContent(messageText, images.map((image) => ({
             name: image.fileName,
             contentType: image.contentType,
             bytes: new Uint8Array(image.content),
