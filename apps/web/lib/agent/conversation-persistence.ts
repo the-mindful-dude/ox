@@ -15,13 +15,14 @@ export async function createAgentConversation(
   return database.transaction(async (tx) => {
     if (input.idempotencyKey) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(
-        hashtextextended(${input.workspaceId}::text || ':' || ${input.idempotencyKey}, 0)
+        hashtextextended(${input.workspaceId}::text || ':' || ${input.userId} || ':' || ${input.idempotencyKey}, 0)
       )`);
       const [existing] = await tx.select({
         id: workspaceAgentConversations.id, title: workspaceAgentConversations.title,
         status: workspaceAgentConversations.status, createdAt: workspaceAgentConversations.createdAt,
       }).from(workspaceAgentConversations).where(and(
         eq(workspaceAgentConversations.workspaceId, input.workspaceId),
+        eq(workspaceAgentConversations.createdBy, input.userId),
         eq(workspaceAgentConversations.creationIdempotencyKey, input.idempotencyKey),
       )).limit(1);
       if (existing) return existing.title === input.title
