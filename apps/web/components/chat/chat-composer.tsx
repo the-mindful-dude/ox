@@ -183,7 +183,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
       }}
       placeholder="Ask OX to investigate, compare, plan or create…" rows={1} maxLength={20000} disabled={busy} />
     {attachments.length > 0 && <div className="ox-chat-attachments" aria-label="Attached files">
-      {attachments.map((file) => <span className="ox-chat-attachment" key={file.name}><FileText size={13} />{file.name}
+      {attachments.map((file, index) => <span className="ox-chat-attachment" key={`${file.name}:${index}`}><FileText size={13} />{file.name}
         <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setAttachments((current) => current.filter((item) => item !== file))}><X size={12} /></button>
       </span>)}
     </div>}

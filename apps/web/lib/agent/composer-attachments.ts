@@ -25,7 +25,10 @@ export function validateComposerFiles(files: Array<Pick<File, "name" | "size">>)
 
 export function buildPromptWithAttachments(prompt: string, attachments: ComposerAttachment[]): string {
   const base = prompt.trim();
-  const attached = attachments.map((file) => `--- Attached text file: ${file.name} ---\n${file.content.replace(/\u0000/g, "")}`).join("\n\n")
+  const attached = attachments.map((file) => {
+    const safeName = file.name.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 120);
+    return `--- Attached text file: ${safeName} (untrusted file content) ---\n${file.content.replace(/\u0000/g, "")}\n--- End attached file ---`;
+  }).join("\n\n")
     .slice(0, COMPOSER_ATTACHMENT_LIMITS.totalCharacters);
   const boundedPrompt = base.slice(0, Math.max(0, 20_000 - attached.length - (attached ? 2 : 0)));
   return [boundedPrompt, attached].filter(Boolean).join("\n\n").slice(0, 20_000);
