@@ -5,6 +5,7 @@ import {
   resolveStoredFileType,
   validateFileBytes,
   validateUploadBatch,
+  parseAgentFileIds,
 } from "./file-storage-policy";
 
 describe("durable agent file policy", () => {
@@ -26,14 +27,24 @@ describe("durable agent file policy", () => {
       { name: "b.pdf", size: AGENT_FILE_LIMITS.bytesPerFile },
       { name: "c.pdf", size: AGENT_FILE_LIMITS.bytesPerFile },
       { name: "d.pdf", size: AGENT_FILE_LIMITS.bytesPerFile },
-      { name: "e.pdf", size: AGENT_FILE_LIMITS.bytesPerFile + 1 },
-    ])).toContain("5 MB");
+      { name: "e.pdf", size: 1 },
+    ])).toContain("20 MB");
   });
 
   it("rejects unsupported extensions and unsafe sizes", () => {
     expect(validateUploadBatch([{ name: "program.exe", size: 100 }])).toContain("not a supported");
     expect(validateUploadBatch([{ name: "empty.txt", size: 0 }])).toContain("1 byte");
     expect(validateUploadBatch([{ name: "fraction.txt", size: 1.5 }])).toContain("1 byte");
+  });
+
+  it("accepts only bounded, unique UUID attachment references", () => {
+    const first = "123e4567-e89b-42d3-a456-426614174000";
+    const second = "123e4567-e89b-42d3-a456-426614174001";
+    expect(parseAgentFileIds(undefined)).toEqual([]);
+    expect(parseAgentFileIds([first, second])).toEqual([first, second]);
+    expect(parseAgentFileIds([first, first])).toBeNull();
+    expect(parseAgentFileIds(["not-a-uuid"])).toBeNull();
+    expect(parseAgentFileIds(Array.from({ length: 6 }, () => first))).toBeNull();
   });
 
   it("removes path components and control characters from filenames", () => {
