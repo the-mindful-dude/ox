@@ -34,6 +34,7 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 - [x] Load workspace-scoped PNG, JPEG and WebP attachments into the agent runtime as bounded multimodal image inputs; preserve the upstream model's vision-capability boundary.
 - [x] Expose explicit nullable image-input capability metadata in the gateway model catalog; enforce it in the server worker, use Vercel's provider-level `vision` routing filter, and reject unsupported or unknown Cloudflare models before constructing multimodal requests.
 - [x] Cover explicit modality parsing, unsupported/unknown capability rejection and server-side catalog resolution with focused tests.
+- [x] Verify persisted attachment byte counts, SHA-256 digests, filename/MIME agreement and binary signatures immediately before PDF extraction or image inference; reject corrupted stored content with focused regression tests.
 - [x] Extract PDF text in the workspace-scoped agent runtime with PDF.js; enforce a 25-page and 30,000-character ceiling, isolate extracted text as untrusted input, and fail clearly for unsupported or non-extractable documents.
 - [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
 - [x] Reflect the current availability boundary; unsupported source/account selection is explicitly disabled and labelled unavailable.

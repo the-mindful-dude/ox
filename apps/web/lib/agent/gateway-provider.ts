@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { buildImageAttachmentContent } from "@/lib/agent/image-attachment-content";
 import { extractPdfAttachmentText } from "@/lib/agent/pdf-attachment-text";
 import { parseAgentFileIds } from "@/lib/agent/file-storage-policy";
+import { validateStoredAttachmentIntegrity } from "@/lib/agent/stored-attachment-integrity";
 
 import {
   activityEvents,
@@ -502,6 +503,7 @@ export async function processGatewayRun(input: {
           fileName: workspaceAgentFiles.fileName,
           contentType: workspaceAgentFiles.contentType,
           byteSize: workspaceAgentFiles.byteSize,
+          sha256: workspaceAgentFiles.sha256,
           content: workspaceAgentFiles.content,
         }).from(workspaceAgentFiles).where(and(
           eq(workspaceAgentFiles.workspaceId, input.workspaceId),
@@ -526,6 +528,21 @@ export async function processGatewayRun(input: {
       selectedAttachmentBytes += file.byteSize;
     }
     selectedFiles.reverse();
+    for (const file of selectedFiles) {
+      const integrityError = validateStoredAttachmentIntegrity({
+        fileName: file.fileName,
+        contentType: file.contentType,
+        byteSize: file.byteSize,
+        sha256: file.sha256,
+        content: new Uint8Array(file.content),
+      });
+      if (integrityError) {
+        throw new ModelGatewayError(
+          "attachment_integrity_failed",
+          "An attached file failed storage-integrity validation and was not sent to the model. Remove it and upload the file again.",
+        );
+      }
+    }
     if (selectedFiles.some((file) => file.contentType.startsWith("image/"))) {
       // Resolve capability from the gateway's current catalog on the server.
       // Neither the saved preference nor client input is authority for vision support.
