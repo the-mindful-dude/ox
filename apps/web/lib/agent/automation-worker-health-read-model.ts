@@ -137,6 +137,73 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       FROM workspace_automation_dispatches dispatch
       WHERE dispatch.workspace_id = ${workspaceId}
     `) as unknown as { rows: Array<Record<string, number>> };
+    const workflowReconciliationResult = await tx.execute(sql`
+      SELECT
+        count(*)::int AS active_runs,
+        COALESCE(EXTRACT(EPOCH FROM (now() - min(
+          COALESCE(agent_run.workflow_status_checked_at, agent_run.created_at)
+        )))::int, 0) AS oldest_inspection_age_seconds,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'unavailable'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_unavailable_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'not_found'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_not_found_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'expired'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_expired_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'completed_without_agent_result'
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS completed_without_agent_result_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result IN ('not_found', 'expired', 'completed_without_agent_result')
+            AND agent_run.workflow_status_checked_at >= now() - interval '1 hour'
+        )::int AS provider_unresolved_last_hour,
+        count(*) FILTER (
+          WHERE agent_run.workflow_status_check_result = 'checking'
+            AND agent_run.workflow_status_checked_at <= now() - interval '5 minutes'
+        )::int AS checking_runs
+      FROM workspace_agent_runs agent_run
+      WHERE agent_run.workspace_id = ${workspaceId}
+        AND agent_run.workflow_run_id IS NOT NULL
+        AND agent_run.status IN ('queued', 'running')
+    `) as unknown as { rows: Array<Record<string, number>> };
+    const workflowLinkIntegrityResult = await tx.execute(sql`
+      SELECT
+        count(*) FILTER (
+          WHERE attempt.workflow_run_id IS NOT NULL
+            AND agent_run.workflow_run_id IS NOT NULL
+            AND attempt.workflow_run_id <> agent_run.workflow_run_id
+        )::int AS workflow_link_mismatches,
+        count(*) FILTER (
+          WHERE attempt.workflow_run_id IS NULL
+            AND agent_run.workflow_run_id IS NOT NULL
+            AND dispatch.status IN ('queued', 'claimed', 'dispatched')
+            AND (
+              attempt.status = 'succeeded'
+              OR (attempt.status = 'abandoned' AND attempt.error_code = 'dispatch_claim_lease_expired')
+            )
+            AND agent_run.workflow_run_linked_at >= attempt.started_at
+            AND agent_run.workflow_run_linked_at <= attempt.completed_at
+        )::int AS workflow_link_repairable
+      FROM workspace_automation_dispatch_attempts attempt
+      JOIN workspace_automation_dispatches dispatch
+        ON dispatch.workspace_id = attempt.workspace_id
+       AND dispatch.id = attempt.dispatch_id
+      JOIN workspace_automation_runs automation_run
+        ON automation_run.workspace_id = dispatch.workspace_id
+       AND automation_run.automation_id = dispatch.automation_id
+       AND automation_run.idempotency_key = dispatch.idempotency_key
+       AND automation_run.agent_run_id = attempt.agent_run_id
+      JOIN workspace_agent_runs agent_run
+        ON agent_run.workspace_id = automation_run.workspace_id
+       AND agent_run.id = automation_run.agent_run_id
+      WHERE attempt.workspace_id = ${workspaceId}
+    `) as unknown as { rows: Array<Record<string, number>> };
     const stepResult = await tx.execute(sql`
       SELECT
         count(*) FILTER (WHERE status = 'pending')::int AS pending,
@@ -193,7 +260,8 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
             THEN (automation.trigger_config->>'intervalMinutes')::int
             ELSE 60
           END AS interval_minutes,
-          state.last_checked_at
+          state.last_checked_at,
+          COALESCE(automation.activated_at, automation.created_at) AS monitor_activated_at
         FROM workspace_automations automation
         LEFT JOIN workspace_http_monitor_states state
           ON state.workspace_id = automation.workspace_id AND state.automation_id = automation.id
@@ -203,20 +271,19 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
       ), scored AS (
         SELECT *,
           GREATEST(interval_minutes * 120, ${Math.max(120, schedulerPolicy.expectedIntervalSeconds * 2)})::int AS stale_after_seconds,
-          CASE WHEN last_checked_at IS NULL THEN NULL
-            ELSE GREATEST(0, EXTRACT(EPOCH FROM (now() - last_checked_at))::int) END AS age_seconds
+          GREATEST(0, EXTRACT(EPOCH FROM (now() - COALESCE(last_checked_at, monitor_activated_at)))::int) AS age_seconds
         FROM active_monitors
       )
       SELECT count(*)::int AS active_monitors,
         count(*) FILTER (WHERE last_checked_at IS NULL)::int AS never_checked,
-        count(*) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds)::int AS stale_monitors,
-        COALESCE(max(age_seconds) FILTER (WHERE last_checked_at IS NOT NULL AND age_seconds > stale_after_seconds),0)::int AS oldest_stale_age_seconds,
+        count(*) FILTER (WHERE age_seconds > stale_after_seconds)::int AS stale_monitors,
+        COALESCE(max(age_seconds) FILTER (WHERE age_seconds > stale_after_seconds),0)::int AS oldest_stale_age_seconds,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id', detail.id, 'name', detail.name,
           'monitorType', detail.monitor_type, 'lastCheckedAt', detail.last_checked_at,
           'ageSeconds', detail.age_seconds, 'staleAfterSeconds', detail.stale_after_seconds)
           ORDER BY detail.age_seconds DESC NULLS FIRST)
-          FROM (SELECT * FROM scored WHERE last_checked_at IS NULL OR age_seconds > stale_after_seconds
-            ORDER BY age_seconds DESC NULLS FIRST LIMIT 20) detail), '[]'::jsonb) AS stale_monitor_details
+          FROM (SELECT * FROM scored WHERE age_seconds > stale_after_seconds
+            ORDER BY age_seconds DESC LIMIT 20) detail), '[]'::jsonb) AS stale_monitor_details
       FROM scored
     `) as unknown as { rows: Array<Record<string, unknown>> };
     const monitorSuppressionResult = await tx.execute(sql`
@@ -397,6 +464,7 @@ export async function getAutomationWorkerHealthSnapshot(workspaceId: number) {
         dispatch: dispatchResult.rows[0] ?? {},
         steps: stepResult.rows[0] ?? {},
         notifications: { ...(notificationResult.rows[0] ?? {}), ...(abandonedAttemptResult.rows[0] ?? {}), ...(attemptIntegrityResult.rows[0] ?? {}) },
+        workflowReconciliation: { ...(workflowReconciliationResult.rows[0] ?? {}), ...(workflowLinkIntegrityResult.rows[0] ?? {}) },
       },
     };
   });

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MonitorHealthSummary } from "./monitor-health-summary";
+import { DispatchLineagePanel } from "./dispatch-lineage-panel";
 import { AUTOMATION_TEMPLATES, getAutomationTemplate } from "@/lib/agent/automation-templates";
 import { getAutomationAction, listAutomationActions, type AutomationWorkflowStep } from "@/lib/agent/automation-actions";
 import { instantToLocalDateTime, localDateTimeToInstant } from "@/lib/agent/automation-schedule";
@@ -40,7 +41,7 @@ type MonitorState = {
   recentSignals: MonitorActivityEvent[];
 };
 type SignalCounts = Record<string, number>;
-type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
+type Dispatch = { id: number; automationId: string; automationName: string; automationVersion: number; signalId: string; status: string; held: boolean; handoffReconciliationEligible: boolean; handoffRetryEligible: boolean; recoveryState: string; attemptCount: number; maxAttempts: number; availableAt: string; claimedAt: string | null; lastErrorCode: string | null; createdAt: string; dispatchedAt: string | null; deadLetteredAt: string | null; replayCount: number; lastReplayedAt: string | null; lastReplayActorName: string | null; handoffReconciliationCount: number; lastHandoffReconciledAt: string | null; lastHandoffReconciledBy: string | null; recentAttempts: Array<{ id: number; number: number; budgetNumber: number; status: string; startedAt: string; completedAt: string | null; durationMs: number | null; errorCode: string | null; workflowRunId: string | null; legacyWorkflowLinkReviewEligible: boolean; legacyAgentRunStatus: string | null; legacyAgentRunCreatedAt: string | null; legacyAgentRunStartedAt: string | null; legacyAgentRunFinishedAt: string | null; agentRunId: number | null; retryAvailableAt: string | null }> };
 type AutomationRunEvent = { sequence: number; eventType: string; payload: Record<string, unknown> | null; createdAt: string };
 type AutomationRunTimelineItem = { key: string; kind: string; label: string; at: string; detail: string | null };
 type AutomationRunStep = {
@@ -89,7 +90,23 @@ type WorkerHealth = {
     notificationSuppressions: { activeCount: number; workspaceWideCount: number; automationScopedCount: number; notificationSuppressionCount: number; escalationSuppressionCount: number; details: Array<{ id: string; source: string; name: string; reason: string; automationId: string | null; severity: string | null; startsAt: string; endsAt: string; suppressNotifications: boolean; suppressEscalations: boolean }> };
   };
   retention: { retentionDays: number; batchSize: number; expiredCompletedCount: number; oldestExpiredCompletedAt: string | null; oldRunningCount: number };
-  queues: { dispatch: Record<string, number>; steps: Record<string, number>; notifications: Record<string, number | string | null> };
+  queues: {
+    dispatch: Record<string, number>;
+    steps: Record<string, number>;
+    notifications: Record<string, number | string | null>;
+    workflowReconciliation: {
+      active_runs: number;
+      oldest_inspection_age_seconds: number;
+      provider_unavailable_last_hour: number;
+      provider_not_found_last_hour: number;
+      provider_expired_last_hour: number;
+      completed_without_agent_result_last_hour: number;
+      provider_unresolved_last_hour: number;
+      checking_runs: number;
+      workflow_link_repairable: number;
+      workflow_link_mismatches: number;
+    };
+  };
 };
 
 const triggerLabels: Record<TriggerType, string> = {
@@ -122,6 +139,10 @@ export function AutomationsPage({ role }: { role: string }) {
   const [dispatchHealth, setDispatchHealth] = useState<{ dueQueued: number; scheduledQueued: number; oldestQueuedAt: string | null; oldestDueAt: string | null; oldestClaimedAt: string | null; oldestDeadLetteredAt: string | null; oldestDueAgeMs: number | null; oldestClaimAgeMs: number | null; oldestDeadLetterAgeMs: number | null }>({ dueQueued: 0, scheduledQueued: 0, oldestQueuedAt: null, oldestDueAt: null, oldestClaimedAt: null, oldestDeadLetteredAt: null, oldestDueAgeMs: null, oldestClaimAgeMs: null, oldestDeadLetterAgeMs: null });
   const [dispatchLoading, setDispatchLoading] = useState(false);
   const [dispatchActionId, setDispatchActionId] = useState<number | null>(null);
+  const [expandedLineageDispatchId, setExpandedLineageDispatchId] = useState<number | null>(null);
+  const [handoffWorkflowRunIds, setHandoffWorkflowRunIds] = useState<Record<number, string>>({});
+  const [legacyWorkflowRunIds, setLegacyWorkflowRunIds] = useState<Record<number, string>>({});
+  const [workflowVerifications, setWorkflowVerifications] = useState<Record<number, { status: string; checkedAt: string; workflowRunId: string }>>({});
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<number[]>([]);
   const [bulkReplayBusy, setBulkReplayBusy] = useState(false);
   const [approvalComments, setApprovalComments] = useState<Record<string, string>>({});
@@ -531,6 +552,91 @@ export function AutomationsPage({ role }: { role: string }) {
     } finally { setDispatchActionId(null); }
   }
 
+
+  async function retryAmbiguousDispatchHandoff(dispatch: Dispatch) {
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action: "retry_ambiguous_handoff" }),
+      });
+      const payload = await response.json() as { retry?: { agentRunId: number }; error?: string };
+      if (!response.ok || !payload.retry) throw new Error(payload.error || "Unable to authorize the idempotent handoff retry.");
+      await refresh();
+      setNotice(`Dispatch #${dispatch.id} returned to the queue using existing agent run #${payload.retry.agentRunId}. The same Workflow hook token will recover an accepted run or safely start the handoff within the retention window.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to authorize the idempotent handoff retry.");
+    } finally { setDispatchActionId(null); }
+  }
+
+  async function reconcileDispatchHandoff(dispatch: Dispatch) {
+    const workflowRunId = handoffWorkflowRunIds[dispatch.id]?.trim();
+    if (!workflowRunId) {
+      setError("Enter the workflow run ID after verifying the existing run in the workflow provider.");
+      return;
+    }
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action: "reconcile_handoff", workflowRunId }),
+      });
+      const payload = await response.json() as { dispatch?: { workflowRunId: string }; error?: string };
+      if (!response.ok || !payload.dispatch) {
+        throw new Error(payload.error || "Unable to reconcile the workflow handoff.");
+      }
+      setHandoffWorkflowRunIds((current) => { const next = { ...current }; delete next[dispatch.id]; return next; });
+      await refresh();
+      setNotice(`Dispatch #${dispatch.id} reconciled to existing workflow run ${payload.dispatch.workflowRunId}. The operator confirmation was recorded in the activity log.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reconcile the workflow handoff.");
+    } finally { setDispatchActionId(null); }
+  }
+
+  async function reconcileLegacyDispatchWorkflowLink(dispatch: Dispatch, attempt: Dispatch["recentAttempts"][number]) {
+    const workflowRunId = legacyWorkflowRunIds[attempt.id]?.trim();
+    if (!workflowRunId) {
+      setError("Enter the existing Workflow ID already shown on the linked agent run.");
+      return;
+    }
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, attemptId: attempt.id, action: "reconcile_legacy_workflow_link", workflowRunId }),
+      });
+      const payload = await response.json() as { reconciliation?: { workflowRunId: string; providerStatus: string }; error?: string };
+      if (!response.ok || !payload.reconciliation) throw new Error(payload.error || "Unable to reconcile the legacy Workflow link.");
+      setLegacyWorkflowRunIds((current) => { const next = { ...current }; delete next[attempt.id]; return next; });
+      await refresh();
+      setNotice(`Legacy attempt #${attempt.number} linked to verified Workflow run ${payload.reconciliation.workflowRunId} (${payload.reconciliation.providerStatus}). No execution was replayed.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reconcile the legacy Workflow link.");
+    } finally { setDispatchActionId(null); }
+  }
+
+  async function verifyDispatchWorkflow(dispatch: Dispatch) {
+    setDispatchActionId(dispatch.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/automations/dispatches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dispatch.id, action: "verify_workflow" }),
+      });
+      const payload = await response.json() as { verification?: { status: string; checkedAt: string; workflowRunId: string }; error?: string };
+      if (!response.ok || !payload.verification) {
+        throw new Error(payload.error || "Unable to verify the workflow provider status.");
+      }
+      setWorkflowVerifications((current) => ({ ...current, [dispatch.id]: payload.verification! }));
+      setNotice(`Provider reports workflow ${payload.verification.workflowRunId} as ${payload.verification.status.replaceAll("_", " ")}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to verify the workflow provider status.");
+    } finally { setDispatchActionId(null); }
+  }
+
   async function replaySelectedDispatches() {
     const ids = [...new Set(selectedDispatchIds)].filter((id) => dispatches.some((dispatch) => dispatch.id === id && dispatch.status === "dead_lettered"));
     if (ids.length === 0) { setSelectedDispatchIds([]); return; }
@@ -896,6 +1002,20 @@ export function AutomationsPage({ role }: { role: string }) {
           <div className="automation-dispatch-list">
             <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Last invocation</strong><span>{workerHealth.health.latestRun ? workerHealth.health.latestRun.invokedBy.replaceAll("_", " ") + " · " + new Date(workerHealth.health.latestRun.startedAt).toLocaleString() : "No worker invocation has been recorded."}</span></div><Badge variant={workerHealth.health.latestRun?.status === "succeeded" ? "success" : workerHealth.health.latestRun?.status === "partial_failure" || workerHealth.health.latestRun?.status === "failed" ? "destructive" : "outline"}>{workerHealth.health.latestRun?.status ?? "unobserved"}</Badge></div>
             <div className="automation-dispatch-row"><div className="automation-dispatch-main"><strong>Queue age</strong><span>Oldest due dispatch: {workerHealth.queues.dispatch.oldest_due_age_seconds ?? 0}s · oldest pending step: {workerHealth.queues.steps.oldest_pending_age_seconds ?? 0}s</span></div><span className="automation-dispatch-attempts">Expected interval {Math.round(workerHealth.health.expectedIntervalSeconds / 60)} min</span></div>
+            <div className="automation-dispatch-row">
+              <div className="automation-dispatch-main">
+                <strong>Workflow provider reconciliation</strong>
+                <span>{Number(workerHealth.queues.workflowReconciliation.active_runs ?? 0).toLocaleString()} active agent Workflows · oldest inspection {Math.floor(Number(workerHealth.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0) / 60)}m · {Number(workerHealth.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0).toLocaleString()} provider outages in 1h</span>
+                <span>{Number(workerHealth.queues.workflowReconciliation.provider_unresolved_last_hour ?? 0).toLocaleString()} unresolved provider observations in 1h: {Number(workerHealth.queues.workflowReconciliation.provider_not_found_last_hour ?? 0).toLocaleString()} missing · {Number(workerHealth.queues.workflowReconciliation.provider_expired_last_hour ?? 0).toLocaleString()} expired · {Number(workerHealth.queues.workflowReconciliation.completed_without_agent_result_last_hour ?? 0).toLocaleString()} completed without agent result</span>
+                <span>{Number(workerHealth.queues.workflowReconciliation.workflow_link_repairable ?? 0).toLocaleString()} missing dispatch links · {Number(workerHealth.queues.workflowReconciliation.workflow_link_mismatches ?? 0).toLocaleString()} conflicting Workflow IDs</span>
+                {Number(workerHealth.queues.workflowReconciliation.checking_runs ?? 0) > 0
+                  ? <small>{Number(workerHealth.queues.workflowReconciliation.checking_runs).toLocaleString()} inspections have remained in checking for more than five minutes.</small>
+                  : <small>Provider inspection failures do not change agent execution status; later checks can recover automatically.</small>}
+              </div>
+              <Badge variant={workerHealth.health.activeAlerts.some((alert) => ["workflow_dispatch_link_mismatch", "workflow_provider_run_unresolved"].includes(alert.alert_key) && alert.severity === "critical") ? "destructive" : workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_provider_run_unresolved", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "warning" : "success"}>
+                {workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_dispatch_link_mismatch") ? "Link conflict" : workerHealth.health.activeAlerts.some((alert) => alert.alert_key === "workflow_provider_run_unresolved") ? "Provider run unresolved" : workerHealth.health.activeAlerts.some((alert) => ["workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch"].includes(alert.alert_key)) ? "Alert active" : "Monitored"}
+              </Badge>
+            </div>
           </div>
           {workerHealth.health.latestRun?.stages.length ? <div className="automation-dispatch-list">{workerHealth.health.latestRun.stages.map((stage) => <div className="automation-dispatch-row" key={stage.name}><div className="automation-dispatch-main"><strong>{stage.name.replaceAll("_", " ")}</strong><span>{stage.durationMs}ms</span></div><Badge variant={stage.status === "succeeded" ? "success" : "destructive"}>{stage.status}</Badge></div>)}</div> : null}
           {workerHealth.health.latestRun?.failedStages.length ? <p className="connection-error">Failed worker stages: {workerHealth.health.latestRun.failedStages.join(", ")}</p> : null}
@@ -932,14 +1052,67 @@ export function AutomationsPage({ role }: { role: string }) {
             </div>
           </div>}
           <div className="automation-dispatch-list">
-          {dispatches.map((dispatch) => <div className="automation-dispatch-row" key={dispatch.id}>
-            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}{dispatch.recentAttempts.length > 0 && <small>Recent attempts: {dispatch.recentAttempts.slice().reverse().map((attempt) => `#${attempt.number} ${attempt.status}${attempt.errorCode ? ` (${attempt.errorCode})` : ""}${attempt.durationMs !== null ? ` · ${Math.round(attempt.durationMs)}ms` : ""}`).join(" → ")}</small>}{dispatch.status === "queued" && <small>{new Date(dispatch.availableAt).getTime() > Date.now() ? `Next retry eligible ${new Date(dispatch.availableAt).toLocaleString()}` : "Eligible for dispatch"}</small>}{dispatch.replayCount > 0 && <small>Replayed {dispatch.replayCount} {dispatch.replayCount === 1 ? "time" : "times"} · latest {dispatch.lastReplayedAt ? new Date(dispatch.lastReplayedAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastReplayActorName ? ` · by ${dispatch.lastReplayActorName}` : ""}</small>}</div>
+          {dispatches.map((dispatch) => <div className="space-y-2" key={dispatch.id}>
+            <div className="automation-dispatch-row">
+            <div className="automation-dispatch-main"><strong>{dispatch.automationName}</strong><span>Dispatch #{dispatch.id} · v{dispatch.automationVersion} · {new Date(dispatch.createdAt).toLocaleString()}</span>{dispatch.lastErrorCode && <small>{dispatch.lastErrorCode}</small>}<small>Recovery state: {dispatch.recoveryState.replaceAll("_", " ")}</small>{dispatch.recentAttempts.length > 0 && <small>Recent attempts: {dispatch.recentAttempts.slice().reverse().map((attempt) => `#${attempt.number} ${attempt.status}${attempt.errorCode ? ` (${attempt.errorCode})` : ""}${attempt.durationMs !== null ? ` · ${Math.round(attempt.durationMs)}ms` : ""}`).join(" → ")}</small>}{dispatch.status === "queued" && <small>{new Date(dispatch.availableAt).getTime() > Date.now() ? `Next retry eligible ${new Date(dispatch.availableAt).toLocaleString()}` : "Eligible for dispatch"}</small>}{dispatch.replayCount > 0 && <small>Replayed {dispatch.replayCount} {dispatch.replayCount === 1 ? "time" : "times"} · latest {dispatch.lastReplayedAt ? new Date(dispatch.lastReplayedAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastReplayActorName ? ` · by ${dispatch.lastReplayActorName}` : ""}</small>}{dispatch.handoffReconciliationCount > 0 && <small>Workflow handoff reconciled {dispatch.handoffReconciliationCount} {dispatch.handoffReconciliationCount === 1 ? "time" : "times"} · latest {dispatch.lastHandoffReconciledAt ? new Date(dispatch.lastHandoffReconciledAt).toLocaleString() : "timestamp unavailable"}{dispatch.lastHandoffReconciledBy ? ` · by ${dispatch.lastHandoffReconciledBy}` : ""}</small>}</div>
             <Badge variant={dispatch.held ? "warning" : dispatch.status === "dispatched" ? "success" : dispatch.status === "dead_lettered" ? "destructive" : "outline"}>{dispatch.held ? "held" : dispatch.status.replaceAll("_", " ")}</Badge>
             <span className="automation-dispatch-attempts">{dispatch.attemptCount}/{dispatch.maxAttempts} attempts</span>
+            <Button size="sm" variant={expandedLineageDispatchId === dispatch.id ? "secondary" : "ghost"} aria-expanded={expandedLineageDispatchId === dispatch.id}
+              onClick={() => setExpandedLineageDispatchId((current) => current === dispatch.id ? null : dispatch.id)}>
+              <History size={12} /> {expandedLineageDispatchId === dispatch.id ? "Hide lineage" : "Investigate"}
+            </Button>
             {canOperateQueue && <div className="automation-dispatch-actions">\n              {dispatch.status === "dead_lettered" && <Button size="sm" variant={selectedDispatchIds.includes(dispatch.id) ? "secondary" : "ghost"} disabled={bulkReplayBusy || dispatchActionId === dispatch.id} aria-pressed={selectedDispatchIds.includes(dispatch.id)} onClick={() => toggleDispatchSelection(dispatch.id)}>{selectedDispatchIds.includes(dispatch.id) ? "Selected" : "Select"}</Button>}
+
+              {dispatch.handoffRetryEligible && <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+                <small className="basis-full text-muted-foreground">Retry reuses the existing agent run and deterministic Workflow hook token. Available only within the provider retention safety window; one retry-budget slot is restored and your authorization is audited.</small>
+                <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void retryAmbiguousDispatchHandoff(dispatch)}>
+                  {dispatchActionId === dispatch.id ? "Authorizing…" : "Retry existing handoff safely"}
+                </Button>
+              </div>}
               {dispatch.status === "dead_lettered" && <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "replay")}><RotateCcw size={12} /> Replay</Button>}
+              {dispatch.recentAttempts.filter((attempt) => attempt.legacyWorkflowLinkReviewEligible && attempt.agentRunId).map((attempt) => <div key={attempt.id} className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+                <small className="basis-full text-muted-foreground">Legacy attempt #{attempt.number}: provider link timestamp unavailable. Confirm only the exact Workflow ID already persisted on agent run #{attempt.agentRunId}.</small>
+                <small className="basis-full text-muted-foreground">
+                  Execution context only — not proof of link time: agent run {attempt.legacyAgentRunStatus ?? "unknown"}; created {attempt.legacyAgentRunCreatedAt ? new Date(attempt.legacyAgentRunCreatedAt).toLocaleString() : "unknown"}; started {attempt.legacyAgentRunStartedAt ? new Date(attempt.legacyAgentRunStartedAt).toLocaleString() : "not recorded"}; finished {attempt.legacyAgentRunFinishedAt ? new Date(attempt.legacyAgentRunFinishedAt).toLocaleString() : "not recorded"}.
+                </small>
+                <Input
+                  className="h-8 w-56"
+                  aria-label={`Existing Workflow run ID for legacy attempt #${attempt.number}`}
+                  placeholder="Existing Workflow run ID"
+                  value={legacyWorkflowRunIds[attempt.id] ?? ""}
+                  onChange={(event) => setLegacyWorkflowRunIds((current) => ({ ...current, [attempt.id]: event.target.value }))}
+                  disabled={dispatchActionId === dispatch.id}
+                />
+                <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id || !legacyWorkflowRunIds[attempt.id]?.trim()} onClick={() => void reconcileLegacyDispatchWorkflowLink(dispatch, attempt)}>
+                  {dispatchActionId === dispatch.id ? "Verifying…" : "Verify and link legacy attempt"}
+                </Button>
+              </div>)}
+              {dispatch.recentAttempts.some((attempt) => Boolean(attempt.workflowRunId)) && <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void verifyDispatchWorkflow(dispatch)}>
+                  {dispatchActionId === dispatch.id ? "Checking provider…" : "Verify workflow status"}
+                </Button>
+                {workflowVerifications[dispatch.id] && <small className="text-muted-foreground">
+                  Provider: {workflowVerifications[dispatch.id]?.status.replaceAll("_", " ")} · checked {workflowVerifications[dispatch.id]?.checkedAt ? new Date(workflowVerifications[dispatch.id]!.checkedAt).toLocaleTimeString() : "just now"}
+                </small>}
+              </div>}
+              {dispatch.handoffReconciliationEligible && <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  className="h-8 w-56"
+                  aria-label={`Verified workflow run ID for dispatch #${dispatch.id}`}
+                  placeholder="Verified workflow run ID"
+                  value={handoffWorkflowRunIds[dispatch.id] ?? ""}
+                  onChange={(event) => setHandoffWorkflowRunIds((current) => ({ ...current, [dispatch.id]: event.target.value }))}
+                  disabled={dispatchActionId === dispatch.id}
+                />
+                <Button size="sm" variant="outline" disabled={dispatchActionId === dispatch.id || !handoffWorkflowRunIds[dispatch.id]?.trim()} onClick={() => void reconcileDispatchHandoff(dispatch)}>
+                  {dispatchActionId === dispatch.id ? "Reconciling…" : "Confirm existing run"}
+                </Button>
+                <small className="basis-full text-muted-foreground">Use only after verifying that this workflow run already exists and is the execution for this agent run.</small>
+              </div>}
               {["queued", "dead_lettered"].includes(dispatch.status) && <Button size="sm" variant="ghost" disabled={dispatchActionId === dispatch.id} onClick={() => void operateDispatch(dispatch, "cancel")}><XCircle size={12} /> Cancel</Button>}
             </div>}
+            </div>
+            {expandedLineageDispatchId === dispatch.id && <DispatchLineagePanel dispatchId={dispatch.id} />}
           </div>)}
           </div>
         </>}

@@ -1,10 +1,12 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentOutbox, workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
+import { AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS } from "@/lib/agent/agent-dispatch-policy";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { listAgentTraceSpans } from "@/lib/agent/agent-tracing";
+import { deriveAgentWorkflowInvestigation, deriveAgentWorkflowRecoveryHistory } from "@/lib/agent/agent-workflow-investigation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +22,17 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
   }
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
+  const dispatchRecoveryEligible = sql<boolean>`
+    ${workspaceAgentRuns.status} = 'failed'
+    AND ${workspaceAgentRuns.errorCode} = 'workflow_dispatch_attempts_exhausted'
+    AND ${workspaceAgentRuns.workflowRunId} IS NULL
+    AND ${workspaceAgentRuns.createdAt} >= now() - interval '27 days'
+    AND ${workspaceAgentOutbox.completedAt} IS NOT NULL
+    AND ${workspaceAgentOutbox.claimedAt} IS NULL
+    AND ${workspaceAgentOutbox.claimToken} IS NULL
+    AND ${workspaceAgentOutbox.attemptCount} >= ${AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS}
+    AND ${workspaceAgentOutbox.lastError} = 'workflow_dispatch_attempts_exhausted'
+  `;
   const [run] = await getDb().select({
     id: workspaceAgentRuns.id,
     conversationId: workspaceAgentRuns.conversationId,
@@ -30,12 +43,20 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     errorCode: workspaceAgentRuns.errorCode,
     attemptCount: workspaceAgentRuns.attemptCount,
     workflowRunId: workspaceAgentRuns.workflowRunId,
+    workflowStatusCheckedAt: workspaceAgentRuns.workflowStatusCheckedAt,
+    workflowStatusCheckResult: workspaceAgentRuns.workflowStatusCheckResult,
+    leaseExpiresAt: workspaceAgentRuns.leaseExpiresAt,
     traceId: workspaceAgentRuns.traceId,
     cancelRequestedAt: workspaceAgentRuns.cancelRequestedAt,
     createdAt: workspaceAgentRuns.createdAt,
     startedAt: workspaceAgentRuns.startedAt,
     finishedAt: workspaceAgentRuns.finishedAt,
-  }).from(workspaceAgentRuns).where(and(
+    dispatchRecoveryEligible,
+  }).from(workspaceAgentRuns).leftJoin(workspaceAgentOutbox, and(
+    eq(workspaceAgentOutbox.workspaceId, workspaceAgentRuns.workspaceId),
+    eq(workspaceAgentOutbox.runId, workspaceAgentRuns.id),
+    eq(workspaceAgentOutbox.eventType, "agent.run.requested"),
+  )).where(and(
     eq(workspaceAgentRuns.id, runId),
     eq(workspaceAgentRuns.workspaceId, workspace.id),
   )).limit(1);
@@ -51,9 +72,44 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     eq(workspaceAgentRunEvents.workspaceId, workspace.id),
   )).orderBy(asc(workspaceAgentRunEvents.sequence)).limit(100);
 
-  const trace = await listAgentTraceSpans({ workspaceId: workspace.id, runId });
+  const recoveryEvents = await getDb().select({
+    createdAt: activityEvents.createdAt,
+    actorNameSnapshot: activityEvents.actorNameSnapshot,
+    metadata: activityEvents.metadata,
+  }).from(activityEvents).where(and(
+    eq(activityEvents.workspaceId, workspace.id),
+    eq(activityEvents.entityType, "agent_run"),
+    eq(activityEvents.entityId, String(runId)),
+    eq(activityEvents.eventType, "agent.run.dispatch_recovery_requested"),
+  )).orderBy(asc(activityEvents.createdAt)).limit(10);
+  const recoveryHistory = deriveAgentWorkflowRecoveryHistory({
+    events: recoveryEvents,
+    run: {
+      status: run.status,
+      finishedAt: run.finishedAt,
+      errorCode: run.errorCode,
+      resultSummary: run.resultSummary,
+      workflowRunId: run.workflowRunId,
+      providerObservation: run.workflowStatusCheckResult,
+    },
+  });
 
-  return NextResponse.json({ run, events, trace }, {
+  const trace = await listAgentTraceSpans({ workspaceId: workspace.id, runId });
+  const investigation = deriveAgentWorkflowInvestigation({
+    runStatus: run.status,
+    workflowRunId: run.workflowRunId,
+    providerObservation: run.workflowStatusCheckResult,
+    providerCheckedAt: run.workflowStatusCheckedAt,
+    leaseExpiresAt: run.leaseExpiresAt,
+    dispatchRecoveryEligible: run.dispatchRecoveryEligible,
+    events: events.map((event) => ({
+      sequence: event.sequence,
+      eventType: event.eventType,
+      createdAt: event.createdAt,
+    })),
+  });
+
+  return NextResponse.json({ run, events, trace, investigation: { ...investigation, recoveryHistory } }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

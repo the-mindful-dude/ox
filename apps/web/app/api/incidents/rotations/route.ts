@@ -6,6 +6,7 @@ import { activityEvents, user, workspaceMembers, workspaceMonitorOnCallRotationM
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
+import { disableIncidentOnCallRotation } from "@/lib/agent/incident-rotation-persistence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -145,10 +146,9 @@ export async function DELETE(request: Request) {
   const auth = await authorize(); if ("response" in auth) return auth.response;
   const body = await readBody(request);
   if (!body || typeof body.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) return NextResponse.json({ error: "A valid rotation ID is required." }, { status: 400 });
-  const result = await getDb().update(workspaceMonitorOnCallRotations).set({ enabled: false, updatedAt: new Date() })
-    .where(and(eq(workspaceMonitorOnCallRotations.id, body.id), eq(workspaceMonitorOnCallRotations.workspaceId, auth.workspace.id)))
-    .returning({ id: workspaceMonitorOnCallRotations.id });
-  if (!result.length) return NextResponse.json({ error: "On-call rotation not found." }, { status: 404 });
-  await getDb().insert(activityEvents).values({ workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, eventType: "monitor.on_call_rotation.disabled", entityType: "on_call_rotation", entityId: body.id, summary: "On-call rotation disabled", metadata: {} });
+  const disabled = await getDb().transaction((tx) => disableIncidentOnCallRotation(tx, {
+    workspaceId: auth.workspace.id, actorUserId: auth.session.user.id, rotationId: body.id as string,
+  }));
+  if (!disabled) return NextResponse.json({ error: "On-call rotation not found." }, { status: 404 });
   return NextResponse.json({ disabled: true });
 }

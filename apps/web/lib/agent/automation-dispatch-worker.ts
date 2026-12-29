@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
 import { getDb } from "../db";
@@ -54,6 +54,39 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       return { stale: true as const };
     }
 
+    const linkAttemptToAgentRun = async (agentRunId: number) => {
+      const [attempt] = await tx.select({
+        status: workspaceAutomationDispatchAttempts.status,
+        agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      }).from(workspaceAutomationDispatchAttempts).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+      )).for("update").limit(1);
+      if (!attempt || attempt.status !== "started") return false;
+      if (attempt.agentRunId !== null && attempt.agentRunId !== agentRunId) {
+        throw new Error("dispatch_attempt_agent_run_conflict");
+      }
+      const [updated] = await tx.update(workspaceAutomationDispatchAttempts).set({
+        agentRunId,
+      }).where(and(
+        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+        eq(workspaceAutomationDispatchAttempts.status, "started"),
+        or(isNull(workspaceAutomationDispatchAttempts.agentRunId), eq(workspaceAutomationDispatchAttempts.agentRunId, agentRunId)),
+      )).returning({
+        id: workspaceAutomationDispatchAttempts.id,
+        status: workspaceAutomationDispatchAttempts.status,
+        agentRunId: workspaceAutomationDispatchAttempts.agentRunId,
+      });
+      if (!updated) return false;
+      if (updated.status !== "started" || updated.agentRunId !== agentRunId) {
+        throw new Error("dispatch_attempt_agent_run_link_conflict");
+      }
+      return true;
+    };
+
     // The workspace lock is shared with the operator pause/resume transaction.
     // Check it before loading/restarting an existing run so a held dispatch
     // cannot bypass a pause during workflow handoff recovery.
@@ -78,7 +111,15 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
         eq(workspaceAutomationDispatches.status, "claimed"),
         eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
       ));
-      await tx.delete(workspaceAutomationDispatchAttempts).where(and(
+      // A workspace pause is an operator-controlled hold, not a worker crash.
+      // Preserve the attempt as an abandoned audit record while refunding its
+      // retry-budget slot; lifetime attempt numbering remains monotonic.
+      await tx.update(workspaceAutomationDispatchAttempts).set({
+        status: "abandoned",
+        completedAt: new Date(),
+        durationMs: sql`GREATEST(0, floor(extract(epoch FROM (now() - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+        errorCode: "workspace_automation_execution_paused",
+      }).where(and(
         eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
         eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
         eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
@@ -99,7 +140,10 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       eq(workspaceAutomationRuns.automationId, dispatch.automationId),
       eq(workspaceAutomationRuns.idempotencyKey, dispatch.idempotencyKey),
     )).limit(1);
-    if (existing) return { existing };
+    if (existing) {
+      if (!await linkAttemptToAgentRun(existing.agentRunId)) return { stale: true as const };
+      return { existing };
+    }
 
     const [automation] = await tx.select({
       status: workspaceAutomations.status,
@@ -338,7 +382,67 @@ async function createOrLoadAgentRun(dispatch: ClaimedDispatch) {
       metadata: { dispatchId: dispatch.id, automationRunId: automationRun.id, agentRunId: agentRun.id, signalId: dispatch.signalId, correlationId: correlation.correlationId, causationId: correlation.causationId ?? null, definitionDigest: validatedDefinition.digest },
     });
 
+    if (!await linkAttemptToAgentRun(agentRun.id)) {
+      // Roll back the complete run/conversation/outbox creation if this claim
+      // no longer owns a started attempt. Never leave an unlinked orphan run.
+      throw new Error("dispatch_attempt_agent_run_link_failed");
+    }
+
     return { created: { id: automationRun.id, agentRunId: agentRun.id, userId: workspace.ownerUserId, traceId: agentRun.traceId } };
+  });
+}
+
+async function gateDispatchWorkflowHandoff(dispatch: ClaimedDispatch): Promise<"allowed" | "paused" | "stale"> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [currentDispatch] = await tx.select({
+      status: workspaceAutomationDispatches.status,
+      claimToken: workspaceAutomationDispatches.claimToken,
+      attemptCount: workspaceAutomationDispatches.attemptCount,
+    }).from(workspaceAutomationDispatches).where(and(
+      eq(workspaceAutomationDispatches.id, dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, dispatch.workspaceId),
+    )).for("update").limit(1);
+    if (!currentDispatch || currentDispatch.status !== "claimed" || currentDispatch.claimToken !== dispatch.claimToken) {
+      return "stale";
+    }
+
+    // This is the handoff linearization point. A pause committed before this
+    // check holds the dispatch; a pause after it applies to subsequent work.
+    // Keep lock order identical to createOrLoadAgentRun: dispatch row, then
+    // workspace advisory lock, then the durable execution-control read.
+    await tx.execute(sql`select pg_advisory_xact_lock(${dispatch.workspaceId}::bigint)`);
+    const [workspace] = await tx.select({
+      automationExecutionEnabled: workspaces.automationExecutionEnabled,
+    }).from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
+    if (!workspace) throw new Error("dispatch_workspace_missing");
+    if (workspace.automationExecutionEnabled) return "allowed";
+
+    await tx.update(workspaceAutomationDispatches).set({
+      status: "queued",
+      claimToken: null,
+      claimedAt: null,
+      attemptCount: Math.max(0, currentDispatch.attemptCount - 1),
+      deadLetteredAt: null,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(workspaceAutomationDispatches.id, dispatch.id),
+      eq(workspaceAutomationDispatches.workspaceId, dispatch.workspaceId),
+      eq(workspaceAutomationDispatches.status, "claimed"),
+      eq(workspaceAutomationDispatches.claimToken, dispatch.claimToken),
+    ));
+    await tx.update(workspaceAutomationDispatchAttempts).set({
+      status: "abandoned",
+      completedAt: new Date(),
+      durationMs: sql`GREATEST(0, floor(extract(epoch FROM (now() - ${workspaceAutomationDispatchAttempts.startedAt})) * 1000)::bigint)`,
+      errorCode: "workspace_automation_execution_paused",
+    }).where(and(
+      eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
+      eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
+      eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
+      eq(workspaceAutomationDispatchAttempts.status, "started"),
+    ));
+    return "paused";
   });
 }
 
@@ -366,7 +470,13 @@ async function startOrRecoverAgentWorkflow(input: {
     });
     return workflow.runId;
   } catch (error) {
-    if (!HookConflictError.is(error)) throw error;
+    if (!HookConflictError.is(error)) {
+      // A transport failure can happen after the workflow platform accepted
+      // the run but before this process received its run ID. Treat start
+      // failures as retryable and let the deterministic hook token reconcile
+      // the next attempt instead of dead-lettering an ambiguous handoff.
+      throw new Error("workflow_enqueue_failed", { cause: error });
+    }
     const conflictingRunId = error.conflictingRunId;
     if (typeof conflictingRunId !== "string" || conflictingRunId.length === 0) {
       throw new Error("workflow_enqueue_conflict_missing_run_id");
@@ -383,11 +493,12 @@ async function persistAgentWorkflowRunId(input: {
   const db = getDb();
   const [persisted] = await db.update(workspaceAgentRuns).set({
     workflowRunId: input.workflowRunId,
+    workflowRunLinkedAt: sql`now()`,
     updatedAt: new Date(),
   }).where(and(
     eq(workspaceAgentRuns.id, input.agentRunId),
     eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-    sql`${workspaceAgentRuns.workflowRunId} IS NULL OR ${workspaceAgentRuns.workflowRunId} = ${input.workflowRunId}`,
+    isNull(workspaceAgentRuns.workflowRunId),
   )).returning({ workflowRunId: workspaceAgentRuns.workflowRunId });
   if (persisted) return;
 
@@ -519,15 +630,8 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         paused += 1;
         continue;
       }
-      const linkedAgentRunId = "existing" in result ? result.existing.agentRunId : result.created.agentRunId;
-      await getDb().update(workspaceAutomationDispatchAttempts).set({
-        agentRunId: linkedAgentRunId,
-      }).where(and(
-        eq(workspaceAutomationDispatchAttempts.workspaceId, dispatch.workspaceId),
-        eq(workspaceAutomationDispatchAttempts.dispatchId, dispatch.id),
-        eq(workspaceAutomationDispatchAttempts.claimToken, dispatch.claimToken),
-        eq(workspaceAutomationDispatchAttempts.status, "started"),
-      ));
+      // Agent-run lineage is committed atomically with create/load above.
+      // Keep the local identifier for the handoff path; no second write window.
       if ("existing" in result) {
         if (result.existing.workflowRunId || !["queued", "running"].includes(result.existing.status)) {
           workflowRunId = result.existing.workflowRunId;
@@ -544,6 +648,15 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
         const [owner] = await getDb().select({ ownerUserId: workspaces.ownerUserId })
           .from(workspaces).where(eq(workspaces.id, dispatch.workspaceId)).limit(1);
         if (!owner) throw new Error("dispatch_workspace_missing");
+        const handoffGate = await gateDispatchWorkflowHandoff(dispatch);
+        if (handoffGate === "paused") {
+          paused += 1;
+          continue;
+        }
+        if (handoffGate === "stale") {
+          stale += 1;
+          continue;
+        }
         workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.existing.agentRunId,
           workspaceId: dispatch.workspaceId,
@@ -555,6 +668,15 @@ export async function processAutomationDispatchQueue(workspaceIds?: readonly num
           workflowRunId,
         });
       } else {
+        const handoffGate = await gateDispatchWorkflowHandoff(dispatch);
+        if (handoffGate === "paused") {
+          paused += 1;
+          continue;
+        }
+        if (handoffGate === "stale") {
+          stale += 1;
+          continue;
+        }
         workflowRunId = await startOrRecoverAgentWorkflow({
           agentRunId: result.created.agentRunId,
           workspaceId: dispatch.workspaceId,

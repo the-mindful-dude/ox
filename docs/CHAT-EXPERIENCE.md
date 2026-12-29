@@ -1,0 +1,92 @@
+# OX v1 chat experience
+
+## Purpose
+
+The authenticated experience is a conversation with OX. The user should not need to understand the internal module structure to get work done. Chat is the default entry, the prompt composer is the primary control surface, and the agent decides which authorized capabilities are relevant to the request.
+
+This document defines the experience and interaction boundaries. It does not claim that the described UI has already been implemented.
+
+## Entry state
+
+- Present a quiet, minimal authenticated screen.
+- Anchor the composer near the bottom of the available viewport.
+- Make the composer the dominant action; avoid dashboard metric grids and unrelated module cards.
+- A restrained welcome line or suggested prompt may provide orientation, but must not compete with the composer.
+- Keep the existing OX identity and visual language; this is not a copy of another product.
+
+## First-message transition
+
+1. User enters a request in the composer.
+2. Client validates basic input and submits through the existing authenticated conversation/run API.
+3. Server persists the user message, conversation/run identity and durable dispatch according to existing transaction boundaries.
+4. Client transitions to the conversation route using the returned canonical identifiers.
+5. The message is rendered exactly once and the run state is restored from the server.
+6. Browser reload or navigation restores the same conversation and active run.
+
+Do not create a client-only conversation or a second persistence lifecycle. Handle ambiguous request outcomes idempotently.
+
+## Chat layout
+
+- Conversation content is the primary visual layer.
+- Composer remains anchored at the bottom, with safe-area and virtual-keyboard handling.
+- Header is compact and contains only necessary context and navigation.
+- Conversation history is discoverable without a permanent wide sidebar consuming the chat canvas.
+- Contextual artifact detail surfaces retain a clear return path to the originating conversation.
+- Avoid redundant workspace labels, oversized page titles and multiple navigation bars.
+
+## Minimal tab navigation
+
+Proposed primary tabs:
+- **Chat:** conversations and active agent work.
+- **Work:** reports, research artifacts, drafts, approvals and delivered outcomes.
+- **Automations:** recurring/event-driven workflows, monitors and run history.
+
+This is a product-level proposal; route mapping must be verified against existing pages and authorization. Existing functionality must remain reachable. Do not create separate top-level tabs for each record type.
+
+## Composer and plus menu
+
+The composer supports multiline input, bounded auto-growth, keyboard shortcuts, attachments, send/stop states, loading/error feedback and accessible focus behavior.
+
+The plus menu groups:
+- Attachments and files.
+- Research context and sources.
+- Connected integrations/accounts.
+- Available capabilities/tools.
+- Agent/model preferences and operating instructions.
+- Autonomy and approval settings where the user has permission.
+
+The agent chooses tools based on intent from the authorized set. The user does not have to select tools for routine requests. The plus menu is for optional context, inspection and configuration—not an authorization bypass. Deep account/security settings may open a dedicated surface while preserving conversation context.
+
+## Ambient work presentation
+
+When OX is working, the chat may show small translucent/blurred activity cards in a secondary layer around the conversation. Examples include source discovery, source retrieval, evidence comparison, report composition and artifact creation.
+
+Rules:
+- Cards are projections of real run/tool/research events.
+- Use stable operation identifiers and truthful states.
+- Never invent source access, steps, percentages or completion.
+- If detailed events are unavailable, show the known coarse run state.
+- Cards may recede into a compact summary after completion; detailed history remains inspectable.
+- They must not obscure messages, citations, composer controls or approval actions.
+- Respect reduced motion, contrast, focus order and mobile performance.
+
+## Interaction states
+
+Define and test empty, composing, submitting, streaming/working, waiting for user input, waiting for approval, completed, failed, cancelled, reconnecting and retrying states. State transitions must be derived from persisted run state and ordered events, not independent UI booleans that can disagree.
+
+## Visual quality bar
+
+- Consistent composer height, padding, radius, control sizing and icon alignment.
+- Clear typography hierarchy and comfortable readable body text.
+- Restrained borders and surface elevation; no nested border stacks without purpose.
+- Smooth but restrained transitions; no abrupt layout shifts.
+- Responsive behavior from narrow mobile to large desktop.
+- Keyboard, screen-reader, focus-visible and reduced-motion support.
+- Visual regression review at representative viewport sizes and both themes.
+
+## Non-goals
+
+- Copying Claude's branding, exact layout or proprietary visual details.
+- Replacing the landing page design.
+- Exposing every backend subsystem in primary navigation.
+- Simulating activity to make the interface appear busy.

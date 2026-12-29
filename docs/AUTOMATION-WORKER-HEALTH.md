@@ -82,3 +82,68 @@ The UI deliberately separates queue pressure, retry/dead-letter outcomes and cla
 The same repeatable-read workspace snapshot checks dispatch claim tokens against the immutable attempt ledger. It reports claimed dispatches without a matching started attempt, started attempts without a matching active claim, abandoned attempts over the last hour and 24 hours, and the age of the oldest recent abandonment. These are read-only diagnostics: a mismatch is not automatically repaired because the attempt may represent an expired worker, a concurrent recovery transition or a persistence defect. Inspect the dispatch timeline and attempt history before taking an operator action.
 
 The integration suite creates deliberately inconsistent claim/attempt pairs and an abandoned lease record, then verifies that the workspace health snapshot classifies each anomaly without changing queue state. Partial indexes on `(workspace_id, dispatch_id, claim_token)` for started attempts and `(workspace_id, completed_at)` for abandoned attempts keep these checks bounded to the relevant workspace and lifecycle subset.
+
+
+## Dispatch recovery classification
+
+The dispatch queue snapshot exposes a read-only `recoveryState` for each listed dispatch. It distinguishes work ready for a worker, scheduled behind retry backoff, actively claimed, reclaimable after the five-minute lease, expired at the retry cap, dead-lettered and awaiting operator replay, held by the workspace execution pause, completed, and cancelled. A claimed row with missing claim-time metadata is surfaced as inconsistent rather than being presented as recoverable.
+
+This classification is advisory and is calculated in the same repeatable-read snapshot as queue counts, workspace pause state and attempt history. It does not change dispatch status or bypass retry backoff. The dashboard displays the classification alongside the attempt trajectory so operators can distinguish safe next steps from work that should remain untouched.
+
+
+Claim metadata integrity is checked using both the lease timestamp and fencing token. A claimed row missing either value is classified as `claim_metadata_inconsistent`, not as an active or reclaimable lease. The five-minute expiry boundary is shared with the worker claim implementation so operator-facing classification cannot silently drift from worker behavior.
+
+
+Expired claims are further distinguished when the current claim's started attempt already carries an agent-run or workflow-run identifier. Such rows are classified as `expired_lease_handoff_reconciliation`, not ordinary reclaimable work: the existing handoff must be reconciled through the dispatch's idempotent run lookup rather than treated as permission to start a second execution. An unresolved external handoff takes precedence over retry-cap dead-lettering. If the current expired claim's started attempt already references an agent run or Workflow run, the worker preserves it for operator reconciliation even when the retry budget is exhausted. Ordinary expired claims without an external handoff reference are dead-lettered at the configured cap.
+
+
+### Pause-held dispatch attempt history
+
+When a workspace execution pause races with a claimed dispatch, the worker returns the dispatch to the queue and refunds the retry-budget slot. It does not delete the claim's attempt row. The attempt is closed as `abandoned` with `workspace_automation_execution_paused`, a completion timestamp, and measured duration. This preserves lifetime attempt numbering and an auditable record of the pause while ensuring the pause itself does not consume retry budget. Resuming the workspace makes the queued dispatch eligible under its normal schedule.
+
+The PostgreSQL worker integration suite exercises this as a real claim/pause race: a database trigger disables execution immediately after the new attempt row is inserted, so the claim transaction commits before the worker observes the pause. A second case starts from an expired lease and verifies that the expired claim remains consumed while only the newly paused claim is refunded. Both cases resume execution and verify monotonic lifetime attempt numbering and correct retry-budget numbering.
+
+
+### Ambiguous workflow-start reconciliation
+
+A workflow enqueue response can be lost after the workflow platform has accepted the run. The dispatch retry must not create a second execution. OX persists the linked agent-run ID on the started dispatch-attempt record before invoking the workflow start operation, and derives a stable hook token from the workspace and agent-run IDs. If a later start call receives a hook conflict, the worker adopts the conflict's existing workflow run ID, persists it to the agent run, and settles the dispatch as dispatched. The integration suite simulates a retryable enqueue failure followed by a deterministic hook conflict, then verifies that the same agent run is linked across both attempts and that the recovered workflow ID is recorded without creating another logical execution.
+
+Non-conflict errors from the workflow start API are normalized to the retryable `workflow_enqueue_failed` code while retaining the original exception as the error cause. This is intentional: a transport or response failure can occur after the platform has accepted the run, so treating an unclassified start exception as terminal could dead-letter an execution whose workflow is already active. Retries remain bounded by the dispatch's configured attempt budget and use the same deterministic hook token. A hook conflict without a usable existing run ID remains a distinct non-retryable reconciliation error.
+
+
+### Operator-confirmed workflow handoff reconciliation
+
+An expired dispatch claim can retain a started attempt linked to an agent run even when the workflow provider accepted the run but its ID was never persisted. The queue classifies this as `expired_lease_handoff_reconciliation`, distinct from an ordinary expired lease.
+
+Workspace owners and admins can reconcile this state only after verifying the existing workflow run in the workflow provider. They supply its run ID in the dispatch queue. The operation locks the dispatch and linked agent run, checks lease expiry using database time and the shared worker lease duration, verifies that the current claim-token attempt is still started and linked to an agent run that has not already been associated with a workflow ID, and rejects a workflow ID already attached to another agent run. It then links the workflow ID, completes the attempt, settles the dispatch as dispatched, clears the expired claim, and records the actor, workflow ID, agent-run ID, attempt number and explicit operator-confirmation marker in one transaction.
+
+The dispatch row lock and claim-token/status predicates fence concurrent operator submissions and late worker settlement. The queue snapshot also exposes the number of handoff reconciliations, latest reconciliation timestamp and operator so the audit remains visible after refresh. A second reconciliation cannot overwrite the first workflow ID. The action does not query or start a workflow itself: the operator must verify the provider-side run before confirming it. If the run cannot be verified, do not reconcile; retain the state for investigation rather than replaying and risking duplicate execution.
+
+Retry-cap handling gives unresolved external handoffs precedence over ordinary lease exhaustion. If the expired claim's started attempt already contains an agent-run or workflow-run reference, the worker does not dead-letter it merely because the retry budget is exhausted. It leaves the claim and attempt intact for operator reconciliation; the queue classifies that state as `expired_lease_handoff_reconciliation`. Ordinary expired claims without an external handoff reference continue to dead-letter at the configured cap. PostgreSQL coverage verifies both paths.
+
+The queue exposes a separate handoff-reconciliation eligibility flag, independent of the displayed recovery-state overlay. This keeps the owner/admin confirmation action available when workspace execution is paused: reconciling an already-created workflow only links and settles existing records; it does not resume or start execution. The pause remains in effect for all other queued work.
+
+
+### Idempotent operator handoff reconciliation
+- Exact retries of a committed handoff reconciliation return the persisted success result after a lost client response.
+- Reconciliation retries with a different workflow run ID are rejected, and exact retries do not duplicate operator activity events.
+
+
+## Workflow provider inspection observability
+
+All workspace agent runs with a persisted Workflow ID store `workflow_status_checked_at` and `workflow_status_check_result` independently of the agent execution lifecycle. The health snapshot includes ordinary agent runs as well as automation-backed runs; it reports active Workflow count, oldest inspection age, provider-unavailable inspections, missing provider records, expired provider records, provider-completed Workflows without a valid terminal agent result, and inspections stuck in `checking` for more than five minutes. These categories are counted from each run's latest persisted observation within the last hour, not from every repeated provider request.
+
+Provider outages, missing/expired provider metadata and provider completion without a valid agent result are diagnostic only: they do not mutate the agent run status, execution lease or activity timestamp. Missing or expired provider data is not proof that no external execution occurred, and a completed Workflow without a valid agent result is not proof of agent success. The alert sweep raises a separate `workflow_provider_run_unresolved` alert for the latter three outcomes. It never automatically replays or restarts these runs; operators must inspect provider retention, execution history and the agent event timeline before deciding whether a manual recovery is safe.
+
+
+## Dispatch Workflow link integrity
+
+The worker health snapshot includes two additional workspace-scoped counters:
+
+- `workflow_link_repairable`: settled dispatch attempts whose linked agent run has a Workflow ID but whose attempt does not, provided the immutable `workflow_run_linked_at` timestamp falls inside that attempt's own start/completion window. Expired-lease abandonments are eligible; ordinary retry and pause records are not. The worker's bounded repair stage fills these links.
+- `workflow_link_mismatches`: attempts and linked agent runs that both have Workflow IDs but disagree. These are never automatically rewritten and require operator investigation.
+
+The Automations Worker panel exposes both counters. The repair backlog raises a warning (critical at 25 outstanding links); any conflicting Workflow IDs raise a critical alert.
+
+
+Migration 0096 records the first persistence time of an agent Workflow ID and enforces ID/timestamp immutability in PostgreSQL. Pre-migration runs without this timestamp are not automatically backfilled: the worker will not infer an exact handoff time from mutable `updated_at`.

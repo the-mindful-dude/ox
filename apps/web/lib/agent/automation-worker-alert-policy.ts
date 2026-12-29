@@ -4,6 +4,10 @@ export const DEFAULT_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS = 900;
 export const DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD = 1;
 export const DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
+export const DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD = 1;
+export const DEFAULT_WORKFLOW_RECONCILIATION_AGE_SECONDS = 900;
+export const DEFAULT_WORKFLOW_PROVIDER_UNAVAILABLE_THRESHOLD = 3;
+export const DEFAULT_WORKFLOW_PROVIDER_UNRESOLVED_THRESHOLD = 1;
 export const MIN_QUEUE_AGE_THRESHOLD_SECONDS = 60;
 export const MAX_QUEUE_AGE_THRESHOLD_SECONDS = 604800;
 export const MAX_DEAD_LETTER_ALERT_THRESHOLD = 10000;
@@ -22,6 +26,10 @@ export function getAutomationWorkerAlertPolicy(env: Record<string, string | unde
     notificationQueueAgeSeconds: boundedInteger(env.INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS, DEFAULT_NOTIFICATION_QUEUE_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
     notificationDeadLetterThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_DEAD_LETTER_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     notificationAbandonedAttemptThreshold: boundedInteger(env.INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    dispatchAbandonedAttemptThreshold: boundedInteger(env.AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, DEFAULT_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    workflowReconciliationAgeSeconds: boundedInteger(env.AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS, DEFAULT_WORKFLOW_RECONCILIATION_AGE_SECONDS, MIN_QUEUE_AGE_THRESHOLD_SECONDS, MAX_QUEUE_AGE_THRESHOLD_SECONDS),
+    workflowProviderUnavailableThreshold: boundedInteger(env.AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD, DEFAULT_WORKFLOW_PROVIDER_UNAVAILABLE_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
+    workflowProviderUnresolvedThreshold: boundedInteger(env.AUTOMATION_WORKFLOW_PROVIDER_UNRESOLVED_ALERT_THRESHOLD, DEFAULT_WORKFLOW_PROVIDER_UNRESOLVED_THRESHOLD, 1, MAX_DEAD_LETTER_ALERT_THRESHOLD),
     workspaceBatchSize: 100,
   } as const;
 }
@@ -41,6 +49,18 @@ export function deriveAutomationWorkerAlertSignals(input: {
   dispatch: Record<string, number>;
   steps: Record<string, number>;
   notifications?: Record<string, number | string | null>;
+  workflowReconciliation?: {
+    activeRuns: number;
+    oldestInspectionAgeSeconds: number;
+    providerUnavailableLastHour: number;
+    providerNotFoundLastHour?: number;
+    providerExpiredLastHour?: number;
+    completedWithoutAgentResultLastHour?: number;
+    providerUnresolvedLastHour?: number;
+    checkingRuns: number;
+    workflowLinkRepairable?: number;
+    workflowLinkMismatches?: number;
+  };
   monitoring?: {
     staleMonitors: number;
     oldestStaleAgeSeconds: number;
@@ -56,6 +76,9 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const staleClaims = Number(input.dispatch.stale_claims ?? 0);
   const expiredLeases = Number(input.steps.stale_leases ?? 0);
   const deadLettered = Number(input.dispatch.dead_lettered ?? 0);
+  const dispatchClaimHistoryViolations = Number(input.dispatch.claimed_without_started_attempt ?? 0) + Number(input.dispatch.started_attempts_without_active_claim ?? 0);
+  const abandonedDispatchAttemptsLastHour = Number(input.dispatch.abandoned_last_hour ?? 0);
+  const abandonedDispatchAttemptsLast24Hours = Number(input.dispatch.abandoned_last_24_hours ?? 0);
   const notifications = input.notifications ?? {};
   const notificationDue = Number(notifications.due ?? 0) + Number(notifications.retry_due ?? 0);
   const notificationDueAge = Number(notifications.oldest_due_age_seconds ?? 0);
@@ -70,6 +93,94 @@ export function deriveAutomationWorkerAlertSignals(input: {
   const monitoring = input.monitoring;
   const staleMonitorCount = Math.max(0, Number(monitoring?.staleMonitors ?? 0));
   const oldestStaleAgeSeconds = Math.max(0, Number(monitoring?.oldestStaleAgeSeconds ?? 0));
+
+  const workflowReconciliation = input.workflowReconciliation;
+  const activeWorkflowRuns = Math.max(0, Number(workflowReconciliation?.activeRuns ?? 0));
+  const oldestWorkflowInspectionAge = Math.max(0, Number(workflowReconciliation?.oldestInspectionAgeSeconds ?? 0));
+  const unavailableWorkflowInspections = Math.max(0, Number(workflowReconciliation?.providerUnavailableLastHour ?? 0));
+  const checkingWorkflowRuns = Math.max(0, Number(workflowReconciliation?.checkingRuns ?? 0));
+  if (activeWorkflowRuns > 0 && oldestWorkflowInspectionAge >= input.policy.workflowReconciliationAgeSeconds) {
+    signals.push({
+      key: "workflow_reconciliation_backlog",
+      title: "Agent workflow reconciliation is falling behind",
+      summary: "One or more active agent Workflows have not received a provider status inspection within the configured freshness window.",
+      severity: oldestWorkflowInspectionAge >= input.policy.workflowReconciliationAgeSeconds * 4 ? "critical" : "warning",
+      observedValue: oldestWorkflowInspectionAge,
+      thresholdValue: input.policy.workflowReconciliationAgeSeconds,
+      metadata: {
+        activeRuns: activeWorkflowRuns,
+        oldestInspectionAgeSeconds: oldestWorkflowInspectionAge,
+        checkingRuns: checkingWorkflowRuns,
+      },
+    });
+  }
+  if (unavailableWorkflowInspections >= input.policy.workflowProviderUnavailableThreshold) {
+    signals.push({
+      key: "workflow_provider_unavailable",
+      title: "Workflow provider status checks are failing",
+      summary: "Repeated workflow provider status inspections failed during the last hour. Local agent runs were left unchanged and remain eligible for a later check.",
+      severity: unavailableWorkflowInspections >= input.policy.workflowProviderUnavailableThreshold * 3 ? "critical" : "warning",
+      observedValue: unavailableWorkflowInspections,
+      thresholdValue: input.policy.workflowProviderUnavailableThreshold,
+      metadata: {
+        windowSeconds: 3600,
+        unavailableLastHour: unavailableWorkflowInspections,
+        activeRuns: activeWorkflowRuns,
+      },
+    });
+  }
+
+  const providerNotFound = Math.max(0, Number(workflowReconciliation?.providerNotFoundLastHour ?? 0));
+  const providerExpired = Math.max(0, Number(workflowReconciliation?.providerExpiredLastHour ?? 0));
+  const completedWithoutAgentResult = Math.max(0, Number(workflowReconciliation?.completedWithoutAgentResultLastHour ?? 0));
+  const unresolvedProviderRuns = Math.max(0, Number(
+    workflowReconciliation?.providerUnresolvedLastHour
+      ?? providerNotFound + providerExpired + completedWithoutAgentResult,
+  ));
+  if (unresolvedProviderRuns >= input.policy.workflowProviderUnresolvedThreshold) {
+    signals.push({
+      key: "workflow_provider_run_unresolved",
+      title: "Workflow runs require operator investigation",
+      summary: "The provider reports missing or expired Workflow records, or a Workflow completed without a valid terminal agent result. OX has not replayed these runs or changed their local execution state.",
+      severity: unresolvedProviderRuns >= input.policy.workflowProviderUnresolvedThreshold * 3 ? "critical" : "warning",
+      observedValue: unresolvedProviderRuns,
+      thresholdValue: input.policy.workflowProviderUnresolvedThreshold,
+      metadata: {
+        windowSeconds: 3600,
+        unresolvedLastHour: unresolvedProviderRuns,
+        notFoundLastHour: providerNotFound,
+        expiredLastHour: providerExpired,
+        completedWithoutAgentResultLastHour: completedWithoutAgentResult,
+        activeRuns: activeWorkflowRuns,
+        automaticReplay: false,
+      },
+    });
+  }
+
+  const workflowLinkRepairable = Math.max(0, Number(workflowReconciliation?.workflowLinkRepairable ?? 0));
+  const workflowLinkMismatches = Math.max(0, Number(workflowReconciliation?.workflowLinkMismatches ?? 0));
+  if (workflowLinkRepairable > 0) {
+    signals.push({
+      key: "workflow_dispatch_link_repair_backlog",
+      title: "Automation dispatch Workflow links need recovery",
+      summary: "The latest dispatch attempt is missing a Workflow ID already persisted on its linked agent run. The worker will repair the link without rewriting earlier attempts.",
+      severity: workflowLinkRepairable >= 25 ? "critical" : "warning",
+      observedValue: workflowLinkRepairable,
+      thresholdValue: 1,
+      metadata: { repairableLinks: workflowLinkRepairable },
+    });
+  }
+  if (workflowLinkMismatches > 0) {
+    signals.push({
+      key: "workflow_dispatch_link_mismatch",
+      title: "Automation dispatch and agent Workflow IDs disagree",
+      summary: "A dispatch attempt and its linked agent run contain different non-empty Workflow IDs. Automatic repair is intentionally blocked to preserve both records for operator investigation.",
+      severity: "critical",
+      observedValue: workflowLinkMismatches,
+      thresholdValue: 0,
+      metadata: { conflictingLinks: workflowLinkMismatches },
+    });
+  }
 
   if (["degraded", "stale", "overdue"].includes(input.workerStatus)) {
     const critical = input.workerStatus === "stale" || input.workerStatus === "overdue";
@@ -126,6 +237,30 @@ export function deriveAutomationWorkerAlertSignals(input: {
     title: "Automation dispatches are dead-lettered",
     summary: "The dead-letter queue has reached its configured alert threshold.",
     severity: "critical", observedValue: deadLettered, thresholdValue: input.policy.deadLetterThreshold, metadata: {},
+  });
+  if (dispatchClaimHistoryViolations > 0) signals.push({
+    key: "dispatch_attempt_history_inconsistent",
+    title: "Dispatch attempt history does not match active claims",
+    summary: "A claimed dispatch is missing its matching started attempt, or a started attempt no longer owns an active claim. Inspect the dispatch timeline before replaying affected work.",
+    severity: "critical", observedValue: dispatchClaimHistoryViolations, thresholdValue: 0,
+    metadata: {
+      claimedWithoutStartedAttempt: Number(input.dispatch.claimed_without_started_attempt ?? 0),
+      startedAttemptsWithoutActiveClaim: Number(input.dispatch.started_attempts_without_active_claim ?? 0),
+    },
+  });
+  if (abandonedDispatchAttemptsLastHour >= input.policy.dispatchAbandonedAttemptThreshold) signals.push({
+    key: "dispatch_abandoned_attempts",
+    title: "Automation dispatch worker attempts were interrupted",
+    summary: "One or more dispatch attempts were abandoned during the last hour. Inspect each attempt's recorded reason to distinguish worker interruption, workspace pause, and other causes; an abandoned attempt alone does not establish whether an external handoff occurred.",
+    severity: abandonedDispatchAttemptsLastHour >= input.policy.dispatchAbandonedAttemptThreshold * 3 ? "critical" : "warning",
+    observedValue: abandonedDispatchAttemptsLastHour,
+    thresholdValue: input.policy.dispatchAbandonedAttemptThreshold,
+    metadata: {
+      windowSeconds: 3600,
+      abandonedLastHour: abandonedDispatchAttemptsLastHour,
+      abandonedLast24Hours: abandonedDispatchAttemptsLast24Hours,
+      oldestAbandonedAgeSeconds: Number(input.dispatch.oldest_abandoned_age_seconds ?? 0),
+    },
   });
   if (notificationDue > 0 && notificationDueAge >= input.policy.notificationQueueAgeSeconds) signals.push({
     key: "notification_delivery_queue_age",

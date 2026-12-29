@@ -3,7 +3,9 @@ import { and, eq, lte, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { workspaceAutomationDispatchAttempts, workspaceAutomationDispatches, workspaces } from "../db/schema";
 
-const CLAIM_LEASE_MS = 5 * 60 * 1000;
+export const AUTOMATION_DISPATCH_CLAIM_LEASE_MS = 5 * 60 * 1000;
+// Three-day safety margin inside the Workflow SDK's 30-day hook-token retention.
+export const AUTOMATION_DISPATCH_HOOK_RECOVERY_WINDOW_MS = 27 * 24 * 60 * 60 * 1000;
 const MAX_BATCH = 10;
 
 export type ClaimedDispatch = {
@@ -37,7 +39,7 @@ export async function claimAutomationDispatchBatch(
   const db = getDb();
   return db.transaction(async (tx) => {
     const now = new Date();
-    const expiredBefore = new Date(now.getTime() - CLAIM_LEASE_MS);
+    const expiredBefore = new Date(now.getTime() - AUTOMATION_DISPATCH_CLAIM_LEASE_MS);
     const rotationSeed = randomUUID();
     const batchLimit = Math.max(1, Math.min(limit, MAX_BATCH));
 
@@ -53,6 +55,19 @@ export async function claimAutomationDispatchBatch(
           AND dispatch.status = 'claimed'
           AND dispatch.claimed_at <= ${expiredBefore}
           AND dispatch.attempt_count >= dispatch.max_attempts
+          -- A started attempt linked to an agent/workflow run is an ambiguous
+          -- external handoff, not an ordinary exhausted retry. Preserve its
+          -- expired claim for operator reconciliation instead of dead-lettering
+          -- a workflow that may already be executing.
+          AND NOT EXISTS (
+            SELECT 1
+            FROM workspace_automation_dispatch_attempts handoff_attempt
+            WHERE handoff_attempt.workspace_id = dispatch.workspace_id
+              AND handoff_attempt.dispatch_id = dispatch.id
+              AND handoff_attempt.claim_token = dispatch.claim_token
+              AND handoff_attempt.status = 'started'
+              AND (handoff_attempt.agent_run_id IS NOT NULL OR handoff_attempt.workflow_run_id IS NOT NULL)
+          )
           ${workspaceFilter}
         FOR UPDATE OF dispatch
       ),
@@ -73,7 +88,7 @@ export async function claimAutomationDispatchBatch(
         UPDATE workspace_automation_dispatch_attempts attempt
         SET status = 'dead_lettered',
             completed_at = ${now},
-            duration_ms = GREATEST(0, floor(extract(epoch FROM (${now} - attempt.started_at)) * 1000)::bigint),
+            duration_ms = GREATEST(0, floor(extract(epoch FROM (now() - attempt.started_at)) * 1000)::bigint),
             error_code = 'dispatch_max_attempts_exhausted_after_lease_expiry'
         FROM exhausted
         INNER JOIN exhausted_candidates candidate
@@ -131,11 +146,19 @@ export async function claimAutomationDispatchBatch(
       return { ...item, id, workspaceId };
     });
 
+    // Acquire every workspace control lock in one globally consistent order.
+    // The candidate query has already locked dispatch rows; taking advisory
+    // locks in per-batch randomized order here can deadlock two workers whose
+    // batches contain the same workspaces in opposite orders.
+    const workspaceLockIds = [...new Set(candidates.map((item) => item.workspaceId))].sort((a, b) => a - b);
+    for (const workspaceId of workspaceLockIds) {
+      await tx.execute(sql`select pg_advisory_xact_lock(${workspaceId}::bigint)`);
+    }
+
     const claimed: ClaimedDispatch[] = [];
     for (const item of candidates) {
       // Serialize a claim with the owner/admin workspace pause operation, then
       // re-read the durable control while holding the same transaction lock.
-      await tx.execute(sql`select pg_advisory_xact_lock(${item.workspaceId}::bigint)`);
       const [executionControl] = await tx.select({
         enabled: workspaces.automationExecutionEnabled,
       }).from(workspaces).where(eq(workspaces.id, item.workspaceId)).limit(1);

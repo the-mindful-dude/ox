@@ -15,6 +15,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   previous_status: "queued",
   recovery_status: "claimed",
   encrypted_secret: Buffer.from("encrypted"),
+  key_version: "integration-v1",
   idempotency_key: "event-key-41",
   event_type: "monitor.incident.opened",
   incident_id: "incident-41",
@@ -37,6 +38,7 @@ function dependencies(send: (payload: IncidentNotificationPayload) => Promise<In
   return {
     settlements, sendMock, settleMock,
     deps: {
+      authorize: vi.fn(async () => "authorized" as const),
       decrypt: vi.fn((_secret: Buffer, context: string) => {
         expect(context).toMatch(/^incident-notification:7:destination-/);
         return { url: "https://hooks.example.com/ox" };
@@ -75,6 +77,27 @@ describe("claimed notification dispatch", () => {
       [43, "33333333-3333-4333-8333-333333333333"],
     ]);
     expect(harness.sendMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not decrypt, send or settle when the pre-send authorization gate rejects a claim", async () => {
+    for (const authorization of ["cancelled", "retrying", "stale"] as const) {
+      const harness = dependencies(async () => success);
+      harness.deps.authorize = vi.fn(async () => authorization);
+      const result = await dispatchClaimedIncidentNotificationDeliveries([row()], harness.deps);
+      expect(harness.deps.authorize).toHaveBeenCalledWith({
+        id: 41, attemptId: 901, claimToken: "11111111-1111-4111-8111-111111111111",
+        encryptedSecret: Buffer.from("encrypted"), keyVersion: "integration-v1",
+      });
+      expect(harness.deps.decrypt).not.toHaveBeenCalled();
+      expect(harness.sendMock).not.toHaveBeenCalled();
+      expect(harness.settleMock).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        claimed: 1,
+        cancelled: authorization === "cancelled" ? 1 : 0,
+        retrying: authorization === "retrying" ? 1 : 0,
+        staleSettlements: authorization === "stale" ? 1 : 0,
+      });
+    }
   });
 
   it("uses the stable delivery payload after reclaim and schedules retryable network failures", async () => {

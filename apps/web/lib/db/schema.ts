@@ -357,6 +357,7 @@ export const activityEvents = pgTable("activity_events", {
   uniqueIndex("activity_events_workspace_id_unique").on(table.workspaceId, table.id),
   index("activity_events_workspace_idx").on(table.workspaceId, table.createdAt),
   index("activity_events_dispatch_replay_lookup_idx").on(table.workspaceId, table.entityId, sql`${table.createdAt} DESC`, sql`${table.id} DESC`).where(sql`${table.eventType} = 'automation.dispatch.replayed' AND ${table.entityType} = 'automation_dispatch'`),
+  index("activity_events_agent_recovery_lookup_idx").on(table.workspaceId, table.entityId, sql`${table.createdAt} DESC`, sql`${table.id} DESC`).where(sql`${table.eventType} = 'agent.run.dispatch_recovery_requested' AND ${table.entityType} = 'agent_run'`),
   foreignKey({ columns: [table.workspaceId, table.actorUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "activity_events_actor_user_id_member_fk" }),
 ]);
 
@@ -366,12 +367,14 @@ export const workspaceAgentConversations = pgTable("workspace_agent_conversation
   workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   title: text("title").notNull().default("New conversation"),
+  creationIdempotencyKey: text("creation_idempotency_key"),
   status: text("status", { enum: ["active", "archived"] }).notNull().default("active"),
   lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("workspace_agent_conversations_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
+  uniqueIndex("workspace_agent_conversations_creation_key_unique").on(table.workspaceId, table.createdBy, table.creationIdempotencyKey).where(sql`${table.creationIdempotencyKey} IS NOT NULL`),
   uniqueIndex("workspace_agent_conversations_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_conversations_created_by_member_fk" }),
 ]);
@@ -408,6 +411,9 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
   workflowRunId: text("workflow_run_id"),
+  workflowRunLinkedAt: timestamp("workflow_run_linked_at", { withTimezone: true }),
+  workflowStatusCheckedAt: timestamp("workflow_status_checked_at", { withTimezone: true }),
+  workflowStatusCheckResult: text("workflow_status_check_result"),
   traceId: uuid("trace_id").notNull().defaultRandom(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -420,6 +426,11 @@ export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
   uniqueIndex("workspace_agent_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("workspace_agent_runs_workflow_run_unique").on(table.workflowRunId).where(sql`workflow_run_id IS NOT NULL`),
   index("workspace_agent_runs_queue_idx").on(table.status, table.createdAt).where(sql`status IN ('queued', 'running')`),
+  index("workspace_agent_runs_workflow_reconciliation_idx").on(
+    sql`${table.workflowStatusCheckedAt} ASC NULLS FIRST`,
+    table.updatedAt,
+    table.id,
+  ).where(sql`workflow_run_id IS NOT NULL AND status IN ('queued', 'running')`),
   index("workspace_agent_runs_conversation_idx").on(table.workspaceId, table.conversationId, table.createdAt),
   index("workspace_agent_runs_requester_snapshot_idx").on(table.workspaceId, table.requestedByUserIdSnapshot, sql`${table.createdAt} DESC`).where(sql`${table.requestedByUserIdSnapshot} IS NOT NULL`),
 ]);
@@ -716,6 +727,7 @@ export const workspaceAutomations = pgTable("workspace_automations", {
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
   status: text("status", { enum: ["draft", "active", "paused", "archived"] }).notNull().default("draft"),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
   triggerType: text("trigger_type", { enum: ["manual", "schedule", "webhook", "integration_event", "monitor_condition", "internal_event"] }).notNull(),
   triggerConfig: jsonb("trigger_config").$type<Record<string, unknown>>().notNull().default({}),
   autonomy: text("autonomy", { enum: ["observe", "prepare", "execute_approved", "bounded_autonomous", "restricted"] }).notNull().default("observe"),
@@ -855,6 +867,8 @@ export const workspaceAutomationDispatchAttempts = pgTable("workspace_automation
 }, (table) => [
   uniqueIndex("workspace_automation_dispatch_attempt_number_unique").on(table.dispatchId, table.attemptNumber),
   uniqueIndex("workspace_automation_dispatch_attempt_claim_unique").on(table.dispatchId, table.claimToken),
+  uniqueIndex("workspace_automation_dispatch_attempt_workflow_run_unique").on(table.workflowRunId)
+    .where(sql`${table.workflowRunId} IS NOT NULL`),
   foreignKey({
     columns: [table.workspaceId, table.dispatchId],
     foreignColumns: [workspaceAutomationDispatches.workspaceId, workspaceAutomationDispatches.id],

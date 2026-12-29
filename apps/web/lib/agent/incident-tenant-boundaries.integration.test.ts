@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { createAlertSuppression, createMaintenanceWindow, updateMaintenanceRule } from "./incident-maintenance-persistence";
+import { createIncidentRunbook, updateIncidentRunbook } from "./incident-runbook-persistence";
+import { disableIncidentOnCallRotation } from "./incident-rotation-persistence";
+import { setIncidentSloEnabled, updateIncidentSloConfiguration } from "./incident-slo-persistence";
+import { buildIncidentServiceMetricsQuery } from "./incident-analytics-read-model";
+import { buildMonitorServiceCatalogQuery } from "./monitor-service-catalog-read-model";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { getAutomationWorkerHealthSnapshot } from "./automation-worker-health-read-model";
+import { workspaceMonitorOnCallRotations, workspaceMonitorSlos } from "@/lib/db/schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -40,6 +49,10 @@ async function createFixture(label: string): Promise<IncidentFixture> {
     [workspaceId, userId, `Incident monitor ${label}`],
   );
   const automationId = String(automation.rows[0].id);
+  await pool.query(
+    "UPDATE workspace_automations SET trigger_config=jsonb_build_object('monitorType','http_endpoint') WHERE workspace_id=$1 AND id=$2",
+    [workspaceId, automationId],
+  );
   const runbook = await pool.query(
     `INSERT INTO workspace_monitor_runbooks
       (workspace_id, automation_id, title, body_markdown, created_by)
@@ -88,6 +101,235 @@ integration("incident operations tenant-boundary PostgreSQL integration", () => 
     await pool.end();
   });
 
+  it("keeps incident and probe analytics joined to the same workspace and automation", async () => {
+    const owner = await createFixture("analytics-owner");
+    const other = await createFixture("analytics-other");
+    fixtures.push(owner, other);
+
+    await pool.query(
+      `INSERT INTO workspace_http_monitor_history
+        (workspace_id, automation_id, condition_met, status_code, latency_ms)
+       VALUES ($1, $2, true, 200, 125), ($3, $4, false, 503, 900)`,
+      [owner.workspaceId, owner.automationId, other.workspaceId, other.automationId],
+    );
+
+    const query = new PgDialect().sqlToQuery(
+      buildIncidentServiceMetricsQuery(owner.workspaceId, 30),
+    );
+    const result = await pool.query(query.sql, query.params);
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      automationId: owner.automationId,
+      total: 1,
+      active: 1,
+      checks: 1,
+      available_checks: 1,
+      server_error_checks: 0,
+    });
+  });
+  it("commits maintenance records with audit events and rejects cross-workspace mutations", async () => {
+    const owner = await createFixture("maintenance-owner");
+    const other = await createFixture("maintenance-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const startsAt = new Date(Date.now() + 60_000);
+    const endsAt = new Date(Date.now() + 120_000);
+    const created = await database.transaction((tx) => createMaintenanceWindow(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, automationId: other.automationId,
+      name: "Other workspace maintenance", reason: "Tenant boundary integration test",
+      startsAt, endsAt, suppressNotifications: true, suppressEscalations: true,
+    }));
+    expect(created).toMatchObject({ name: "Other workspace maintenance", enabled: true });
+    const suppression = await database.transaction((tx) => createAlertSuppression(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, automationId: other.automationId,
+      severity: "warning", reason: "Tenant boundary integration test", startsAt, endsAt,
+    }));
+    expect(suppression).toMatchObject({ reason: "Tenant boundary integration test", severity: "warning", enabled: true });
+    const crossWorkspaceUpdate = await database.transaction((tx) => updateMaintenanceRule(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, kind: "window",
+      id: String(created?.id), enabled: false, operation: "updated",
+    }));
+    expect(crossWorkspaceUpdate).toBeNull();
+    const sameWorkspaceUpdate = await database.transaction((tx) => updateMaintenanceRule(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, kind: "window",
+      id: String(created?.id), enabled: false, operation: "updated",
+    }));
+    expect(sameWorkspaceUpdate).toMatchObject({ enabled: false });
+    const disabledSuppression = await database.transaction((tx) => updateMaintenanceRule(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, kind: "suppression",
+      id: String(suppression?.id), enabled: false, operation: "disabled",
+    }));
+    expect(disabledSuppression).toMatchObject({ enabled: false });
+    const persisted = await pool.query(
+      "SELECT enabled FROM workspace_monitor_maintenance_windows WHERE workspace_id=$1 AND id=$2::uuid",
+      [other.workspaceId, created?.id],
+    );
+    expect(persisted.rows[0]).toMatchObject({ enabled: false });
+    const audit = await pool.query(
+      "SELECT entity_type, entity_id FROM activity_events WHERE workspace_id=$1 AND entity_type IN ('monitor_maintenance_window','monitor_alert_suppression','window','suppression') ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toHaveLength(4);
+    expect(audit.rows.every((event: { entity_id: string | null }) => Boolean(event.entity_id))).toBe(true);
+    expect(audit.rows.map((event: { entity_id: string }) => event.entity_id)).toEqual(expect.arrayContaining([String(created?.id), String(suppression?.id)]));
+  });
+
+  it("commits runbook lifecycle changes with entity-linked audit events and enforces workspace scope", async () => {
+    const owner = await createFixture("runbook-owner");
+    const other = await createFixture("runbook-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const created = await database.transaction((tx) => createIncidentRunbook(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, automationId: other.automationId,
+      title: "Transactional runbook", markdown: "Inspect the service and restore it.", severity: "warning",
+    }));
+    expect(created).toMatchObject({ title: "Transactional runbook", severity: "warning", enabled: true });
+    const crossWorkspace = await database.transaction((tx) => updateIncidentRunbook(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, id: String(created?.id), enabled: false,
+    }));
+    expect(crossWorkspace).toBeNull();
+    const updated = await database.transaction((tx) => updateIncidentRunbook(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, id: String(created?.id),
+      title: "Updated runbook", markdown: "Inspect logs, mitigate, and verify recovery.", severity: "critical",
+    }));
+    expect(updated).toMatchObject({ title: "Updated runbook", severity: "critical" });
+    const disabled = await database.transaction((tx) => updateIncidentRunbook(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, id: String(created?.id), enabled: false,
+    }));
+    expect(disabled).toMatchObject({ enabled: false });
+    const audit = await pool.query(
+      "SELECT event_type, entity_id FROM activity_events WHERE workspace_id=$1 AND entity_type='monitor_runbook' ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toHaveLength(3);
+    expect(audit.rows.every((event: { entity_id: string | null }) => event.entity_id === String(created?.id))).toBe(true);
+    expect(audit.rows.map((event: { event_type: string }) => event.event_type)).toEqual([
+      "monitor.runbook.created", "monitor.runbook.updated", "monitor.runbook.disabled",
+    ]);
+  });
+
+  it("disables on-call rotations with an atomic, workspace-scoped audit event", async () => {
+    const owner = await createFixture("rotation-owner");
+    const other = await createFixture("rotation-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const [rotation] = await database.insert(workspaceMonitorOnCallRotations).values({
+      workspaceId: other.workspaceId, name: "Primary on-call", rotationIntervalMinutes: 480,
+      createdBy: other.userId,
+    }).returning({ id: workspaceMonitorOnCallRotations.id });
+    expect(rotation).toBeDefined();
+    const crossWorkspace = await database.transaction((tx) => disableIncidentOnCallRotation(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, rotationId: rotation!.id,
+    }));
+    expect(crossWorkspace).toBeNull();
+    const disabled = await database.transaction((tx) => disableIncidentOnCallRotation(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, rotationId: rotation!.id,
+    }));
+    expect(disabled?.id).toBe(rotation!.id);
+    const persisted = await pool.query(
+      "SELECT enabled FROM workspace_monitor_on_call_rotations WHERE workspace_id=$1 AND id=$2",
+      [other.workspaceId, rotation!.id],
+    );
+    expect(persisted.rows[0]).toMatchObject({ enabled: false });
+    const audit = await pool.query(
+      "SELECT event_type, entity_id FROM activity_events WHERE workspace_id=$1 AND entity_type='on_call_rotation' ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toEqual([{
+      event_type: "monitor.on_call_rotation.disabled", entity_id: rotation!.id,
+    }]);
+  });
+
+  it("enables and disables SLOs with workspace-scoped atomic audit events", async () => {
+    const owner = await createFixture("slo-toggle-owner");
+    const other = await createFixture("slo-toggle-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const [slo] = await database.insert(workspaceMonitorSlos).values({
+      workspaceId: other.workspaceId, automationId: other.automationId, name: "Availability objective",
+      sliType: "availability", objectiveBasisPoints: 9990, rollingWindowDays: 30,
+      createdBy: other.userId,
+    }).returning({ id: workspaceMonitorSlos.id });
+    expect(slo).toBeDefined();
+    const crossWorkspace = await database.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId, sloId: slo!.id, enabled: false,
+    }));
+    expect(crossWorkspace).toBeNull();
+    const disabled = await database.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, sloId: slo!.id, enabled: false,
+    }));
+    expect(disabled).toMatchObject({ id: slo!.id, enabled: false });
+    const enabled = await database.transaction((tx) => setIncidentSloEnabled(tx, {
+      workspaceId: other.workspaceId, actorUserId: other.userId, sloId: slo!.id, enabled: true,
+    }));
+    expect(enabled).toMatchObject({ id: slo!.id, enabled: true });
+    const audit = await pool.query(
+      "SELECT event_type, entity_id, metadata FROM activity_events WHERE workspace_id=$1 AND entity_type='monitor_slo' ORDER BY id",
+      [other.workspaceId],
+    );
+    expect(audit.rows).toHaveLength(2);
+    expect(audit.rows.map((event: { metadata: { enabled: boolean } }) => event.metadata.enabled)).toEqual([false, true]);
+    expect(audit.rows.every((event: { entity_id: string }) => event.entity_id === slo!.id)).toBe(true);
+    const leakedAudit = await pool.query(
+      "SELECT id FROM activity_events WHERE workspace_id=$1 AND entity_id=$2",
+      [owner.workspaceId, slo!.id],
+    );
+    expect(leakedAudit.rows).toHaveLength(0);
+  });
+  
+  it("updates SLO configuration under monitor eligibility locks and records before/after audit snapshots", async () => {
+    const owner=await createFixture("slo-config-owner");
+    const other=await createFixture("slo-config-other");
+    fixtures.push(owner,other);
+    const database=drizzle(pool);
+    const [slo]=await database.insert(workspaceMonitorSlos).values({
+      workspaceId:owner.workspaceId,automationId:owner.automationId,name:"Availability objective",
+      sliType:"availability",objectiveBasisPoints:9990,rollingWindowDays:30,createdBy:owner.userId,
+    }).returning({id:workspaceMonitorSlos.id});
+    expect(slo).toBeDefined();
+    const configuration={
+      workspaceId:owner.workspaceId,actorUserId:owner.userId,sloId:slo!.id,automationId:owner.automationId,
+      name:"Availability objective v2",sliType:"availability" as const,objectiveBasisPoints:9995,
+      rollingWindowDays:90,latencyThresholdMs:null,warningBudgetPercent:40,criticalBudgetPercent:75,
+      fastBurnRateThresholdMilli:15000,slowBurnRateThresholdMilli:7000,
+      fastBurnMinimumSamples:8,slowBurnMinimumSamples:25,excludeMaintenance:true,
+    };
+    const crossWorkspace=await database.transaction(tx=>updateIncidentSloConfiguration(tx,{...configuration,workspaceId:other.workspaceId}));
+    expect(crossWorkspace).toEqual({kind:"not_found"});
+    const updated=await database.transaction(tx=>updateIncidentSloConfiguration(tx,configuration));
+    expect(updated).toEqual({kind:"updated",id:slo!.id});
+    const audit=await pool.query("SELECT metadata FROM activity_events WHERE workspace_id=$1 AND entity_type='monitor_slo' AND entity_id=$2",[owner.workspaceId,slo!.id]);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata).toMatchObject({
+      previous:{automationId:owner.automationId,objectiveBasisPoints:9990,rollingWindowDays:30},
+      current:{automationId:owner.automationId,objectiveBasisPoints:9995,rollingWindowDays:90},stateReset:true,
+    });
+    const persisted=await pool.query("SELECT name,objective_basis_points,rolling_window_days FROM workspace_monitor_slos WHERE workspace_id=$1 AND id=$2",[owner.workspaceId,slo!.id]);
+    expect(persisted.rows[0]).toEqual({name:"Availability objective v2",objective_basis_points:9995,rolling_window_days:90});
+  });
+
+  it("keeps service catalog incident aggregates inside the requested workspace", async () => {
+    const owner = await createFixture("service-catalog-owner");
+    const other = await createFixture("service-catalog-other");
+    fixtures.push(owner, other);
+    for (const [fixture, name, slug] of [[owner, "Owner service", "owner"], [other, "Other service", "other"]] as const) {
+      const serviceId = randomUUID();
+      await pool.query(
+        "INSERT INTO workspace_monitor_services (id, workspace_id, name, slug, tier, created_by) VALUES ($1, $2, $3, $4, $5, $6)",
+        [serviceId, fixture.workspaceId, name, slug + "-" + serviceId.slice(0, 8), "standard", fixture.userId],
+      );
+      await pool.query(
+        "INSERT INTO workspace_monitor_service_monitors (workspace_id, service_id, automation_id, relationship) VALUES ($1, $2, $3, $4)",
+        [fixture.workspaceId, serviceId, fixture.automationId, "primary"],
+      );
+    }
+
+    const query = new PgDialect().sqlToQuery(buildMonitorServiceCatalogQuery(owner.workspaceId));
+    const result = await pool.query(query.sql, query.params);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ name: "Owner service", monitorCount: 1, activeIncidents: 1, resolvedIncidents: 0 });
+  });
   it("rejects an incident that combines one workspace with another workspace's automation", async () => {
     const first = await createFixture("first");
     const second = await createFixture("second");

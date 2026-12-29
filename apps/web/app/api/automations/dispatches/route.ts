@@ -1,8 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { reconcileLegacyAutomationDispatchWorkflowLink } from "@/lib/agent/automation-dispatch-legacy-link-reconciliation";
 import {
   parseAutomationDispatchReplaySelection,
   replayAutomationDispatchBatch,
+  reconcileAutomationDispatchHandoff,
+  retryAmbiguousAutomationDispatchHandoff,
+  verifyAutomationDispatchWorkflow,
 } from "@/lib/agent/automation-dispatch-operations";
 import { getDb } from "@/lib/db";
 import { getAutomationDispatchQueueSnapshot } from "@/lib/agent/automation-dispatch-read-model";
@@ -41,6 +45,99 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const id = typeof input.id === "number" && Number.isSafeInteger(input.id) && input.id > 0 ? input.id : null;
   const action = input.action;
+  if (action === "verify_workflow") {
+    const result = await verifyAutomationDispatchWorkflow({
+      workspaceId: workspace.id,
+      dispatchId: id,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch ID is required.", status: 400 },
+        invalid_scope: { message: "Workflow verification requires a valid workspace.", status: 403 },
+        not_found: { message: "Dispatch not found in this workspace.", status: 404 },
+        workflow_run_missing: { message: "No persisted workflow run is linked to this dispatch yet.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Unable to verify the workflow provider status.", status: 502 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ verification: result }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (action === "reconcile_legacy_workflow_link") {
+    const result = await reconcileLegacyAutomationDispatchWorkflowLink({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      dispatchId: id,
+      attemptId: input.attemptId,
+      workflowRunId: input.workflowRunId,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch, attempt and workflow run ID are required.", status: 400 },
+        invalid_scope: { message: "The reconciliation requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "Dispatch attempt not found in this workspace.", status: 404 },
+        not_legacy_candidate: { message: "This attempt is not an eligible legacy handoff. Refresh the queue and inspect its history.", status: 409 },
+        workflow_id_mismatch: { message: "The supplied workflow ID does not match the workflow ID already persisted on this agent run.", status: 409 },
+        workflow_run_unverifiable: { message: "The workflow provider could not confirm a live or terminal run. No link was changed.", status: 502 },
+        workflow_run_conflict: { message: "The workflow ID is already linked to another attempt or agent run.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Unable to reconcile the legacy workflow link.", status: 409 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ reconciliation: result }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  if (action === "retry_ambiguous_handoff") {
+    const result = await retryAmbiguousAutomationDispatchHandoff({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      dispatchId: id,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch ID is required.", status: 400 },
+        invalid_scope: { message: "The handoff retry requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "Dispatch not found in this workspace.", status: 404 },
+        not_reconcilable: { message: "This dispatch is not an exhausted, expired handoff with an unresolved agent run.", status: 409 },
+        claim_lease_active: { message: "The worker lease is still active. Wait for lease expiry before retrying.", status: 409 },
+        workspace_paused: { message: "Workspace automation execution is paused. Resume execution before authorizing a handoff retry.", status: 409 },
+        attempt_not_found: { message: "The current claim has no started attempt record.", status: 409 },
+        attempt_agent_run_missing: { message: "The current attempt is not linked to an agent run.", status: 409 },
+        agent_run_not_reconcilable: { message: "The linked agent run no longer exists in this workspace.", status: 409 },
+        workflow_already_linked: { message: "A Workflow ID is already linked. Verify or reconcile that existing run instead.", status: 409 },
+        hook_recovery_window_expired: { message: "The provider hook-token retention safety window has expired. Verify the existing Workflow in the provider and use manual handoff reconciliation instead.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Unable to authorize the idempotent handoff retry.", status: 409 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ retry: result }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  if (action === "reconcile_handoff") {
+    const result = await reconcileAutomationDispatchHandoff({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      dispatchId: id,
+      workflowRunId: input.workflowRunId,
+    });
+    if ("error" in result) {
+      const issues: Record<string, { message: string; status: number }> = {
+        invalid_input: { message: "A valid dispatch ID and verified workflow run ID are required. Workflow run IDs are limited to 256 characters.", status: 400 },
+        invalid_scope: { message: "The handoff reconciliation requires a valid workspace and actor.", status: 403 },
+        not_found: { message: "Dispatch not found in this workspace.", status: 404 },
+        not_reconcilable: { message: "This dispatch does not have an expired claim with an unresolved started attempt. Refresh the queue before retrying.", status: 409 },
+        claim_lease_active: { message: "The dispatch claim is still within its worker lease. Wait for lease expiry before reconciling it.", status: 409 },
+        attempt_not_found: { message: "The current claim has no started attempt record.", status: 409 },
+        attempt_agent_run_missing: { message: "The current attempt is not linked to an agent run.", status: 409 },
+        attempt_workflow_already_linked: { message: "The current attempt already has a workflow run ID; refresh the queue and inspect its run history.", status: 409 },
+        agent_run_not_reconcilable: { message: "The linked agent run is missing or already linked to another workflow.", status: 409 },
+        workflow_run_id_conflict: { message: "That workflow run ID is already linked to another agent run.", status: 409 },
+        already_reconciled_conflict: { message: "This dispatch was already reconciled to a different workflow run. Refresh the queue and inspect its audit history.", status: 409 },
+      };
+      const issue = issues[result.error] ?? { message: "Invalid workflow handoff reconciliation.", status: 400 };
+      return NextResponse.json({ error: issue.message, code: result.error }, { status: issue.status });
+    }
+    return NextResponse.json({ dispatch: result });
+  }
   if (action === "replay_many") {
     const selection = parseAutomationDispatchReplaySelection(input.ids);
     if (!selection.valid) {

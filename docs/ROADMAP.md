@@ -1,12 +1,12 @@
 # OX product and platform roadmap
 
-OX is an agentic operations platform. The roadmap is organized around platform capabilities that enable many solution areas, rather than a sequence of social-media-only features.
+OX v1 is a chat-first agent and researcher built on durable agentic operations capabilities. The roadmap prioritizes the user experience and the shared capabilities that make it work; it does not treat every backend subsystem as a separate product destination.
 
 This document describes the intended product progression. The repository's [TODO.md](../TODO.md) is the implementation checklist and remains authoritative for what is actually complete.
 
 ## Product north star
 
-A person or team should be able to configure OX to observe selected systems, detect meaningful signals, investigate with the right context, execute bounded workflows, request approval when needed, verify outcomes and report what happened.
+A user should be able to describe an outcome in conversation. OX should resolve authorized context, investigate or execute bounded work, communicate truthful progress, render a useful artifact, request approval when needed, verify outcomes and retain a durable record.
 
 The platform should support a range of operational domains—social and brand operations, research and intelligence, service monitoring, customer/community workflows, knowledge operations and internal coordination—using the same underlying trigger, run, tool, connector, policy and audit model.
 
@@ -114,3 +114,34 @@ Every stage must satisfy the relevant gates:
 - At-least-once orchestration is not exactly-once side-effect execution.
 - Unknown provider behavior must be treated conservatively.
 - No connector or trigger should be advertised as available before implementation and verification.
+
+
+## OX v1 — Chat-first agent experience
+
+The v1 product direction is conversation-first. The user describes an outcome in chat; OX selects authorized context and capabilities, performs bounded research or work, and returns structured artifacts. The composer plus menu exposes optional resources and configuration. The authenticated workspace retains a minimal tab layout, proposed as Chat, Work and Automations. Existing domain capabilities are reorganized contextually rather than deleted.
+
+The v1 delivery sequence and issue links are maintained in [TODO.md](../TODO.md). Detailed interaction contracts are in [CHAT-EXPERIENCE.md](CHAT-EXPERIENCE.md) and [RICH-RESPONSES-AND-RESEARCH.md](RICH-RESPONSES-AND-RESEARCH.md).
+
+### Product delivery principles
+
+- Make chat the default authenticated entry and keep the composer anchored at the bottom of the initial/chat experience.
+- Transition first submission into a durable conversation without duplicate messages or runs.
+- Keep the plus menu as the contextual resource/configuration launcher.
+- Keep primary tabs minimal; represent research, content, approvals and other records as contextual work.
+- Render truthful background activity from real execution events.
+- Introduce a versioned typed renderer for rich artifacts and responsive spatial composition.
+- Make research an autonomous, evidence-grounded conversational workflow; do not require manual brief/evidence record creation.
+- Share typed capability contracts across agent and automation execution.
+- Preserve the existing landing page visual design; update product messaging only.
+- Enforce modular frontend/application boundaries throughout implementation.
+
+### v1 does not mean unrestricted autonomy
+
+The agent may plan and choose authorized tools, but the model is not an authority. Workspace policy, connector grants, action classification, budgets, approval requirements, idempotency, audit and external-effect reconciliation remain server-enforced. Live research, rendering types and integrations are advertised only after implementation and verification.
+
+
+## Stage H — Public API and external capability access
+
+Expose OX through a versioned public API so external tools, software, agents and future clients can use the same capabilities as first-party clients. Start with authenticated conversations, prompt submission, durable run lifecycle, capability discovery and artifact retrieval. Add reliable event/webhook delivery, OpenAPI documentation and practical integration examples.
+
+Scale through stateless API instances, durable asynchronous execution, explicit per-principal/workspace budgets, idempotent operations and observable queues. Maintain a single application and policy layer across all clients. Defer microservice decomposition until measured workload or operational constraints justify it. The API MVP is tracked in [issue #73](https://github.com/the-mindful-dude/ox/issues/73); public service guarantees remain gated on security and capacity readiness.

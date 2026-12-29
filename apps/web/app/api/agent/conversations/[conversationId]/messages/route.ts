@@ -17,6 +17,7 @@ import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
+import { parseConversationReferenceIds } from "@/lib/agent/conversation-reference-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -121,13 +122,29 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const input = payload && typeof payload === "object"
-    ? payload as { content?: unknown }
+    ? payload as { content?: unknown; referencedConversationIds?: unknown }
     : {};
   const content = typeof input.content === "string" ? input.content.trim() : "";
   if (!content || content.length > 20000) {
     return NextResponse.json({
       error: "Message content must be between 1 and 20,000 characters.",
     }, { status: 400 });
+  }
+
+  const referenceIds = parseConversationReferenceIds(input.referencedConversationIds, conversation.id);
+  if (!referenceIds) {
+    return NextResponse.json({ error: "Conversation references must contain at most five unique valid IDs and cannot reference the current conversation." }, { status: 400 });
+  }
+  if (referenceIds.length) {
+    const accessibleReferences = await getDb().select({ id: workspaceAgentConversations.id })
+      .from(workspaceAgentConversations).where(and(
+        eq(workspaceAgentConversations.workspaceId, conversation.workspaceId),
+        eq(workspaceAgentConversations.status, "active"),
+        inArray(workspaceAgentConversations.id, referenceIds),
+      ));
+    if (accessibleReferences.length !== referenceIds.length) {
+      return NextResponse.json({ error: "One or more referenced conversations are unavailable in this workspace." }, { status: 404 });
+    }
   }
 
   const result = await getDb().transaction(async (tx) => {
@@ -200,7 +217,7 @@ export async function POST(request: Request, context: RouteContext) {
         conversationId: conversation.id,
         requestedBy: session.user.id,
         idempotencyKey,
-        inputSnapshot: { message: content, modelSelection },
+        inputSnapshot: { message: content, modelSelection, referencedConversationIds: referenceIds },
       })
       .onConflictDoNothing({
         target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.conversationId, workspaceAgentRuns.idempotencyKey],
@@ -232,7 +249,11 @@ export async function POST(request: Request, context: RouteContext) {
         ))
         .limit(1);
 
-      const payloadMismatch = existingRun?.inputSnapshot.message !== content;
+      const existingReferences = Array.isArray(existingRun?.inputSnapshot.referencedConversationIds)
+        ? existingRun.inputSnapshot.referencedConversationIds
+        : [];
+      const payloadMismatch = existingRun?.inputSnapshot.message !== content
+        || JSON.stringify(existingReferences) !== JSON.stringify(referenceIds);
       return { run: existingRun ?? null, duplicate: true, message: null, payloadMismatch };
     }
 
@@ -254,7 +275,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     await tx
       .update(workspaceAgentRuns)
-      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection }, updatedAt: new Date() })
+      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, referencedConversationIds: referenceIds }, updatedAt: new Date() })
       .where(eq(workspaceAgentRuns.id, createdRun.id));
 
     await tx.insert(workspaceAgentRunEvents).values({

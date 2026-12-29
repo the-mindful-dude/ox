@@ -88,6 +88,7 @@ integration("automation dispatch claim PostgreSQL integration", () => {
     while (fixtures.length) {
       const fixture = fixtures.pop();
       if (!fixture) continue;
+      await pool.query("DELETE FROM workspace_automation_dispatch_attempts WHERE workspace_id = $1", [fixture.workspaceId]);
       await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
       await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
     }
@@ -193,6 +194,93 @@ integration("automation dispatch claim PostgreSQL integration", () => {
       completed: true,
       duration_recorded: true,
     }]);
+  });
+
+  it("preserves an expired retry-capped lease when its started attempt is linked to an agent run", async () => {
+    const fixture = await createWorkspace("Dispatch retry cap with ambiguous workflow handoff");
+    fixtures.push(fixture);
+    const automationId = await createAutomation(fixture);
+    const expired = await createDispatch(fixture, automationId, { status: "claimed" });
+    if (!expired.oldToken) throw new Error("integration_old_claim_token_missing");
+    const conversation = await pool.query(
+      `INSERT INTO workspace_agent_conversations (workspace_id, created_by, title)
+       VALUES ($1, $2, 'Retry-capped handoff integration') RETURNING id`,
+      [fixture.workspaceId, fixture.userId],
+    );
+    const agentRun = await pool.query(
+      `INSERT INTO workspace_agent_runs
+        (workspace_id, conversation_id, requested_by, idempotency_key, status, input_snapshot)
+       VALUES ($1, $2, $3, $4, 'running', '{}'::jsonb)
+       RETURNING id`,
+      [fixture.workspaceId, conversation.rows[0].id, fixture.userId, `handoff:${randomUUID()}`],
+    );
+    const agentRunId = Number(agentRun.rows[0].id);
+    await pool.query(
+      "UPDATE workspace_automation_dispatches SET attempt_count = max_attempts WHERE id = $1",
+      [expired.id],
+    );
+    await pool.query(
+      `INSERT INTO workspace_automation_dispatch_attempts
+        (workspace_id, dispatch_id, attempt_number, budget_attempt_number, claim_token,
+         status, started_at, agent_run_id)
+       SELECT $1, $2, max_attempts, max_attempts, $3, 'started', now() - interval '10 minutes', $4
+       FROM workspace_automation_dispatches WHERE id = $2`,
+      [fixture.workspaceId, expired.id, expired.oldToken, agentRunId],
+    );
+
+    const claimed = await claimAutomationDispatchBatch(1, [fixture.workspaceId]);
+    expect(claimed).toHaveLength(0);
+
+    const dispatch = await pool.query(
+      `SELECT status, claim_token, claimed_at <= now() - interval '5 minutes' AS lease_expired,
+              dead_lettered_at IS NOT NULL AS dead_lettered, last_error_code
+       FROM workspace_automation_dispatches WHERE id = $1`,
+      [expired.id],
+    );
+    expect(dispatch.rows[0]).toEqual({
+      status: "claimed",
+      claim_token: expired.oldToken,
+      lease_expired: true,
+      dead_lettered: false,
+      last_error_code: null,
+    });
+    const attempt = await pool.query(
+      `SELECT status, agent_run_id::integer AS agent_run_id, workflow_run_id, completed_at
+       FROM workspace_automation_dispatch_attempts
+       WHERE workspace_id = $1 AND dispatch_id = $2 AND claim_token = $3`,
+      [fixture.workspaceId, expired.id, expired.oldToken],
+    );
+    expect(attempt.rows[0]).toEqual({
+      status: "started",
+      agent_run_id: agentRunId,
+      workflow_run_id: null,
+      completed_at: null,
+    });
+  });
+
+  it("claims concurrent multi-workspace batches without advisory-lock order deadlocks", async () => {
+    const first = await createWorkspace("Concurrent claim workspace one");
+    const second = await createWorkspace("Concurrent claim workspace two");
+    fixtures.push(first, second);
+    const firstAutomation = await createAutomation(first);
+    const secondAutomation = await createAutomation(second);
+    const dispatches = [
+      await createDispatch(first, firstAutomation),
+      await createDispatch(first, firstAutomation),
+      await createDispatch(second, secondAutomation),
+      await createDispatch(second, secondAutomation),
+    ];
+
+    const workspaceIds = [first.workspaceId, second.workspaceId];
+    const [left, right] = await Promise.all([
+      claimAutomationDispatchBatch(2, workspaceIds),
+      claimAutomationDispatchBatch(2, workspaceIds),
+    ]);
+    const claimed = [...left, ...right];
+    expect(claimed).toHaveLength(4);
+    expect(new Set(claimed.map((item) => item.id))).toEqual(new Set(dispatches.map((item) => item.id)));
+    expect(new Set(claimed.map((item) => item.workspaceId))).toEqual(new Set(workspaceIds));
+    expect(new Set(claimed.map((item) => item.claimToken)).size).toBe(4);
   });
 
   it("allocates the first claim slot across workspaces before a second slot to a busy workspace", async () => {

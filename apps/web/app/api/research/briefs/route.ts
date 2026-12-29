@@ -47,9 +47,18 @@ export async function GET() {
     sourceId: researchSources.id, sourceLabel: researchSources.label,
     note: researchBriefItems.note, addedAt: researchBriefItems.createdAt,
   }).from(researchBriefItems)
-    .innerJoin(researchItems, eq(researchBriefItems.researchItemId, researchItems.id))
-    .innerJoin(researchSources, eq(researchItems.sourceId, researchSources.id))
-    .where(inArray(researchBriefItems.briefId, briefIds))
+    .innerJoin(researchItems, and(
+      eq(researchBriefItems.workspaceId, researchItems.workspaceId),
+      eq(researchBriefItems.researchItemId, researchItems.id),
+    ))
+    .innerJoin(researchSources, and(
+      eq(researchItems.workspaceId, researchSources.workspaceId),
+      eq(researchItems.sourceId, researchSources.id),
+    ))
+    .where(and(
+      eq(researchBriefItems.workspaceId, workspace.id),
+      inArray(researchBriefItems.briefId, briefIds),
+    ))
     .orderBy(desc(researchBriefItems.createdAt));
 
   const evidenceByBrief = new Map<number, typeof evidence>();

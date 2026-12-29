@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { workspaceAgentConversations } from "@/lib/db/schema";
+import { createAgentConversation } from "@/lib/agent/conversation-persistence";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -58,19 +59,18 @@ export async function POST(request: Request) {
   }
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
-  const [conversation] = await getDb()
-    .insert(workspaceAgentConversations)
-    .values({
-      workspaceId: workspace.id,
-      createdBy: session.user.id,
-      title,
-    })
-    .returning({
-      id: workspaceAgentConversations.id,
-      title: workspaceAgentConversations.title,
-      status: workspaceAgentConversations.status,
-      createdAt: workspaceAgentConversations.createdAt,
-    });
-
-  return NextResponse.json({ conversation }, { status: 201 });
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? null;
+  if (idempotencyKey !== null && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    return NextResponse.json({ error: "A valid Idempotency-Key header (8–128 characters) is required." }, { status: 400 });
+  }
+  const result = await createAgentConversation({
+    workspaceId: workspace.id, userId: session.user.id, title, idempotencyKey,
+  });
+  if (result.kind === "payload_mismatch") {
+    return NextResponse.json({ error: "This idempotency key was already used with a different conversation title." }, { status: 409 });
+  }
+  return NextResponse.json(
+    { conversation: result.conversation, duplicate: result.kind === "duplicate" },
+    { status: result.kind === "duplicate" ? 200 : 201 },
+  );
 }

@@ -10,6 +10,18 @@ describe("automation worker alert policy", () => {
     expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_DEAD_LETTER_ALERT_THRESHOLD: "0" }).deadLetterThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({}).notificationQueueAgeSeconds).toBe(900);
     expect(getAutomationWorkerAlertPolicy({}).notificationAbandonedAttemptThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({}).dispatchAbandonedAttemptThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({}).workflowReconciliationAgeSeconds).toBe(900);
+    expect(getAutomationWorkerAlertPolicy({}).workflowProviderUnavailableThreshold).toBe(3);
+    expect(getAutomationWorkerAlertPolicy({}).workflowProviderUnresolvedThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNRESOLVED_ALERT_THRESHOLD: "4" }).workflowProviderUnresolvedThreshold).toBe(4);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNRESOLVED_ALERT_THRESHOLD: "0" }).workflowProviderUnresolvedThreshold).toBe(1);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS: "60" }).workflowReconciliationAgeSeconds).toBe(60);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_RECONCILIATION_AGE_ALERT_SECONDS: "30" }).workflowReconciliationAgeSeconds).toBe(900);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD: "5" }).workflowProviderUnavailableThreshold).toBe(5);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_WORKFLOW_PROVIDER_UNAVAILABLE_ALERT_THRESHOLD: "0" }).workflowProviderUnavailableThreshold).toBe(3);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "5" }).dispatchAbandonedAttemptThreshold).toBe(5);
+    expect(getAutomationWorkerAlertPolicy({ AUTOMATION_DISPATCH_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "0" }).dispatchAbandonedAttemptThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "4" }).notificationAbandonedAttemptThreshold).toBe(4);
     expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_ABANDONED_ATTEMPT_ALERT_THRESHOLD: "0" }).notificationAbandonedAttemptThreshold).toBe(1);
     expect(getAutomationWorkerAlertPolicy({ INCIDENT_NOTIFICATION_QUEUE_AGE_ALERT_SECONDS: "60" }).notificationQueueAgeSeconds).toBe(60);
@@ -35,6 +47,76 @@ describe("automation worker alert policy", () => {
       "dispatch_queue_age", "step_queue_age", "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
     ]);
     expect(signals.find((signal) => signal.key === "dispatch_queue_age")?.severity).toBe("critical");
+  });
+
+  it("alerts on stale workflow reconciliation and repeated provider lookup failures", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 4, oldestInspectionAgeSeconds: 899,
+        providerUnavailableLastHour: 2, checkingRuns: 0,
+      },
+    })).toEqual([]);
+
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 12, oldestInspectionAgeSeconds: 3600,
+        providerUnavailableLastHour: 9, checkingRuns: 2,
+      },
+    });
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "workflow_reconciliation_backlog", "workflow_provider_unavailable",
+    ]);
+    expect(signals[0]).toMatchObject({
+      severity: "critical", observedValue: 3600, thresholdValue: 900,
+      metadata: { activeRuns: 12, oldestInspectionAgeSeconds: 3600, checkingRuns: 2 },
+    });
+    expect(signals[1]).toMatchObject({
+      severity: "critical", observedValue: 9, thresholdValue: 3,
+      metadata: { windowSeconds: 3600, unavailableLastHour: 9, activeRuns: 12 },
+    });
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 0, oldestInspectionAgeSeconds: 7200,
+        providerUnavailableLastHour: 0, checkingRuns: 0,
+      },
+    })).toEqual([]);
+  });
+
+  it("alerts on missing, expired and provider-completed Workflows without agent results", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 3, oldestInspectionAgeSeconds: 30,
+        providerUnavailableLastHour: 0, providerNotFoundLastHour: 1,
+        providerExpiredLastHour: 1, completedWithoutAgentResultLastHour: 1,
+        providerUnresolvedLastHour: 3, checkingRuns: 0,
+      },
+    })).toEqual([expect.objectContaining({
+      key: "workflow_provider_run_unresolved",
+      severity: "critical",
+      observedValue: 3,
+      thresholdValue: 1,
+      metadata: {
+        windowSeconds: 3600, unresolvedLastHour: 3,
+        notFoundLastHour: 1, expiredLastHour: 1,
+        completedWithoutAgentResultLastHour: 1,
+        activeRuns: 3, automaticReplay: false,
+      },
+    })]);
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", dispatch: {}, steps: {}, policy,
+      workflowReconciliation: {
+        activeRuns: 1, oldestInspectionAgeSeconds: 30,
+        providerUnavailableLastHour: 0, providerNotFoundLastHour: 0,
+        providerExpiredLastHour: 0, completedWithoutAgentResultLastHour: 0,
+        providerUnresolvedLastHour: 0, checkingRuns: 0,
+      },
+    })).toEqual([]);
   });
 
   it("raises notification queue, expired-claim and dead-letter alerts from delivery lifecycle metrics", () => {
@@ -81,6 +163,42 @@ describe("automation worker alert policy", () => {
     expect(deriveAutomationWorkerAlertSignals({
       workerStatus: "healthy", dispatch: {}, steps: {}, policy,
       notifications: { abandoned_last_hour: 0, abandoned_last_24_hours: 9 },
+    })).toEqual([]);
+  });
+
+  it("alerts on dispatch claim-history mismatches and recent abandoned attempts", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", steps: {}, policy,
+      dispatch: {
+        claimed_without_started_attempt: 1,
+        started_attempts_without_active_claim: 2,
+        abandoned_last_hour: 1,
+        abandoned_last_24_hours: 4,
+        oldest_abandoned_age_seconds: 900,
+      },
+    });
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts",
+    ]);
+    expect(signals[0]).toMatchObject({
+      severity: "critical", observedValue: 3, thresholdValue: 0,
+      metadata: { claimedWithoutStartedAttempt: 1, startedAttemptsWithoutActiveClaim: 2 },
+    });
+    expect(signals[1]).toMatchObject({
+      severity: "warning", observedValue: 1, thresholdValue: 1,
+      metadata: { abandonedLastHour: 1, abandonedLast24Hours: 4, oldestAbandonedAgeSeconds: 900 },
+    });
+    expect(signals[1]?.summary).toContain("workspace pause");
+    expect(signals[1]?.summary).not.toContain("lost their worker lease");
+    const repeated = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", steps: {}, policy,
+      dispatch: { abandoned_last_hour: 3, abandoned_last_24_hours: 7 },
+    });
+    expect(repeated.find((signal) => signal.key === "dispatch_abandoned_attempts")?.severity).toBe("critical");
+    expect(deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy", steps: {}, policy,
+      dispatch: { abandoned_last_hour: 0, abandoned_last_24_hours: 9 },
     })).toEqual([]);
   });
 
@@ -156,4 +274,34 @@ describe("automation worker alert transitions", () => {
     expect(planAutomationWorkerAlertTransition("resolved", false)).toBe("unchanged");
     expect(planAutomationWorkerAlertTransition("resolved", true)).toBe("reopen");
   });
+  it("raises recovery-backlog and critical mismatch alerts for dispatch Workflow links", () => {
+    const policy = getAutomationWorkerAlertPolicy({});
+    const signals = deriveAutomationWorkerAlertSignals({
+      workerStatus: "healthy",
+      dispatch: {},
+      steps: {},
+      policy,
+      workflowReconciliation: {
+        activeRuns: 2,
+        oldestInspectionAgeSeconds: 0,
+        providerUnavailableLastHour: 0,
+        checkingRuns: 0,
+        workflowLinkRepairable: 26,
+        workflowLinkMismatches: 2,
+      },
+    });
+    expect(signals.map((signal) => signal.key)).toEqual([
+      "workflow_dispatch_link_repair_backlog",
+      "workflow_dispatch_link_mismatch",
+    ]);
+    expect(signals[0]).toMatchObject({
+      severity: "critical", observedValue: 26, thresholdValue: 1,
+      metadata: { repairableLinks: 26 },
+    });
+    expect(signals[1]).toMatchObject({
+      severity: "critical", observedValue: 2, thresholdValue: 0,
+      metadata: { conflictingLinks: 2 },
+    });
+  });
+
 });

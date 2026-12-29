@@ -449,7 +449,13 @@ export async function PATCH(request: Request) {
       : current.status === "paused" ? ["paused", "active", "archived"] : ["archived"];
     if (!allowed.includes(nextStatus)) return { conflict: true as const };
     const [updated] = await tx.update(workspaceAutomations)
-      .set({ status: nextStatus, updatedAt: new Date() })
+      .set({
+        status: nextStatus,
+        activatedAt: nextStatus === "active"
+          ? current.status === "active" ? current.activatedAt : new Date()
+          : null,
+        updatedAt: new Date(),
+      })
       .where(and(eq(workspaceAutomations.id, current.id), eq(workspaceAutomations.workspaceId, workspace.id)))
       .returning();
     if (!updated) return null;

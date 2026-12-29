@@ -71,7 +71,10 @@ export async function GET(_request: Request, context: RouteContext) {
     startedAt: workspaceAgentRuns.startedAt,
     finishedAt: workspaceAgentRuns.finishedAt,
   }).from(workspaceAutomationRuns)
-    .innerJoin(workspaceAgentRuns, eq(workspaceAutomationRuns.agentRunId, workspaceAgentRuns.id))
+    .innerJoin(workspaceAgentRuns, and(
+        eq(workspaceAutomationRuns.workspaceId, workspaceAgentRuns.workspaceId),
+        eq(workspaceAutomationRuns.agentRunId, workspaceAgentRuns.id),
+      ))
     .where(and(
       eq(workspaceAutomationRuns.workspaceId, workspace.id),
       eq(workspaceAutomationRuns.automationId, automation.id),
@@ -270,7 +273,10 @@ export async function POST(request: Request, context: RouteContext) {
       status: workspaceAgentRuns.status,
       workflowRunId: workspaceAgentRuns.workflowRunId,
     }).from(workspaceAutomationRuns)
-      .innerJoin(workspaceAgentRuns, eq(workspaceAutomationRuns.agentRunId, workspaceAgentRuns.id))
+      .innerJoin(workspaceAgentRuns, and(
+        eq(workspaceAutomationRuns.workspaceId, workspaceAgentRuns.workspaceId),
+        eq(workspaceAutomationRuns.agentRunId, workspaceAgentRuns.id),
+      ))
       .where(and(
         eq(workspaceAutomationRuns.workspaceId, workspace.id),
         eq(workspaceAutomationRuns.automationId, automationId),
@@ -497,7 +503,10 @@ export async function POST(request: Request, context: RouteContext) {
       }
     }
     await tx.update(workspaceAgentConversations).set({ lastMessageAt: now, updatedAt: now })
-      .where(eq(workspaceAgentConversations.id, conversation.id));
+      .where(and(
+        eq(workspaceAgentConversations.id, conversation.id),
+        eq(workspaceAgentConversations.workspaceId, workspace.id),
+      ));
     await tx.insert(activityEvents).values({
       workspaceId: workspace.id,
       actorUserId: session.user.id,
@@ -563,7 +572,10 @@ export async function POST(request: Request, context: RouteContext) {
       }).onConflictDoNothing();
       await tx.update(workspaceAgentOutbox).set({
         completedAt: new Date(), lastError: "workflow_enqueue_failed",
-      }).where(eq(workspaceAgentOutbox.runId, result.agentRun.id));
+      }).where(and(
+        eq(workspaceAgentOutbox.runId, result.agentRun.id),
+        eq(workspaceAgentOutbox.workspaceId, workspace.id),
+      ));
       await tx.insert(activityEvents).values({
         workspaceId: workspace.id,
         actorUserId: session.user.id,

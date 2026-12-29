@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { researchItems, researchRuns, researchSources } from "@/lib/db/schema";
@@ -20,7 +20,10 @@ export async function GET() {
       extractionStatus: researchItems.extractionStatus, extractionError: researchItems.extractionError,
       author: researchItems.author, publishedAt: researchItems.publishedAt, fetchedAt: researchItems.fetchedAt,
     }).from(researchItems)
-      .innerJoin(researchSources, eq(researchItems.sourceId, researchSources.id))
+      .innerJoin(researchSources, and(
+        eq(researchItems.workspaceId, researchSources.workspaceId),
+        eq(researchItems.sourceId, researchSources.id),
+      ))
       .where(eq(researchItems.workspaceId, workspace.id))
       .orderBy(desc(researchItems.publishedAt), desc(researchItems.fetchedAt)).limit(100),
     getDb().select({
@@ -29,7 +32,10 @@ export async function GET() {
       startedAt: researchRuns.startedAt, finishedAt: researchRuns.finishedAt,
       sourceLabel: researchSources.label,
     }).from(researchRuns)
-      .innerJoin(researchSources, eq(researchRuns.sourceId, researchSources.id))
+      .innerJoin(researchSources, and(
+        eq(researchRuns.workspaceId, researchSources.workspaceId),
+        eq(researchRuns.sourceId, researchSources.id),
+      ))
       .where(eq(researchRuns.workspaceId, workspace.id))
       .orderBy(desc(researchRuns.startedAt)).limit(20),
   ]);

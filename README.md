@@ -1,12 +1,11 @@
 <h1 align="center">OX</h1>
 
 <p align="center">
-  <strong>The operating layer for work that should not stop when the conversation ends.</strong>
+  <strong>A capable agent for research, creation and work that keeps moving.</strong>
 </p>
 
 <p align="center">
-  OX is an agentic operations platform that monitors what matters, investigates changes, coordinates work and prepares or performs permitted actions through durable, policy-governed workflows.
-  It gives people one place to configure agents, connect systems, supervise execution and understand what happened.
+  OX is a chat-first agent and researcher. Describe what you need; OX investigates, works with authorized resources, creates rich artifacts and continues permitted work in the background. A minimal workspace keeps conversations, outcomes and automations connected.
 </p>
 
 <p align="center">
@@ -22,21 +21,23 @@
 
 ## What OX is
 
-Most software waits for someone to open it, ask a question and move the next piece of work forward. OX is built for the work between those moments.
+OX is a **chat-first agent and researcher**. The conversation is the primary interface: describe an outcome, and OX determines the appropriate context, plan and authorized capabilities, performs the work, and presents a useful result.
 
-It connects **signals, context, agents, tools and integrations** into workflows that can be started by a person, a schedule, a verified event or a monitored condition. A workflow can gather information, compare it with what came before, reason over the available evidence, prepare an artifact, request a decision and track the outcome.
+OX is not limited to text responses. Depending on the task and implemented renderers, it can produce evidence panels, reports, tables, charts, diagrams, timelines, maps, media collections, code and interactive artifacts. Long-running work can continue in the background, with progress and outcomes tied to a durable conversation and execution record.
 
-OX is not a chat wrapper, a single-purpose social scheduler or an unrestricted autonomous agent. It is a persistent operating layer for recurring and event-driven work across research, communications, service operations, customer workflows and internal processes.
+Users should not have to navigate separate modules to assemble ordinary work. A minimal tab layout keeps Chat, Work and Automations close at hand. The composer plus menu provides contextual access to files, research resources, integrations, capabilities and agent preferences.
 
-The platform keeps the important boundaries explicit:
+The platform keeps important boundaries explicit:
 
-- **People define the intent.** Workspaces hold the context, sources, policies and responsibilities.
-- **Automations define the work.** Triggers, versioned workflow definitions and resource limits describe when and how a task may run.
-- **Agents handle bounded reasoning.** They can investigate, classify, summarize and prepare work using the capabilities made available to them.
-- **Policies control action.** Server-side permissions, approval rules, budgets and idempotency checks determine what can actually happen.
-- **OX keeps the record.** Runs, events, evidence, approvals and outcomes remain inspectable after the initiating person has left.
+- **People define intent.** Users describe outcomes in natural language and can provide additional context when needed.
+- **OX plans and investigates.** The agent retrieves authorized context, evaluates evidence and selects permitted capabilities.
+- **Capabilities perform bounded work.** Typed tools and integrations expose specific operations; deterministic work does not require an LLM.
+- **Policies govern actions.** Server-side permissions, approval rules, budgets and idempotency determine what may happen.
+- **OX presents and retains results.** Conversations, evidence, artifacts, approvals, execution events and outcomes remain linked and inspectable.
 
-## What OX can be used for
+OX is designed to be proactive without pretending to be unrestricted. It must be truthful about source access, research evidence, execution progress and which capabilities are actually available.
+
+## What OX can do
 
 OX is a horizontal platform. Different teams can configure different agents and automations without turning each use case into a separate product.
 
@@ -44,7 +45,7 @@ OX is a horizontal platform. Different teams can configure different agents and 
 
 <img src="docs/assets/readme/research-evidence.svg" alt="Research sources are retained with provenance, assessed against claims and organized into support, contradiction and contextual findings." width="100%">
 
-Track selected publications, websites and feeds. Detect relevant changes, retain source provenance, compare new information with previous observations and prepare evidence-linked briefs. Findings can distinguish supporting, contradicting and contextual material while keeping source limitations visible.
+Ask OX to investigate a question, compare sources, trace claims, identify contradictions and produce an evidence-linked report. Configured publications, websites and feeds can provide ongoing context. Research should be initiated and directed through chat; internal evidence records are managed automatically. Findings can distinguish supporting, contradicting and contextual material while keeping source limitations visible.
 
 Useful for market intelligence, competitor monitoring, technology research, recurring briefings and topic discovery.
 
@@ -60,7 +61,7 @@ Useful for service health, endpoint monitoring, operational alerts, incident coo
 
 <img src="docs/assets/readme/editorial-operations.svg" alt="Brand context and research evidence inform platform-specific content drafts that pass through revision-bound human approval." width="100%">
 
-Bring brand voice, audience, editorial rules and research context into one content workflow. Prepare platform-aware drafts, keep evidence attached, route revisions to the right reviewer and coordinate delivery where a supported provider integration and release policy allow it.
+Ask OX to research a topic, develop platform-aware content using configured brand context, attach supporting evidence and prepare revisions for review. Supported publishing remains governed by provider permissions and approval policy.
 
 Useful for editorial planning, brand communications, content research, campaign coordination and reviewed social publishing.
 
@@ -68,7 +69,7 @@ Useful for editorial planning, brand communications, content research, campaign 
 
 <img src="docs/assets/readme/automation-triggers.svg" alt="Manual requests, schedules, webhooks, monitor conditions and internal events become normalized signals and version-pinned durable runs." width="100%">
 
-Start work from a manual request, schedule, signed webhook, supported integration event, monitor condition or internal lifecycle event. OX normalizes and scopes the signal, deduplicates it, resolves the active automation version and records a durable dispatch.
+Most work begins as a conversation, while configured automations can also start from schedules, signed webhooks, supported integration events, monitor conditions or internal events. OX records durable runs and keeps their outcomes connected to the relevant conversation or artifact.
 
 Useful for recurring reports, change detection, follow-up tasks, workflow handoffs and event-driven coordination.
 
@@ -76,7 +77,7 @@ Useful for recurring reports, change detection, follow-up tasks, workflow handof
 
 <img src="docs/assets/readme/governed-autonomy.svg" alt="Agent capabilities are separated into read, prepare and external action classes, with consequential actions requiring server-validated human approval." width="100%">
 
-Give agents useful context and narrowly scoped tools without treating model output as authority. Read access, internal preparation and external side effects are distinct action classes. Where approval is required, the decision is tied to the exact artifact revision and checked again when the action is attempted.
+Give OX useful context and narrowly scoped capabilities without treating model output as authority. The agent chooses among permitted tools based on the task; the composer plus menu lets users inspect and configure available resources. Read access, internal preparation and external side effects are distinct action classes. Where approval is required, the decision is tied to the exact artifact revision and checked again when the action is attempted.
 
 Useful for research assistance, draft preparation, triage, internal record creation and supervised operational tasks.
 
@@ -157,6 +158,8 @@ The use cases described above show what the platform is designed to support. The
 ## Explore the project
 
 - [Product definition and workflows](docs/PRODUCT.md)
+- [Chat-first experience](docs/CHAT-EXPERIENCE.md)
+- [Rich responses and conversational research](docs/RICH-RESPONSES-AND-RESEARCH.md)
 - [System architecture](docs/ARCHITECTURE.md)
 - [Automation and trigger model](docs/AUTOMATION-MODEL.md)
 - [Agent runtime model](docs/AGENT-RUNTIME.md)
@@ -167,10 +170,15 @@ The use cases described above show what the platform is designed to support. The
 
 ## Project status
 
-OX is under active development. The current repository contains working foundations across identity, workspaces, research, agent execution, automation, monitoring and content review. Some integrations and external actions remain restricted or require deployment-level verification before they can be treated as production capabilities.
+OX is under active development. The current repository contains working foundations across identity, workspaces, persisted conversations, agent execution, research ingestion, automation, monitoring and content review. The chat-first entry, premium composer, minimal navigation, ambient activity presentation and rich spatial response system described by OX v1 remain planned work. Some integrations and external actions remain restricted or require deployment-level verification before they can be treated as production capabilities.
 
-OX is being built as a coherent operating platform: a place where signals become durable work, agents operate within explicit boundaries, and people can see and control what happens next.
+OX is being shaped into a coherent agent experience: one conversation where people delegate work, OX investigates and creates useful outputs, and the user can understand and control what happens next.
 
 ## License
 
 No open-source license has been selected. Until a license is added, all rights are reserved by the repository owner.
+
+
+## OX as a capability platform
+
+OX is intended to be accessible beyond its own interface. A versioned public API will allow external tools, software, agents and future clients to use OX's authorized capabilities while sharing the same conversations, durable runs, artifacts, policy enforcement and audit model. The API is a planned MVP, not a claim that public API access is currently available. See [the public API delivery issue](https://github.com/the-mindful-dude/ox/issues/73).

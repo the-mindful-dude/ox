@@ -7,6 +7,10 @@ A message submission creates a workspace-scoped run, user message, initial event
 - `GET /api/agent/runs`: active runs for the authenticated workspace, used to restore in-flight work after reload.
 - `GET /api/agent/runs/:runId`: workspace-scoped run state and ordered audit events.
 - `POST /api/agent/runs/:runId/cancel`: requests cancellation for a running run or terminally cancels a queued run.
+
+- `POST /api/agent/runs/:runId/recover`: owner/admin-only, idempotent recovery for a run failed specifically by exhausted Workflow dispatch attempts. It reopens the existing outbox record and relies on the same deterministic Workflow hook token; it is not a model-execution retry.
+
+Operator dispatch recovery is limited to 27 days after run creation inside the Workflow SDK's 30-day hook retention. The service revalidates the failed reason, missing Workflow ID, absence of cancellation/lease, completed and unclaimed outbox state, and exhausted dispatch attempt count under database locks. Each recovery carries a caller-supplied idempotency key and writes both a run timeline event and actor-attributed activity audit event. Only owners/admins can invoke it. Other failed runs and any run with a linked Workflow ID remain ineligible.
 - `POST /api/agent/conversations/:conversationId/messages`: idempotently persists the message and queues the workflow.
 
 OX remains authoritative for conversations, messages, workspace ownership, run state, idempotency, event history and model selection. The Workflow SDK provides durable orchestration and a checkpoint around the execution step.
@@ -129,3 +133,6 @@ Migrations `0026_agent_distributed_tracing.sql`, `0027_publishing_trace_correlat
 Workflow enqueue failures are classified separately from model inference. Transient infrastructure failures receive bounded exponential backoff with deterministic jitter. Unknown enqueue failures receive the same finite retry budget but are stored only under a bounded error category; raw exception messages are not persisted. Configuration and authorization failures are not retried automatically. The dispatcher marks the run failed after the dispatch retry budget is exhausted and emits a terminal run/activity event.
 
 This policy applies only to workflow dispatch, not to model inference or external publishing writes. Automatic model inference retries remain disabled because an upstream provider may charge for a response that was lost before checkpoint persistence. Publishing retains its separate ambiguous-outcome quarantine and reconciliation policy.
+
+
+Agent Workflow investigation responses include a bounded `recoveryHistory` projection. It combines immutable operator authorization audit events with the run's current local outcome and persisted provider observation. The projection deliberately omits the request idempotency key and distinguishes queued dispatch recovery, provider handoff evidence and validated agent execution success. Migration 0098 indexes the workspace-scoped audit lookup.

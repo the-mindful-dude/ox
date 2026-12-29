@@ -3,9 +3,13 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { queueIncidentDestinationTest, updateIncidentNotificationDestination } from "./incident-notification-destination-persistence";
+import { enqueueIncidentNotification } from "./incident-notifications";
 import { claimIncidentNotificationDeliveries } from "./incident-notification-claims";
 import { dispatchClaimedIncidentNotificationDeliveries } from "./incident-notification-dispatch";
 import { settleIncidentNotificationDelivery } from "./incident-notification-settlement";
+import { authorizeIncidentNotificationDelivery } from "./incident-notification-authorization";
 import { postPinnedIncidentNotification } from "./incident-notification-transport";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -47,6 +51,7 @@ function dispatchDependencies(sendRequest: (input: { headers: Record<string, str
   ok: boolean; statusCode: number | null; errorCode: string | null; responseExcerpt: string;
 }>) {
   return {
+    authorize: authorizeIncidentNotificationDelivery,
     decrypt: () => ({ url: "https://receiver.example.test/incident" }),
     send: (config: { url: string }, provider: string, payload: Parameters<typeof postPinnedIncidentNotification>[3]) =>
       postPinnedIncidentNotification(config.url, provider, config, payload, {
@@ -74,6 +79,46 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("serializes test enqueue with destination state and enforces workspace scope and the rolling rate limit", async () => {
+    const owner = await createFixture("destination-test-owner");
+    const other = await createFixture("destination-test-other");
+    fixtures.push(owner, other);
+    const database = drizzle(pool);
+    const input = {
+      workspaceId: owner.workspaceId, actorUserId: owner.userId,
+      destinationId: owner.destinationId, idempotencyKey: "test:" + randomUUID(),
+    };
+
+    const foreign = await database.transaction((tx) => queueIncidentDestinationTest(tx, {
+      ...input, workspaceId: other.workspaceId,
+    }));
+    expect(foreign).toEqual({ kind: "not_found" });
+
+    const first = await database.transaction((tx) => queueIncidentDestinationTest(tx, input));
+    const second = await database.transaction((tx) => queueIncidentDestinationTest(tx, { ...input, idempotencyKey: "test:" + randomUUID() }));
+    const third = await database.transaction((tx) => queueIncidentDestinationTest(tx, { ...input, idempotencyKey: "test:" + randomUUID() }));
+    const fourth = await database.transaction((tx) => queueIncidentDestinationTest(tx, { ...input, idempotencyKey: "test:" + randomUUID() }));
+    expect([first.kind, second.kind, third.kind, fourth.kind]).toEqual(["queued", "queued", "queued", "rate_limited"]);
+
+    const persisted = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_notification_deliveries WHERE workspace_id=$1 AND destination_id=$2 AND event_type='monitor.incident.test'",
+      [owner.workspaceId, owner.destinationId],
+    );
+    expect(persisted.rows[0].count).toBe(3);
+    const audit = await pool.query(
+      "SELECT entity_id,metadata FROM activity_events WHERE workspace_id=$1 AND event_type='monitor.notification_destination.test_queued' AND entity_id=$2",
+      [owner.workspaceId, owner.destinationId],
+    );
+    expect(audit.rows).toHaveLength(3);
+    expect(audit.rows.every((row) => Number(row.metadata.deliveryId) > 0)).toBe(true);
+
+    await pool.query("UPDATE workspace_notification_destinations SET enabled=false WHERE workspace_id=$1 AND id=$2", [owner.workspaceId, owner.destinationId]);
+    const disabled = await database.transaction((tx) => queueIncidentDestinationTest(tx, {
+      ...input, idempotencyKey: "test:" + randomUUID(),
+    }));
+    expect(disabled).toEqual({ kind: "not_found" });
   });
 
   it("recovers an accepted-but-timed-out delivery through the real claim, transport and settlement path", async () => {
@@ -404,6 +449,21 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
        RETURNING id`,
       [fixture.workspaceId, fixture.destinationId, `disabled-retrying-${randomUUID()}`],
     );
+    const database = drizzle(pool);
+    await database.transaction((tx) => enqueueIncidentNotification(tx, {
+      workspaceId: fixture.workspaceId,
+      eventType: "monitor.incident.opened",
+      idempotencyKey: `normal-enqueue-disabled-race:${randomUUID()}`,
+      payload: { title: "Incident opened before destination disablement" },
+    }));
+    const normalEnqueued = await pool.query(
+      `SELECT id FROM workspace_notification_deliveries
+       WHERE workspace_id = $1 AND destination_id = $2 AND event_type = 'monitor.incident.opened'
+         AND idempotency_key LIKE 'normal-enqueue-disabled-race:%'`,
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(normalEnqueued.rows).toHaveLength(1);
+
     const activeToken = randomUUID();
     const active = await pool.query(
       `INSERT INTO workspace_notification_deliveries
@@ -414,22 +474,29 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
       [fixture.workspaceId, fixture.destinationId, `disabled-active-${randomUUID()}`, activeToken],
     );
 
-    await pool.query(
-      "UPDATE workspace_notification_destinations SET enabled = false WHERE id = $1 AND workspace_id = $2",
-      [fixture.destinationId, fixture.workspaceId],
-    );
+    const disabled = await database.transaction((tx) => updateIncidentNotificationDestination(tx, {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      destinationId: fixture.destinationId,
+      enabled: false,
+    }));
+    expect(disabled).toEqual({ kind: "updated", cancelledPendingDeliveries: 3 });
 
     const recovered = await claimIncidentNotificationDeliveries(8, fixture.workspaceId);
-    expect(recovered.rows).toHaveLength(2);
-    expect(recovered.rows.every((row) => row.recovery_status === "cancelled")).toBe(true);
-    expect(recovered.rows.every((row) => row.attempt_count === 0 || row.attempt_count === 3)).toBe(true);
+    expect(recovered.rows).toHaveLength(0);
+    const audit = await pool.query(
+      "SELECT event_type, metadata FROM activity_events WHERE workspace_id = $1 AND entity_id = $2 AND event_type = 'monitor.notification_destination.disabled'",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata.cancelledPendingDeliveries).toBe(3);
 
     const states = await pool.query(
       `SELECT id, status, attempt_count, claim_token, claimed_at
        FROM workspace_notification_deliveries
        WHERE id = ANY($1::bigint[])
        ORDER BY id ASC`,
-      [[Number(queued.rows[0].id), Number(retrying.rows[0].id), Number(active.rows[0].id)]],
+      [[Number(queued.rows[0].id), Number(retrying.rows[0].id), Number(active.rows[0].id), Number(normalEnqueued.rows[0].id)]],
     );
     const byId = new Map(states.rows.map((row) => [Number(row.id), row]));
     expect(byId.get(Number(queued.rows[0].id))).toMatchObject({
@@ -441,6 +508,248 @@ integration("incident notification worker dispatch PostgreSQL integration", () =
     expect(byId.get(Number(active.rows[0].id))).toMatchObject({
       status: "claimed", attempt_count: 2, claim_token: activeToken,
     });
+    expect(byId.get(Number(normalEnqueued.rows[0].id))).toMatchObject({
+      status: "cancelled", attempt_count: 0, claim_token: null, claimed_at: null,
+    });
+  });
+
+  it("cancels pending deliveries removed by an event-subscription update and preserves retained subscriptions", async () => {
+    const fixture = await createFixture("destination-subscription-update");
+    fixtures.push(fixture);
+    const removed = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `removed-subscription:${randomUUID()}`],
+    );
+    const retained = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.resolved', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `retained-subscription:${randomUUID()}`],
+    );
+    const database = drizzle(pool);
+    const updated = await database.transaction((tx) => updateIncidentNotificationDestination(tx, {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      destinationId: fixture.destinationId,
+      eventTypes: ["monitor.incident.resolved"],
+    }));
+    expect(updated).toEqual({ kind: "updated", cancelledPendingDeliveries: 1 });
+
+    const deliveries = await pool.query(
+      `SELECT id, status, attempt_count, claim_token
+       FROM workspace_notification_deliveries
+       WHERE id = ANY($1::bigint[])
+       ORDER BY id`,
+      [[Number(removed.rows[0].id), Number(retained.rows[0].id)]],
+    );
+    expect(deliveries.rows).toEqual([
+      expect.objectContaining({ id: removed.rows[0].id, status: "cancelled", attempt_count: 0, claim_token: null }),
+      expect.objectContaining({ id: retained.rows[0].id, status: "queued", attempt_count: 0, claim_token: null }),
+    ]);
+    const destination = await pool.query(
+      "SELECT enabled, event_types FROM workspace_notification_destinations WHERE workspace_id = $1 AND id = $2",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(destination.rows[0]).toMatchObject({ enabled: true, event_types: ["monitor.incident.resolved"] });
+    const audit = await pool.query(
+      "SELECT event_type, metadata FROM activity_events WHERE workspace_id = $1 AND entity_id = $2 AND event_type = 'monitor.notification_destination.updated'",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata).toMatchObject({
+      eventTypes: ["monitor.incident.resolved"],
+      cancelledPendingDeliveries: 1,
+    });
+    const claimed = await claimIncidentNotificationDeliveries(4, fixture.workspaceId);
+    expect(claimed.rows.map((row) => Number(row.id))).toEqual([Number(retained.rows[0].id)]);
+  });
+
+  it("releases a claimed delivery for immediate retry when its credential snapshot was rotated", async () => {
+    const fixture = await createFixture("credential-rotation-before-send");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `credential-rotation:${randomUUID()}`],
+    );
+    const firstClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(firstClaim.rows).toHaveLength(1);
+    await pool.query(
+      `UPDATE workspace_notification_destinations
+       SET encrypted_secret=$1, key_version='integration-v2'
+       WHERE workspace_id=$2 AND id=$3`,
+      [Buffer.from("rotated-encrypted-secret"), fixture.workspaceId, fixture.destinationId],
+    );
+
+    const decrypted: string[] = [];
+    const sent: string[] = [];
+    const firstDispatch = await dispatchClaimedIncidentNotificationDeliveries(firstClaim.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: () => { decrypted.push("decrypt"); return { url: "https://receiver.example.test/incident" }; },
+      send: async () => {
+        sent.push("send");
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+    expect(firstDispatch).toMatchObject({ claimed: 1, retrying: 1, succeeded: 0, staleSettlements: 0 });
+    expect(decrypted).toEqual([]);
+    expect(sent).toEqual([]);
+
+    const released = await pool.query(
+      "SELECT status, attempt_count, claim_token, claimed_at, last_error_code, available_at <= now() AS immediately_due FROM workspace_notification_deliveries WHERE id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(released.rows[0]).toMatchObject({
+      status: "retrying", attempt_count: 0, claim_token: null, claimed_at: null,
+      last_error_code: "destination_credentials_rotated", immediately_due: true,
+    });
+    const firstAttempt = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(firstAttempt.rows).toEqual([expect.objectContaining({
+      attempt_number: 1, budget_attempt_number: 1, status: "abandoned",
+      error_code: "destination_credentials_rotated",
+    })]);
+
+    const replacementClaim = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(replacementClaim.rows).toHaveLength(1);
+    expect(replacementClaim.rows[0]).toMatchObject({ attempt_count: 1, key_version: "integration-v2" });
+    const replacementDispatch = await dispatchClaimedIncidentNotificationDeliveries(replacementClaim.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: (secret) => {
+        expect(secret).toEqual(Buffer.from("rotated-encrypted-secret"));
+        return { url: "https://receiver.example.test/incident" };
+      },
+      send: async () => {
+        sent.push("send");
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+    expect(replacementDispatch).toMatchObject({ claimed: 1, succeeded: 1, retrying: 0, staleSettlements: 0 });
+    expect(sent).toEqual(["send"]);
+    const history = await pool.query(
+      "SELECT attempt_number, budget_attempt_number, status, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id=$1 ORDER BY attempt_number",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(history.rows).toEqual([
+      expect.objectContaining({ attempt_number: 1, budget_attempt_number: 1, status: "abandoned", error_code: "destination_credentials_rotated" }),
+      expect.objectContaining({ attempt_number: 2, budget_attempt_number: 1, status: "succeeded", error_code: null }),
+    ]);
+  });
+
+  it("allows an already-authorized request to finish when disablement commits during transport", async () => {
+    const fixture = await createFixture("pre-send-authorized");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `pre-send-authorized:${randomUUID()}`],
+    );
+    const claimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(claimed.rows).toHaveLength(1);
+
+    let markSendStarted!: () => void;
+    let releaseSend!: () => void;
+    const sendStarted = new Promise<void>((resolve) => { markSendStarted = resolve; });
+    const sendRelease = new Promise<void>((resolve) => { releaseSend = resolve; });
+    let requests = 0;
+    const dispatch = dispatchClaimedIncidentNotificationDeliveries(claimed.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: () => ({ url: "https://receiver.example.test/incident" }),
+      send: async () => {
+        requests++;
+        markSendStarted();
+        await sendRelease;
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+
+    await sendStarted;
+    const disabled = await drizzle(pool).transaction((tx) => updateIncidentNotificationDestination(tx, {
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      destinationId: fixture.destinationId,
+      enabled: false,
+    }));
+    expect(disabled).toEqual({ kind: "updated", cancelledPendingDeliveries: 0 });
+    releaseSend();
+
+    const outcome = await dispatch;
+    expect(outcome).toMatchObject({ claimed: 1, succeeded: 1, cancelled: 0, staleSettlements: 0 });
+    expect(requests).toBe(1);
+    const delivery = await pool.query(
+      "SELECT status, claim_token, claimed_at FROM workspace_notification_deliveries WHERE id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(delivery.rows[0]).toMatchObject({ status: "succeeded", claim_token: null, claimed_at: null });
+    const attempt = await pool.query(
+      "SELECT status, error_code FROM workspace_notification_delivery_attempts WHERE delivery_id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(attempt.rows).toEqual([expect.objectContaining({ status: "succeeded", error_code: null })]);
+  });
+
+  it("cancels a claimed delivery at the pre-send gate when its destination was disabled", async () => {
+    const fixture = await createFixture("pre-send-disabled");
+    fixtures.push(fixture);
+    const inserted = await pool.query(
+      `INSERT INTO workspace_notification_deliveries
+        (workspace_id, destination_id, event_type, idempotency_key, payload, status, attempt_count, max_attempts)
+       VALUES ($1, $2, 'monitor.incident.opened', $3, '{}'::jsonb, 'queued', 0, 8)
+       RETURNING id`,
+      [fixture.workspaceId, fixture.destinationId, `pre-send-disabled:${randomUUID()}`],
+    );
+    const claimed = await claimIncidentNotificationDeliveries(1, fixture.workspaceId);
+    expect(claimed.rows).toHaveLength(1);
+    const claim = claimed.rows[0];
+    await pool.query(
+      "UPDATE workspace_notification_destinations SET enabled=false WHERE workspace_id=$1 AND id=$2",
+      [fixture.workspaceId, fixture.destinationId],
+    );
+
+    const sent: string[] = [];
+    const decrypted: string[] = [];
+    const outcome = await dispatchClaimedIncidentNotificationDeliveries(claimed.rows, {
+      authorize: authorizeIncidentNotificationDelivery,
+      decrypt: () => { decrypted.push("decrypt"); return { url: "https://receiver.example.test/incident" }; },
+      send: async () => {
+        sent.push("send");
+        return { ok: true, statusCode: 204, errorCode: null, responseExcerpt: "" };
+      },
+      settle: settleIncidentNotificationDelivery,
+    });
+    expect(outcome).toMatchObject({ claimed: 1, cancelled: 1, succeeded: 0, staleSettlements: 0 });
+    expect(decrypted).toEqual([]);
+    expect(sent).toEqual([]);
+
+    const delivery = await pool.query(
+      "SELECT status, claim_token, claimed_at, attempt_count, last_error_code FROM workspace_notification_deliveries WHERE id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(delivery.rows[0]).toMatchObject({
+      status: "cancelled", claim_token: null, claimed_at: null,
+      attempt_count: 1, last_error_code: "destination_disabled",
+    });
+    const attempts = await pool.query(
+      "SELECT status, error_code, completed_at, duration_ms FROM workspace_notification_delivery_attempts WHERE delivery_id=$1",
+      [Number(inserted.rows[0].id)],
+    );
+    expect(attempts.rows).toHaveLength(1);
+    expect(attempts.rows[0]).toMatchObject({ status: "abandoned", error_code: "destination_disabled" });
+    expect(attempts.rows[0].completed_at).toBeTruthy();
+    expect(attempts.rows[0].duration_ms).toBeGreaterThanOrEqual(0);
   });
 
   it("skips a locked oldest delivery and claims the next eligible row without blocking", async () => {

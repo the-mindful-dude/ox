@@ -15,6 +15,7 @@ type Fixture = {
   endpointId: string;
   signalId: string;
   publishingJobId: string;
+  automationId: string;
 };
 
 async function createFixture(label: string): Promise<Fixture> {
@@ -96,6 +97,7 @@ async function createFixture(label: string): Promise<Fixture> {
     userId, workspaceId, runId: String(run.rows[0].id), briefId: String(brief.rows[0].id),
     researchItemId: String(item.rows[0].id), endpointId, signalId: String(signal.rows[0].id),
     publishingJobId: String(publishingJob.rows[0].id),
+    automationId: String(automation.rows[0].id),
   };
 }
 
@@ -133,6 +135,24 @@ integration("workspace resource relationship tenant-boundary PostgreSQL integrat
         [first.workspaceId, second.runId],
       ), table).rejects.toMatchObject({ code: "23503" });
     }
+  });
+
+  it("rejects an automation run that links an agent run owned by another workspace", async () => {
+    const automationOwner = await createFixture("automation-run-owner");
+    const agentRunOwner = await createFixture("automation-agent-run-owner");
+    fixtures.push(automationOwner, agentRunOwner);
+
+    await expect(pool.query(
+      `INSERT INTO workspace_automation_runs
+        (workspace_id, automation_id, agent_run_id, version, idempotency_key, snapshot)
+       VALUES ($1, $2, $3, 1, $4, '{}'::jsonb)`,
+      [
+        automationOwner.workspaceId,
+        automationOwner.automationId,
+        agentRunOwner.runId,
+        "cross-workspace-tenant-test",
+      ],
+    )).rejects.toMatchObject({ code: "23503" });
   });
 
   it("rejects a research brief item that combines a brief and evidence from different workspaces", async () => {

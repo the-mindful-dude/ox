@@ -1,5 +1,138 @@
 # OX delivery checklist
 
+# OX v1 — Chat-first product reset and delivery plan
+
+> **Current product direction:** OX v1 is a chat-first agent and researcher. The authenticated entry state centers on a premium prompt composer anchored near the bottom of the screen. Chat is the primary experience; the plus button exposes optional resources and configuration; a minimal tab layout keeps Chat, Work and Automations available. OX chooses authorized capabilities based on user intent, performs research and work, and presents rich structured artifacts. Background activity is visible through truthful event-driven ambient surfaces.
+>
+> This v1 section supersedes conflicting older product/UX assumptions in this checklist. Historical completed engineering work remains valid and must not be discarded. Existing backend capabilities are preserved and reorganized; this plan does not authorize a rewrite or removal of working features.
+>
+> **No product implementation is part of this documentation-planning change.** The linked issues define implementation work. All work remains on the existing dev branch; do not create feature branches.
+
+## Phase V1.1 — Chat-first authenticated entry and durable conversation lifecycle
+
+Issue: [#64 — Establish the chat-first authenticated entry and conversation lifecycle](https://github.com/the-mindful-dude/ox/issues/64)
+
+- [x] Replace dashboard-first authenticated entry with a quiet chat-first state; retain the former workspace surface at `/workspace/legacy`.
+- [x] Use `/workspace/c/[conversationId]` as the canonical conversation route and redirect the former `/workspace/chat` URLs.
+- [x] Make the prompt composer the primary entry action, anchored near the bottom of the viewport with responsive safe-area spacing.
+- [x] Submit the first prompt through the existing durable conversation/run APIs.
+- [x] Transition to the canonical `/workspace/c/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
+- [x] Restore conversation history and active run state after reload/navigation using the persisted conversation and run APIs.
+- [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
+- [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
+
+## Phase V1.2 — Premium composer and contextual plus menu
+
+Issue: [#65 — Build the premium prompt composer and contextual plus menu](https://github.com/the-mindful-dude/ox/issues/65)
+
+- [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
+- [x] Add keyboard-driven `/` shortcuts for supported local composer actions and `@` autocomplete for existing conversation mentions.
+- [x] Resolve selected mentions to workspace-scoped persisted conversation excerpts for gateway runs, with bounded context and prompt-injection isolation.
+- [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
+- [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
+- [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.
+- [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
+- [ ] Add component and browser tests for keyboard, touch, menu, focus and viewport states.
+
+## Phase V1.3 — Minimal contextual tabs and unified work surfaces
+
+Issue: [#66 — Replace dashboard navigation with minimal contextual workspace tabs](https://github.com/the-mindful-dude/ox/issues/66)
+
+- [ ] Keep tab-based navigation but reduce primary destinations to a minimal coherent set, proposed as Chat, Work and Automations.
+- [ ] Make Chat the default and dominant destination.
+- [ ] Consolidate research reports, evidence, drafts, approvals, calendar and delivery into contextual Work views and artifact details.
+- [ ] Keep monitors, automation definitions and run history under Automations and contextual details.
+- [ ] Move connections, source configuration and agent preferences into plus-menu/settings surfaces.
+- [ ] Map every existing route and capability; preserve records, authorization and deep links.
+- [ ] Add navigation/resource map and route migration tests.
+
+## Phase V1.4 — Truthful ambient background activity
+
+Issue: [#67 — Render truthful ambient execution activity in chat](https://github.com/the-mindful-dude/ox/issues/67)
+
+- [ ] Define a typed activity projection over existing durable run/tool/research events.
+- [ ] Render restrained translucent/blurred activity cards in a secondary chat layer.
+- [ ] Animate cards only from actual operation state transitions.
+- [ ] Represent queued, active, completed, failed, cancelled and approval-waiting states truthfully.
+- [ ] Handle duplicate/out-of-order events, reconnect, reload and missing granular event data.
+- [ ] Keep activity subordinate to conversation content and accessible without motion.
+- [ ] Add browser coverage for progress, cancellation, failure, reconnection, reduced motion and responsive behavior.
+
+## Phase V1.5 — Typed rich-response renderer and spatial artifact composition
+
+Issue: [#68 — Introduce a typed rich-response renderer and spatial artifact canvas](https://github.com/the-mindful-dude/ox/issues/68)
+
+- [ ] Define a versioned response envelope and allowlisted typed block registry.
+- [ ] Prioritize a verified v1 set of prose, citations, evidence panels, tables, charts, reports and selected visual/interactive blocks.
+- [ ] Support semantic placement hints for center, top, bottom and left, plus bounded scale/emphasis/grouping.
+- [ ] Map placement to responsive layouts; never accept arbitrary model-provided coordinates or CSS.
+- [ ] Validate payload schemas, sizes, nesting, URLs and component-specific bounds.
+- [ ] Provide safe fallback for unsupported/invalid blocks.
+- [ ] Ensure accessibility, keyboard navigation, reduced motion and provenance.
+- [ ] Add visual regression tests for each supported composition and narrow screens.
+
+## Phase V1.6 — Autonomous evidence-grounded research through chat
+
+Issue: [#69 — Make OX a proactive, evidence-grounded researcher through chat](https://github.com/the-mindful-dude/ox/issues/69)
+
+- [ ] Let users initiate research entirely through natural-language conversation.
+- [ ] Build bounded research plans and ask clarifying questions only when necessary.
+- [ ] Distinguish saved-evidence search, configured-source ingestion and live web discovery.
+- [ ] Implement only verified/authorized source discovery and retrieval capabilities; do not describe RSS/site ingestion as general web search.
+- [ ] Extract claims, preserve provenance, compare evidence and surface contradictions/gaps.
+- [ ] Iterate within explicit time, token, request and source budgets.
+- [ ] Produce rich evidence-linked reports directly in chat.
+- [ ] Persist research records and artifacts automatically and link them to conversation/run.
+- [ ] Support cancellation, resume and browser closure.
+- [ ] Test citation binding, source integrity, prompt injection, malicious URLs, source failure, duplicate retrieval, budgets and tenant isolation.
+
+## Phase V1.7 — Shared capability catalog, integrations and agent settings
+
+Issue: [#70 — Unify agent capabilities, integrations and settings behind the composer](https://github.com/the-mindful-dude/ox/issues/70)
+
+- [ ] Establish shared typed capability contracts for agent and automation execution.
+- [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
+- [ ] Ensure the agent selects from the server-authorized capability set.
+- [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
+- [ ] Preserve deeper settings and security controls outside transient popovers.
+- [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
+- [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
+
+## Phase V1.8 — Public messaging aligned with v1
+
+Issue: [#71 — Refresh public product messaging without redesigning the landing page](https://github.com/the-mindful-dude/ox/issues/71)
+
+- [ ] Update landing-page copy to explain chat-first delegation, research, rich outputs and background work.
+- [ ] Preserve the current landing page visual design, hero, layout, motion and visual identity.
+- [ ] Align README and public product descriptions.
+- [ ] Keep current implemented capabilities distinct from planned v1 capabilities.
+- [ ] Verify copy changes do not introduce layout/accessibility regressions.
+
+## Phase V1.9 — Modular boundaries and end-to-end verification
+
+Issue: [#72 — Enforce modular frontend boundaries and verify the complete experience](https://github.com/the-mindful-dude/ox/issues/72)
+
+- [ ] Keep route files as thin composition points.
+- [ ] Separate conversation orchestration, message presentation, composer state, plus-menu resources, activity projection and artifact rendering.
+- [ ] Keep research orchestration and business logic outside React components.
+- [ ] Separate domain/application logic, persistence and provider adapters.
+- [ ] Reuse shared capability contracts and avoid duplicated sources of truth.
+- [ ] Avoid monolithic page/component files and responsibility creep.
+- [ ] Run typecheck, lint/format, unit/integration tests and production build.
+- [ ] Run browser tests and responsive visual review at mobile, tablet and desktop sizes.
+- [ ] Verify keyboard, screen-reader, contrast and reduced-motion behavior.
+- [ ] Re-verify existing agent, automation, research, approval, publishing and monitoring behavior.
+- [ ] Do not deploy or create preview deployments as part of this phase.
+
+## v1 completion gate
+
+OX v1 is not complete because the new chat screen looks polished. It is complete only when a user can describe a meaningful task, OX can select authorized capabilities, perform and persist the work, communicate truthful progress, render an appropriate artifact, preserve evidence and provenance, request approval when required, and resume the conversation/run after interruption.
+
+The visual experience, backend capability model, durable execution, security boundaries and research integrity must work as one system.
+
+---
+
+
 This checklist records implementation state. Do not mark an item complete because it is planned, mocked or represented in the UI.
 
 ## Phase 0 — Repository and interface foundation
@@ -34,7 +167,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Team workspace creation with owner membership, authenticated workspace listing and server-validated active-workspace switching; secure invitations, member directory, role administration and member removal are implemented.
 - [x] Enforce workspace scope in source and draft API operations.
 - [x] Enforce workspace-member ownership for human attribution across monitoring, research, content, agent runtime and automation records; repair legacy cross-workspace references without deleting operational history.
-- [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access.
+- [ ] Extend tenant scoping to remaining domain operations and test cross-workspace access. Incident analytics and service-catalog health projections preserve workspace identity, with PostgreSQL coverage across two workspaces. Maintenance-window and alert-suppression creation plus maintenance-rule updates/deactivation now commit entity-linked audit events atomically; PostgreSQL coverage verifies cross-workspace mutation rejection and retained audit evidence. Research read joins and automation run-to-agent-run joins/updates carry explicit workspace identity; PostgreSQL coverage rejects cross-workspace automation-run linkage. Continue the audit across remaining domain APIs.
 - [x] Add Neon/Drizzle schema and checksum-verified transactional migration runner.
 - [ ] Provision Neon Preview/Production branches, configure DATABASE_URL and apply migrations.
 - [x] Add typed Drizzle persistence for workspaces, sources, drafts, approvals and activity.
@@ -43,7 +176,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Persist source registry, drafts, revision-bound approvals and activity events.
 - [x] Add workspace-scoped brand profile editing with optimistic version checks.
 - [x] Add PostgreSQL integration coverage for cross-workspace actor injection and member-removal retention across research, content, agent and automation records.
-- [ ] Add tenant-isolation and authorization tests before onboarding real users.
+- [ ] Add tenant-isolation and authorization tests before onboarding real users. Runbook create/update/enable/disable operations now commit entity-linked audit events atomically and reject cross-workspace mutation; on-call rotation disablement now commits its audit event with the state change and has PostgreSQL cross-workspace coverage. Webhook signing-secret rotation now serializes against destination disablement and commits encrypted credential replacement with its actor-attributed audit event in one transaction. Notification-destination test enqueue now locks and revalidates the enabled destination in the same transaction as rate-limit enforcement, delivery creation and audit insertion; PostgreSQL coverage verifies cross-workspace rejection, disabled-destination rejection, three-per-minute enforcement and audit linkage. Destination disable/update now follows the worker's delivery-then-destination row-lock order, cancels queued/retrying deliveries before committing disablement, preserves claimed requests for fenced settlement, and records the cancellation count in the same audit transaction. Normal event enqueue now takes a shared lock on each eligible destination through insertion, so concurrent disablement either prevents enqueue or waits and cancels the inserted row. Changing a destination's event subscriptions now cancels queued/retrying deliveries for removed event types in the same audited transaction while preserving retained subscriptions; PostgreSQL coverage verifies the cancelled and claimable delivery sets. Claimed deliveries pass a transactional pre-send authorization gate that locks delivery then destination, fences stale claims, and abandons/cancels a still-claimed delivery if disablement committed before authorization; dispatch cannot decrypt credentials or send before this gate succeeds. The gate also compares the claimed encrypted-secret/key-version snapshot with the current destination under lock. If credentials rotated before authorization, it abandons that un-sent attempt, refunds its retry-budget slot and makes the delivery immediately claimable with the new credential snapshot; PostgreSQL coverage verifies no stale-secret send and successful subsequent delivery. SLO configuration changes now lock and revalidate the target HTTP monitor inside the transaction, reset only the mutable budget aggregate, and record complete before/after configuration snapshots; PostgreSQL coverage verifies cross-workspace rejection and audit provenance.
 
 ## Phase 2 — Brand and social account registry
 
@@ -165,7 +298,7 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add transactional intake for authenticated manual triggers, persisting the signal, version-pinned automation run, agent run and outbox record atomically; external trigger adapters remain outstanding.
 - [x] Add signed webhook trigger intake with exact-body HMAC verification, a five-minute timestamp replay window, delivery-ID deduplication, a 64 KiB streaming payload bound, encrypted/rotatable endpoint secrets, endpoint-level rate controls and transactional signal/dispatch persistence.
 - [x] Add one-time and recurring schedule definitions with IANA timezone, DST and configurable missed-run policies; one-time local times resolve to stable UTC instants and reject nonexistent DST wall times.
-- [ ] Complete monitor definitions with durable cursors/baselines, quiet periods and stale-monitor detection. HTTP, DNS and TLS monitors now persist consecutive failure/recovery streaks and expose configurable hysteresis; monitor quiet-period/staleness handling remains outstanding.
+- [ ] Complete monitor definitions with durable cursors/baselines and quiet periods. HTTP, DNS and TLS monitors persist consecutive failure/recovery streaks and expose configurable hysteresis. Worker health now classifies never-checked monitors as stale only after an activation grace period, includes their age in bounded diagnostics, and raises the existing stale-monitor alert lifecycle; monitor-specific quiet-period controls remain outstanding.
 - [x] Add trusted internal domain-event triggers with explicit producer/event allowlists, causation/correlation propagation, recursion-depth limits and fail-closed loop suppression; PostgreSQL tests cover lifecycle lineage propagation and recursion-boundary suppression.
 - [x] Add a typed workflow/action catalog with versioned input/output contracts, explicit role capabilities, side-effect classes, idempotency guarantees and approval policy; runtime output validation and capability checks fail closed.
 - [x] Add explicit autonomy evaluation for observe, prepare, execute-approved, bounded-autonomous and restricted modes; higher-risk modes remain unavailable until their required runtime and external-effect controls are independently enabled.
@@ -184,6 +317,8 @@ This phase expands OX from its first solution areas into a general-purpose, poli
 - [x] Add PostgreSQL tests for cross-workspace approval principals and workspace/run identity substitution; broader tenant-isolation coverage remains outstanding.
 - [ ] Extend tenant-isolation coverage to the remaining domain operations. Trigger replay and dispatch lease recovery have PostgreSQL coverage, including atomic Workflow start deduplication.
 - [ ] Verify trigger delivery, monitor cadence and recovery behavior on a deployed environment before production enablement.
+
+- [x] Settle an expired dispatch claim after a worker crash when the agent run already holds the exact operator-confirmed Workflow ID; reject conflicting IDs and select the newest verifiable handoff rather than a newer empty attempt.
 
 ## Release gates
 
@@ -722,6 +857,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Add workspace-scoped active HTTP/DNS/TLS monitor freshness diagnostics to the owner/admin worker-health snapshot.
 - [x] Distinguish never-checked monitors from checks overdue beyond the greater of twice the monitor interval or twice the configured scheduler cadence.
+- [x] Persist a dedicated monitor activation timestamp; definition edits no longer restart first-check grace, and pause/resume establishes a new activation window (migration 0099).
 - [x] Surface bounded stale-monitor detail rows in the Automations worker-health panel without exposing monitor payloads or cross-workspace records.
 - [x] Add a deduplicated workspace-scoped stale-monitor worker alert with bounded monitor details, transactional notification outbox delivery, recovery and PostgreSQL integration coverage.
 - [x] Cover active suppression scope and expiry in the PostgreSQL-backed worker-health integration test; stale thresholds continue to incorporate the configured scheduler cadence.
@@ -931,3 +1067,203 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Add PostgreSQL integration coverage with mismatched active claims, orphaned started attempts and an abandoned lease.
 - [x] Add partial workspace-scoped indexes for started-attempt token matching and abandoned-attempt age aggregation (migration 0093).
 - [ ] Verify dispatch claim-integrity diagnostics against a populated Neon Preview workspace.
+
+
+## Dispatch worker alert lifecycle (December 2026)
+
+- [x] Add a critical workspace alert for dispatch claim/attempt-ledger mismatches in both directions.
+- [x] Add a configurable rolling one-hour abandoned-dispatch-attempt alert with 24-hour context and severity escalation.
+- [x] Route both signals through the existing deduplicated open/update/recover/reopen lifecycle and notification outbox.
+- [x] Add policy tests for threshold bounds, anomaly classification and severity escalation.
+- [x] Add PostgreSQL integration coverage for alert creation, one-time notifications and recovery after the underlying dispatch state is repaired/ages out.
+- [ ] Verify alert delivery and recovery against a populated Preview workspace.
+
+
+## Dispatch recovery visibility
+
+- [x] Add snapshot-consistent recovery classification for ready, scheduled, active-lease, expired/reclaimable, retry-exhausted, replay-required, paused, completed and cancelled dispatches.
+- [x] Show the recovery classification beside each dispatch's durable attempt trajectory in the Automations queue.
+- [x] Cover retryable and exhausted expired leases, due and scheduled work, active claims, dead letters, and paused queued/claimed work in PostgreSQL integration tests.
+
+- [x] Align queue recovery classification with the worker's shared lease duration and identify claimed rows missing either lease timestamp or fencing token.
+- [x] Distinguish expired claims with an existing agent/workflow handoff from ordinary expired leases, and test that the retry-cap state retains precedence.
+
+- [x] Preserve durable dispatch-attempt history when a workspace pause releases a claimed dispatch; mark the attempt abandoned, record duration and reason, and refund only the retry-budget counter.
+- [x] Add PostgreSQL worker integration coverage for the real pause-after-claim race, attempt audit retention, retry-budget refund, and successful execution after resume.
+
+- [x] Cover pause-after-claim during expired-lease recovery, proving only the current paused attempt is refunded while previously consumed retry budget remains accounted for.
+
+- [x] Add PostgreSQL integration coverage for ambiguous workflow-start outcomes: retryable enqueue failure followed by deterministic hook conflict, persisted workflow-run reconciliation, and no duplicate logical execution.
+
+- [x] Normalize non-hook workflow-start exceptions to the bounded retryable enqueue-failure path, preserving the original exception as its cause so ambiguous transport outcomes are reconciled by the deterministic hook token rather than immediately dead-lettered.
+
+- [x] Add owner/admin operator-confirmed reconciliation for expired workflow handoffs with an unresolved started attempt: database-time lease validation, dispatch/agent-run locking, workflow-ID uniqueness checks, atomic attempt and dispatch settlement, claim-token fencing, and durable activity audit.
+- [x] Add dispatch queue controls that require an operator-supplied verified workflow run ID and explain the provider-side verification requirement.
+- [x] Add PostgreSQL integration coverage for successful reconciliation, concurrent conflicting submissions, and rejection of an unexpired claim.
+- [x] Surface handoff reconciliation audit count, latest timestamp and operator in the dispatch queue after refresh.
+- [x] Prevent retry-cap lease cleanup from dead-lettering an expired claim whose started attempt is already linked to an agent/workflow run; preserve it for operator reconciliation and prioritize that recovery state in the queue read model.
+- [x] Keep operator handoff reconciliation available for eligible expired claims even while the workspace pause overlay is active; verify the action eligibility independently from the held display state.
+
+
+- [x] Make operator handoff reconciliation safe to retry after a committed transaction with a lost HTTP response; return the persisted result for the same workflow ID, reject a different ID, and preserve a single audit event.
+
+- [x] Add workspace-scoped, read-only Workflow SDK run verification to dispatch operations and the queue UI; distinguish terminal status, expired data, missing runs and provider outages without changing execution state.
+
+- [x] Add bounded provider-backed workflow lifecycle reconciliation to the automation worker: repair stale active agent-run records from authoritative terminal workflow status, clear leases/outbox state, append timeline/activity/trusted lifecycle events atomically, and fence concurrent updates by workspace/run/workflow identity.
+- [x] Preserve non-terminal and ambiguous provider outcomes (`running`, missing, expired, unavailable and unknown) without mutating local execution state; cover terminal outcomes, provider outages, idempotency and concurrent observations with PostgreSQL integration tests.
+- [ ] Configure and verify a higher-frequency external scheduler for the authenticated automation worker endpoint; the built-in Hobby cron remains daily.
+
+- [x] Make provider workflow reconciliation fair under backlogs: persist the last provider inspection timestamp, prioritize never-inspected/oldest-checked runs, atomically claim each provider inspection to prevent duplicate concurrent reads, back off repeated checks for 60 seconds (including after a worker crash), and index the partial active-workflow queue without mutating agent-run activity timestamps.
+- [x] Cover multi-batch backlog rotation and provider-outage backoff with PostgreSQL integration tests.
+
+- [x] Persist workflow provider inspection outcomes independently of agent execution status; expose active-run inspection freshness and provider failures in the worker health snapshot.
+- [x] Add durable, deduplicated workflow reconciliation backlog and provider-unavailable alerts with notification delivery, recovery transitions, bounded configuration and PostgreSQL integration coverage.
+
+
+- [x] Add a bounded worker stage that repairs missing Workflow IDs only when the linked agent-run timestamp proves the ID was persisted during that exact attempt; include expired-lease abandonments, preserve ordinary retry history, never overwrite conflicts, and write an activity audit event transactionally.
+- [x] Expose repairable and conflicting dispatch-to-agent Workflow links in the workspace worker health snapshot, alert lifecycle and owner/admin panel.
+- [x] Cover abandoned-handoff repair, attempt-specific timestamp fencing and preservation of ordinary retry history, conflict preservation, concurrent idempotency and health diagnostics with PostgreSQL integration tests.
+- [x] Add an immutable database-enforced first-persisted timestamp for agent Workflow IDs (migration 0096), so dispatch-attempt recovery can prove which attempt performed the handoff without relying on mutable agent-run activity timestamps.
+
+
+## Legacy dispatch Workflow-link evidence
+
+- [x] Add an owner/admin-only reconciliation operation for pre-0096 attempt links when the linked agent run already stores the authoritative Workflow ID.
+- [x] Verify the exact existing ID against the Workflow provider before mutation; reject missing, expired, unavailable and unknown provider states.
+- [x] Revalidate workspace/dispatch/attempt/agent-run lineage under locks, update only the attempt link, and record actor-attributed audit metadata.
+- [x] Preserve legacy timestamp uncertainty: never infer the original link time, mutate the agent-run link, change dispatch status or replay execution.
+- [x] Add owner/admin queue controls that expose only legacy attempts with an existing agent-run Workflow ID and missing immutable timestamp; require provider verification before linking.
+
+
+- [x] Preserve up to three eligible legacy Workflow-link candidates per dispatch even when they fall outside the five-attempt recent-history window.
+- [x] Include linked agent-run status and created/started/finished timestamps as clearly labelled investigation context, without presenting them as proof of the original Workflow-link time.
+- [x] Add PostgreSQL coverage for an older-than-window legacy attempt remaining visible with its contextual evidence.
+
+- [x] Reject duplicate attempt-level ownership of a legacy Workflow run ID and cover competing cross-dispatch repairs under PostgreSQL row-lock serialization.
+
+
+- [x] Enforce globally unique provider Workflow ownership across dispatch-attempt rows with a partial unique index; fail migration explicitly if legacy duplicate ownership needs manual reconciliation.
+- [x] Align historical legacy Workflow-link recovery visibility with the mutation service's allowed dispatch states, retaining terminal dispatch history without advertising an invalid recovery action.
+- [x] Add PostgreSQL concurrency coverage for the database uniqueness boundary and integration coverage for terminal-dispatch recovery visibility.
+
+## Dispatch-to-agent lineage investigation
+
+- [x] Add a workspace-scoped read model correlating dispatch records, attempt ledger entries, agent lifecycle timestamps, sequenced agent-run events, persisted provider observations and actor-attributed activity audit entries.
+- [x] Label evidence by authority; distinguish immutable first-persisted Workflow-link timestamps from mutable agent lifecycle context and persisted provider observations from live lookups.
+- [x] Report attempt/agent Workflow ID conflicts, missing agent-run references and one-sided Workflow links without silently preferring an identifier or inventing a mismatch timestamp.
+- [x] Add a bounded 50-entry cursor-paginated timeline API and an operator investigation panel in the dispatch queue; omit arbitrary agent event payloads.
+- [x] Add PostgreSQL integration coverage for mixed evidence, identifier conflicts, payload omission, cursor pagination and workspace isolation, plus cursor validation unit tests.
+
+## Dispatch recovery review corrections (December 2026)
+
+- [x] Make abandoned-attempt alerts cause-neutral: a pause-triggered abandonment is not mislabeled as a lost worker lease, and the alert directs operators to the recorded reason.
+- [x] Scope PostgreSQL pause-race test triggers to their own fixture workspace so concurrent integration fixtures cannot be paused as a side effect.
+- [x] Correct worker-health documentation: unresolved external handoffs are preserved for operator reconciliation even when the retry budget is exhausted; ordinary expired claims still dead-letter at the cap.
+- [x] Add regression assertions for cause-neutral alert wording and keep both pause-race integration cases isolated.
+
+## Dispatch worker concurrency and integration isolation (December 2026)
+
+- [x] Acquire multi-workspace execution-control advisory locks in ascending workspace ID order to prevent cross-batch lock-order deadlocks.
+- [x] Add a PostgreSQL concurrency test for overlapping multi-workspace claim batches, asserting unique claims and complete dispatch coverage.
+- [x] Isolate queue snapshot integration assertions from concurrent global SKIP LOCKED workers by holding fixture dispatch row locks during the read.
+
+
+## Dispatch queue snapshot integration isolation (December 2026)
+
+- [x] Replace fixture dispatch-row locks with workspace execution pause established before fixture dispatch insertion, preventing global worker claims without conflicting with foreign-key KEY SHARE locks.
+- [x] Keep queue-health count assertions against the paused workspace and assert the read model's explicit held-by-pause recovery state for queued and claimed rows.
+
+
+## Workflow handoff pause fencing (December 2026)
+
+- [x] Recheck durable workspace execution control under the shared advisory lock immediately before external Workflow start/recovery, after the idempotent agent run has been linked.
+- [x] Fence the handoff against replaced claim tokens; on a committed pause, release the claim, retain the abandoned attempt and agent-run lineage, and refund only that claim's retry-budget slot.
+- [x] Add PostgreSQL integration coverage for pause after agent-run linkage but before Workflow start, proving no external handoff occurs and resume recovers the same agent run.
+
+
+## Workflow handoff claim-token fencing (December 2026)
+
+- [x] Correct PostgreSQL bigint/string expectations in the pause-before-handoff integration assertions.
+- [x] Add an integration race that replaces the dispatch claim after agent-run linkage and proves the stale worker neither starts a Workflow nor releases or mutates the replacement claim/attempt.
+
+
+## Atomic dispatch lineage persistence (December 2026)
+
+- [x] Link the current started dispatch attempt to the idempotent agent run inside the same transaction that creates or loads the run.
+- [x] Lock and validate the attempt row against the current claim token; reject conflicting non-null agent-run ownership instead of overwriting it.
+- [x] Roll back newly created conversation/run/events/outbox/automation-run records if the attempt link cannot be committed, eliminating unlinked orphan runs in the normal creation path.
+- [x] Retain bounded legacy link repair for historical records and executions interrupted before this transaction boundary was introduced.
+
+
+## Ambiguous handoff retry recovery (December 2026)
+
+- [x] Add an owner/admin operation to requeue an exhausted expired handoff only when the current started attempt is linked to an unlinked agent run.
+- [x] Reuse the deterministic agent-run Workflow hook token; limit automatic retry to 27 days after agent-run creation inside the provider's 30-day retention window.
+- [x] Restore exactly one retry-budget slot while preserving lifetime attempt numbering, the abandoned attempt record and actor-attributed audit evidence.
+- [x] Fence the operation against active leases, workspace pause, existing Workflow links, missing attempts and expired hook-token retention.
+- [x] Expose the narrowly eligible action in the dispatch queue and add PostgreSQL coverage for concurrent operator requests, budget reuse, retention expiry and pause enforcement.
+
+
+## Provider lifecycle lease fencing (December 2026)
+
+- [x] Require provider-terminal reconciliation to recheck the current execution lease expiry in the locked terminal update, preventing an older Workflow observation from clearing a replacement execution's active lease.
+- [x] Preserve the provider's observed status separately from the agent's terminal outcome in run timeline and activity evidence.
+- [x] Add PostgreSQL regression coverage for active replacement-lease protection and provider/agent status distinction.
+
+
+## Agent Workflow handoff ownership (December 2026)
+
+- [x] Use a deterministic 30-day Workflow hook token for ordinary agent dispatch so ambiguous start outcomes recover the provider's existing Workflow ID.
+- [x] Exclude agent runs with a persisted Workflow ID from replacement dispatch; reconcile their provider state before selecting new work.
+- [x] Run bounded provider lifecycle reconciliation for ordinary agent runs as well as automation-backed runs.
+- [x] Add PostgreSQL coverage proving ordinary agent runs without an automation-run row are still reconciled.
+
+
+## Agent Workflow recovery investigation (December 2026)
+
+- [x] Add a read-only investigation projection to authenticated agent-run detail and the active agent-run list, correlating local status, provider observation, execution lease and sequenced event evidence; bound list evidence to the latest 100 events per run.
+- [x] Distinguish missing/expired provider history, provider outages, active provider execution, provider completion without an agent result, terminal provider/local disagreement, unlinked handoffs and approval waits.
+- [x] Summarize model, tool, checkpoint and terminal-event evidence without using arbitrary event payloads or inferring success from partial activity.
+- [x] Keep every ambiguous path explicitly non-replayable; the projection does not mutate execution state or authorize recovery.
+- [x] Add unit coverage for evidence classification, lease state, provider ambiguity, approval waits and locally settled runs.
+- [x] Correct the exact-handoff concurrency integration fixture to use a genuinely expired claim lease.
+- [x] Pause the workspace in the provider-ID conflict integration fixture before inserting dispatch attempts, preventing global SKIP LOCKED workers from racing its foreign-key locks.
+
+
+## Agent Workflow operator dispatch recovery (December 2026)
+
+- [x] Add an owner/admin-only recovery endpoint for agent runs failed specifically by exhausted Workflow enqueue attempts.
+- [x] Reuse the original deterministic Workflow hook token; limit recovery to 27 days inside the 30-day provider hook retention window.
+- [x] Revalidate run status, exact failure reason, missing Workflow link, cancellation/lease absence, outbox exhaustion and idle claim state under database locks.
+- [x] Reopen the existing outbox record and queue the same agent run; do not create a replacement run or workflow identity.
+- [x] Require a caller idempotency key, serialize concurrent requests, replay committed results and write actor-attributed activity plus run timeline audit events.
+- [x] Surface database-derived recovery eligibility in active-run and run-detail investigation projections, including eligible failed runs in the bounded run list.
+- [x] Add an owner/admin-only recovery card to the agent workspace, retain the request idempotency key across ambiguous HTTP failures, and refresh recovery candidates after a run settles.
+- [x] Cover concurrent idempotency, single audit, outbox reopening, hook-retention expiry, existing Workflow links, active outbox claims and workspace isolation with PostgreSQL integration tests.
+
+
+## Agent Workflow recovery outcome observability (December 2026)
+
+- [x] Project immutable operator dispatch-recovery authorization events into agent-run investigation responses with actor attribution, authorization time and prior dispatch-attempt count.
+- [x] Correlate each recovery authorization with the current persisted local execution outcome, terminal timestamp, error/result summary, linked Workflow ID and latest provider observation without conflating handoff with agent success.
+- [x] Expose recent recovery outcomes in the owner/admin agent workspace after eligible recovery actions leave the pending-recovery list.
+- [x] Omit request idempotency keys from read models and bound list/detail history queries.
+- [x] Add a partial workspace/entity/time index for recovery audit lookup (migration 0098), plus unit and PostgreSQL projection coverage.
+
+## Phase V1.10 — Public API MVP and scalable external access
+
+Issue: [#73 — Establish a versioned public API for external OX clients and integrations](https://github.com/the-mindful-dude/ox/issues/73)
+
+- [ ] Treat OX as both a standalone chat-first product and a capability platform for external software, agents and future clients.
+- [ ] Define a versioned public API and stable resource contracts for conversations, messages, runs, artifacts and capability discovery.
+- [ ] Support authenticated conversation creation/continuation, prompt submission, durable run status/events, cancellation and artifact retrieval.
+- [ ] Provide scoped credentials or OAuth, principal/workspace binding, least-privilege scopes and revocation.
+- [ ] Reuse the same application use cases and policy enforcement as first-party clients; do not create a second execution engine.
+- [ ] Expose capability schemas and availability while rechecking permissions and policy at invocation time.
+- [ ] Define idempotency, pagination, payload limits, timeouts, consistent errors, rate limits, quotas and concurrency budgets.
+- [ ] Support reliable observation of long-running work through polling and/or signed, retryable webhooks with deduplication and replay protection.
+- [ ] Publish OpenAPI documentation, authentication guidance, quickstart examples and an SDK strategy.
+- [ ] Design for stateless API instances and durable shared execution; measure before splitting services.
+- [ ] Add API contract, authorization, tenant isolation, abuse/rate-limit, idempotency and end-to-end tests.
+- [ ] Define contract compatibility, deprecation, observability, retention and operational capacity policies.
+- [ ] Do not promise public availability or unlimited throughput before security and capacity gates are met.

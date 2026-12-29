@@ -12,9 +12,12 @@ import {
 const ALERT_KEYS = [
   "worker_health", "dispatch_queue_age", "step_queue_age",
   "stale_dispatch_claims", "expired_step_leases", "dead_lettered_dispatches",
+  "dispatch_attempt_history_inconsistent", "dispatch_abandoned_attempts",
   "notification_delivery_queue_age", "notification_expired_claims", "notification_dead_lettered",
   "notification_worker_lease_exhaustion", "notification_abandoned_attempts",
   "notification_attempt_history_inconsistent", "stale_monitors",
+  "workflow_reconciliation_backlog", "workflow_provider_unavailable", "workflow_provider_run_unresolved",
+  "workflow_dispatch_link_repair_backlog", "workflow_dispatch_link_mismatch",
 ] as const;
 
 type AlertRow = {
@@ -292,6 +295,18 @@ export async function reconcileAutomationWorkerAlerts() {
         monitoring: snapshot.monitoring,
         dispatch: snapshot.queues.dispatch,
         steps: snapshot.queues.steps,
+        workflowReconciliation: {
+          activeRuns: Number(snapshot.queues.workflowReconciliation.active_runs ?? 0),
+          oldestInspectionAgeSeconds: Number(snapshot.queues.workflowReconciliation.oldest_inspection_age_seconds ?? 0),
+          providerUnavailableLastHour: Number(snapshot.queues.workflowReconciliation.provider_unavailable_last_hour ?? 0),
+          providerNotFoundLastHour: Number(snapshot.queues.workflowReconciliation.provider_not_found_last_hour ?? 0),
+          providerExpiredLastHour: Number(snapshot.queues.workflowReconciliation.provider_expired_last_hour ?? 0),
+          completedWithoutAgentResultLastHour: Number(snapshot.queues.workflowReconciliation.completed_without_agent_result_last_hour ?? 0),
+          providerUnresolvedLastHour: Number(snapshot.queues.workflowReconciliation.provider_unresolved_last_hour ?? 0),
+          checkingRuns: Number(snapshot.queues.workflowReconciliation.checking_runs ?? 0),
+          workflowLinkRepairable: Number(snapshot.queues.workflowReconciliation.workflow_link_repairable ?? 0),
+          workflowLinkMismatches: Number(snapshot.queues.workflowReconciliation.workflow_link_mismatches ?? 0),
+        },
         notifications: {
           due: Number(snapshot.queues.notifications.due ?? 0),
           retry_due: Number(snapshot.queues.notifications.retry_due ?? 0),
