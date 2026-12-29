@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, lte, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getAutomationAllowedToolNames, isAutomationToolAllowed, isAutomationToolExecutionAllowed } from "../../../../packages/agent-runtime/src/automation";
 import { getDb } from "@/lib/db";
 import {
