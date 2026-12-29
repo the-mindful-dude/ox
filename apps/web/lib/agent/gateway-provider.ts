@@ -503,11 +503,14 @@ export async function processGatewayRun(input: {
         }).from(workspaceAgentFiles).where(and(
           eq(workspaceAgentFiles.workspaceId, input.workspaceId),
           eq(workspaceAgentFiles.conversationId, claimed.conversationId),
-          inArray(workspaceAgentFiles.id, attachmentIds),
           inArray(workspaceAgentFiles.messageId, userMessageIds),
           inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp", "application/pdf"]),
         )).orderBy(asc(workspaceAgentFiles.createdAt))
       : [];
+    const linkedFileIds = new Set(attachedFiles.map((file) => file.id.toLowerCase()));
+    if (attachmentIds.some((id) => !linkedFileIds.has(id))) {
+      throw new ModelGatewayError("attachment_reference_mismatch", "One or more run attachments are no longer linked to this conversation.");
+    }
     const imagesByMessage = new Map<number, typeof attachedFiles>();
     const pdfTextByMessage = new Map<number, string[]>();
     for (const file of attachedFiles) {
