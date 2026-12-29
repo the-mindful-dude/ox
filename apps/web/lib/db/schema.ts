@@ -414,6 +414,7 @@ export const workspaceAgentFiles = pgTable("workspace_agent_files", {
   foreignKey({ columns: [table.workspaceId, table.conversationId], foreignColumns: [workspaceAgentConversations.workspaceId, workspaceAgentConversations.id], name: "workspace_agent_files_conversation_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.messageId], foreignColumns: [workspaceAgentMessages.workspaceId, workspaceAgentMessages.id], name: "workspace_agent_files_message_workspace_fk" }).onDelete("cascade"),
   check("workspace_agent_files_size_check", sql`${table.byteSize} BETWEEN 1 AND 5242880`),
+  check("workspace_agent_files_content_size_check", sql`octet_length(${table.content}) = ${table.byteSize}`),
   check("workspace_agent_files_message_link_check", sql`(${table.conversationId} IS NULL) = (${table.messageId} IS NULL)`),
 ]);
 
