@@ -39,13 +39,13 @@ describe("composer attachment policy", () => {
     expect(result).toContain("--- End attached file ---");
   });
 
-  it("represents stored binary files without claiming the model can read them", () => {
+  it("describes image attachments as model inputs without claiming universal vision support", () => {
     const result = buildPromptWithAttachments("Inspect this image", [{
       id: "123e4567-e89b-42d3-a456-426614174003", name: "diagram.png", contentType: "image/png",
       size: 1024, downloadUrl: "/api/agent/files/123e4567-e89b-42d3-a456-426614174003", content: "",
     }]);
-    expect(result).toContain("Stored binary attachment: diagram.png");
-    expect(result).toContain("binary content is not yet available to the model runtime");
+    expect(result).toContain("Stored image attachment: diagram.png");
+    expect(result).toContain("when the selected model supports image input");
     expect(result).toContain("/api/agent/files/123e4567-e89b-42d3-a456-426614174003");
   });
 
