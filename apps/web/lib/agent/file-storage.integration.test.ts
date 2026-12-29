@@ -113,6 +113,48 @@ integration("workspace agent file storage PostgreSQL integration", () => {
     )).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("serializes competing attachment claims and makes an attached file immutable to composer deletion", async () => {
+    const fixture = await createFixture("Agent file concurrent attachment");
+    const fileId = await insertFile(fixture, Buffer.from("shared upload"));
+    const firstMessage = await pool.query(
+      "INSERT INTO workspace_agent_messages (workspace_id, conversation_id, role, content) VALUES ($1, $2, 'user', 'First competing message') RETURNING id",
+      [fixture.workspaceId, fixture.conversationId],
+    );
+    const secondMessage = await pool.query(
+      "INSERT INTO workspace_agent_messages (workspace_id, conversation_id, role, content) VALUES ($1, $2, 'user', 'Second competing message') RETURNING id",
+      [fixture.workspaceId, fixture.conversationId],
+    );
+
+    const claim = (messageId: number) => pool.query(
+      "UPDATE workspace_agent_files SET conversation_id = $1, message_id = $2, attached_at = now() WHERE id = $3 AND workspace_id = $4 AND uploaded_by = $5 AND message_id IS NULL AND conversation_id IS NULL RETURNING id",
+      [fixture.conversationId, messageId, fileId, fixture.workspaceId, fixture.userId],
+    );
+    const [firstClaim, secondClaim] = await Promise.all([
+      claim(Number(firstMessage.rows[0].id)),
+      claim(Number(secondMessage.rows[0].id)),
+    ]);
+
+    expect(firstClaim.rowCount + secondClaim.rowCount).toBe(1);
+    const winningMessageId = Number(firstClaim.rowCount ? firstMessage.rows[0].id : secondMessage.rows[0].id);
+    const stored = await pool.query(
+      "SELECT message_id, conversation_id FROM workspace_agent_files WHERE id = $1 AND workspace_id = $2",
+      [fileId, fixture.workspaceId],
+    );
+    expect(Number(stored.rows[0].message_id)).toBe(winningMessageId);
+    expect(Number(stored.rows[0].conversation_id)).toBe(fixture.conversationId);
+
+    const composerDelete = await pool.query(
+      "DELETE FROM workspace_agent_files WHERE id = $1 AND workspace_id = $2 AND uploaded_by = $3 AND message_id IS NULL RETURNING id",
+      [fileId, fixture.workspaceId, fixture.userId],
+    );
+    expect(composerDelete.rowCount).toBe(0);
+    const stillAttached = await pool.query(
+      "SELECT id FROM workspace_agent_files WHERE id = $1 AND message_id = $2",
+      [fileId, winningMessageId],
+    );
+    expect(stillAttached.rowCount).toBe(1);
+  });
+
   it("rejects byte counts that do not match stored content and files over the per-file limit", async () => {
     const fixture = await createFixture("Agent file size constraints");
     await expect(pool.query(
