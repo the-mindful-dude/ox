@@ -31,20 +31,24 @@ export function ChatComposerMenu({ onFilesSelected }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const modelRequestRef = useRef(0);
 
   async function loadModels(gatewayId: string) {
+    const requestId = ++modelRequestRef.current;
     setLoading(true);
     setError(null);
     try {
       const response = await fetch(`/api/agent/models?gateway=${encodeURIComponent(gatewayId)}`, { cache: "no-store" });
       const payload = await response.json() as { models?: ModelOption[]; error?: string };
       if (!response.ok) throw new Error(payload.error || "Model catalog is unavailable.");
-      setModels(payload.models ?? []);
+      if (requestId === modelRequestRef.current) setModels(payload.models ?? []);
     } catch (cause) {
-      setModels([]);
-      setError(cause instanceof Error ? cause.message : "Model catalog is unavailable.");
+      if (requestId === modelRequestRef.current) {
+        setModels([]);
+        setError(cause instanceof Error ? cause.message : "Model catalog is unavailable.");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === modelRequestRef.current) setLoading(false);
     }
   }
 
@@ -67,14 +71,15 @@ export function ChatComposerMenu({ onFilesSelected }: {
         setGateways(payload.gateways ?? []);
         setGateway(selectedGateway);
         setModelId(payload.preference?.modelId ?? "");
+        const requestId = ++modelRequestRef.current;
         const catalogResponse = await fetch(`/api/agent/models?gateway=${encodeURIComponent(selectedGateway)}`, { cache: "no-store" });
         const catalog = await catalogResponse.json() as { models?: ModelOption[]; error?: string };
         if (!catalogResponse.ok) throw new Error(catalog.error || "Model catalog is unavailable.");
-        if (active) setModels(catalog.models ?? []);
+        if (active && requestId === modelRequestRef.current) setModels(catalog.models ?? []);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Agent preferences are unavailable.");
       } finally {
-        if (active) setLoading(false);
+        if (active && modelRequestRef.current === 0) setLoading(false);
       }
     }
     void loadPreferences();
