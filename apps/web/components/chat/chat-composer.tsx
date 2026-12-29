@@ -77,7 +77,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, references = [],
       const element = textareaRef.current;
       const cursor = element?.selectionStart ?? value.length;
       const match = value.slice(0, cursor).match(/(^|\s)\/[a-z]*$/i);
-      const tokenLength = (match?.[0].length ?? 0) - (match?.[1].length ?? 0);
+      const tokenLength = (match?.[0]?.length ?? 0) - (match?.[1]?.length ?? 0);
       if (tokenLength > 0) insertAtCursor("", tokenLength);
       setActiveMenu(null);
       onCommand?.((item as ComposerCommand).value);
@@ -88,7 +88,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, references = [],
     const cursor = element?.selectionStart ?? value.length;
     const beforeCursor = value.slice(0, cursor);
     const match = beforeCursor.match(/(^|\s)@[^\s@]*$/);
-    const tokenLength = match ? match[0].length - match[1].length : 1;
+    const tokenLength = match ? match[0].length - (match[1]?.length ?? 0) : 1;
     insertAtCursor(`@${reference.title.replaceAll("@", "")} (#${reference.id})`, tokenLength);
     onReferenceSelect?.(reference);
   }

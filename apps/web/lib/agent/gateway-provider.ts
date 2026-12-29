@@ -487,7 +487,6 @@ export async function processGatewayRun(input: {
       : [];
     const referencedMessages = referencedConversationIds.length
       ? await db.select({
-          conversationId: workspaceAgentMessages.conversationId,
           title: workspaceAgentConversations.title,
           role: workspaceAgentMessages.role,
           content: workspaceAgentMessages.content,
@@ -497,9 +496,9 @@ export async function processGatewayRun(input: {
         )).where(and(
           eq(workspaceAgentMessages.workspaceId, input.workspaceId),
           inArray(workspaceAgentMessages.conversationId, referencedConversationIds),
-        )).orderBy(asc(workspaceAgentMessages.id)).limit(40)
+         )).orderBy(desc(workspaceAgentMessages.id)).limit(40)
       : [];
-    const referencedContext = referencedMessages
+    const referencedContext = [...referencedMessages].reverse()
       .filter((message) => message.role === "user" || message.role === "assistant")
       .map((message) => "[Conversation: " + message.title + "; message role: " + message.role + "]\n" + message.content.slice(0, 2000))
       .join("\n\n")
