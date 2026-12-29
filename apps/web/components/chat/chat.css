@@ -7,7 +7,7 @@
 .ox-chat-brand small{max-width:min(55vw,480px);overflow:hidden;color:var(--ox-muted);font-size:10px;text-overflow:ellipsis;white-space:nowrap}
 .ox-chat-history-trigger{gap:7px}
 .ox-chat-main{display:flex;width:100%;min-height:0;flex:1;flex-direction:column;align-items:center;padding:clamp(20px,5vh,52px) 18px calc(22px + env(safe-area-inset-bottom))}
-.ox-chat-welcome{display:flex;width:min(100%,760px);flex:1;flex-direction:column;align-items:center;justify-content:center;padding-bottom:clamp(12px,7vh,72px);text-align:center}
+.ox-chat-welcome{display:flex;width:min(100%,760px);flex:1;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:clamp(24px,9vh,104px);text-align:center}
 .ox-chat-welcome-mark{width:46px;height:46px;margin-bottom:24px;border-radius:15px}
 .ox-chat-welcome h1,.ox-chat-empty h1{margin:0;color:var(--ox-fg);font-size:clamp(27px,4vw,42px);font-weight:620;letter-spacing:-.065em;line-height:1.12}
 .ox-chat-welcome>p{max-width:560px;margin:15px 0 30px;color:var(--ox-muted);font-size:14px;line-height:1.7}
