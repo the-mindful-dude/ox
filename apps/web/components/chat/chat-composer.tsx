@@ -160,6 +160,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
       uploadedIds = payload.files.map((file) => file.id);
       const loaded = await Promise.all(payload.files.map(async (stored, index) => ({
         ...stored,
+        contentType: stored.type,
         content: isComposerTextFile(files[index].name) ? await files[index].text() : "",
       })));
       const combined = [...attachmentsRef.current, ...loaded];
