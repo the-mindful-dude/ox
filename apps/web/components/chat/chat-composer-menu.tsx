@@ -56,6 +56,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
     if (!preferencesOpen) return;
     let active = true;
     async function loadPreferences() {
+      const requestId = ++modelRequestRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -71,15 +72,14 @@ export function ChatComposerMenu({ onFilesSelected }: {
         setGateways(payload.gateways ?? []);
         setGateway(selectedGateway);
         setModelId(payload.preference?.modelId ?? "");
-        const requestId = ++modelRequestRef.current;
         const catalogResponse = await fetch(`/api/agent/models?gateway=${encodeURIComponent(selectedGateway)}`, { cache: "no-store" });
         const catalog = await catalogResponse.json() as { models?: ModelOption[]; error?: string };
         if (!catalogResponse.ok) throw new Error(catalog.error || "Model catalog is unavailable.");
         if (active && requestId === modelRequestRef.current) setModels(catalog.models ?? []);
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Agent preferences are unavailable.");
+        if (active && requestId === modelRequestRef.current) setError(cause instanceof Error ? cause.message : "Agent preferences are unavailable.");
       } finally {
-        if (active) setLoading(false);
+        if (active && requestId === modelRequestRef.current) setLoading(false);
       }
     }
     void loadPreferences();
