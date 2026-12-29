@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lte, lt, or, sql } from "drizz
 import { getAutomationAllowedToolNames, isAutomationToolAllowed, isAutomationToolExecutionAllowed } from "../../../../packages/agent-runtime/src/automation";
 import { getDb } from "@/lib/db";
 import { buildImageAttachmentContent } from "@/lib/agent/image-attachment-content";
+import { parseAgentFileIds } from "@/lib/agent/file-storage-policy";
 
 import {
   activityEvents,
@@ -488,7 +489,11 @@ export async function processGatewayRun(input: {
     const userMessageIds = storedMessages
       .filter((message) => message.role === "user")
       .map((message) => message.id);
-    const attachedImages = userMessageIds.length
+    const attachmentIds = parseAgentFileIds(claimed.inputSnapshot.attachmentIds);
+    if (!attachmentIds) {
+      throw new ModelGatewayError("attachment_reference_invalid", "This run contains invalid attachment references.");
+    }
+    const attachedImages = userMessageIds.length && attachmentIds.length
       ? await db.select({
           messageId: workspaceAgentFiles.messageId,
           fileName: workspaceAgentFiles.fileName,
@@ -497,6 +502,7 @@ export async function processGatewayRun(input: {
         }).from(workspaceAgentFiles).where(and(
           eq(workspaceAgentFiles.workspaceId, input.workspaceId),
           eq(workspaceAgentFiles.conversationId, claimed.conversationId),
+          inArray(workspaceAgentFiles.id, attachmentIds),
           inArray(workspaceAgentFiles.messageId, userMessageIds),
           inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp"]),
         )).orderBy(asc(workspaceAgentFiles.createdAt))
