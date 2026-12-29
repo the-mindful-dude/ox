@@ -51,6 +51,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   }, []);
 
   const loadMessages = useCallback(async (id: number) => {
+    if (activeConversationId.current !== id) return;
     const request = messageRequests.current.begin();
     const response = await fetch(`/api/agent/conversations/${id}/messages`, { cache: "no-store" });
     if (!messageRequests.current.isCurrent(request)) return;
@@ -64,6 +65,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   }, []);
 
   const loadActiveRun = useCallback(async (id: number) => {
+    if (activeConversationId.current !== id) return;
     const request = runRequests.current.begin();
     const response = await fetch("/api/agent/runs", { cache: "no-store" });
     if (!runRequests.current.isCurrent(request) || !response.ok) return;
