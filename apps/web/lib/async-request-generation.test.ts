@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRequestGeneration } from "./async-request-generation";
+import { createRequestGeneration, isConversationRouteChange } from "./async-request-generation";
 
 describe("request generation", () => {
   it("allows only the latest overlapping request to publish results", () => {
@@ -22,5 +22,20 @@ describe("request generation", () => {
     const current = requests.begin();
     expect(requests.isCurrent(current)).toBe(true);
     expect(requests.isCurrent(requests.begin())).toBe(false);
+  });
+});
+
+describe("conversation route synchronization", () => {
+  it("does not reset state when the first-message route confirms the active conversation", () => {
+    expect(isConversationRouteChange(42, 42)).toBe(false);
+  });
+
+  it("resets state when navigating between persisted conversations", () => {
+    expect(isConversationRouteChange(41, 42)).toBe(true);
+  });
+
+  it("recognizes navigation between a conversation and the new-chat route", () => {
+    expect(isConversationRouteChange(41, null)).toBe(true);
+    expect(isConversationRouteChange(null, 41)).toBe(true);
   });
 });
