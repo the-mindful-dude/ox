@@ -107,7 +107,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
     const element = textareaRef.current;
     const cursor = element?.selectionStart ?? value.length;
     const beforeCursor = value.slice(0, cursor);
-    const match = beforeCursor.match(/(^|\s)@[\s\S]*$/);
+    const match = beforeCursor.match(/(^|\s)@([^\s@]*)$/);
     const tokenLength = match ? match[0].length - (match[1]?.length ?? 0) : 1;
     insertAtCursor(`@${reference.title.replaceAll("@", "")} (#${reference.id})`, tokenLength);
     onReferenceSelect?.(reference);
