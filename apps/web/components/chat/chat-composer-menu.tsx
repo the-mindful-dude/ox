@@ -1,0 +1,181 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+
+type GatewayOption = { id: string; label: string; configured: boolean };
+type ModelOption = { id: string; name: string; providerId: string; providerLabel: string };
+
+export function ChatComposerMenu({ onFilesSelected }: {
+  onFilesSelected: (files: File[]) => void;
+}) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [gateways, setGateways] = useState<GatewayOption[]>([]);
+  const [gateway, setGateway] = useState("demo");
+  const [modelId, setModelId] = useState("");
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function loadModels(gatewayId: string) {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/agent/models?gateway=${encodeURIComponent(gatewayId)}`, { cache: "no-store" });
+      const payload = await response.json() as { models?: ModelOption[]; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Model catalog is unavailable.");
+      setModels(payload.models ?? []);
+    } catch (cause) {
+      setModels([]);
+      setError(cause instanceof Error ? cause.message : "Model catalog is unavailable.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!preferencesOpen) return;
+    let active = true;
+    async function loadPreferences() {
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await fetch("/api/agent/preferences", { cache: "no-store" });
+        const payload = await response.json() as {
+          preference?: { modelGateway?: string; modelId?: string };
+          gateways?: GatewayOption[];
+          error?: string;
+        };
+        if (!response.ok) throw new Error(payload.error || "Agent preferences are unavailable.");
+        if (!active) return;
+        const selectedGateway = payload.preference?.modelGateway ?? "demo";
+        setGateways(payload.gateways ?? []);
+        setGateway(selectedGateway);
+        setModelId(payload.preference?.modelId ?? "");
+        const catalogResponse = await fetch(`/api/agent/models?gateway=${encodeURIComponent(selectedGateway)}`, { cache: "no-store" });
+        const catalog = await catalogResponse.json() as { models?: ModelOption[]; error?: string };
+        if (!catalogResponse.ok) throw new Error(catalog.error || "Model catalog is unavailable.");
+        if (active) setModels(catalog.models ?? []);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Agent preferences are unavailable.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadPreferences();
+    return () => { active = false; };
+  }, [preferencesOpen]);
+
+  async function savePreferences() {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/agent/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gatewayId: gateway, modelId }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "Agent preferences could not be saved.");
+      setNotice("Model preference saved for this workspace.");
+      setPreferencesOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Agent preferences could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const selectedGateway = gateways.find((item) => item.id === gateway);
+  return <>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" aria-label="Open composer resources" className="ox-chat-composer-plus">
+          <Plus size={18} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="ox-chat-composer-menu">
+        <DropdownMenuLabel>Resources</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); fileInput.current?.click(); }}>
+          <Paperclip size={15} /> Add text files <span className="ox-chat-menu-hint">TXT · MD · CSV · JSON</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Workspace context</DropdownMenuLabel>
+        <DropdownMenuItem disabled>
+          <FileText size={15} /> Research source selection <span className="ox-chat-menu-hint">Not available in chat yet</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled>
+          <Check size={15} /> Connected account selection <span className="ox-chat-menu-hint">Not available in chat yet</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Agent</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => setPreferencesOpen(true)}>
+          <Settings2 size={15} /> Model preferences
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    <Input ref={fileInput} type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml,.xml,text/plain,text/markdown,text/csv,application/json,application/xml" className="sr-only"
+      aria-label="Choose text files" onChange={(event) => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        if (files.length) onFilesSelected(files);
+        event.currentTarget.value = "";
+      }} />
+    <Dialog open={preferencesOpen} onOpenChange={setPreferencesOpen}>
+      <DialogContent className="ox-chat-preferences-dialog">
+        <DialogHeader>
+          <DialogTitle>Agent model preferences</DialogTitle>
+          <DialogDescription>Choose the configured model gateway and model used for new runs in this workspace.</DialogDescription>
+        </DialogHeader>
+        <div className="ox-chat-preferences-fields">
+          <label>Model gateway
+            <Select value={gateway} onValueChange={(next) => {
+              setGateway(next);
+              setModelId("");
+              void loadModels(next);
+            }}>
+              <SelectTrigger><SelectValue placeholder="Select a gateway" /></SelectTrigger>
+              <SelectContent>
+                {gateways.map((item) => <SelectItem key={item.id} value={item.id} disabled={!item.configured}>
+                  {item.label}{item.configured ? "" : " — not configured"}
+                </SelectItem>)}
+              </SelectContent>
+            </Select>
+          </label>
+          <label>Model
+            <Select value={modelId} onValueChange={setModelId} disabled={loading || models.length === 0}>
+              <SelectTrigger><SelectValue placeholder={loading ? "Loading models…" : "Select a model"} /></SelectTrigger>
+              <SelectContent>
+                {models.map((model) => <SelectItem key={model.id} value={model.id}>{model.name} · {model.providerLabel}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </label>
+          {selectedGateway && !selectedGateway.configured && <p className="ox-chat-menu-hint">This gateway is not configured for the current OX deployment.</p>}
+          {error && <p className="ox-chat-error" role="alert">{error}</p>}
+          {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
+          <div className="ox-chat-preferences-actions">
+            <Button type="button" variant="outline" onClick={() => setPreferencesOpen(false)}>Cancel</Button>
+            <Button type="button" onClick={() => void savePreferences()} disabled={saving || loading || !modelId || !selectedGateway?.configured}>
+              {saving ? "Saving…" : "Save preferences"} <ChevronDown size={14} />
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>;
+}

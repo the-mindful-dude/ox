@@ -45,7 +45,7 @@ This is a product-level proposal; route mapping must be verified against existin
 
 ## Composer and plus menu
 
-The composer supports multiline input, bounded auto-growth, keyboard shortcuts, attachments, send/stop states, loading/error feedback and accessible focus behavior.
+The composer supports multiline input, bounded auto-growth, Enter-to-send / Shift+Enter, keyboard shortcuts, text-file attachments, send/stop states, loading/error feedback and accessible focus behavior. Text attachments are extracted into the persisted user message with strict file-count, byte and character bounds; binary uploads require a later durable workspace-file storage contract. The plus menu exposes persisted model preferences and clearly marks source/account selection unavailable until those resources have chat invocation contracts.
 
 The plus menu groups:
 - Attachments and files.

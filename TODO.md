@@ -28,9 +28,11 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 - [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
 - [x] Add keyboard-driven `/` shortcuts for supported local composer actions and `@` autocomplete for existing conversation mentions.
 - [x] Resolve selected mentions to workspace-scoped persisted conversation excerpts for gateway runs, with bounded context and prompt-injection isolation.
-- [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
+- [x] Implement bounded multiline growth, Enter-to-send / Shift+Enter, and a single composer-level send/stop control driven by persisted run state.
+- [x] Add text-file attachments for TXT, Markdown, CSV, JSON, YAML and XML with five-file, 256 KB-per-file, 512 KB-total and 12,000-character extraction bounds; content is included in the persisted user message.
+- [ ] Add binary uploads and durable workspace file storage; do not imply these are supported by the current text-extraction path.
 - [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
-- [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.
+- [x] Reflect the current availability boundary; unsupported source/account selection is explicitly disabled and labelled unavailable.
 - [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
 - [ ] Add component and browser tests for keyboard, touch, menu, focus and viewport states.
 

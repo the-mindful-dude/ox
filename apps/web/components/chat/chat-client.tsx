@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CircleStop, Sparkles } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -113,8 +113,8 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     return () => { stopped = true; if (timer) clearTimeout(timer); };
   }, [activeRun?.id, conversationId, loadMessages]);
 
-  async function submitMessage() {
-    const content = prompt.trim();
+  async function submitMessage(submittedContent?: string) {
+    const content = (submittedContent ?? prompt).trim();
     if (!content || sending) return;
     const pending = pendingMessage.current?.content === content
       ? pendingMessage.current
@@ -227,7 +227,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <div className="ox-chat-welcome-mark"><Sparkles size={22} /></div>
         <h1>What should we work on?</h1>
         <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
-        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
+        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content) => void submitMessage(content)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId && conversation.status === "active")}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
@@ -246,14 +246,12 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
           {activeRun && <div className="ox-chat-run-state" role="status"><span className="ox-chat-run-dot" />
             <span><strong>{activeRun.status === "waiting_for_approval" ? "Waiting for approval" : activeRun.status === "running" ? "OX is working" : "OX is queued"}</strong>
               <small>{activeRun.cancelRequestedAt ? "Cancellation requested" : "This run continues if you leave the conversation."}</small></span>
-            <Button variant="outline" size="sm" onClick={() => void cancelRun()} disabled={cancelling || Boolean(activeRun.cancelRequestedAt)}>
-              <CircleStop size={14} /> {cancelling ? "Stopping…" : "Stop"}</Button>
           </div>}
           {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
           <div ref={messageViewport} />
         </div></ScrollArea>
-        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
+        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content) => void submitMessage(content)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId)}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
