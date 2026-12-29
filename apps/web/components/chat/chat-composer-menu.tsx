@@ -79,7 +79,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Agent preferences are unavailable.");
       } finally {
-        if (active && modelRequestRef.current === 0) setLoading(false);
+        if (active) setLoading(false);
       }
     }
     void loadPreferences();
