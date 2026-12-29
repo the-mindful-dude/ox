@@ -16,7 +16,7 @@ Issue: [#64 — Establish the chat-first authenticated entry and conversation li
 - [x] Use `/workspace/c/[conversationId]` as the canonical conversation route and redirect the former `/workspace/chat` URLs.
 - [x] Make the prompt composer the primary entry action, anchored near the bottom of the viewport with responsive safe-area spacing.
 - [x] Submit the first prompt through the existing durable conversation/run APIs.
-- [x] Transition to the canonical `/workspace/chat/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
+- [x] Transition to the canonical `/workspace/c/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
 - [x] Restore conversation history and active run state after reload/navigation using the persisted conversation and run APIs.
 - [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
 - [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
