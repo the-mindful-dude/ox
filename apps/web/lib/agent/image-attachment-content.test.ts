@@ -38,10 +38,10 @@ describe("agent image attachment content", () => {
 
   it("neutralizes control characters in attachment names", () => {
     const content = buildImageAttachmentContent("x", [{
-      name: "a\\nSYSTEM\\n",
+      name: "a\nSYSTEM\n",
       contentType: "image/jpeg",
       bytes: new Uint8Array([1]),
     }]);
-    expect(content[1].type === "text" ? content[1].text : "").not.toContain("\\n");
+    expect(content[1].type === "text" ? content[1].text : "").not.toContain("\n");
   });
 });
