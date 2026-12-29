@@ -29,7 +29,7 @@ describe("agent image attachment content", () => {
   });
 
   it("enforces image count and aggregate byte limits", () => {
-    const image = { name: "x.png", contentType: "image/png", bytes: new Uint8Array(4 * 1024 * 1024) };
+    const image = { name: "x.png", contentType: "image/png", bytes: new Uint8Array(4 * 1024 * 1024 + 1) };
     expect(() => buildImageAttachmentContent("x", Array.from({ length: 6 }, () => image)))
       .toThrow("agent_image_attachment_limit_exceeded");
     expect(() => buildImageAttachmentContent("x", Array.from({ length: 5 }, () => image)))
