@@ -68,9 +68,11 @@ integration("agent conversation creation PostgreSQL integration", () => {
   });
   it("paginates complete history without gaps or duplicates when timestamps tie", async () => {
     const fixture = await createFixture("Conversation history pagination");
+    const otherWorkspace = await createFixture("Conversation history other workspace");
+    const otherConversation = await createAgentConversation({ workspaceId: otherWorkspace.workspaceId, userId: otherWorkspace.userId, title: "Private to another workspace", idempotencyKey: null }, database());
     const timestamp = new Date("2026-12-29T12:00:00.000Z");
     const inserted = await pool.query(
-      "INSERT INTO workspace_agent_conversations (workspace_id, created_by, title, created_at, updated_at) SELECT $1, $2, \"History \" || position, $3, $3 FROM generate_series(1, 63) AS position RETURNING id",
+      "INSERT INTO workspace_agent_conversations (workspace_id, created_by, title, created_at, updated_at) SELECT $1, $2, 'History ' || position, $3, $3 FROM generate_series(1, 63) AS position RETURNING id",
       [fixture.workspaceId, fixture.userId, timestamp],
     );
     const expectedIds = inserted.rows.map((row: { id: string | number }) => Number(row.id)).sort((a: number, b: number) => b - a);
@@ -88,8 +90,8 @@ integration("agent conversation creation PostgreSQL integration", () => {
     expect(pageCount).toBe(4);
     expect(collected).toEqual(expectedIds);
     expect(new Set(collected).size).toBe(63);
-    const isolated = await listAgentConversationHistory({ workspaceId: fixture.workspaceId + 999999, limit: 17 }, database());
-    expect(isolated.conversations).toEqual([]);
+    const isolated = await listAgentConversationHistory({ workspaceId: fixture.workspaceId, limit: 50 }, database());
+    expect(isolated.conversations.some((conversation) => conversation.id === (otherConversation.kind === "created" ? otherConversation.conversation.id : -1))).toBe(false);
   });
 
 });
