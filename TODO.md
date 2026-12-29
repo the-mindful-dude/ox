@@ -19,6 +19,7 @@ Issue: [#64 — Establish the chat-first authenticated entry and conversation li
 - [x] Transition to the canonical `/workspace/c/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
 - [x] Restore conversation history and active run state after reload/navigation using the persisted conversation and run APIs.
 - [x] Synchronize the mounted chat client with canonical conversation-route changes and fence late history/message/run responses so navigation cannot restore stale conversation state.
+- [x] Replace the fixed 100-conversation history cap with workspace-scoped keyset pagination, validated opaque cursors, a matching database index and incremental history loading in the dialog; verify equal-timestamp ordering and cross-workspace isolation in PostgreSQL.
 - [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
 - [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
 
