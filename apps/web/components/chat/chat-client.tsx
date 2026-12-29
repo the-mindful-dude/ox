@@ -74,6 +74,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   }, []);
 
   useEffect(() => {
+    if (activeConversationId.current === initialConversationId) return;
     historyRequests.current.invalidate();
     messageRequests.current.invalidate();
     runRequests.current.invalidate();
