@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAgentFiles } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { isSameOriginRequest } from "@/lib/http-security";
+import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 import {
   AGENT_FILE_LIMITS,
   resolveStoredFileType,
@@ -25,6 +27,12 @@ export async function POST(request: Request) {
 
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rateLimit = await consumeAgentMessageRateLimit({ userId: session.user.id, request });
+  if (!rateLimit.allowed) return NextResponse.json({
+    error: "Too many upload requests. Wait for the current rate-limit window to reset.",
+    code: rateLimit.scope === "ip" ? "agent_ip_rate_limited" : "agent_user_rate_limited",
+  }, { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds), "Cache-Control": "no-store" } });
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > MAX_MULTIPART_BYTES) {
@@ -73,6 +81,15 @@ export async function POST(request: Request) {
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const stored = await getDb().transaction(async (tx) => {
+    // Serialize quota checks per workspace so concurrent uploads cannot overrun it.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${workspace.id}::bigint)`);
+    const [usage] = await tx.select({
+      bytes: sql<number>`COALESCE(SUM(${workspaceAgentFiles.byteSize}), 0)::bigint`,
+    }).from(workspaceAgentFiles).where(eq(workspaceAgentFiles.workspaceId, workspace.id));
+    const currentBytes = Number(usage?.bytes ?? 0);
+    const incomingBytes = prepared.reduce((total, file) => total + file.byteSize, 0);
+    if (currentBytes + incomingBytes > AGENT_FILE_LIMITS.bytesPerWorkspace) return null;
+
     const rows = [];
     for (const file of prepared) {
       const [row] = await tx.insert(workspaceAgentFiles).values({
@@ -92,6 +109,11 @@ export async function POST(request: Request) {
     }
     return rows;
   });
+
+  if (!stored) return NextResponse.json({
+    error: "This workspace has reached its 100 MB attachment storage limit.",
+    code: "workspace_file_storage_quota_exceeded",
+  }, { status: 413, headers: { "Cache-Control": "no-store" } });
 
   return NextResponse.json({
     files: stored.map((file) => ({
