@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getAutomationAllowedToolNames, isAutomationToolAllowed, isAutomationToolExecutionAllowed } from "../../../../packages/agent-runtime/src/automation";
 import { getDb } from "@/lib/db";
+import { buildImageAttachmentContent } from "@/lib/agent/image-attachment-content";
+
 import {
   activityEvents,
   workspaceAgentConversations,
@@ -8,6 +10,7 @@ import {
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
+  workspaceAgentFiles,
 } from "@/lib/db/schema";
 import {
   generateChatCompletion,
@@ -470,6 +473,7 @@ export async function processGatewayRun(input: {
 
     const storedMessages = await db
       .select({
+        id: workspaceAgentMessages.id,
         role: workspaceAgentMessages.role,
         content: workspaceAgentMessages.content,
       })
@@ -480,6 +484,30 @@ export async function processGatewayRun(input: {
       ))
       .orderBy(asc(workspaceAgentMessages.id))
       .limit(80);
+
+    const userMessageIds = storedMessages
+      .filter((message) => message.role === "user")
+      .map((message) => message.id);
+    const attachedImages = userMessageIds.length
+      ? await db.select({
+          messageId: workspaceAgentFiles.messageId,
+          fileName: workspaceAgentFiles.fileName,
+          contentType: workspaceAgentFiles.contentType,
+          content: workspaceAgentFiles.content,
+        }).from(workspaceAgentFiles).where(and(
+          eq(workspaceAgentFiles.workspaceId, input.workspaceId),
+          eq(workspaceAgentFiles.conversationId, claimed.conversationId),
+          inArray(workspaceAgentFiles.messageId, userMessageIds),
+          inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp"]),
+        )).orderBy(asc(workspaceAgentFiles.createdAt))
+      : [];
+    const imagesByMessage = new Map<number, typeof attachedImages>();
+    for (const image of attachedImages) {
+      if (image.messageId === null) continue;
+      const current = imagesByMessage.get(image.messageId) ?? [];
+      current.push(image);
+      imagesByMessage.set(image.messageId, current);
+    }
 
     const referencedConversationIds = Array.isArray(claimed.inputSnapshot.referencedConversationIds)
       ? claimed.inputSnapshot.referencedConversationIds.filter((id): id is number =>
@@ -535,7 +563,16 @@ export async function processGatewayRun(input: {
       }] : []),
       ...storedMessages.flatMap((message): ChatMessage[] => {
         if (message.role !== "user" && message.role !== "assistant") return [];
-        return [{ role: message.role, content: message.content }];
+        if (message.role !== "user") return [{ role: message.role, content: message.content }];
+        const images = imagesByMessage.get(message.id) ?? [];
+        return [{
+          role: "user",
+          content: buildImageAttachmentContent(message.content, images.map((image) => ({
+            name: image.fileName,
+            contentType: image.contentType,
+            bytes: new Uint8Array(image.content),
+          }))),
+        }];
       }),
     ];
 
