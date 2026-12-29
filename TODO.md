@@ -30,7 +30,8 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 - [x] Resolve selected mentions to workspace-scoped persisted conversation excerpts for gateway runs, with bounded context and prompt-injection isolation.
 - [x] Implement bounded multiline growth, Enter-to-send / Shift+Enter, and a single composer-level send/stop control driven by persisted run state.
 - [x] Add text-file attachments for TXT, Markdown, CSV, JSON, YAML and XML with five-file, 256 KB-per-file, 512 KB-total and 12,000-character extraction bounds; content is included in the persisted user message.
-- [ ] Add binary uploads and durable workspace file storage; do not imply these are supported by the current text-extraction path.
+- [x] Add durable workspace file storage for text, PDF and image attachments; enforce five files per upload, 5 MB per file, 20 MB per batch and 100 MB per workspace, validate text encodings and binary signatures, persist workspace-scoped file references with messages, and provide authenticated downloads and orphan cleanup.
+- [ ] Add binary attachment ingestion to the agent runtime; current binary files are stored and downloadable but are explicitly not exposed as model-readable content.
 - [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
 - [x] Reflect the current availability boundary; unsupported source/account selection is explicitly disabled and labelled unavailable.
 - [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
