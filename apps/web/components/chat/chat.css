@@ -85,3 +85,10 @@
 .ox-chat-preferences-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
 @media(max-width:640px){.ox-chat-composer-tools{gap:5px}.ox-chat-composer-footer>span{max-width:none}.ox-chat-composer-menu{min-width:min(300px,calc(100vw - 24px))}}
 @media(prefers-reduced-motion:reduce){.ox-chat-composer,.ox-chat-composer .ui-textarea{transition:none}}
+
+.ox-chat-message-attachments{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.ox-chat-message-attachment{display:inline-flex;max-width:100%;align-items:center;gap:9px;border:1px solid var(--ox-border);border-radius:8px;background:var(--ox-surface-raised);padding:7px 9px;color:var(--ox-fg);font-size:10px;text-decoration:none}
+.ox-chat-message-attachment span{max-width:min(48vw,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ox-chat-message-attachment small{flex:0 0 auto;color:var(--ox-muted);font-size:9px}
+.ox-chat-message-attachment:hover{border-color:var(--ox-border-strong);background:var(--ox-accent-soft)}
+.ox-chat-message.is-user .ox-chat-message-attachments{justify-content:flex-end}
