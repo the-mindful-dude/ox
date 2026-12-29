@@ -9,7 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatComposer } from "./chat-composer";
 import type { ComposerAttachment } from "@/lib/agent/composer-attachments";
 import { ConversationHistoryDialog, type ChatConversationSummary } from "./conversation-history-dialog";
-import { createRequestGeneration } from "@/lib/async-request-generation";
+import { createRequestGeneration, isConversationRouteChange } from "@/lib/async-request-generation";
 import "./chat.css";
 
 type MessageAttachment = { id: string; name: string; contentType: string; size: number; downloadUrl: string };
@@ -74,7 +74,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   }, []);
 
   useEffect(() => {
-    if (activeConversationId.current === initialConversationId) return;
+    if (!isConversationRouteChange(activeConversationId.current, initialConversationId)) return;
     historyRequests.current.invalidate();
     messageRequests.current.invalidate();
     runRequests.current.invalidate();
