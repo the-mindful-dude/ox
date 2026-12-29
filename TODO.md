@@ -12,12 +12,12 @@
 
 Issue: [#64 — Establish the chat-first authenticated entry and conversation lifecycle](https://github.com/the-mindful-dude/ox/issues/64)
 
-- [ ] Replace dashboard-first authenticated entry with a quiet chat-first state.
-- [ ] Make the prompt composer the primary entry action, anchored near the bottom of the viewport.
-- [ ] Submit the first prompt through the existing durable conversation/run APIs.
-- [ ] Transition to the canonical chat route without duplicate/lost messages or duplicate runs.
-- [ ] Restore conversation history and active run state after reload/navigation.
-- [ ] Preserve all existing capabilities and route access during transition.
+- [x] Replace dashboard-first authenticated entry with a quiet chat-first state; retain the former workspace surface at `/workspace/legacy`.
+- [x] Make the prompt composer the primary entry action, anchored near the bottom of the viewport with responsive safe-area spacing.
+- [x] Submit the first prompt through the existing durable conversation/run APIs.
+- [x] Transition to the canonical `/workspace/chat/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
+- [x] Restore conversation history and active run state after reload/navigation using the persisted conversation and run APIs.
+- [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
 - [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
 
 ## Phase V1.2 — Premium composer and contextual plus menu

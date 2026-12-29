@@ -1,0 +1,243 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, CircleStop, Sparkles } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { ChatComposer } from "./chat-composer";
+import { ConversationHistoryDialog, type ChatConversationSummary } from "./conversation-history-dialog";
+import "./chat.css";
+
+type ChatMessage = { id: number; role: "user" | "assistant" | "system" | "tool"; content: string; createdAt: string };
+type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null };
+type PendingMessage = { key: string; content: string };
+const ACTIVE_RUN_STATUSES = new Set(["queued", "running", "waiting_for_approval"]);
+
+export function ChatClient({ initialConversationId = null }: { initialConversationId?: number | null }) {
+  const router = useRouter();
+  const [conversationId, setConversationId] = useState<number | null>(initialConversationId);
+  const [conversationTitle, setConversationTitle] = useState("New conversation");
+  const [conversations, setConversations] = useState<ChatConversationSummary[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [activeRun, setActiveRun] = useState<AgentRun | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const pendingMessage = useRef<PendingMessage | null>(null);
+  const conversationCreationKey = useRef<string | null>(null);
+  const messageViewport = useRef<HTMLDivElement | null>(null);
+
+  const loadConversations = useCallback(async () => {
+    const response = await fetch("/api/agent/conversations", { cache: "no-store" });
+    if (!response.ok) throw new Error("Conversation history is temporarily unavailable.");
+    const payload = await response.json() as { conversations: ChatConversationSummary[] };
+    setConversations(payload.conversations);
+  }, []);
+
+  const loadMessages = useCallback(async (id: number) => {
+    const response = await fetch(`/api/agent/conversations/${id}/messages`, { cache: "no-store" });
+    if (!response.ok) throw new Error(response.status === 404
+      ? "This conversation is unavailable in the current workspace."
+      : "Conversation messages could not be loaded.");
+    const payload = await response.json() as { conversation: { id: number; title: string }; messages: ChatMessage[] };
+    setConversationTitle(payload.conversation.title);
+    setMessages(payload.messages);
+  }, []);
+
+  const loadActiveRun = useCallback(async (id: number) => {
+    const response = await fetch("/api/agent/runs", { cache: "no-store" });
+    if (!response.ok) return;
+    const payload = await response.json() as { runs: AgentRun[] };
+    const run = payload.runs.find((candidate) => candidate.conversationId === id && ACTIVE_RUN_STATUSES.has(candidate.status));
+    setActiveRun(run ?? null);
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    async function initialize() {
+      setLoading(true);
+      setError(null);
+      try {
+        const historyRequest = loadConversations();
+        if (conversationId === null) await historyRequest;
+        else await Promise.all([historyRequest, loadMessages(conversationId), loadActiveRun(conversationId)]);
+      } catch (cause) {
+        if (current) setError(cause instanceof Error ? cause.message : "Unable to open chat.");
+      } finally {
+        if (current) setLoading(false);
+      }
+    }
+    void initialize();
+    return () => { current = false; };
+  }, [conversationId, loadActiveRun, loadConversations, loadMessages]);
+
+  useEffect(() => {
+    if (messages.length) messageViewport.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [messages, activeRun]);
+
+  useEffect(() => {
+    if (!activeRun) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    async function poll() {
+      try {
+        const response = await fetch(`/api/agent/runs/${activeRun.id}`, { cache: "no-store" });
+        if (response.ok) {
+          const payload = await response.json() as { run: AgentRun };
+          if (stopped) return;
+          if (!ACTIVE_RUN_STATUSES.has(payload.run.status)) {
+            setActiveRun(null);
+            setNotice(payload.run.status === "succeeded"
+              ? payload.run.resultSummary || "OX completed the run."
+              : payload.run.status === "cancelled"
+                ? "The run was cancelled."
+                : `The run ended with status: ${payload.run.status.replaceAll("_", " ")}.`);
+            if (conversationId !== null) await loadMessages(conversationId);
+            return;
+          }
+          setActiveRun(payload.run);
+        }
+      } catch {
+        // Preserve the last confirmed state and retry; the run remains durable.
+      }
+      if (!stopped) timer = setTimeout(poll, 1800);
+    }
+    timer = setTimeout(poll, 1200);
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, [activeRun?.id, conversationId, loadMessages]);
+
+  async function submitMessage() {
+    const content = prompt.trim();
+    if (!content || sending) return;
+    const pending = pendingMessage.current?.content === content
+      ? pendingMessage.current
+      : { key: `agent-message:${crypto.randomUUID()}`, content };
+    pendingMessage.current = pending;
+    setSending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      let targetConversationId = conversationId;
+      if (targetConversationId === null) {
+        const creationKey = conversationCreationKey.current ?? `agent-conversation:${crypto.randomUUID()}`;
+        conversationCreationKey.current = creationKey;
+        const createResponse = await fetch("/api/agent/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": creationKey },
+          body: JSON.stringify({ title: content.slice(0, 120) }),
+        });
+        const created = await createResponse.json().catch(() => ({})) as {
+          conversation?: { id: number; title: string }; error?: string;
+        };
+        if (!createResponse.ok || !created.conversation) throw new Error(created.error || "A conversation could not be created.");
+        targetConversationId = created.conversation.id;
+        setConversationId(targetConversationId);
+        setConversationTitle(created.conversation.title);
+      }
+
+      const response = await fetch(`/api/agent/conversations/${targetConversationId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": pending.key },
+        body: JSON.stringify({ content }),
+      });
+      const result = await response.json().catch(() => ({})) as {
+        run?: AgentRun; runId?: number; error?: string; code?: string;
+      };
+      const savedButNotEnqueued = response.status === 503
+        && result.code === "workflow_enqueue_failed" && typeof result.runId === "number";
+      if (!response.ok && !savedButNotEnqueued) throw new Error(result.error || "OX could not accept this message.");
+
+      pendingMessage.current = null;
+      conversationCreationKey.current = null;
+      setPrompt("");
+      await Promise.all([loadMessages(targetConversationId), loadConversations(), loadActiveRun(targetConversationId)]);
+      if (savedButNotEnqueued) {
+        setNotice("Your message and run were saved, but the background workflow could not be started. The run remains available for recovery.");
+      }
+      if (conversationId === null) router.push(`/workspace/chat/${targetConversationId}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to send the message. Retry to resume the same submission.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function cancelRun() {
+    if (!activeRun || cancelling) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/agent/runs/${activeRun.id}/cancel`, { method: "POST" });
+      const payload = await response.json().catch(() => ({})) as { status?: string; error?: string };
+      if (!response.ok) throw new Error(payload.error || "The run could not be cancelled.");
+      if (payload.status === "cancelled") {
+        setActiveRun(null);
+        setNotice("The run was cancelled.");
+        if (conversationId !== null) await loadMessages(conversationId);
+      } else {
+        setActiveRun((current) => current ? { ...current, cancelRequestedAt: new Date().toISOString() } : current);
+        setNotice("Cancellation requested. OX will stop at the next safe execution boundary.");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The run could not be cancelled.");
+    } finally { setCancelling(false); }
+  }
+
+  function openConversation(id: number) { router.push(`/workspace/chat/${id}`); }
+  function startNewConversation() {
+    setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
+    setActiveRun(null); setPrompt(""); setError(null); setNotice(null);
+    pendingMessage.current = null; conversationCreationKey.current = null;
+    router.push("/workspace/chat");
+  }
+
+  return <div className="ox-chat-shell">
+    <header className="ox-chat-header">
+      <div className="ox-chat-brand"><span className="ox-chat-mark"><Sparkles size={17} /></span>
+        <span><strong>OX</strong><small>{conversationId === null ? "Start a conversation" : conversationTitle}</small></span>
+      </div>
+      <div className="ox-chat-header-actions">
+        <ConversationHistoryDialog conversations={conversations} selectedId={conversationId} onSelect={openConversation} onNew={startNewConversation} />
+        <Button variant="ghost" size="icon" aria-label="Open workspace" onClick={() => router.push("/workspace/legacy")}><ArrowLeft size={17} /></Button>
+      </div>
+    </header>
+    <main className="ox-chat-main">
+      {conversationId === null ? <section className="ox-chat-welcome">
+        <div className="ox-chat-welcome-mark"><Sparkles size={22} /></div>
+        <h1>What should we work on?</h1>
+        <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
+        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending} /></div>
+      </section> : <section className="ox-chat-conversation">
+        <ScrollArea className="ox-chat-message-scroll"><div className="ox-chat-message-list" aria-live="polite">
+          {loading ? <p className="ox-chat-loading">Loading conversation…</p> : messages.length === 0
+            ? <div className="ox-chat-empty"><h1>{conversationTitle}</h1><p>Send a message to begin this conversation.</p></div>
+            : messages.map((message) => <article key={message.id} className={"ox-chat-message" + (message.role === "user" ? " is-user" : "")}>
+              <Avatar className="ox-chat-message-avatar"><AvatarFallback>{message.role === "user" ? "Y" : <Sparkles size={14} />}</AvatarFallback></Avatar>
+              <div className="ox-chat-message-body">
+                <div className="ox-chat-message-author">{message.role === "user" ? "You" : "OX"}
+                  <time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></div>
+                <p>{message.content}</p>
+              </div>
+            </article>)}
+          {activeRun && <div className="ox-chat-run-state" role="status"><span className="ox-chat-run-dot" />
+            <span><strong>{activeRun.status === "waiting_for_approval" ? "Waiting for approval" : activeRun.status === "running" ? "OX is working" : "OX is queued"}</strong>
+              <small>{activeRun.cancelRequestedAt ? "Cancellation requested" : "This run continues if you leave the conversation."}</small></span>
+            <Button variant="outline" size="sm" onClick={() => void cancelRun()} disabled={cancelling || Boolean(activeRun.cancelRequestedAt)}>
+              <CircleStop size={14} /> {cancelling ? "Stopping…" : "Stop"}</Button>
+          </div>}
+          {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
+          {error && <p className="ox-chat-error" role="alert">{error}</p>}
+          <div ref={messageViewport} />
+        </div></ScrollArea>
+        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending} /></div>
+      </section>}
+      {conversationId === null && (error || notice) && <div className={error ? "ox-chat-error" : "ox-chat-notice"} role={error ? "alert" : "status"}>{error || notice}</div>}
+      {loading && conversationId === null && <span className="ox-chat-history-loading">Loading conversation history…</span>}
+    </main>
+  </div>;
+}
