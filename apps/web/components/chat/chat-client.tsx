@@ -263,7 +263,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
           <div ref={messageViewport} />
         </div></ScrollArea>
-        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content) => void submitMessage(content)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
+        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId)}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
