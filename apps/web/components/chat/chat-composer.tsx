@@ -59,8 +59,8 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
 
   function updateMenu(nextValue: string, cursor: number) {
     const beforeCursor = nextValue.slice(0, cursor);
-    const commandMatch = beforeCursor.match(/(?:^|\\s)\\/([a-z]*)$/i);
-    const referenceMatch = beforeCursor.match(/(^|\\s)@([^\\s@]*)$/);
+    const commandMatch = beforeCursor.match(/(?:^|\s)\/([a-z]*)$/i);
+    const referenceMatch = beforeCursor.match(/(^|\s)@([^\s@]*)$/);
     if (commandMatch) {
       setActiveMenu("commands");
       setQuery(commandMatch[1] ?? "");
@@ -96,7 +96,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
     if (activeMenu === "commands") {
       const element = textareaRef.current;
       const cursor = element?.selectionStart ?? value.length;
-      const match = value.slice(0, cursor).match(/(^|\\s)\\/[a-z]*$/i);
+      const match = value.slice(0, cursor).match(/(^|\s)\/[a-z]*$/i);
       const tokenLength = (match?.[0]?.length ?? 0) - (match?.[1]?.length ?? 0);
       if (tokenLength > 0) insertAtCursor("", tokenLength);
       setActiveMenu(null);
@@ -107,7 +107,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
     const element = textareaRef.current;
     const cursor = element?.selectionStart ?? value.length;
     const beforeCursor = value.slice(0, cursor);
-    const match = beforeCursor.match(/(^|\\s)@[^\\s@]*$/);
+    const match = beforeCursor.match(/(^|\s)@[\s\S]*$/);
     const tokenLength = match ? match[0].length - (match[1]?.length ?? 0) : 1;
     insertAtCursor(`@${reference.title.replaceAll("@", "")} (#${reference.id})`, tokenLength);
     onReferenceSelect?.(reference);
