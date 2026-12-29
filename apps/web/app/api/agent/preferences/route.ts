@@ -99,6 +99,7 @@ export async function PUT(request: Request) {
         name: modelId,
         description: "Third-party model routed through Cloudflare AI Gateway.",
         contextLength: null,
+        imageInput: null,
       };
     }
 

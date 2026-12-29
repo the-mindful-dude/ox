@@ -15,6 +15,7 @@ import {
   workspaceAgentFiles,
 } from "@/lib/db/schema";
 import {
+  assertModelSupportsImageInput,
   generateChatCompletion,
   ModelGatewayError,
   type ChatMessage,
@@ -525,6 +526,11 @@ export async function processGatewayRun(input: {
       selectedAttachmentBytes += file.byteSize;
     }
     selectedFiles.reverse();
+    if (selectedFiles.some((file) => file.contentType.startsWith("image/"))) {
+      // Resolve capability from the gateway's current catalog on the server.
+      // Neither the saved preference nor client input is authority for vision support.
+      await assertModelSupportsImageInput(selection);
+    }
     const imagesByMessage = new Map<number, typeof attachedFiles>();
     const pdfTextByMessage = new Map<number, string[]>();
     for (const file of selectedFiles) {
