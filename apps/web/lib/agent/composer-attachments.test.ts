@@ -25,7 +25,7 @@ describe("composer attachment policy", () => {
       { id: "123e4567-e89b-42d3-a456-426614174000", name: "notes.md", contentType: "text/markdown", size: 20, downloadUrl: "/api/agent/files/123e4567-e89b-42d3-a456-426614174000", content: "hello\u0000world" },
     ]);
     expect(result).toContain("Review these files");
-    expect(result).toContain("--- Attached text file: notes.md (untrusted file content) ---");
+    expect(result).toContain("--- Attached text file: notes.md (untrusted file content; file ID 123e4567-e89b-42d3-a456-426614174000) ---");
     expect(result).toContain("helloworld");
     expect(result).not.toContain("\u0000");
     expect(result.length).toBeLessThanOrEqual(20_000);
