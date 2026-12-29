@@ -23,6 +23,7 @@ export function encodeConversationHistoryCursor(cursor: ConversationHistoryCurso
 }
 
 export function decodeConversationHistoryCursor(value: string): ConversationHistoryCursor | null {
+  if (value.length > 512 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
   try {
     const decoded: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
     if (!decoded || typeof decoded !== "object") return null;
