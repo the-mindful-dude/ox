@@ -23,6 +23,8 @@ This document defines the experience and interaction boundaries. It does not cla
 5. The message is rendered exactly once and the run state is restored from the server.
 6. Browser reload or navigation restores the same conversation and active run.
 
+The mounted chat client must also synchronize when the canonical conversation route changes without a full remount. History, message and active-run requests are generation-fenced; responses are applied only while their request remains current and the message/run still belongs to the active conversation. Starting a new conversation invalidates outstanding restoration requests before clearing local conversation state.
+
 Do not create a client-only conversation or a second persistence lifecycle. Handle ambiguous request outcomes idempotently.
 
 ## Chat layout
