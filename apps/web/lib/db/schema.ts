@@ -389,7 +389,32 @@ export const workspaceAgentMessages = pgTable("workspace_agent_messages", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("workspace_agent_messages_timeline_idx").on(table.workspaceId, table.conversationId, table.id),
+  uniqueIndex("workspace_agent_messages_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.conversationId], foreignColumns: [workspaceAgentConversations.workspaceId, workspaceAgentConversations.id], name: "workspace_agent_messages_conversation_workspace_fk" }).onDelete("cascade"),
+]);
+
+export const workspaceAgentFiles = pgTable("workspace_agent_files", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  uploadedBy: text("uploaded_by").notNull(),
+  fileName: text("file_name").notNull(),
+  contentType: text("content_type").notNull(),
+  byteSize: bigint("byte_size", { mode: "number" }).notNull(),
+  sha256: text("sha256").notNull(),
+  content: bytea("content").notNull(),
+  conversationId: bigint("conversation_id", { mode: "number" }),
+  messageId: bigint("message_id", { mode: "number" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  attachedAt: timestamp("attached_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("workspace_agent_files_workspace_id_unique").on(table.workspaceId, table.id),
+  index("workspace_agent_files_workspace_recent_idx").on(table.workspaceId, sql`${table.createdAt} DESC`),
+  index("workspace_agent_files_unattached_idx").on(table.createdAt, table.id).where(sql`${table.messageId} IS NULL`),
+  foreignKey({ columns: [table.workspaceId, table.uploadedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_files_uploader_member_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.conversationId], foreignColumns: [workspaceAgentConversations.workspaceId, workspaceAgentConversations.id], name: "workspace_agent_files_conversation_workspace_fk" }).onDelete("cascade"),
+  foreignKey({ columns: [table.workspaceId, table.messageId], foreignColumns: [workspaceAgentMessages.workspaceId, workspaceAgentMessages.id], name: "workspace_agent_files_message_workspace_fk" }).onDelete("cascade"),
+  check("workspace_agent_files_size_check", sql`${table.byteSize} BETWEEN 1 AND 5242880`),
+  check("workspace_agent_files_message_link_check", sql`(${table.conversationId} IS NULL) = (${table.messageId} IS NULL)`),
 ]);
 
 export const workspaceAgentRuns = pgTable("workspace_agent_runs", {
