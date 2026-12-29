@@ -35,6 +35,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const attachmentsRef = useRef<ComposerAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const suggestions = useMemo(() => {
@@ -113,25 +114,34 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
     onReferenceSelect?.(reference);
   }
 
+  function replaceAttachments(next: ComposerAttachment[]) {
+    attachmentsRef.current = next;
+    setAttachments(next);
+  }
+
   async function addFiles(files: File[]) {
-    const validationError = validateComposerFiles(files);
+    const validationError = validateComposerFiles([
+      ...attachmentsRef.current.map(({ name, size }) => ({ name, size })),
+      ...files,
+    ]);
     if (validationError) { setAttachmentError(validationError); return; }
     setAttachmentError(null);
     try {
-      const existingBytes = attachments.reduce((total, file) => total + file.size, 0);
       const nextFiles = files.map(async (file) => ({
         name: file.name,
         size: file.size,
         content: await file.text(),
       }));
       const loaded = await Promise.all(nextFiles);
-      const all = [...attachments, ...loaded];
+      // Re-read the current list after asynchronous File.text() calls. Multiple file
+      // selections can finish out of order, so validating the render-time state is unsafe.
+      const all = [...attachmentsRef.current, ...loaded];
       const combinedError = validateComposerFiles(all.map((file) => ({ name: file.name, size: file.size })));
-      if (combinedError || all.length > 5 || existingBytes + loaded.reduce((sum, file) => sum + file.size, 0) > 512 * 1024) {
+      if (combinedError) {
         setAttachmentError(combinedError || "The combined attachment size must not exceed 512 KB.");
         return;
       }
-      setAttachments(all);
+      replaceAttachments(all);
     } catch {
       setAttachmentError("One or more files could not be read.");
     }
@@ -139,10 +149,10 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
 
   function submit() {
     if (busy) return;
-    const content = buildPromptWithAttachments(value, attachments);
+    const content = buildPromptWithAttachments(value, attachmentsRef.current);
     if (!content.trim()) return;
     onChange(content);
-    setAttachments([]);
+    replaceAttachments([]);
     setAttachmentError(null);
     setActiveMenu(null);
     onSubmit(content);
@@ -184,7 +194,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
       placeholder="Ask OX to investigate, compare, plan or create…" rows={1} maxLength={20000} disabled={busy} />
     {attachments.length > 0 && <div className="ox-chat-attachments" aria-label="Attached files">
       {attachments.map((file, index) => <span className="ox-chat-attachment" key={`${file.name}:${index}`}><FileText size={13} />{file.name}
-        <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setAttachments((current) => current.filter((item) => item !== file))}><X size={12} /></button>
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={() => replaceAttachments(attachmentsRef.current.filter((item) => item !== file))}><X size={12} /></button>
       </span>)}
     </div>}
     {attachmentError && <p className="ox-chat-attachment-error" role="alert">{attachmentError}</p>}
