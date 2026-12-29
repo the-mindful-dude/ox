@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ChatComposerMenu } from "./chat-composer-menu";
 import {
-  buildPromptWithAttachments, validateComposerFiles, type ComposerAttachment,
+  buildPromptWithAttachments, isComposerTextFile, validateComposerFiles, type ComposerAttachment,
 } from "@/lib/agent/composer-attachments";
 
 type ConversationReference = { id: number; title: string };
@@ -21,7 +21,7 @@ const COMMANDS: ComposerCommand[] = [
 export function ChatComposer({ value, onChange, onSubmit, busy, running = false, stopping = false, onStop, references = [], onCommand, onReferenceSelect }: {
   value: string;
   onChange: (value: string) => void;
-  onSubmit: (content: string) => void;
+  onSubmit: (content: string, attachments: ComposerAttachment[]) => Promise<boolean>;
   busy: boolean;
   running?: boolean;
   stopping?: boolean;
@@ -37,6 +37,8 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const attachmentsRef = useRef<ComposerAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const uploadingRef = useRef(false);
 
   const suggestions = useMemo(() => {
     if (activeMenu === "commands") {
@@ -120,42 +122,76 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
   }
 
   async function addFiles(files: File[]) {
-    const validationError = validateComposerFiles([
-      ...attachmentsRef.current.map(({ name, size }) => ({ name, size })),
-      ...files,
+    if (uploadingRef.current || files.length === 0) return;
+    const current = attachmentsRef.current;
+    const allMetadata = [...current, ...files.map((file) => ({ name: file.name, size: file.size }))];
+    if (allMetadata.length > 5) { setAttachmentError("Attach no more than five files."); return; }
+    if (allMetadata.some((file) => file.size < 1 || file.size > 5 * 1024 * 1024)) {
+      setAttachmentError("Each file must be between 1 byte and 5 MB.");
+      return;
+    }
+    if (allMetadata.reduce((total, file) => total + file.size, 0) > 20 * 1024 * 1024) {
+      setAttachmentError("The combined attachment size must not exceed 20 MB.");
+      return;
+    }
+    const selectedText = files.filter((file) => isComposerTextFile(file.name));
+    const existingText = current.filter((file) => Boolean(file.content));
+    const textValidation = validateComposerFiles([
+      ...existingText.map(({ name, size }) => ({ name, size })),
+      ...selectedText,
     ]);
-    if (validationError) { setAttachmentError(validationError); return; }
+    if (textValidation) { setAttachmentError(textValidation); return; }
+
+    uploadingRef.current = true;
+    setUploading(true);
     setAttachmentError(null);
+    let uploadedIds: string[] = [];
     try {
-      const nextFiles = files.map(async (file) => ({
-        name: file.name,
-        size: file.size,
-        content: await file.text(),
-      }));
-      const loaded = await Promise.all(nextFiles);
-      // Re-read the current list after asynchronous File.text() calls. Multiple file
-      // selections can finish out of order, so validating the render-time state is unsafe.
-      const all = [...attachmentsRef.current, ...loaded];
-      const combinedError = validateComposerFiles(all.map((file) => ({ name: file.name, size: file.size })));
-      if (combinedError) {
-        setAttachmentError(combinedError || "The combined attachment size must not exceed 512 KB.");
-        return;
+      const form = new FormData();
+      files.forEach((file) => form.append("files", file, file.name));
+      const response = await fetch("/api/agent/files", { method: "POST", body: form });
+      const payload = await response.json().catch(() => ({})) as {
+        files?: Array<{ id: string; name: string; type: string; size: number; downloadUrl: string }>;
+        error?: string;
+      };
+      if (!response.ok || !payload.files || payload.files.length !== files.length) {
+        throw new Error(payload.error || "The files could not be stored.");
       }
-      replaceAttachments(all);
-    } catch {
-      setAttachmentError("One or more files could not be read.");
+      uploadedIds = payload.files.map((file) => file.id);
+      const loaded = await Promise.all(payload.files.map(async (stored, index) => ({
+        ...stored,
+        content: isComposerTextFile(files[index].name) ? await files[index].text() : "",
+      })));
+      const combined = [...attachmentsRef.current, ...loaded];
+      const combinedText = combined.filter((file) => Boolean(file.content));
+      const combinedError = validateComposerFiles(combinedText.map(({ name, size }) => ({ name, size })));
+      if (combinedError) throw new Error(combinedError);
+      replaceAttachments(combined);
+    } catch (cause) {
+      if (uploadedIds.length) {
+        await Promise.all(uploadedIds.map((id) => fetch(`/api/agent/files/${id}`, { method: "DELETE" }).catch(() => undefined)));
+      }
+      setAttachmentError(cause instanceof Error ? cause.message : "One or more files could not be stored.");
+    } finally {
+      uploadingRef.current = false;
+      setUploading(false);
     }
   }
 
-  function submit() {
-    if (busy) return;
+  async function removeAttachment(file: ComposerAttachment) {
+    replaceAttachments(attachmentsRef.current.filter((item) => item.id !== file.id));
+    await fetch(`/api/agent/files/${file.id}`, { method: "DELETE" }).catch(() => undefined);
+  }
+
+  async function submit() {
+    if (busy || uploading) return;
     const content = buildPromptWithAttachments(value, attachmentsRef.current);
     if (!content.trim()) return;
     onChange(content);
-    replaceAttachments([]);
     setAttachmentError(null);
     setActiveMenu(null);
-    onSubmit(content);
+    const accepted = await onSubmit(content, attachmentsRef.current);
+    if (accepted) replaceAttachments([]);
   }
 
   return <form className="ox-chat-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
@@ -191,10 +227,10 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
           event.preventDefault(); submit();
         }
       }}
-      placeholder="Ask OX to investigate, compare, plan or create…" rows={1} maxLength={20000} disabled={busy} />
+      placeholder="Ask OX to investigate, compare, plan or create…" rows={1} maxLength={20000} disabled={busy || uploading} />
     {attachments.length > 0 && <div className="ox-chat-attachments" aria-label="Attached files">
       {attachments.map((file, index) => <span className="ox-chat-attachment" key={`${file.name}:${index}`}><FileText size={13} />{file.name}
-        <button type="button" aria-label={`Remove ${file.name}`} onClick={() => replaceAttachments(attachmentsRef.current.filter((item) => item !== file))}><X size={12} /></button>
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={() => void removeAttachment(file)}><X size={12} /></button>
       </span>)}
     </div>}
     {attachmentError && <p className="ox-chat-attachment-error" role="alert">{attachmentError}</p>}
@@ -207,8 +243,8 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
         ? <Button type="button" variant="outline" onClick={onStop} disabled={stopping} aria-label="Stop current run">
             <CircleStop size={15} /> {stopping ? "Stopping…" : "Stop"}
           </Button>
-        : <Button type="submit" disabled={!value.trim() && attachments.length === 0 || busy}>
-            {busy ? "Sending…" : "Send"} <Send size={15} />
+        : <Button type="submit" disabled={!value.trim() && attachments.length === 0 || busy || uploading}>
+            {uploading ? "Uploading…" : busy ? "Sending…" : "Send"} <Send size={15} />
           </Button>}
     </div>
   </form>;
