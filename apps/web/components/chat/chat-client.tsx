@@ -23,6 +23,9 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const [conversationId, setConversationId] = useState<number | null>(initialConversationId);
   const [conversationTitle, setConversationTitle] = useState("New conversation");
   const [conversations, setConversations] = useState<ChatConversationSummary[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [referencedConversations, setReferencedConversations] = useState<Array<Pick<ChatConversationSummary, "id" | "title">>>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
@@ -43,12 +46,42 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
 
   const loadConversations = useCallback(async () => {
     const request = historyRequests.current.begin();
-    const response = await fetch("/api/agent/conversations", { cache: "no-store" });
+    const response = await fetch("/api/agent/conversations?limit=30", { cache: "no-store" });
     if (!historyRequests.current.isCurrent(request)) return;
     if (!response.ok) throw new Error("Conversation history is temporarily unavailable.");
-    const payload = await response.json() as { conversations: ChatConversationSummary[] };
-    if (historyRequests.current.isCurrent(request)) setConversations(payload.conversations);
+    const payload = await response.json() as { conversations: ChatConversationSummary[]; nextCursor: string | null; hasMore: boolean };
+    if (historyRequests.current.isCurrent(request)) {
+      setConversations(payload.conversations);
+      setHistoryCursor(payload.nextCursor);
+      setHasMoreConversations(payload.hasMore);
+    }
   }, []);
+
+
+  const loadMoreConversations = useCallback(async () => {
+    if (!historyCursor || !hasMoreConversations || loadingMoreConversations) return;
+    const request = historyRequests.current.begin();
+    setLoadingMoreConversations(true);
+    try {
+      const response = await fetch("/api/agent/conversations?limit=30&cursor=" + encodeURIComponent(historyCursor), { cache: "no-store" });
+      if (!historyRequests.current.isCurrent(request)) return;
+      if (!response.ok) throw new Error("Older conversations could not be loaded.");
+      const payload = await response.json() as { conversations: ChatConversationSummary[]; nextCursor: string | null; hasMore: boolean };
+      if (!historyRequests.current.isCurrent(request)) return;
+      setConversations((current) => {
+        const existing = new Set(current.map((conversation) => conversation.id));
+        return [...current, ...payload.conversations.filter((conversation) => !existing.has(conversation.id))];
+      });
+      setHistoryCursor(payload.nextCursor);
+      setHasMoreConversations(payload.hasMore);
+    } catch (cause) {
+      if (historyRequests.current.isCurrent(request)) {
+        setError(cause instanceof Error ? cause.message : "Older conversations could not be loaded.");
+      }
+    } finally {
+      if (historyRequests.current.isCurrent(request)) setLoadingMoreConversations(false);
+    }
+  }, [hasMoreConversations, historyCursor, loadingMoreConversations]);
 
   const loadMessages = useCallback(async (id: number) => {
     if (activeConversationId.current !== id) return;
@@ -259,7 +292,8 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <span><strong>OX</strong><small>{conversationId === null ? "Start a conversation" : conversationTitle}</small></span>
       </div>
       <div className="ox-chat-header-actions">
-        <ConversationHistoryDialog conversations={conversations} selectedId={conversationId} onSelect={openConversation} onNew={startNewConversation} />
+        <ConversationHistoryDialog conversations={conversations} selectedId={conversationId} onSelect={openConversation} onNew={startNewConversation}
+          hasMore={hasMoreConversations} loadingMore={loadingMoreConversations} onLoadMore={() => void loadMoreConversations()} />
         <Button variant="ghost" size="icon" aria-label="Open workspace" onClick={() => router.push("/workspace/legacy")}><ArrowLeft size={17} /></Button>
       </div>
     </header>
