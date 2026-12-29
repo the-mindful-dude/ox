@@ -19,14 +19,12 @@ export async function extractPdfAttachmentText(
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(attachment.bytes),
-    isEvalSupported: false,
     useSystemFonts: false,
     stopAtErrors: true,
   });
 
-  let document: Awaited<typeof loadingTask.promise> | null = null;
   try {
-    document = await loadingTask.promise;
+    const document = await loadingTask.promise;
     if (document.numPages > MAX_PDF_PAGES) {
       throw new Error("agent_pdf_page_limit_exceeded");
     }
@@ -67,7 +65,6 @@ export async function extractPdfAttachmentText(
     if (error instanceof Error && error.message.startsWith("agent_pdf_")) throw error;
     throw new Error("agent_pdf_extraction_failed", { cause: error });
   } finally {
-    if (document) await document.destroy();
-    else await loadingTask.destroy();
+    await loadingTask.destroy();
   }
 }
