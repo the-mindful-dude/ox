@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatComposer } from "./chat-composer";
 import type { ComposerAttachment } from "@/lib/agent/composer-attachments";
 import { ConversationHistoryDialog, type ChatConversationSummary } from "./conversation-history-dialog";
+import { createRequestGeneration } from "@/lib/async-request-generation";
 import "./chat.css";
 
 type MessageAttachment = { id: string; name: string; contentType: string; size: number; downloadUrl: string };
@@ -34,31 +35,56 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const pendingMessage = useRef<PendingMessage | null>(null);
   const conversationCreationKey = useRef<string | null>(null);
   const messageViewport = useRef<HTMLDivElement | null>(null);
+  const historyRequests = useRef(createRequestGeneration());
+  const messageRequests = useRef(createRequestGeneration());
+  const runRequests = useRef(createRequestGeneration());
 
   const loadConversations = useCallback(async () => {
+    const request = historyRequests.current.begin();
     const response = await fetch("/api/agent/conversations", { cache: "no-store" });
+    if (!historyRequests.current.isCurrent(request)) return;
     if (!response.ok) throw new Error("Conversation history is temporarily unavailable.");
     const payload = await response.json() as { conversations: ChatConversationSummary[] };
-    setConversations(payload.conversations);
+    if (historyRequests.current.isCurrent(request)) setConversations(payload.conversations);
   }, []);
 
   const loadMessages = useCallback(async (id: number) => {
+    const request = messageRequests.current.begin();
     const response = await fetch(`/api/agent/conversations/${id}/messages`, { cache: "no-store" });
+    if (!messageRequests.current.isCurrent(request)) return;
     if (!response.ok) throw new Error(response.status === 404
       ? "This conversation is unavailable in the current workspace."
       : "Conversation messages could not be loaded.");
     const payload = await response.json() as { conversation: { id: number; title: string }; messages: ChatMessage[] };
+    if (!messageRequests.current.isCurrent(request)) return;
     setConversationTitle(payload.conversation.title);
     setMessages(payload.messages);
   }, []);
 
   const loadActiveRun = useCallback(async (id: number) => {
+    const request = runRequests.current.begin();
     const response = await fetch("/api/agent/runs", { cache: "no-store" });
-    if (!response.ok) return;
+    if (!runRequests.current.isCurrent(request) || !response.ok) return;
     const payload = await response.json() as { runs: AgentRun[] };
+    if (!runRequests.current.isCurrent(request)) return;
     const run = payload.runs.find((candidate) => candidate.conversationId === id && ACTIVE_RUN_STATUSES.has(candidate.status));
     setActiveRun(run ?? null);
   }, []);
+
+  useEffect(() => {
+    historyRequests.current.invalidate();
+    messageRequests.current.invalidate();
+    runRequests.current.invalidate();
+    setConversationId(initialConversationId);
+    setConversationTitle("New conversation");
+    setMessages([]);
+    setActiveRun(null);
+    setReferencedConversations([]);
+    setError(null);
+    setNotice(null);
+    pendingMessage.current = null;
+    conversationCreationKey.current = null;
+  }, [initialConversationId]);
 
   useEffect(() => {
     let current = true;
@@ -213,6 +239,9 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
 
   function openConversation(id: number) { router.push(`/workspace/c/${id}`); }
   function startNewConversation() {
+    historyRequests.current.invalidate();
+    messageRequests.current.invalidate();
+    runRequests.current.invalidate();
     setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
     setActiveRun(null); setPrompt(""); setError(null); setNotice(null); setReferencedConversations([]);
     pendingMessage.current = null; conversationCreationKey.current = null;
