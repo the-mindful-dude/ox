@@ -35,6 +35,8 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const pendingMessage = useRef<PendingMessage | null>(null);
   const conversationCreationKey = useRef<string | null>(null);
   const messageViewport = useRef<HTMLDivElement | null>(null);
+  const activeConversationId = useRef<number | null>(initialConversationId);
+  activeConversationId.current = conversationId;
   const historyRequests = useRef(createRequestGeneration());
   const messageRequests = useRef(createRequestGeneration());
   const runRequests = useRef(createRequestGeneration());
@@ -56,7 +58,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       ? "This conversation is unavailable in the current workspace."
       : "Conversation messages could not be loaded.");
     const payload = await response.json() as { conversation: { id: number; title: string }; messages: ChatMessage[] };
-    if (!messageRequests.current.isCurrent(request)) return;
+    if (!messageRequests.current.isCurrent(request) || activeConversationId.current !== id) return;
     setConversationTitle(payload.conversation.title);
     setMessages(payload.messages);
   }, []);
@@ -66,7 +68,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     const response = await fetch("/api/agent/runs", { cache: "no-store" });
     if (!runRequests.current.isCurrent(request) || !response.ok) return;
     const payload = await response.json() as { runs: AgentRun[] };
-    if (!runRequests.current.isCurrent(request)) return;
+    if (!runRequests.current.isCurrent(request) || activeConversationId.current !== id) return;
     const run = payload.runs.find((candidate) => candidate.conversationId === id && ACTIVE_RUN_STATUSES.has(candidate.status));
     setActiveRun(run ?? null);
   }, []);
@@ -119,7 +121,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         const response = await fetch(`/api/agent/runs/${runId}`, { cache: "no-store" });
         if (response.ok) {
           const payload = await response.json() as { run: AgentRun };
-          if (stopped) return;
+          if (stopped || activeConversationId.current !== conversationId) return;
           if (!ACTIVE_RUN_STATUSES.has(payload.run.status)) {
             setActiveRun(null);
             setNotice(payload.run.status === "succeeded"
