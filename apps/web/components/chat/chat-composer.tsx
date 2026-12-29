@@ -158,11 +158,15 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
         throw new Error(payload.error || "The files could not be stored.");
       }
       uploadedIds = payload.files.map((file) => file.id);
-      const loaded = await Promise.all(payload.files.map(async (stored, index) => ({
-        ...stored,
-        contentType: stored.type,
-        content: isComposerTextFile(files[index].name) ? await files[index].text() : "",
-      })));
+      const loaded = await Promise.all(payload.files.map(async (stored, index) => {
+        const originalFile = files[index];
+        if (!originalFile) throw new Error("The uploaded file list could not be reconciled.");
+        return {
+          ...stored,
+          contentType: stored.type,
+          content: isComposerTextFile(originalFile.name) ? await originalFile.text() : "",
+        };
+      }));
       const combined = [...attachmentsRef.current, ...loaded];
       const combinedText = combined.filter((file) => Boolean(file.content));
       const combinedError = validateComposerFiles(combinedText.map(({ name, size }) => ({ name, size })));
