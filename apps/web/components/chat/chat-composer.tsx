@@ -14,13 +14,14 @@ const COMMANDS: ComposerCommand[] = [
   { name: "/help", description: "Show prompt shortcuts", value: "help" },
 ];
 
-export function ChatComposer({ value, onChange, onSubmit, busy, references = [], onCommand }: {
+export function ChatComposer({ value, onChange, onSubmit, busy, references = [], onCommand, onReferenceSelect }: {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
   busy: boolean;
   references?: ConversationReference[];
   onCommand?: (command: string) => void;
+  onReferenceSelect?: (reference: ConversationReference) => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [activeMenu, setActiveMenu] = useState<"commands" | "references" | null>(null);
@@ -88,7 +89,8 @@ export function ChatComposer({ value, onChange, onSubmit, busy, references = [],
     const beforeCursor = value.slice(0, cursor);
     const match = beforeCursor.match(/(^|\s)@[^\s@]*$/);
     const tokenLength = match ? match[0].length - match[1].length : 1;
-    insertAtCursor(`@${reference.title.replaceAll("@", "")}`, tokenLength);
+    insertAtCursor(`@${reference.title.replaceAll("@", "")} (#${reference.id})`, tokenLength);
+    onReferenceSelect?.(reference);
   }
 
   return <form className="ox-chat-composer" onSubmit={(event) => { event.preventDefault(); setActiveMenu(null); onSubmit(); }}>
@@ -97,7 +99,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, references = [],
         {activeMenu === "commands" ? "Commands" : "Reference a conversation"}</div>
       {suggestions.map((item, index) => {
         const label = activeMenu === "commands" ? (item as ComposerCommand).name : (item as ConversationReference).title;
-        const description = activeMenu === "commands" ? (item as ComposerCommand).description : "Insert a conversation mention";
+        const description = activeMenu === "commands" ? (item as ComposerCommand).description : `Conversation #${(item as ConversationReference).id}`;
         return <button key={activeMenu === "commands" ? (item as ComposerCommand).value : (item as ConversationReference).id}
           type="button" role="option" aria-selected={index === activeIndex}
           className={"ox-chat-composer-suggestion" + (index === activeIndex ? " is-active" : "")}

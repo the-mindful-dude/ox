@@ -20,6 +20,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const [conversationId, setConversationId] = useState<number | null>(initialConversationId);
   const [conversationTitle, setConversationTitle] = useState("New conversation");
   const [conversations, setConversations] = useState<ChatConversationSummary[]>([]);
+  const [referencedConversations, setReferencedConversations] = useState<ChatConversationSummary[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [activeRun, setActiveRun] = useState<AgentRun | null>(null);
@@ -144,7 +145,12 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       const response = await fetch(`/api/agent/conversations/${targetConversationId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": pending.key },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({
+          content,
+          referencedConversationIds: referencedConversations
+            .filter((reference) => content.includes(`@${reference.title.replaceAll("@", "")} (#${reference.id})`))
+            .map((reference) => reference.id),
+        }),
       });
       const result = await response.json().catch(() => ({})) as {
         run?: AgentRun; runId?: number; error?: string; code?: string;
@@ -156,6 +162,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       pendingMessage.current = null;
       conversationCreationKey.current = null;
       setPrompt("");
+      setReferencedConversations([]);
       await Promise.all([loadMessages(targetConversationId), loadConversations(), loadActiveRun(targetConversationId)]);
       if (savedButNotEnqueued) {
         setNotice("Your message and run were saved, but the background workflow could not be started. The run remains available for recovery.");
@@ -200,7 +207,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   function openConversation(id: number) { router.push(`/workspace/c/${id}`); }
   function startNewConversation() {
     setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
-    setActiveRun(null); setPrompt(""); setError(null); setNotice(null);
+    setActiveRun(null); setPrompt(""); setError(null); setNotice(null); setReferencedConversations([]);
     pendingMessage.current = null; conversationCreationKey.current = null;
     router.push("/workspace/c");
   }
@@ -221,8 +228,9 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <h1>What should we work on?</h1>
         <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
         <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
-          references={conversations.filter((conversation) => conversation.id !== conversationId)}
-          onCommand={handleComposerCommand} /></div>
+          references={conversations.filter((conversation) => conversation.id !== conversationId && conversation.status === "active")}
+          onCommand={handleComposerCommand}
+          onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
       </section> : <section className="ox-chat-conversation">
         <ScrollArea className="ox-chat-message-scroll"><div className="ox-chat-message-list" aria-live="polite">
           {loading ? <p className="ox-chat-loading">Loading conversation…</p> : messages.length === 0
@@ -245,7 +253,10 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
           <div ref={messageViewport} />
         </div></ScrollArea>
-        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending} /></div>
+        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
+          references={conversations.filter((conversation) => conversation.id !== conversationId)}
+          onCommand={handleComposerCommand}
+          onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
       </section>}
       {conversationId === null && (error || notice) && <div className={error ? "ox-chat-error" : "ox-chat-notice"} role={error ? "alert" : "status"}>{error || notice}</div>}
       {loading && conversationId === null && <span className="ox-chat-history-loading">Loading conversation history…</span>}

@@ -27,6 +27,7 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 
 - [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
 - [x] Add keyboard-driven `/` shortcuts for supported local composer actions and `@` autocomplete for existing conversation mentions.
+- [x] Resolve selected mentions to workspace-scoped persisted conversation excerpts for gateway runs, with bounded context and prompt-injection isolation.
 - [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
 - [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
 - [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.
