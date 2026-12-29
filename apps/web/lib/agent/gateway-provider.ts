@@ -499,21 +499,34 @@ export async function processGatewayRun(input: {
           messageId: workspaceAgentFiles.messageId,
           fileName: workspaceAgentFiles.fileName,
           contentType: workspaceAgentFiles.contentType,
+          byteSize: workspaceAgentFiles.byteSize,
           content: workspaceAgentFiles.content,
         }).from(workspaceAgentFiles).where(and(
           eq(workspaceAgentFiles.workspaceId, input.workspaceId),
           eq(workspaceAgentFiles.conversationId, claimed.conversationId),
           inArray(workspaceAgentFiles.messageId, userMessageIds),
           inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp", "application/pdf"]),
-        )).orderBy(asc(workspaceAgentFiles.createdAt))
+        )).orderBy(desc(workspaceAgentFiles.createdAt)).limit(20)
       : [];
     const linkedFileIds = new Set(attachedFiles.map((file) => file.id.toLowerCase()));
     if (attachmentIds.some((id) => !linkedFileIds.has(id))) {
       throw new ModelGatewayError("attachment_reference_mismatch", "One or more run attachments are no longer linked to this conversation.");
     }
+    const selectedFiles: typeof attachedFiles = [];
+    let selectedAttachmentBytes = 0;
+    let attachmentContextTruncated = attachedFiles.length > 10;
+    for (const file of attachedFiles) {
+      if (selectedFiles.length >= 10 || selectedAttachmentBytes + file.byteSize > 20 * 1024 * 1024) {
+        attachmentContextTruncated = true;
+        continue;
+      }
+      selectedFiles.push(file);
+      selectedAttachmentBytes += file.byteSize;
+    }
+    selectedFiles.reverse();
     const imagesByMessage = new Map<number, typeof attachedFiles>();
     const pdfTextByMessage = new Map<number, string[]>();
-    for (const file of attachedFiles) {
+    for (const file of selectedFiles) {
       if (file.messageId === null) continue;
       if (file.contentType === "application/pdf") {
         const extracted = await extractPdfAttachmentText({
@@ -561,6 +574,9 @@ export async function processGatewayRun(input: {
           "Be precise, distinguish evidence from assumptions, and ask for missing context when needed.",
           "Never claim that you searched, inspected sources, created a draft, or performed an external action unless a connected OX tool actually did so.",
           "External actions such as publishing always require explicit approval through OX.",
+          ...(attachmentContextTruncated
+            ? ["Some older attachments were omitted from this run's model context because of the attachment processing budget. Do not claim to have inspected omitted files."]
+            : []),
           ...(automationExecution ? [
             `This run belongs to automation ${String(automationExecution.automationId ?? "unknown")} version ${String(automationExecution.version ?? "unknown")}.`,
             automationObserveOnly
