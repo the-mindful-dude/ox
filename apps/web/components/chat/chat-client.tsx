@@ -7,12 +7,14 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatComposer } from "./chat-composer";
+import type { ComposerAttachment } from "@/lib/agent/composer-attachments";
 import { ConversationHistoryDialog, type ChatConversationSummary } from "./conversation-history-dialog";
 import "./chat.css";
 
-type ChatMessage = { id: number; role: "user" | "assistant" | "system" | "tool"; content: string; createdAt: string };
+type MessageAttachment = { id: string; name: string; contentType: string; size: number; downloadUrl: string };
+type ChatMessage = { id: number; role: "user" | "assistant" | "system" | "tool"; content: string; metadata?: { attachments?: MessageAttachment[] }; createdAt: string };
 type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null };
-type PendingMessage = { key: string; content: string };
+type PendingMessage = { key: string; content: string; attachmentIds: string[] };
 const ACTIVE_RUN_STATUSES = new Set(["queued", "running", "waiting_for_approval"]);
 
 export function ChatClient({ initialConversationId = null }: { initialConversationId?: number | null }) {
@@ -113,12 +115,14 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     return () => { stopped = true; if (timer) clearTimeout(timer); };
   }, [activeRun?.id, conversationId, loadMessages]);
 
-  async function submitMessage(submittedContent?: string) {
+  async function submitMessage(submittedContent?: string, attachments: ComposerAttachment[] = []): Promise<boolean> {
     const content = (submittedContent ?? prompt).trim();
     if (!content || sending) return;
+    const attachmentIds = attachments.map((file) => file.id);
     const pending = pendingMessage.current?.content === content
+      && JSON.stringify(pendingMessage.current.attachmentIds) === JSON.stringify(attachmentIds)
       ? pendingMessage.current
-      : { key: `agent-message:${crypto.randomUUID()}`, content };
+      : { key: `agent-message:${crypto.randomUUID()}`, content, attachmentIds };
     pendingMessage.current = pending;
     setSending(true);
     setError(null);
@@ -150,6 +154,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
           referencedConversationIds: referencedConversations
             .filter((reference) => content.includes(`@${reference.title.replaceAll("@", "")} (#${reference.id})`))
             .map((reference) => reference.id),
+          attachmentIds,
         }),
       });
       const result = await response.json().catch(() => ({})) as {
@@ -168,8 +173,10 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         setNotice("Your message and run were saved, but the background workflow could not be started. The run remains available for recovery.");
       }
       if (conversationId === null) router.push(`/workspace/c/${targetConversationId}`);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to send the message. Retry to resume the same submission.");
+      return false;
     } finally {
       setSending(false);
     }
@@ -227,7 +234,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <div className="ox-chat-welcome-mark"><Sparkles size={22} /></div>
         <h1>What should we work on?</h1>
         <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
-        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content) => void submitMessage(content)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
+        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId && conversation.status === "active")}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
@@ -241,6 +248,11 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
                 <div className="ox-chat-message-author">{message.role === "user" ? "You" : "OX"}
                   <time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></div>
                 <p>{message.content}</p>
+                {message.metadata?.attachments?.length ? <div className="ox-chat-message-attachments" aria-label="Message attachments">
+                  {message.metadata.attachments.map((file) => <a key={file.id} href={file.downloadUrl} className="ox-chat-message-attachment">
+                    <span>{file.name}</span><small>{Math.ceil(file.size / 1024)} KB</small>
+                  </a>)}
+                </div> : null}
               </div>
             </article>)}
           {activeRun && <div className="ox-chat-run-state" role="status"><span className="ox-chat-run-dot" />
