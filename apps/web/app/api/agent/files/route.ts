@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { workspaceAgentFiles } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
@@ -83,6 +83,12 @@ export async function POST(request: Request) {
   const stored = await getDb().transaction(async (tx) => {
     // Serialize quota checks per workspace so concurrent uploads cannot overrun it.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${workspace.id}::bigint)`);
+    // Abandoned composer uploads are not retained indefinitely; attached files are unaffected.
+    await tx.delete(workspaceAgentFiles).where(and(
+      eq(workspaceAgentFiles.workspaceId, workspace.id),
+      isNull(workspaceAgentFiles.messageId),
+      lt(workspaceAgentFiles.createdAt, sql`now() - interval '7 days'`),
+    ));
     const [usage] = await tx.select({
       bytes: sql<number>`COALESCE(SUM(${workspaceAgentFiles.byteSize}), 0)::bigint`,
     }).from(workspaceAgentFiles).where(eq(workspaceAgentFiles.workspaceId, workspace.id));
