@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 export default async function WorkspacePage() {
   const session = await getCurrentSession();
   if (!session) redirect("/sign-in");
-  redirect("/workspace/chat");
+  redirect("/workspace/c");
 }

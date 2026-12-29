@@ -13,6 +13,7 @@
 Issue: [#64 — Establish the chat-first authenticated entry and conversation lifecycle](https://github.com/the-mindful-dude/ox/issues/64)
 
 - [x] Replace dashboard-first authenticated entry with a quiet chat-first state; retain the former workspace surface at `/workspace/legacy`.
+- [x] Use `/workspace/c/[conversationId]` as the canonical conversation route and redirect the former `/workspace/chat` URLs.
 - [x] Make the prompt composer the primary entry action, anchored near the bottom of the viewport with responsive safe-area spacing.
 - [x] Submit the first prompt through the existing durable conversation/run APIs.
 - [x] Transition to the canonical `/workspace/chat/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
@@ -25,6 +26,7 @@ Issue: [#64 — Establish the chat-first authenticated entry and conversation li
 Issue: [#65 — Build the premium prompt composer and contextual plus menu](https://github.com/the-mindful-dude/ox/issues/65)
 
 - [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
+- [x] Add keyboard-driven `/` shortcuts for supported local composer actions and `@` autocomplete for existing conversation mentions.
 - [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
 - [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
 - [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.

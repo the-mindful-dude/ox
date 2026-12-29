@@ -160,7 +160,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       if (savedButNotEnqueued) {
         setNotice("Your message and run were saved, but the background workflow could not be started. The run remains available for recovery.");
       }
-      if (conversationId === null) router.push(`/workspace/chat/${targetConversationId}`);
+      if (conversationId === null) router.push(`/workspace/c/${targetConversationId}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to send the message. Retry to resume the same submission.");
     } finally {
@@ -189,12 +189,20 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     } finally { setCancelling(false); }
   }
 
-  function openConversation(id: number) { router.push(`/workspace/chat/${id}`); }
+  function handleComposerCommand(command: string) {
+    if (command === "new") { startNewConversation(); return; }
+    if (command === "clear") { setPrompt(""); setError(null); return; }
+    if (command === "help") {
+      setNotice("Use @ to mention a conversation by title. Use /new, /clear or /help for composer shortcuts. Shift + Enter adds a line.");
+    }
+  }
+
+  function openConversation(id: number) { router.push(`/workspace/c/${id}`); }
   function startNewConversation() {
     setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
     setActiveRun(null); setPrompt(""); setError(null); setNotice(null);
     pendingMessage.current = null; conversationCreationKey.current = null;
-    router.push("/workspace/chat");
+    router.push("/workspace/c");
   }
 
   return <div className="ox-chat-shell">
@@ -212,7 +220,9 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <div className="ox-chat-welcome-mark"><Sparkles size={22} /></div>
         <h1>What should we work on?</h1>
         <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
-        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending} /></div>
+        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
+          references={conversations.filter((conversation) => conversation.id !== conversationId)}
+          onCommand={handleComposerCommand} /></div>
       </section> : <section className="ox-chat-conversation">
         <ScrollArea className="ox-chat-message-scroll"><div className="ox-chat-message-list" aria-live="polite">
           {loading ? <p className="ox-chat-loading">Loading conversation…</p> : messages.length === 0
