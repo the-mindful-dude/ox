@@ -77,3 +77,13 @@ export function validateFileBytes(type: StoredFileType, bytes: Uint8Array): stri
   }
   return null;
 }
+
+export function parseAgentFileIds(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > AGENT_FILE_LIMITS.filesPerUpload) return null;
+  const ids = value as unknown[];
+  if (ids.some((id) => typeof id !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) return null;
+  const normalized = ids.map((id) => (id as string).toLowerCase());
+  return new Set(normalized).size === normalized.length ? normalized : null;
+}
