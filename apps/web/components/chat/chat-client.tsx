@@ -82,11 +82,12 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
 
   useEffect(() => {
     if (!activeRun) return;
+    const runId = activeRun.id;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     async function poll() {
       try {
-        const response = await fetch(`/api/agent/runs/${activeRun.id}`, { cache: "no-store" });
+        const response = await fetch(`/api/agent/runs/${runId}`, { cache: "no-store" });
         if (response.ok) {
           const payload = await response.json() as { run: AgentRun };
           if (stopped) return;

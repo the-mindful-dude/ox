@@ -36,6 +36,7 @@ export async function createAgentConversation(
       id: workspaceAgentConversations.id, title: workspaceAgentConversations.title,
       status: workspaceAgentConversations.status, createdAt: workspaceAgentConversations.createdAt,
     });
+    if (!conversation) throw new Error("agent_conversation_creation_returned_no_row");
     return { kind: "created" as const, conversation };
   });
 }
