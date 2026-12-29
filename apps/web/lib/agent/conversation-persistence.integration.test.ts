@@ -72,7 +72,7 @@ integration("agent conversation creation PostgreSQL integration", () => {
     const otherConversation = await createAgentConversation({ workspaceId: otherWorkspace.workspaceId, userId: otherWorkspace.userId, title: "Private to another workspace", idempotencyKey: null }, database());
     const timestamp = new Date("2026-12-29T12:00:00.000Z");
     const inserted = await pool.query(
-      "INSERT INTO workspace_agent_conversations (workspace_id, created_by, title, created_at, updated_at) SELECT $1, $2, 'History ' || position, $3, $3 FROM generate_series(1, 63) AS position RETURNING id",
+      "INSERT INTO workspace_agent_conversations (workspace_id, created_by, title, created_at, updated_at) SELECT $1, $2, 'History ' || position, $3, $3 FROM generate_series(1, 63) AS series(position) RETURNING id",
       [fixture.workspaceId, fixture.userId, timestamp],
     );
     const expectedIds = inserted.rows.map((row: { id: string | number }) => Number(row.id)).sort((a: number, b: number) => b - a);
