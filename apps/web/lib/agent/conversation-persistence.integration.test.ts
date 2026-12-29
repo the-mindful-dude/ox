@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema";
 vi.mock("server-only", () => ({}));
 import { createAgentConversation } from "./conversation-persistence";
+import { decodeConversationHistoryCursor, listAgentConversationHistory } from "./conversation-history";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -65,4 +66,30 @@ integration("agent conversation creation PostgreSQL integration", () => {
       expect(separateWorkspace.conversation.id).not.toBe(initial.conversation.id);
     }
   });
+  it("paginates complete history without gaps or duplicates when timestamps tie", async () => {
+    const fixture = await createFixture("Conversation history pagination");
+    const timestamp = new Date("2026-12-29T12:00:00.000Z");
+    const inserted = await pool.query(
+      "INSERT INTO workspace_agent_conversations (workspace_id, created_by, title, created_at, updated_at) SELECT $1, $2, \"History \" || position, $3, $3 FROM generate_series(1, 63) AS position RETURNING id",
+      [fixture.workspaceId, fixture.userId, timestamp],
+    );
+    const expectedIds = inserted.rows.map((row: { id: string | number }) => Number(row.id)).sort((a: number, b: number) => b - a);
+    const collected: number[] = [];
+    let cursor = null;
+    let pageCount = 0;
+    do {
+      const page = await listAgentConversationHistory({ workspaceId: fixture.workspaceId, limit: 17, cursor }, database());
+      collected.push(...page.conversations.map((conversation) => conversation.id));
+      cursor = page.nextCursor ? decodeConversationHistoryCursor(page.nextCursor) : null;
+      pageCount += 1;
+      expect(page.conversations.length).toBeLessThanOrEqual(17);
+      expect(page.hasMore).toBe(Boolean(page.nextCursor));
+    } while (cursor && pageCount < 10);
+    expect(pageCount).toBe(4);
+    expect(collected).toEqual(expectedIds);
+    expect(new Set(collected).size).toBe(63);
+    const isolated = await listAgentConversationHistory({ workspaceId: fixture.workspaceId + 999999, limit: 17 }, database());
+    expect(isolated.conversations).toEqual([]);
+  });
+
 });
