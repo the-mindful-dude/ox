@@ -118,7 +118,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
       <DropdownMenuContent align="start" side="top" className="ox-chat-composer-menu">
         <DropdownMenuLabel>Resources</DropdownMenuLabel>
         <DropdownMenuItem onSelect={(event) => { event.preventDefault(); fileInput.current?.click(); }}>
-          <Paperclip size={15} /> Add text files <span className="ox-chat-menu-hint">TXT · MD · CSV · JSON</span>
+          <Paperclip size={15} /> Add files <span className="ox-chat-menu-hint">Text · PDF · Images</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Workspace context</DropdownMenuLabel>
@@ -135,7 +135,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-    <Input ref={fileInput} type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml,.xml,text/plain,text/markdown,text/csv,application/json,application/xml" className="sr-only"
+    <Input ref={fileInput} type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml,.xml,.pdf,.png,.jpg,.jpeg,.webp,text/plain,text/markdown,text/csv,application/json,application/xml,application/pdf,image/png,image/jpeg,image/webp" className="sr-only"
       aria-label="Choose text files" onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? []);
         if (files.length) onFilesSelected(files);
