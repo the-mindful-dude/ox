@@ -188,7 +188,6 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
     if (busy || uploading) return;
     const content = buildPromptWithAttachments(value, attachmentsRef.current);
     if (!content.trim()) return;
-    onChange(content);
     setAttachmentError(null);
     setActiveMenu(null);
     const accepted = await onSubmit(content, attachmentsRef.current);
