@@ -10,6 +10,7 @@ describe("model image-input capabilities", () => {
     expect(readImageInputCapability({ input_modalities: ["text", "image"] })).toBe(true);
     expect(readImageInputCapability({ architecture: { input_modalities: ["text", "image"] } })).toBe(true);
     expect(readImageInputCapability({ properties: { supports_vision: true } })).toBe(true);
+    expect(readImageInputCapability({ tags: ["reasoning", "vision"] })).toBe(true);
   });
 
   it("recognizes an explicit text-only declaration", () => {

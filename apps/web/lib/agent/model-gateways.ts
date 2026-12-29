@@ -143,6 +143,9 @@ export function readImageInputCapability(value: unknown): boolean | null {
     for (const key of booleanKeys) {
       if (typeof candidate[key] === "boolean") return candidate[key] as boolean;
     }
+    const tags = candidate.tags;
+    if (Array.isArray(tags) && tags.every((tag) => typeof tag === "string")
+      && tags.some((tag) => tag.toLowerCase() === "vision")) return true;
     for (const key of modalityKeys) {
       const modalities = candidate[key];
       if (Array.isArray(modalities) && modalities.every((item) => typeof item === "string")) {

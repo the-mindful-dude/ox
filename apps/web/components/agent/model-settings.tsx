@@ -160,6 +160,12 @@ export function AgentModelSettings() {
   }
 
   const selectedGateway = gateways.find((gateway) => gateway.id === gatewayId);
+  const selectedModel = filteredModels.find((model) => model.id === modelId);
+  const imageInputStatus = selectedModel?.imageInput === true
+    ? "Supported by gateway metadata"
+    : selectedModel?.imageInput === false
+      ? "Not supported by this model"
+      : "Not confirmed by the gateway";
   const selectionChanged = preference.modelGateway !== gatewayId
     || preference.modelId !== effectiveModelId;
 
@@ -213,6 +219,13 @@ export function AgentModelSettings() {
               </SelectContent>
             </Select>
           </div>
+        </div>
+
+        <div className="rounded-lg border border-border/70 bg-muted/20 p-3 text-sm">
+          <p className="font-medium">Image attachment capability: {imageInputStatus}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            OX checks this capability again on the server before sending image data. Unsupported or unconfirmed models can still handle text and extracted PDF content, but image attachments are rejected.
+          </p>
         </div>
 
         {usesCustomCloudflareModel && (
