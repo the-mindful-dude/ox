@@ -46,6 +46,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
 
   const loadConversations = useCallback(async () => {
     const request = historyRequests.current.begin();
+    setLoadingMoreConversations(false);
     const response = await fetch("/api/agent/conversations?limit=30", { cache: "no-store" });
     if (!historyRequests.current.isCurrent(request)) return;
     if (!response.ok) throw new Error("Conversation history is temporarily unavailable.");
@@ -111,6 +112,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   useEffect(() => {
     if (!isConversationRouteChange(activeConversationId.current, initialConversationId)) return;
     historyRequests.current.invalidate();
+    setLoadingMoreConversations(false);
     messageRequests.current.invalidate();
     runRequests.current.invalidate();
     setConversationId(initialConversationId);
@@ -278,6 +280,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   function openConversation(id: number) { router.push(`/workspace/c/${id}`); }
   function startNewConversation() {
     historyRequests.current.invalidate();
+    setLoadingMoreConversations(false);
     messageRequests.current.invalidate();
     runRequests.current.invalidate();
     setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
