@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
 import { createAgentConversation } from "@/lib/agent/conversation-persistence";
 import { decodeConversationHistoryCursor, listAgentConversationHistory } from "@/lib/agent/conversation-history";
 import { getCurrentSession } from "@/lib/session";
