@@ -18,6 +18,7 @@ Issue: [#64 — Establish the chat-first authenticated entry and conversation li
 - [x] Submit the first prompt through the existing durable conversation/run APIs.
 - [x] Transition to the canonical `/workspace/c/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
 - [x] Restore conversation history and active run state after reload/navigation using the persisted conversation and run APIs.
+- [x] Synchronize the mounted chat client with canonical conversation-route changes and fence late history/message/run responses so navigation cannot restore stale conversation state.
 - [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
 - [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
 
