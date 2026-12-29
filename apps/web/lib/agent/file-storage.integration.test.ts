@@ -96,24 +96,20 @@ integration("workspace agent file storage PostgreSQL integration", () => {
       "INSERT INTO workspace_agent_messages (workspace_id, conversation_id, role, content) VALUES ($1, $2, 'user', 'Owner message') RETURNING id",
       [owner.workspaceId, owner.conversationId],
     );
-    const values = [
-      owner.workspaceId, owner.userId, foreign.userId, foreign.conversationId,
-      Number(foreignMessage.rows[0].id), Number(ownerMessage.rows[0].id), owner.conversationId,
-    ];
 
     await expect(pool.query(
-      "INSERT INTO workspace_agent_files (workspace_id, uploaded_by, file_name, content_type, byte_size, sha256, content) VALUES ($1, $3, 'bad.txt', 'text/plain', 1, $8, decode('61', 'hex'))",
-      [...values, "b".repeat(64)],
+      "INSERT INTO workspace_agent_files (workspace_id, uploaded_by, file_name, content_type, byte_size, sha256, content) VALUES ($1, $2, 'bad.txt', 'text/plain', 1, $3, decode('61', 'hex'))",
+      [owner.workspaceId, foreign.userId, "b".repeat(64)],
     )).rejects.toMatchObject({ code: "23503" });
 
     await expect(pool.query(
-      "INSERT INTO workspace_agent_files (workspace_id, uploaded_by, file_name, content_type, byte_size, sha256, content, conversation_id, message_id) VALUES ($1, $2, 'bad.txt', 'text/plain', 1, $8, decode('61', 'hex'), $4, $6)",
-      [...values, "c".repeat(64)],
+      "INSERT INTO workspace_agent_files (workspace_id, uploaded_by, file_name, content_type, byte_size, sha256, content, conversation_id, message_id) VALUES ($1, $2, 'bad.txt', 'text/plain', 1, $3, decode('61', 'hex'), $4, $5)",
+      [owner.workspaceId, owner.userId, "c".repeat(64), foreign.conversationId, Number(ownerMessage.rows[0].id)],
     )).rejects.toMatchObject({ code: "23503" });
 
     await expect(pool.query(
-      "INSERT INTO workspace_agent_files (workspace_id, uploaded_by, file_name, content_type, byte_size, sha256, content, conversation_id, message_id) VALUES ($1, $2, 'bad.txt', 'text/plain', 1, $8, decode('61', 'hex'), $7, $5)",
-      [...values, "d".repeat(64)],
+      "INSERT INTO workspace_agent_files (workspace_id, uploaded_by, file_name, content_type, byte_size, sha256, content, conversation_id, message_id) VALUES ($1, $2, 'bad.txt', 'text/plain', 1, $3, decode('61', 'hex'), $4, $5)",
+      [owner.workspaceId, owner.userId, "d".repeat(64), owner.conversationId, Number(foreignMessage.rows[0].id)],
     )).rejects.toMatchObject({ code: "23503" });
   });
 
