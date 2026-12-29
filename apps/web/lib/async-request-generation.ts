@@ -13,3 +13,8 @@ export function createRequestGeneration(): RequestGeneration {
     invalidate: () => ++generation,
   };
 }
+
+/** Route confirmation after first-message creation is not a navigation reset. */
+export function isConversationRouteChange(activeId: number | null, routeId: number | null): boolean {
+  return activeId !== routeId;
+}
