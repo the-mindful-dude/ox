@@ -496,6 +496,7 @@ export async function processGatewayRun(input: {
     }
     const attachedFiles = userMessageIds.length && attachmentIds.length
       ? await db.select({
+          id: workspaceAgentFiles.id,
           messageId: workspaceAgentFiles.messageId,
           fileName: workspaceAgentFiles.fileName,
           contentType: workspaceAgentFiles.contentType,
