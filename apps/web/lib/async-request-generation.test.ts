@@ -21,7 +21,9 @@ describe("request generation", () => {
     const requests = createRequestGeneration();
     const current = requests.begin();
     expect(requests.isCurrent(current)).toBe(true);
-    expect(requests.isCurrent(requests.begin())).toBe(false);
+    const next = requests.begin();
+    expect(requests.isCurrent(current)).toBe(false);
+    expect(requests.isCurrent(next)).toBe(true);
   });
 });
 
