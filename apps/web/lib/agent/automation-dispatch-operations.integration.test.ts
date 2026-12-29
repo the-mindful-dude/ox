@@ -512,6 +512,9 @@ integration("automation dispatch batch replay PostgreSQL integration", () => {
   it("fences concurrent handoff reconciliation so only one workflow ID can win", async () => {
     const fixture = await createFixture("handoff-reconcile-race");
     fixtures.push(fixture);
+    // Keep global dispatch workers away from this manually assembled lease race.
+    // Pausing avoids the worker/FK KEY SHARE lock cycle without holding row locks.
+    await pool.query("UPDATE workspaces SET automation_execution_enabled = false WHERE id = $1", [fixture.workspaceId]);
     const dispatchId = await insertDispatch(fixture, "queued", 1);
     const claimToken = randomUUID();
     await pool.query(
