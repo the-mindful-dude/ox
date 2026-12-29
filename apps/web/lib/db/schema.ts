@@ -373,7 +373,7 @@ export const workspaceAgentConversations = pgTable("workspace_agent_conversation
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  index("workspace_agent_conversations_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`),
+  index("workspace_agent_conversations_recent_idx").on(table.workspaceId, sql`${table.updatedAt} DESC`, sql`${table.id} DESC`),
   uniqueIndex("workspace_agent_conversations_creation_key_unique").on(table.workspaceId, table.createdBy, table.creationIdempotencyKey).where(sql`${table.creationIdempotencyKey} IS NOT NULL`),
   uniqueIndex("workspace_agent_conversations_workspace_id_unique").on(table.workspaceId, table.id),
   foreignKey({ columns: [table.workspaceId, table.createdBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_conversations_created_by_member_fk" }),
