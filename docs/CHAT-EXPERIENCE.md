@@ -33,6 +33,7 @@ Do not create a client-only conversation or a second persistence lifecycle. Hand
 - Composer remains anchored at the bottom, with safe-area and virtual-keyboard handling.
 - Header is compact and contains only necessary context and navigation.
 - Conversation history is discoverable without a permanent wide sidebar consuming the chat canvas.
+- Conversation history is loaded in bounded pages of 30 using a workspace-scoped keyset cursor ordered by `updated_at DESC, id DESC`; the dialog can request older pages without a fixed lifetime history ceiling. Cursor values are validated server-side and responses are private/no-store.
 - Contextual artifact detail surfaces retain a clear return path to the originating conversation.
 - Avoid redundant workspace labels, oversized page titles and multiple navigation bars.
 
