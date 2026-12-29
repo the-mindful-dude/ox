@@ -32,7 +32,7 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 - [x] Add text-file attachments for TXT, Markdown, CSV, JSON, YAML and XML with five-file, 256 KB-per-file, 512 KB-total and 12,000-character extraction bounds; content is included in the persisted user message.
 - [x] Add durable workspace file storage for text, PDF and image attachments; enforce five files per upload, 5 MB per file, 20 MB per batch and 100 MB per workspace, validate text encodings and binary signatures, persist workspace-scoped file references with messages, and provide authenticated downloads and orphan cleanup.
 - [x] Load workspace-scoped PNG, JPEG and WebP attachments into the agent runtime as bounded multimodal image inputs; preserve the upstream model's vision-capability boundary.
-- [x] Expose explicit nullable image-input capability metadata in the gateway model catalog; enforce it again in the server worker and reject unsupported or unknown models before constructing multimodal requests.
+- [x] Expose explicit nullable image-input capability metadata in the gateway model catalog; enforce it in the server worker, use Vercel's provider-level `vision` routing filter, and reject unsupported or unknown Cloudflare models before constructing multimodal requests.
 - [x] Cover explicit modality parsing, unsupported/unknown capability rejection and server-side catalog resolution with focused tests.
 - [x] Extract PDF text in the workspace-scoped agent runtime with PDF.js; enforce a 25-page and 30,000-character ceiling, isolate extracted text as untrusted input, and fail clearly for unsupported or non-extractable documents.
 - [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.

@@ -319,9 +319,26 @@ export function assertImageInputCapability(model: ModelCatalogEntry | null): voi
 }
 
 export async function assertModelSupportsImageInput(selection: ModelSelection): Promise<void> {
+  // Vercel AI Gateway has an authoritative per-request vision capability filter.
+  // Cloudflare currently has no equivalent filter in this adapter, so it requires
+  // explicit model catalog metadata and fails closed when that metadata is absent.
+  if (selection.gatewayId === "vercel") return;
   const catalog = await listModels(selection.gatewayId);
   const model = catalog.find((candidate) => candidate.id === selection.modelId) ?? null;
   assertImageInputCapability(model);
+}
+
+export function getGatewayRequestCapabilityOptions(
+  selection: ModelSelection,
+  messages: ChatMessage[],
+): Record<string, unknown> {
+  const includesImage = messages.some((message) =>
+    Array.isArray(message.content) && message.content.some((part) => part.type === "image_url"),
+  );
+  if (selection.gatewayId === "vercel" && includesImage) {
+    return { providerOptions: { gateway: { has: ["vision"] } } };
+  }
+  return {};
 }
 
 function extractText(value: unknown): string | null {
@@ -379,6 +396,7 @@ export async function generateChatCompletion(input: {
       body: JSON.stringify({
         model: selection.modelId,
         messages,
+        ...getGatewayRequestCapabilityOptions(selection, messages),
         max_tokens: 1800,
         temperature: 0.7,
         ...(input.tools?.length ? { tools: input.tools, tool_choice: "auto" } : {}),

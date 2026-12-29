@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   assertImageInputCapability,
+  assertModelSupportsImageInput,
+  getGatewayRequestCapabilityOptions,
   ModelGatewayError,
   readImageInputCapability,
 } from "./model-gateways";
@@ -52,6 +54,34 @@ describe("model image-input capabilities", () => {
       expect(error).toBeInstanceOf(ModelGatewayError);
       expect((error as ModelGatewayError).code).toBe("model_image_input_unsupported");
     }
+  });
+
+  it("uses Vercel's provider-level vision filter for image requests", () => {
+    const selection = { gatewayId: "vercel" as const, providerId: "openai", modelId: "openai/gpt-vision" };
+    const messages = [{ role: "user" as const, content: [
+      { type: "text" as const, text: "Inspect this." },
+      { type: "image_url" as const, image_url: { url: "data:image/png;base64,AA==" } },
+    ] }];
+    expect(getGatewayRequestCapabilityOptions(selection, messages)).toEqual({
+      providerOptions: { gateway: { has: ["vision"] } },
+    });
+  });
+
+  it("does not add the Vercel vision filter to text-only or non-Vercel requests", () => {
+    const messages = [{ role: "user" as const, content: "Hello" }];
+    expect(getGatewayRequestCapabilityOptions(
+      { gatewayId: "vercel", providerId: "openai", modelId: "openai/gpt" }, messages,
+    )).toEqual({});
+    expect(getGatewayRequestCapabilityOptions(
+      { gatewayId: "cloudflare", providerId: "cloudflare-workers-ai", modelId: "@cf/model" },
+      [{ role: "user" as const, content: [{ type: "image_url" as const, image_url: { url: "data:image/png;base64,AA==" } }] }],
+    )).toEqual({});
+  });
+
+  it("delegates Vercel image capability enforcement to its provider-level filter", async () => {
+    await expect(assertModelSupportsImageInput({
+      gatewayId: "vercel", providerId: "openai", modelId: "openai/gpt-vision",
+    })).resolves.toBeUndefined();
   });
 
   it("fails closed when the gateway does not report image capability", () => {
