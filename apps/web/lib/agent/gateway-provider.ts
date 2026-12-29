@@ -494,7 +494,7 @@ export async function processGatewayRun(input: {
     if (!attachmentIds) {
       throw new ModelGatewayError("attachment_reference_invalid", "This run contains invalid attachment references.");
     }
-    const attachedFiles = userMessageIds.length && attachmentIds.length
+    const attachedFiles = userMessageIds.length
       ? await db.select({
           id: workspaceAgentFiles.id,
           messageId: workspaceAgentFiles.messageId,
