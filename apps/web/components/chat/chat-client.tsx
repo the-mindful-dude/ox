@@ -117,7 +117,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
 
   async function submitMessage(submittedContent?: string, attachments: ComposerAttachment[] = []): Promise<boolean> {
     const content = (submittedContent ?? prompt).trim();
-    if (!content || sending) return;
+    if (!content || sending) return false;
     const attachmentIds = attachments.map((file) => file.id);
     const pending = pendingMessage.current?.content === content
       && JSON.stringify(pendingMessage.current.attachmentIds) === JSON.stringify(attachmentIds)
