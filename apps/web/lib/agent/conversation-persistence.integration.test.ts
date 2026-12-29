@@ -77,7 +77,7 @@ integration("agent conversation creation PostgreSQL integration", () => {
     );
     const expectedIds = inserted.rows.map((row: { id: string | number }) => Number(row.id)).sort((a: number, b: number) => b - a);
     const collected: number[] = [];
-    let cursor = null;
+    let cursor: ReturnType<typeof decodeConversationHistoryCursor> = null;
     let pageCount = 0;
     do {
       const page = await listAgentConversationHistory({ workspaceId: fixture.workspaceId, limit: 17, cursor }, database());
