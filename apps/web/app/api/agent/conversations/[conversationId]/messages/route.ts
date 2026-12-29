@@ -153,6 +153,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const result = await getDb().transaction(async (tx) => {
+    const attachmentMetadata: Array<{ id: string; name: string; contentType: string; size: number; downloadUrl: string }> = [];
     const [idempotentRun] = await tx.select({ id: workspaceAgentRuns.id })
       .from(workspaceAgentRuns)
       .where(and(
@@ -177,6 +178,9 @@ export async function POST(request: Request, context: RouteContext) {
           uploadedBy: workspaceAgentFiles.uploadedBy,
           messageId: workspaceAgentFiles.messageId,
           conversationId: workspaceAgentFiles.conversationId,
+          name: workspaceAgentFiles.fileName,
+          contentType: workspaceAgentFiles.contentType,
+          size: workspaceAgentFiles.byteSize,
         }).from(workspaceAgentFiles).where(and(
           eq(workspaceAgentFiles.workspaceId, conversation.workspaceId),
           inArray(workspaceAgentFiles.id, attachmentIds),
@@ -186,6 +190,13 @@ export async function POST(request: Request, context: RouteContext) {
             || file.messageId !== null || file.conversationId !== null)) {
           return { run: null, duplicate: false, message: null, payloadMismatch: false, attachmentInvalid: true as const };
         }
+        attachmentMetadata.push(...ownedFiles.map((file) => ({
+          id: file.id,
+          name: file.name,
+          contentType: file.contentType,
+          size: file.size,
+          downloadUrl: `/api/agent/files/${file.id}`,
+        })));
       }
       await tx.insert(workspaceAgentBudgets).values({ workspaceId: conversation.workspaceId })
         .onConflictDoNothing();
@@ -289,7 +300,7 @@ export async function POST(request: Request, context: RouteContext) {
         conversationId: conversation.id,
         role: "user",
         content,
-        metadata: { attachmentIds },
+        metadata: { attachmentIds, attachments: attachmentMetadata },
       })
       .returning({
         id: workspaceAgentMessages.id,
@@ -317,7 +328,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     await tx
       .update(workspaceAgentRuns)
-      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, referencedConversationIds: referenceIds, attachmentIds }, updatedAt: new Date() })
+      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, referencedConversationIds: referenceIds, attachmentIds, attachments: attachmentMetadata }, updatedAt: new Date() })
       .where(eq(workspaceAgentRuns.id, createdRun.id));
 
     await tx.insert(workspaceAgentRunEvents).values({
