@@ -25,7 +25,7 @@ export type StoredFileType = { contentType: string; kind: "text" | "binary" };
 
 export function sanitizeStoredFileName(value: string): string {
   const leaf = value.replace(/\\/g, "/").split("/").pop() ?? "attachment";
-  const safe = leaf.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/[<>:"|?*]/g, "_").trim();
+  const safe = leaf.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>:"|?*]/g, "_").trim();
   return (safe || "attachment").slice(0, 180);
 }
 
@@ -40,9 +40,9 @@ export function validateUploadBatch(files: UploadMetadata[]): string | null {
   if (files.length > AGENT_FILE_LIMITS.filesPerUpload) return "Attach no more than five files at a time.";
   let total = 0;
   for (const file of files) {
-    if (!resolveStoredFileType(file.name)) return `${file.name} is not a supported file type.`;
+    if (!resolveStoredFileType(file.name)) return file.name + " is not a supported file type.";
     if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > AGENT_FILE_LIMITS.bytesPerFile) {
-      return `${file.name} must be between 1 byte and 5 MB.`;
+      return file.name + " must be between 1 byte and 5 MB.";
     }
     total += file.size;
   }
