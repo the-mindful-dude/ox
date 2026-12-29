@@ -2,6 +2,7 @@ export const AGENT_FILE_LIMITS = {
   filesPerUpload: 5,
   bytesPerFile: 5 * 1024 * 1024,
   bytesPerBatch: 20 * 1024 * 1024,
+  bytesPerWorkspace: 100 * 1024 * 1024,
 } as const;
 
 const FILE_TYPES: Record<string, { contentType: string; kind: "text" | "binary" }> = {
