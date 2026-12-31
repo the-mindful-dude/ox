@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Link2, Loader2, RefreshCw, Unplug } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -17,6 +19,12 @@ type ConnectedAccount = {
   capabilities: { read?: boolean; publish?: boolean } | null;
   connectedAt: string | null;
   lastSyncedAt: string | null;
+  credential: {
+    status: "missing" | "revoked" | "expired" | "expiring_soon" | "active";
+    scopes: string[];
+    expiresAt: string | null;
+    updatedAt: string | null;
+  };
 };
 
 type Provider = { id: "x" | "linkedin"; configured: boolean };
@@ -24,7 +32,24 @@ type AccountPayload = { accounts: ConnectedAccount[]; providers: Provider[]; can
 
 const PROVIDER_LABELS: Record<Provider["id"], string> = { x: "X", linkedin: "LinkedIn" };
 
-export function ChatConnectedAccountsMenuItem() {
+function credentialLabel(status: ConnectedAccount["credential"]["status"]) {
+  switch (status) {
+    case "active": return "Credential active";
+    case "expiring_soon": return "Credential expires within 7 days";
+    case "expired": return "Credential expired";
+    case "revoked": return "Credential revoked";
+    default: return "Credential record missing";
+  }
+}
+
+function credentialVariant(status: ConnectedAccount["credential"]["status"]): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "active") return "secondary";
+  if (status === "expiring_soon") return "outline";
+  if (status === "expired" || status === "revoked" || status === "missing") return "destructive";
+  return "outline";
+}
+
+export function ChatConnectedAccountsMenuItem({ standalone = false }: { standalone?: boolean }) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -52,8 +77,8 @@ export function ChatConnectedAccountsMenuItem() {
   }, []);
 
   useEffect(() => {
-    if (open) void loadAccounts();
-  }, [loadAccounts, open]);
+    if (open || standalone) void loadAccounts();
+  }, [loadAccounts, open, standalone]);
 
   async function connect(provider: Provider) {
     setBusyProvider(provider.id);
@@ -90,6 +115,87 @@ export function ChatConnectedAccountsMenuItem() {
     }
   }
 
+  const accountList = (
+    <div className="space-y-3">
+      {loading && <p className="text-sm text-muted-foreground">Loading connected accounts…</p>}
+      {!loading && accounts.length === 0 && <p className="text-sm text-muted-foreground">No social accounts are connected to this workspace.</p>}
+      {accounts.map((account) => (
+        <div className="flex flex-col gap-3 rounded-lg border border-border/70 p-3 sm:flex-row sm:items-start sm:justify-between" key={account.id}>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="text-sm">{account.displayName || account.handle}</strong>
+              <Badge variant={credentialVariant(account.credential.status)}>{credentialLabel(account.credential.status)}</Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">{account.platform.toUpperCase()} · @{account.handle} · {account.status.replaceAll("_", " ")}</p>
+            <p className="text-xs text-muted-foreground">{account.capabilities?.publish ? "Publishing capability recorded" : "Read-only or unavailable capability"}</p>
+            <p className="text-xs text-muted-foreground">
+              {account.credential.expiresAt
+                ? `Credential expiry: ${new Date(account.credential.expiresAt).toLocaleString()}`
+                : "Credential expiry: not provided by provider"}
+            </p>
+            <p className="break-words text-xs text-muted-foreground">
+              Granted scopes: {account.credential.scopes.length ? account.credential.scopes.join(", ") : "Not recorded"}
+            </p>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => void disconnect(account)}
+            disabled={!canManageAccounts || busyAccount === account.id || account.status === "revoked"}>
+            {busyAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <Unplug size={14} />}
+            Disconnect
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+
+  const providerList = (
+    <div className="space-y-3">
+      <strong className="text-sm">Available providers</strong>
+      {providers.map((provider) => (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 p-3" key={provider.id}>
+          <span className="text-sm">{PROVIDER_LABELS[provider.id]}</span>
+          <Button type="button" size="sm" onClick={() => void connect(provider)}
+            disabled={!canManageAccounts || !provider.configured || busyProvider !== null}>
+            {busyProvider === provider.id ? <Loader2 size={14} className="animate-spin" /> : <ExternalLink size={14} />}
+            {!canManageAccounts ? "Owner/admin only" : provider.configured ? "Connect" : "Not configured"}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+
+  const errors = <>
+    {!canManageAccounts && !loading && <p className="text-sm text-muted-foreground">Only workspace owners and admins can connect or disconnect accounts.</p>}
+    {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+  </>;
+
+  if (standalone) {
+    return (
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle>Connected accounts</CardTitle>
+              <CardDescription>Review workspace connections, granted scopes and credential lifecycle. Tokens remain encrypted and server-side.</CardDescription>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => void loadAccounts()} disabled={loading}>
+              <RefreshCw size={14} /> Refresh
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <section aria-label="Workspace accounts" className="space-y-3">
+            <h3 className="text-sm font-medium">Workspace accounts</h3>
+            {accountList}
+          </section>
+          <section aria-label="Available providers" className="space-y-3">
+            {providerList}
+          </section>
+          {errors}
+        </CardContent>
+      </Card>
+    );
+  }
+
   return <>
     <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setOpen(true); }}>
       <Link2 size={15} /> Manage connected accounts
@@ -101,39 +207,15 @@ export function ChatConnectedAccountsMenuItem() {
           <DialogDescription>Review workspace social connections. Credentials remain server-side; account actions are checked against your workspace role.</DialogDescription>
         </DialogHeader>
         <div className="ox-chat-preferences-fields">
-          <div className="ox-chat-connected-account-heading">
-            <strong>Workspace accounts</strong>
+          <div className="flex items-center justify-between gap-3">
+            <strong className="text-sm">Workspace accounts</strong>
             <Button type="button" size="sm" variant="ghost" onClick={() => void loadAccounts()} disabled={loading}>
               <RefreshCw size={14} /> Refresh
             </Button>
           </div>
-          {loading && <p className="ox-chat-menu-hint">Loading connected accounts…</p>}
-          {!loading && accounts.length === 0 && <p className="ox-chat-menu-hint">No social accounts are connected to this workspace.</p>}
-          {accounts.map((account) => <div className="ox-chat-connected-account" key={account.id}>
-            <div className="ox-chat-connected-account-copy">
-              <strong>{account.displayName || account.handle}</strong>
-              <span>{account.platform.toUpperCase()} · @{account.handle}</span>
-              <small>{account.status.replaceAll("_", " ")} · {account.capabilities?.publish ? "Publishing enabled" : "Read-only or unavailable"}</small>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={() => void disconnect(account)}
-              disabled={!canManageAccounts || busyAccount === account.id || account.status === "revoked"}>
-              {busyAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <Unplug size={14} />}
-              Disconnect
-            </Button>
-          </div>)}
-          <div className="ox-chat-connected-providers">
-            <strong>Available providers</strong>
-            {providers.map((provider) => <div className="ox-chat-connected-provider" key={provider.id}>
-              <span>{PROVIDER_LABELS[provider.id]}</span>
-              <Button type="button" size="sm" onClick={() => void connect(provider)}
-                disabled={!canManageAccounts || !provider.configured || busyProvider !== null}>
-                {busyProvider === provider.id ? <Loader2 size={14} className="animate-spin" /> : <ExternalLink size={14} />}
-                {!canManageAccounts ? "Owner/admin only" : provider.configured ? "Connect" : "Not configured"}
-              </Button>
-            </div>)}
-          </div>
-          {!canManageAccounts && <p className="ox-chat-menu-hint">Only workspace owners and admins can connect or disconnect accounts.</p>}
-          {error && <p className="ox-chat-error" role="alert">{error}</p>}
+          {accountList}
+          {providerList}
+          {errors}
         </div>
       </DialogContent>
     </Dialog>
