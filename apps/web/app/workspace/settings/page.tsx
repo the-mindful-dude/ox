@@ -13,7 +13,7 @@ export default async function WorkspaceSettingsPage({ searchParams }: { searchPa
   if (!session) redirect("/sign-in");
   const workspace = await ensurePersonalWorkspace(session.user.id);
   const { returnTo } = await searchParams;
-  const backHref = typeof returnTo === "string" && /^\\/workspace\\/c(?:\\/|$)/.test(returnTo)
+  const backHref = typeof returnTo === "string" && (returnTo === "/workspace/c" || returnTo.startsWith("/workspace/c/"))
     ? returnTo
     : "/workspace/c";
 
