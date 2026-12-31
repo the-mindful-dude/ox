@@ -1,4 +1,4 @@
-import { getAutomationAction, listAutomationActions, type AutomationActionDefinition } from "./automation-actions";
+import { listAutomationActions, type AutomationActionDefinition } from "./automation-actions";
 import { capabilitiesForAutomationRole } from "./automation-policy";
 
 export type AgentCapabilityAction = "read" | "workspace_write";
