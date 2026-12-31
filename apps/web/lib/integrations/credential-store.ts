@@ -1,17 +1,20 @@
 import { sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
 import { CREDENTIAL_KEY_VERSION, decryptCredential } from "./credential-vault";
 import { refreshSocialAccountCredential } from "./credential-refresh";
 import type { SocialProvider } from "./provider-registry";
 
+type Database = NodePgDatabase<typeof schema>;
 type StoredTokens = { accessToken: string; refreshToken: string | null; tokenType: string; scopes: string[] };
 
 async function readStoredTokens(input: {
   workspaceId: number;
   accountId: number;
   provider: SocialProvider;
-}): Promise<{ tokens: StoredTokens; expiresAt: Date | null }> {
-  const result = await getDb().execute(sql`
+}, db: Database): Promise<{ tokens: StoredTokens; expiresAt: Date | null }> {
+  const result = await db.execute(sql`
     SELECT encrypted_payload,key_version,expires_at
     FROM integration_credentials
     WHERE workspace_id=${input.workspaceId} AND social_account_id=${input.accountId}
@@ -43,8 +46,10 @@ export async function getValidSocialAccessToken(input: {
   workspaceId: number;
   accountId: number;
   provider: SocialProvider;
+  db?: Database;
 }): Promise<string> {
-  const current = await readStoredTokens(input);
+  const db = input.db ?? getDb();
+  const current = await readStoredTokens(input, db);
   if (!current.expiresAt || current.expiresAt.getTime() > Date.now() + 120_000) {
     return current.tokens.accessToken;
   }
@@ -53,6 +58,7 @@ export async function getValidSocialAccessToken(input: {
     workspaceId: input.workspaceId,
     accountId: input.accountId,
     actorUserId: null,
+    db,
   });
   if (refreshed.status === "reauthorization_required") {
     throw new Error("social_credential_reauthorization_required");
@@ -62,7 +68,7 @@ export async function getValidSocialAccessToken(input: {
   if (refreshed.status === "revoked") throw new Error("social_credential_revoked");
   if (refreshed.status === "unsupported") throw new Error("social_provider_unsupported");
 
-  const latest = await readStoredTokens(input);
+  const latest = await readStoredTokens(input, db);
   if (latest.expiresAt && latest.expiresAt.getTime() <= Date.now() + 30_000) {
     if (refreshed.status === "busy") throw new Error("social_credential_refresh_in_progress");
     throw new Error("social_credential_reauthorization_required");
