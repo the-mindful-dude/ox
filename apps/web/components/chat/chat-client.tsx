@@ -14,7 +14,8 @@ import "./chat.css";
 
 type MessageAttachment = { id: string; name: string; contentType: string; size: number; downloadUrl: string };
 type ChatMessage = { id: number; role: "user" | "assistant" | "system" | "tool"; content: string; metadata?: { attachments?: MessageAttachment[] }; createdAt: string };
-type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null };
+type AgentToolApproval = { approvalId: string; toolName: string; actionTitle: string; actionId: string; actionVersion: number; inputSnapshot: Record<string, unknown>; expiresAt: string; expired: boolean; canDecide: boolean };
+type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null; pendingApproval?: AgentToolApproval | null };
 type PendingMessage = { key: string; content: string; attachmentIds: string[] };
 const ACTIVE_RUN_STATUSES = new Set(["queued", "running", "waiting_for_approval"]);
 
@@ -33,6 +34,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [approvalDecisionBusy, setApprovalDecisionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const pendingMessage = useRef<PendingMessage | null>(null);
@@ -106,6 +108,14 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     const payload = await response.json() as { runs: AgentRun[] };
     if (!runRequests.current.isCurrent(request) || activeConversationId.current !== id) return;
     const run = payload.runs.find((candidate) => candidate.conversationId === id && ACTIVE_RUN_STATUSES.has(candidate.status));
+    if (run?.status === "waiting_for_approval") {
+      const detail = await fetch("/api/agent/runs/" + run.id, { cache: "no-store" });
+      if (detail.ok && runRequests.current.isCurrent(request) && activeConversationId.current === id) {
+        const detailPayload = await detail.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
+        setActiveRun({ ...detailPayload.run, pendingApproval: detailPayload.pendingApproval ?? null });
+        return;
+      }
+    }
     setActiveRun(run ?? null);
   }, []);
 
@@ -158,7 +168,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       try {
         const response = await fetch(`/api/agent/runs/${runId}`, { cache: "no-store" });
         if (response.ok) {
-          const payload = await response.json() as { run: AgentRun };
+          const payload = await response.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
           if (stopped || activeConversationId.current !== conversationId) return;
           if (!ACTIVE_RUN_STATUSES.has(payload.run.status)) {
             setActiveRun(null);
@@ -170,7 +180,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
             if (conversationId !== null) await loadMessages(conversationId);
             return;
           }
-          setActiveRun(payload.run);
+          setActiveRun({ ...payload.run, pendingApproval: payload.pendingApproval ?? null });
         }
       } catch {
         // Preserve the last confirmed state and retry; the run remains durable.
@@ -245,6 +255,32 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       return false;
     } finally {
       setSending(false);
+    }
+  }
+
+  async function decideApproval(decision: "approved" | "rejected") {
+    const approval = activeRun?.pendingApproval;
+    if (!activeRun || !approval?.canDecide || approvalDecisionBusy) return;
+    setApprovalDecisionBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/agent/approvals/" + approval.approvalId + "/decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "The approval decision could not be recorded.");
+      const refreshed = await fetch("/api/agent/runs/" + activeRun.id, { cache: "no-store" });
+      if (refreshed.ok) {
+        const detail = await refreshed.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
+        setActiveRun({ ...detail.run, pendingApproval: detail.pendingApproval ?? null });
+      }
+      setNotice(decision === "approved" ? "Approval recorded. OX is resuming the run." : "Rejection recorded. OX is resuming without that action.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The approval decision could not be recorded.");
+    } finally {
+      setApprovalDecisionBusy(false);
     }
   }
 
@@ -330,6 +366,24 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
             <span><strong>{activeRun.status === "waiting_for_approval" ? "Waiting for approval" : activeRun.status === "running" ? "OX is working" : "OX is queued"}</strong>
               <small>{activeRun.cancelRequestedAt ? "Cancellation requested" : "This run continues if you leave the conversation."}</small></span>
           </div>}
+          {activeRun?.status === "waiting_for_approval" && activeRun.pendingApproval && <section className="ox-chat-approval" aria-label="Agent action approval">
+            <div className="ox-chat-approval-heading"><strong>Review required</strong><span>Action approval</span></div>
+            <p>OX is requesting approval to {activeRun.pendingApproval.actionTitle.toLowerCase()}.</p>
+            <div className="ox-chat-approval-meta">
+              <span>{activeRun.pendingApproval.actionId} · v{activeRun.pendingApproval.actionVersion}</span>
+              <span>Expires {new Date(activeRun.pendingApproval.expiresAt).toLocaleString()}</span>
+            </div>
+            <details>
+              <summary>Review exact action input</summary>
+              <pre>{JSON.stringify(activeRun.pendingApproval.inputSnapshot, null, 2)}</pre>
+            </details>
+            {activeRun.pendingApproval.canDecide ? <div className="ox-chat-approval-actions">
+              <Button size="sm" onClick={() => void decideApproval("approved")} disabled={approvalDecisionBusy}>{approvalDecisionBusy ? "Saving…" : "Approve action"}</Button>
+              <Button size="sm" variant="outline" onClick={() => void decideApproval("rejected")} disabled={approvalDecisionBusy}>Reject</Button>
+            </div> : <p className="ox-chat-approval-wait">{activeRun.pendingApproval.expired
+              ? "This request has expired and will be resumed without executing the action."
+              : "An independent workspace owner or admin must review this request. The requester cannot approve their own action."}</p>}
+          </section>}
           {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
           <div ref={messageViewport} />
