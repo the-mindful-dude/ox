@@ -58,6 +58,12 @@ async function releaseFailedClaim(input: {
   requiresReauthorization: boolean;
 }): Promise<boolean> {
   return input.db.transaction(async (tx) => {
+    const account = await tx.execute(sql`
+      SELECT id FROM social_accounts
+      WHERE id=${input.accountId} AND workspace_id=${input.workspaceId}
+      FOR UPDATE
+    `);
+    if (!account.rows.length) return false;
     const released = await tx.execute(sql`
       UPDATE integration_credentials
       SET refresh_lease_token=NULL,refresh_lease_expires_at=NULL,
@@ -220,6 +226,12 @@ export async function refreshSocialAccountCredential(input: {
 
   try {
     const committed = await db.transaction(async (tx) => {
+      const account = await tx.execute(sql`
+        SELECT id FROM social_accounts
+        WHERE id=${input.accountId} AND workspace_id=${input.workspaceId}
+        FOR UPDATE
+      `);
+      if (!account.rows.length) return false;
       const updated = await tx.execute(sql`
         UPDATE integration_credentials
         SET encrypted_payload=${encryptedPayload},key_version=${CREDENTIAL_KEY_VERSION},
