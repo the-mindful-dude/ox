@@ -186,6 +186,9 @@ export const socialAccounts = pgTable("social_accounts", {
   uniqueIndex("social_accounts_workspace_provider_unique").on(table.workspaceId, table.platform, table.providerAccountId),
   uniqueIndex("social_accounts_workspace_id_unique").on(table.workspaceId, table.id),
   index("social_accounts_workspace_status_idx").on(table.workspaceId, table.platform, table.status),
+  check("social_accounts_status_check", sql`
+    ${table.status} IN ('pending','connected','expired','revoked','mock','error','reauthorization_required')
+  `),
 ]);
 
 export const integrationCredentials = pgTable("integration_credentials", {
