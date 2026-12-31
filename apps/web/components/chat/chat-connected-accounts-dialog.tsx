@@ -115,6 +115,7 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
       setNotice(`Credentials refreshed for ${account.displayName || account.handle}.`);
       await loadAccounts();
     } catch (cause) {
+      await loadAccounts();
       setError(cause instanceof Error ? cause.message : "The credential could not be refreshed.");
     } finally {
       setRefreshingAccount(null);
