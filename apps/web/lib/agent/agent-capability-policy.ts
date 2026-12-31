@@ -1,28 +1,61 @@
+import { getAutomationAction, listAutomationActions, type AutomationActionDefinition } from "./automation-actions";
+import { capabilitiesForAutomationRole } from "./automation-policy";
+
 export type AgentCapabilityAction = "read" | "workspace_write";
 export type AgentWorkspaceRole = "owner" | "admin" | "editor" | "reviewer" | "member" | "viewer";
 
-const CAPABILITY_ACTIONS: Readonly<Record<string, AgentCapabilityAction>> = {
-  research_search_saved_evidence: "read",
-  research_create_brief: "workspace_write",
-  content_create_draft: "workspace_write",
-};
-const VALID_ROLES = new Set<AgentWorkspaceRole>(["owner", "admin", "editor", "reviewer", "member", "viewer"]);
-const WRITE_ROLES = new Set<AgentWorkspaceRole>(["owner", "admin", "editor"]);
+function findAgentAction(name: string): AutomationActionDefinition | null {
+  return listAutomationActions().find((action) =>
+    action.runtimeTool === name && action.status === "available" && action.runtimeReady,
+  ) ?? null;
+}
 
+/** Chat tools resolve to the same versioned action definition used by automation. */
 export function getAgentCapabilityAction(name: string): AgentCapabilityAction | null {
-  return CAPABILITY_ACTIONS[name] ?? null;
+  const definition = findAgentAction(name);
+  if (!definition) return null;
+  if (definition.actionClass === "read") return "read";
+  if (definition.actionClass === "workspace_write") return "workspace_write";
+  return null;
 }
+
 export function isAgentWorkspaceRole(role: string): role is AgentWorkspaceRole {
-  return VALID_ROLES.has(role as AgentWorkspaceRole);
+  return ["owner", "admin", "editor", "reviewer", "member", "viewer"].includes(role);
 }
+
 export function getAgentCapabilityAccess(role: string, name: string): {
   action: AgentCapabilityAction | null;
+  definition: AutomationActionDefinition | null;
   allowed: boolean;
   reason: string | null;
 } {
+  const definition = findAgentAction(name);
   const action = getAgentCapabilityAction(name);
-  if (!action) return { action: null, allowed: false, reason: "This capability is not registered in the server authorization policy." };
-  if (!isAgentWorkspaceRole(role)) return { action, allowed: false, reason: "The workspace role could not be verified; access is denied." };
-  if (action === "read" || WRITE_ROLES.has(role)) return { action, allowed: true, reason: null };
-  return { action, allowed: false, reason: "Your workspace role can inspect agent capabilities but cannot create or modify workspace records." };
+  if (!definition || !action) {
+    return {
+      action: null,
+      definition: null,
+      allowed: false,
+      reason: "This capability is not registered as an available server runtime action.",
+    };
+  }
+  if (!isAgentWorkspaceRole(role)) {
+    return {
+      action,
+      definition,
+      allowed: false,
+      reason: "The workspace role could not be verified; access is denied.",
+    };
+  }
+  const capabilities = capabilitiesForAutomationRole(role);
+  const missing = definition.requiredCapabilities.filter((capability) => !capabilities.includes(capability));
+  if (missing.length) {
+    return {
+      action,
+      definition,
+      allowed: false,
+      reason: `The workspace role lacks the required capability: ${missing.join(", ")}.`,
+    };
+  }
+  return { action, definition, allowed: true, reason: null };
 }
