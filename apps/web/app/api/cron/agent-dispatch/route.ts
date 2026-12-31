@@ -41,10 +41,8 @@ async function startOrRecoverAgentWorkflow(input: {
   workspaceId: number;
   userId: string;
   role: string;
-  resumeGeneration: number;
 }) {
-  const baseToken = `ox:agent-run:${input.workspaceId}:${input.runId}`;
-  const token = input.resumeGeneration > 0 ? `${baseToken}:resume:${input.resumeGeneration}` : baseToken;
+  const token = `ox:agent-run:${input.workspaceId}:${input.runId}`;
   try {
     const workflow = await start(agentRunWorkflow, [{
       runId: input.runId,
@@ -250,7 +248,6 @@ export async function GET(request: Request) {
     runId: workspaceAgentOutbox.runId,
     traceId: workspaceAgentRuns.traceId,
     status: workspaceAgentRuns.status,
-    resumeGeneration: workspaceAgentRuns.resumeGeneration,
     requestedBy: workspaceAgentRuns.requestedBy,
     attemptCount: workspaceAgentRuns.attemptCount,
     maxAttempts: workspaceAgentRuns.maxAttempts,
@@ -382,7 +379,6 @@ export async function GET(request: Request) {
         workspaceId: candidate.workspaceId,
         userId: candidate.requestedBy,
         role: membership.role,
-        resumeGeneration: candidate.resumeGeneration,
       });
       if (dispatchSpan) {
         try { await finishAgentTraceSpan({ ...dispatchSpan, status: "succeeded" }); } catch { /* best-effort */ }
@@ -393,8 +389,7 @@ export async function GET(request: Request) {
       }).where(and(
         eq(workspaceAgentRuns.id, candidate.runId),
         eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
-        eq(workspaceAgentRuns.resumeGeneration, candidate.resumeGeneration),
-        or(eq(workspaceAgentRuns.status, "queued"), eq(workspaceAgentRuns.status, "running")),
+        inArray(workspaceAgentRuns.status, ["queued", "running", "waiting_for_approval"]),
       ));
       started += 1;
     } catch (error) {
