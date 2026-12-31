@@ -63,7 +63,7 @@ test("capability catalog distinguishes approval-gated proposals from role-restri
   });
 
   const dialog = await openCapabilityDialog(page);
-  await expect(dialog.getByText("Prepare", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/current autonomy mode is Prepare/)).toBeVisible();
   await expect(dialog.getByText("research search saved evidence")).toBeVisible();
   await expect(dialog.getByText("Available", { exact: true })).toBeVisible();
   await expect(dialog.getByText("research create brief")).toBeVisible();
@@ -99,7 +99,7 @@ test("capability catalog explains that observe mode removes workspace writes", a
   });
 
   const dialog = await openCapabilityDialog(page);
-  await expect(dialog.getByText("Observe", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/current autonomy mode is Observe/)).toBeVisible();
   await expect(dialog.getByText("Available", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Disabled in Observe mode", { exact: true })).toHaveCount(2);
   await expect(dialog.getByText(/Observe mode permits read operations only/)).toHaveCount(2);
