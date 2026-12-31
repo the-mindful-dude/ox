@@ -353,6 +353,7 @@ async function resumeAgentRunAfterApproval(
   const [resumed] = await tx.update(workspaceAgentRuns).set({
     status: "queued",
     resumeGeneration: input.resumeGeneration + 1,
+    attemptCount: sql`greatest(${workspaceAgentRuns.attemptCount} - 1, 0)`,
     workflowRunId: null,
     errorCode: null,
     finishedAt: null,
