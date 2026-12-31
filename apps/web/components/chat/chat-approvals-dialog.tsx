@@ -7,6 +7,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Textarea } from "@/components/ui/textarea";
 
 type Approval = {
   approvalId: string;
@@ -41,6 +42,7 @@ export function ChatApprovalsMenuItem() {
   const [busyApprovalId, setBusyApprovalId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [decisionComments, setDecisionComments] = useState<Record<string, string>>({});
 
   const loadApprovals = useCallback(async () => {
     setLoading(true);
@@ -67,10 +69,11 @@ export function ChatApprovalsMenuItem() {
     setError(null);
     setNotice(null);
     try {
+      const comment = decisionComments[approval.approvalId]?.trim();
       const response = await fetch("/api/agent/approvals/" + approval.approvalId + "/decision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({ decision, ...(comment ? { comment } : {}) }),
       });
       const payload = await response.json().catch(() => ({})) as {
         error?: string;
@@ -80,6 +83,11 @@ export function ChatApprovalsMenuItem() {
       setNotice(payload.approval?.status === "expired"
         ? "The request expired before the decision was recorded."
         : decision === "approved" ? "Approval recorded." : "Rejection recorded.");
+      setDecisionComments((current) => {
+        const next = { ...current };
+        delete next[approval.approvalId];
+        return next;
+      });
       await loadApprovals();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The approval decision could not be recorded.");
@@ -121,6 +129,19 @@ export function ChatApprovalsMenuItem() {
               <pre>{JSON.stringify(approval.inputSnapshot, null, 2)}</pre>
             </details>
             {approval.status === "pending" && approval.expired && <p className="ox-chat-approval-wait">Expired. The workflow will resume without executing this action.</p>}
+            {approval.status === "pending" && approval.canDecide && <div className="ox-chat-approval-note">
+              <label htmlFor={"approval-note-" + approval.approvalId}>Review note (optional)</label>
+              <Textarea
+                id={"approval-note-" + approval.approvalId}
+                value={decisionComments[approval.approvalId] ?? ""}
+                onChange={(event) => setDecisionComments((current) => ({ ...current, [approval.approvalId]: event.target.value }))}
+                maxLength={2000}
+                rows={3}
+                placeholder="Record the reason for your decision."
+                aria-describedby={"approval-note-count-" + approval.approvalId}
+              />
+              <small id={"approval-note-count-" + approval.approvalId}>{(decisionComments[approval.approvalId] ?? "").length}/2,000 characters. The note is retained with the decision.</small>
+            </div>}
             {approval.status === "pending" && approval.canDecide && <div className="ox-chat-approval-actions">
               <Button type="button" size="sm" onClick={() => void decide(approval, "approved")} disabled={busyApprovalId !== null}>
                 {busyApprovalId === approval.approvalId ? <Loader2 size={14} className="animate-spin" /> : null}
