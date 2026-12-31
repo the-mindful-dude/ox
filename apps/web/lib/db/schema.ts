@@ -198,6 +198,10 @@ export const integrationCredentials = pgTable("integration_credentials", {
   scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  refreshLeaseToken: uuid("refresh_lease_token"),
+  refreshLeaseExpiresAt: timestamp("refresh_lease_expires_at", { withTimezone: true }),
+  refreshAttemptedAt: timestamp("refresh_attempted_at", { withTimezone: true }),
+  refreshErrorCode: text("refresh_error_code"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
