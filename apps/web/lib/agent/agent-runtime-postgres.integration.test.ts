@@ -116,6 +116,7 @@ function context(fixture: Fixture, leaseToken = fixture.leaseToken) {
     workspaceId: fixture.workspaceId,
     userId: fixture.userId,
     role: "owner" as const,
+    autonomyMode: "prepare" as const,
     leaseToken,
   };
 }
