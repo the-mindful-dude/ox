@@ -195,7 +195,7 @@ export async function refreshSocialAccountCredential(input: {
     if (!released) return { status: "lease_lost" };
     return requiresReauthorization
       ? { status: "reauthorization_required", errorCode }
-      : { status: "failed", errorCode, retryable: errorCode === "oauth_rate_limited" || errorCode === "oauth_provider_unavailable" };
+      : { status: "failed", errorCode, retryable: errorCode === "oauth_rate_limited" };
   }
 
   const scopes = normalizeScopes(tokens.scope, stored.scopes?.length ? stored.scopes : claim.scopes);
