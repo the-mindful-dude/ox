@@ -83,7 +83,9 @@ export async function GET(request: Request, context: { params: Promise<{ provide
         ON CONFLICT (workspace_id,social_account_id,provider)
         WHERE revoked_at IS NULL AND social_account_id IS NOT NULL
         DO UPDATE SET encrypted_payload=EXCLUDED.encrypted_payload,key_version=EXCLUDED.key_version,
-          scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,revoked_at=NULL,updated_at=now()
+          scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,revoked_at=NULL,
+          refresh_lease_token=NULL,refresh_lease_expires_at=NULL,refresh_attempted_at=NULL,
+          refresh_error_code=NULL,updated_at=now()
       `);
       await tx.execute(sql`
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
