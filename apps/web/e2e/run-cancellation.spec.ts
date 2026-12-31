@@ -2,10 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 type RunStatus = "running" | "waiting_for_approval" | "cancelled";
 
-async function installChatApi(page: Page, initialStatus: RunStatus) {
+async function installChatApi(page: Page, initialStatus: RunStatus, deferCancellation = false) {
   let status: RunStatus = initialStatus;
   let cancelRequested = false;
   const cancelRequests: number[] = [];
+  let releaseCancellation: (() => void) | null = null;
+  const cancellationGate = new Promise<void>((resolve) => { releaseCancellation = resolve; });
 
   await page.route("**/api/agent/conversations?limit=30", async (route) => {
     await route.fulfill({
@@ -55,6 +57,7 @@ async function installChatApi(page: Page, initialStatus: RunStatus) {
   });
   await page.route("**/api/agent/runs/481/cancel", async (route) => {
     cancelRequests.push(481);
+    if (deferCancellation) await cancellationGate;
     if (initialStatus === "running") {
       cancelRequested = true;
       await route.fulfill({
@@ -77,6 +80,7 @@ async function installChatApi(page: Page, initialStatus: RunStatus) {
   return {
     cancelRequests,
     completeCancellation() { status = "cancelled"; },
+    releaseCancellation() { releaseCancellation?.(); },
   };
 }
 
@@ -100,4 +104,18 @@ test("approval-waiting chat cancels immediately and clears the active run", asyn
   await expect(page.getByText("The run was cancelled.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop current run" })).toHaveCount(0);
   expect(mock.cancelRequests).toEqual([481]);
+});
+
+test("stop control prevents duplicate cancellation requests while the request is pending", async ({ page }) => {
+  const mock = await installChatApi(page, "running", true);
+
+  const stop = page.getByRole("button", { name: "Stop current run" });
+  await stop.click();
+  await expect(stop).toBeDisabled();
+  await stop.click({ force: true });
+  expect(mock.cancelRequests).toEqual([481]);
+
+  mock.releaseCancellation();
+  await expect(page.getByText("Cancellation requested. OX will stop at the next safe execution boundary.")).toBeVisible();
+  await expect(stop).toBeEnabled();
 });
