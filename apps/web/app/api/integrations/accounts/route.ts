@@ -27,6 +27,8 @@ export async function GET() {
         scopes: integrationCredentials.scopes,
         expiresAt: integrationCredentials.expiresAt,
         revokedAt: integrationCredentials.revokedAt,
+        refreshAttemptedAt: integrationCredentials.refreshAttemptedAt,
+        refreshErrorCode: integrationCredentials.refreshErrorCode,
         updatedAt: integrationCredentials.updatedAt,
       }).from(integrationCredentials)
         .where(and(
@@ -52,7 +54,9 @@ export async function GET() {
         scopes: credential.scopes,
         expiresAt,
         updatedAt: credential.updatedAt,
-      } : { status: credentialStatus, scopes: [], expiresAt: null, updatedAt: null },
+        lastRefreshAttemptAt: credential.refreshAttemptedAt,
+        refreshErrorCode: credential.refreshErrorCode,
+      } : { status: credentialStatus, scopes: [], expiresAt: null, updatedAt: null, lastRefreshAttemptAt: null, refreshErrorCode: null },
     };
   });
   const encryptionReady = (() => {
