@@ -54,7 +54,7 @@ describe("agent tool registry", () => {
 
     expect(brief).toMatchObject({ ok: false, metadata: { code: "approval_required" } });
     expect(draft).toMatchObject({ ok: false, metadata: { code: "approval_required" } });
-    expect(brief.content).toContain("independent reviewer approval");
+    expect(brief.content).toContain("independent reviewer must approve the exact proposed input");
   });
 
   it("rejects tools outside the server allowlist", async () => {
