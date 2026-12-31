@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
@@ -68,8 +68,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       error: "This source already has an active ingestion run.",
       code: "research_run_already_active",
-      runId: reservation.activeRunId,
+      runId: reservation.runId,
     }, { status: 409 });
+  }
+  if (reservation.kind === "not_due") {
+    return NextResponse.json({ error: "The source polling interval has not elapsed." }, { status: 409 });
   }
   if (reservation.kind === "creation_failed") {
     return NextResponse.json({ error: "Unable to create research run." }, { status: 500 });
