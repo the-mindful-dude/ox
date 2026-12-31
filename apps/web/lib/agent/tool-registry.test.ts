@@ -8,7 +8,7 @@ import {
 const context = { runId: 42, workspaceId: 1, userId: "user_1", role: "viewer", autonomyMode: "prepare" as const, leaseToken: "00000000-0000-4000-8000-000000000042" };
 
 describe("agent tool registry", () => {
-  it("exposes the bounded read and workspace-write tools", () => {
+  it("registers the bounded action schemas for server-side policy projection", () => {
     expect(AGENT_TOOL_DEFINITIONS.map((tool) => tool.function.name)).toEqual([
       "research_search_saved_evidence",
       "research_create_brief",
@@ -97,25 +97,19 @@ describe("agent tool registry", () => {
     expect(invalidLimit.metadata.code).toBe("invalid_tool_arguments");
   });
 
-  it("rejects duplicate and non-integer evidence identifiers", async () => {
-    const duplicateEvidence = await executeAgentTool({
-      id: "call_129",
+  it("enforces approval policy before parsing approval-bound tool arguments", async () => {
+    const brief = await executeAgentTool({
+      id: "call_approval_3",
       name: "research_create_brief",
-      arguments: JSON.stringify({
-        title: "Market research",
-        researchQuestion: "What changed in this market?",
-        evidenceItemIds: [1, 1],
-      }),
+      arguments: "{malformed",
     }, { ...context, role: "editor" });
-    const invalidEvidence = await executeAgentTool({
-      id: "call_130",
+    const draft = await executeAgentTool({
+      id: "call_approval_4",
       name: "content_create_draft",
-      arguments: JSON.stringify({ platform: "x", body: "Draft", evidenceItemIds: ["1"] }),
-    }, { ...context, role: "editor" });
+      arguments: "{malformed",
+    }, { ...context, role: "owner" });
 
-    expect(duplicateEvidence.ok).toBe(false);
-    expect(invalidEvidence.ok).toBe(false);
-    expect(duplicateEvidence.metadata.code).toBe("invalid_tool_arguments");
-    expect(invalidEvidence.metadata.code).toBe("invalid_tool_arguments");
-  });
+    expect(brief.metadata.code).toBe("approval_required");
+    expect(draft.metadata.code).toBe("approval_required");
+  });;
 });
