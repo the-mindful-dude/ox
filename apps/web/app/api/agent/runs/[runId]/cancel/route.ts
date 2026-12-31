@@ -5,6 +5,7 @@ import {
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
+  workspaceAgentToolApprovals,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -42,7 +43,7 @@ export async function POST(request: Request, context: { params: Promise<{ runId:
     )).limit(1);
 
     if (!run) return { error: "not_found" as const };
-    if (!["queued", "running"].includes(run.status)) return { error: "not_active" as const };
+    if (!["queued", "running", "waiting_for_approval"].includes(run.status)) return { error: "not_active" as const };
     if (run.cancelRequestedAt) return { status: "cancellation_requested" as const };
 
     const [lastEvent] = await tx.select({
@@ -54,7 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ runId:
     const sequence = (lastEvent?.sequence ?? 0) + 1;
     const now = new Date();
 
-    if (run.status === "queued") {
+    if (run.status !== "running") {
       const [updated] = await tx.update(workspaceAgentRuns).set({
         status: "cancelled",
         cancelRequestedAt: now,
@@ -68,6 +69,14 @@ export async function POST(request: Request, context: { params: Promise<{ runId:
       )).returning({ id: workspaceAgentRuns.id });
       if (!updated) return { error: "changed" as const };
 
+      await tx.update(workspaceAgentToolApprovals).set({
+        status: "expired",
+        decidedAt: now,
+      }).where(and(
+        eq(workspaceAgentToolApprovals.workspaceId, workspace.id),
+        eq(workspaceAgentToolApprovals.runId, runId),
+        eq(workspaceAgentToolApprovals.status, "pending"),
+      ));
       await tx.update(workspaceAgentOutbox).set({
         completedAt: now,
         lastError: "cancelled_before_execution",
@@ -109,7 +118,7 @@ export async function POST(request: Request, context: { params: Promise<{ runId:
 
   if ("error" in result) {
     if (result.error === "not_found") return NextResponse.json({ error: "Agent run not found." }, { status: 404 });
-    if (result.error === "not_active") return NextResponse.json({ error: "Only queued or running agent runs can be cancelled." }, { status: 409 });
+    if (result.error === "not_active") return NextResponse.json({ error: "Only queued, running or approval-waiting agent runs can be cancelled." }, { status: 409 });
     return NextResponse.json({ error: "The agent run changed state before cancellation completed." }, { status: 409 });
   }
 
