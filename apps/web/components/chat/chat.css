@@ -105,3 +105,18 @@
 .ox-chat-connected-providers{display:flex;flex-direction:column;gap:9px;border-top:1px solid var(--ox-border);padding-top:13px}
 .ox-chat-connected-provider{min-height:36px;color:var(--ox-muted);font-size:11px}
 @media(max-width:480px){.ox-chat-connected-account{align-items:flex-start}.ox-chat-connected-account .ui-button{min-height:30px;padding:0 8px;font-size:10px}}
+
+.ox-chat-capabilities-list{display:flex;flex-direction:column;gap:12px;max-height:min(62vh,560px);overflow-y:auto;padding-right:3px}
+.ox-chat-capability{display:flex;flex-direction:column;gap:7px;border:1px solid var(--ox-border);border-radius:11px;padding:12px}
+.ox-chat-capability-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ox-chat-capability-heading strong{font-size:12px;font-weight:650;text-transform:capitalize}
+.ox-chat-capability-state{flex:none;border-radius:999px;background:var(--ox-surface);padding:3px 7px;color:var(--ox-muted);font-size:9px}
+.ox-chat-capability-state.is-available{color:var(--ox-success,#4b9b78)}
+.ox-chat-capability>p{margin:0;color:var(--ox-muted);font-size:11px;line-height:1.55}
+.ox-chat-capability-meta{display:flex;flex-wrap:wrap;gap:6px}
+.ox-chat-capability-meta span{display:inline-flex;align-items:center;gap:4px;border-radius:6px;background:var(--ox-surface);padding:4px 6px;color:var(--ox-muted);font-size:9px}
+.ox-chat-capability details{border-top:1px solid var(--ox-border);padding-top:7px;color:var(--ox-muted);font-size:10px}
+.ox-chat-capability summary{cursor:pointer;font-weight:600}
+.ox-chat-capability ul{margin:7px 0 0;padding-left:17px}
+.ox-chat-capability li{margin:4px 0;line-height:1.5}
+.ox-chat-capability code{color:var(--ox-foreground)}
