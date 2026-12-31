@@ -49,7 +49,7 @@ function credentialVariant(status: ConnectedAccount["credential"]["status"]): "d
   return "outline";
 }
 
-export function ChatConnectedAccountsMenuItem({ standalone = false }: { standalone?: boolean }) {
+function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolean }) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -220,4 +220,13 @@ export function ChatConnectedAccountsMenuItem({ standalone = false }: { standalo
       </DialogContent>
     </Dialog>
   </>;
+}
+
+
+export function ChatConnectedAccountsMenuItem() {
+  return <ConnectedAccountsSettings />;
+}
+
+export function WorkspaceConnectedAccountsSettings() {
+  return <ConnectedAccountsSettings standalone />;
 }
