@@ -5,11 +5,34 @@ export type OAuthTokenSet = { access_token: string; refresh_token?: string; expi
 export type SocialProfile = { id: string; handle: string; displayName: string; imageUrl: string | null; metadata: Record<string, unknown> };
 
 function parseToken(value: unknown): OAuthTokenSet {
-  if (!value || typeof value !== "object" || typeof (value as Record<string, unknown>).access_token !== "string") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("oauth_token_response_invalid");
   }
   const token = value as Record<string, unknown>;
-  if (token.expires_in !== undefined && (typeof token.expires_in !== "number" || !Number.isFinite(token.expires_in) || token.expires_in <= 0)) throw new Error("oauth_expiry_invalid");
+  if (typeof token.access_token !== "string" || token.access_token.length === 0 || token.access_token.length > 16_384) {
+    throw new Error("oauth_access_token_invalid");
+  }
+  if (token.refresh_token !== undefined && (
+    typeof token.refresh_token !== "string" || token.refresh_token.length === 0 || token.refresh_token.length > 16_384
+  )) {
+    throw new Error("oauth_refresh_token_invalid");
+  }
+  if (token.token_type !== undefined && (
+    typeof token.token_type !== "string" || token.token_type.toLowerCase() !== "bearer"
+  )) {
+    throw new Error("oauth_token_type_unsupported");
+  }
+  if (token.scope !== undefined && (
+    typeof token.scope !== "string" || token.scope.length > 4_096
+  )) {
+    throw new Error("oauth_scope_invalid");
+  }
+  if (token.expires_in !== undefined && (
+    typeof token.expires_in !== "number" || !Number.isSafeInteger(token.expires_in)
+    || token.expires_in <= 0 || token.expires_in > 31_536_000
+  )) {
+    throw new Error("oauth_expiry_invalid");
+  }
   return token as OAuthTokenSet;
 }
 async function readJson(response: Response): Promise<unknown> {
