@@ -1,10 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import { researchRuns, researchSources } from "@/lib/db/schema";
 import { researchIngestionWorkflow } from "@/lib/research/research-ingestion-workflow";
+import { reserveResearchRun } from "@/lib/research/research-run-reservation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,66 +54,25 @@ export async function GET(request: Request) {
   let failed = 0;
 
   for (const source of dueSources) {
-    const run = await getDb().transaction(async (tx) => {
-      // Serialize scheduler invocations per source so overlapping cron requests
-      // cannot enqueue duplicate active runs.
-      await tx.execute(sql`select pg_advisory_xact_lock(${source.id}::bigint)`);
-      // Lock the source row as well as taking the shared per-source advisory
-      // lock. A concurrent disable or URL change must serialize with reservation.
-      const currentSourceResult = await tx.execute(sql`
-        SELECT is_enabled, source_type, source_url, poll_interval_minutes, last_attempt_at
-        FROM research_sources
-        WHERE id = ${source.id} AND workspace_id = ${source.workspaceId}
-        FOR UPDATE
-      `);
-      const currentSource = currentSourceResult.rows[0] as {
-        is_enabled: boolean;
-        source_type: string;
-        source_url: string | null;
-        poll_interval_minutes: number;
-        last_attempt_at: Date | null;
-      } | undefined;
-      if (!currentSource?.is_enabled || !currentSource.source_url ||
-          !["rss", "website"].includes(currentSource.source_type)) return null;
-      const intervalMs = Math.max(15, currentSource.poll_interval_minutes) * 60_000;
-      if (currentSource.last_attempt_at &&
-          now.getTime() - currentSource.last_attempt_at.getTime() < intervalMs) return null;
-
-      const [active] = await tx.select({ id: researchRuns.id })
-        .from(researchRuns)
-        .where(and(
-          eq(researchRuns.workspaceId, source.workspaceId),
-          eq(researchRuns.sourceId, source.id),
-          inArray(researchRuns.status, ["queued", "running"]),
-        ))
-        .limit(1);
-      if (active) return null;
-
-      const [created] = await tx.insert(researchRuns).values({
-        workspaceId: source.workspaceId,
-        sourceId: source.id,
-        requestedBy: null,
-        status: "queued",
-      }).returning({ id: researchRuns.id });
-      if (!created) return null;
-      await tx.update(researchSources).set({ lastAttemptAt: now, updatedAt: now }).where(and(
-        eq(researchSources.id, source.id),
-        eq(researchSources.workspaceId, source.workspaceId),
-      ));
-      return created;
+    const reservation = await reserveResearchRun({
+      workspaceId: source.workspaceId,
+      sourceId: source.id,
+      requestedBy: null,
+      now,
+      respectPollInterval: true,
     });
 
-    if (!run) {
+    if (reservation.kind !== "reserved") {
       skipped += 1;
       continue;
     }
 
     try {
-      const workflowRun = await start(researchIngestionWorkflow, [run.id]);
+      const workflowRun = await start(researchIngestionWorkflow, [reservation.runId]);
       await getDb().update(researchRuns).set({
         workflowRunId: workflowRun.runId,
       }).where(and(
-        eq(researchRuns.id, run.id),
+        eq(researchRuns.id, reservation.runId),
         eq(researchRuns.workspaceId, source.workspaceId),
       ));
       queued += 1;
@@ -122,7 +82,7 @@ export async function GET(request: Request) {
         errorCode: "workflow_enqueue_failed",
         finishedAt: new Date(),
       }).where(and(
-        eq(researchRuns.id, run.id),
+        eq(researchRuns.id, reservation.runId),
         eq(researchRuns.workspaceId, source.workspaceId),
         inArray(researchRuns.status, ["queued", "running"]),
       ));
