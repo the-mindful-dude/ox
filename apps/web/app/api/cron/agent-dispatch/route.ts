@@ -393,6 +393,7 @@ export async function GET(request: Request) {
       }).where(and(
         eq(workspaceAgentRuns.id, candidate.runId),
         eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentRuns.resumeGeneration, candidate.resumeGeneration),
         or(eq(workspaceAgentRuns.status, "queued"), eq(workspaceAgentRuns.status, "running")),
       ));
       started += 1;
