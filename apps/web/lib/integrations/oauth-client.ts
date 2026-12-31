@@ -89,7 +89,7 @@ export function createPkceChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
 export function normalizeScopes(scope: string | undefined, fallback: string[]): string[] {
-  return scope ? [...new Set(scope.split(/[\s,]+/).filter(Boolean))].sort() : fallback;
+  return scope === undefined ? fallback : [...new Set(scope.split(/[\s,]+/).filter(Boolean))].sort();
 }
 export function hasPublishScope(provider: SocialProvider, scopes: string[]): boolean {
   return provider === "x" ? scopes.includes("tweet.write") : scopes.includes("w_member_social");
