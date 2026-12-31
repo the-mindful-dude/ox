@@ -56,8 +56,8 @@ async function releaseFailedClaim(input: {
   claim: RefreshClaim;
   errorCode: string;
   requiresReauthorization: boolean;
-}) {
-  await input.db.transaction(async (tx) => {
+}): Promise<boolean> {
+  return input.db.transaction(async (tx) => {
     const released = await tx.execute(sql`
       UPDATE integration_credentials
       SET refresh_lease_token=NULL,refresh_lease_expires_at=NULL,
@@ -66,7 +66,7 @@ async function releaseFailedClaim(input: {
         AND social_account_id=${input.accountId} AND refresh_lease_token=${input.claim.leaseToken}::uuid
       RETURNING id
     `);
-    if (!released.rows.length) return;
+    if (!released.rows.length) return false;
     if (input.requiresReauthorization) {
       await tx.execute(sql`
         UPDATE social_accounts SET status='reauthorization_required',
@@ -80,6 +80,7 @@ async function releaseFailedClaim(input: {
         'social_account',${String(input.accountId)},'Social account credential refresh failed',
         ${JSON.stringify({ provider: input.claim.provider, errorCode: input.errorCode, requiresReauthorization: input.requiresReauthorization })}::jsonb)
     `);
+    return true;
   });
 }
 
@@ -152,10 +153,11 @@ export async function refreshSocialAccountCredential(input: {
   } catch (error) {
     const errorCode = safeRefreshError(error);
     const requiresReauthorization = errorCode === "oauth_refresh_token_missing";
-    await releaseFailedClaim({
+    const released = await releaseFailedClaim({
       db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
       claim, errorCode, requiresReauthorization,
     });
+    if (!released) return { status: "lease_lost" };
     return requiresReauthorization
       ? { status: "reauthorization_required", errorCode }
       : { status: "failed", errorCode, retryable: false };
@@ -163,10 +165,11 @@ export async function refreshSocialAccountCredential(input: {
 
   const config = getOAuthProvider(claim.provider);
   if (!config) {
-    await releaseFailedClaim({
+    const released = await releaseFailedClaim({
       db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
       claim, errorCode: "oauth_provider_not_configured", requiresReauthorization: false,
     });
+    if (!released) return { status: "lease_lost" };
     return { status: "failed", errorCode: "oauth_provider_not_configured", retryable: false };
   }
 
@@ -179,10 +182,11 @@ export async function refreshSocialAccountCredential(input: {
       && errorCode !== "oauth_provider_not_configured"
       && errorCode !== "oauth_encryption_key_missing"
       && errorCode !== "oauth_encryption_key_invalid";
-    await releaseFailedClaim({
+    const released = await releaseFailedClaim({
       db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
       claim, errorCode, requiresReauthorization,
     });
+    if (!released) return { status: "lease_lost" };
     return requiresReauthorization
       ? { status: "reauthorization_required", errorCode }
       : { status: "failed", errorCode, retryable: errorCode === "oauth_rate_limited" || errorCode === "oauth_provider_unavailable" };
@@ -200,10 +204,11 @@ export async function refreshSocialAccountCredential(input: {
     }, `social-credential:${input.workspaceId}:${claim.provider}:${input.accountId}`);
   } catch (error) {
     const errorCode = safeRefreshError(error);
-    await releaseFailedClaim({
+    const released = await releaseFailedClaim({
       db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
       claim, errorCode, requiresReauthorization: true,
     });
+    if (!released) return { status: "lease_lost" };
     return { status: "reauthorization_required", errorCode };
   }
 
@@ -245,10 +250,11 @@ export async function refreshSocialAccountCredential(input: {
     return { status: "refreshed", accountId: input.accountId, scopes, expiresAt };
   } catch {
     const errorCode = "oauth_refresh_persist_failed";
-    await releaseFailedClaim({
+    const released = await releaseFailedClaim({
       db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
       claim, errorCode, requiresReauthorization: true,
     });
+    if (!released) return { status: "lease_lost" };
     return { status: "reauthorization_required", errorCode };
   }
 }
