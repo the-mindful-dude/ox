@@ -14,11 +14,14 @@ describe("getAgentCapabilityCatalog", () => {
   it("keeps read capability available while restricting writes for read-only roles", () => {
     const capabilities = getAgentCapabilityCatalog("viewer");
     expect(capabilities.map(({ available }) => available)).toEqual([true, false, false]);
-    expect(capabilities[1]?.reason).toContain("cannot create or modify");
+    expect(capabilities[1]?.reason).toContain("lacks the required capability");
   });
 
   it("allows editors to use the registered workspace-write capabilities", () => {
     expect(getAgentCapabilityCatalog("editor").every(({ available }) => available)).toBe(true);
+    expect(getAgentCapabilityCatalog("editor").slice(1)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ approvalRequired: true, approvalPolicy: "independent_reviewer", idempotencyPolicy: "transactional_workspace_effect" }),
+    ]));
   });
 
   it("fails closed for unknown roles", () => {
