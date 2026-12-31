@@ -150,6 +150,13 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       actorUserId: fixture.requesterId, decision: "approved",
     }, fixture.database)).rejects.toThrow("agent_tool_approval_separation_of_duties_required");
 
+    await expect(fixture.database.update(schema.workspaceAgentToolApprovals).set({
+      status: "approved",
+      decidedByUserId: fixture.requesterId,
+      decidedAt: new Date(),
+    }).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId)))
+      .rejects.toThrow("workspace_agent_tool_approvals_separation_check");
+
     const other = await createFixture("Approval isolation workspace");
     await expect(recordAgentToolApprovalDecision({
       workspaceId: other.workspaceId, approvalId: request.approvalId,
@@ -200,10 +207,16 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       toolCallId: "tool_call_approval_3", toolName: "research_create_brief",
       rawArguments: JSON.stringify({ title: "Expiry test", researchQuestion: "Should expire?" }),
       requesterUserId: fixture.requesterId, role: "owner", leaseToken: run.leaseToken,
-      expiresAt: new Date(Date.now() + 1_000),
+      expiresAt: new Date(Date.now() + 100),
     }, fixture.database);
-    const expiredAt = new Date(Date.now() + 2_000);
-    const result = await expireAgentToolApprovals({ now: expiredAt }, fixture.database);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await expect(fixture.database.update(schema.workspaceAgentToolApprovals).set({
+      status: "approved",
+      decidedByUserId: fixture.reviewerId,
+      decidedAt: new Date(),
+    }).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId)))
+      .rejects.toThrow("agent tool approval has expired");
+    const result = await expireAgentToolApprovals({ now: new Date() }, fixture.database);
     expect(result).toEqual({ checked: 1, expired: 1, resumed: 1 });
     const [approval] = await fixture.database.select({ status: schema.workspaceAgentToolApprovals.status })
       .from(schema.workspaceAgentToolApprovals).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId));
