@@ -112,6 +112,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Add browser-level cancellation tests for active chat runs and approval-waiting runs, including cancellation-request acknowledgement, terminal-state UI recovery and duplicate-request prevention while the stop action is busy.
 - [x] Honor the existing workspace reviewer role in chat approval authorization, approval-queue visibility and active-run review controls; retain owner/admin access and requester separation of duties.
 - [x] Ensure the agent selects from the server-authorized capability set; project the same role and autonomy policy into model-visible tools and capability discovery, including approval proposals in Prepare mode and read-only visibility in Observe mode.
+- [x] Enforce each versioned action contract's `allowedAutonomy` list in chat tool authorization, in addition to the workspace Observe/Prepare policy; expose Observe-mode restrictions in capability discovery.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
 - [x] Distinguish approval-proposable capabilities from role-restricted actions in capability discovery; show the independent-review gate and exact-input requirement without implying that approval-bound actions can execute immediately.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
