@@ -119,7 +119,9 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Distinguish approval-proposable capabilities from role-restricted actions in capability discovery; show the independent-review gate and exact-input requirement without implying that approval-bound actions can execute immediately.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
 - [x] Preserve model selection, autonomy and operating instructions outside transient popovers in a dedicated workspace settings page; retain composer quick preferences.
-- [ ] Move connected-account security, credential lifecycle and remaining workspace controls into durable settings surfaces.
+- [x] Move connected-account inspection, connect/disconnect controls, granted-scope visibility and credential expiry/revocation state into the durable workspace settings surface; keep token material server-side.
+- [ ] Implement provider-specific credential refresh/rotation and recovery for expired or expiring credentials; add refresh-token concurrency fencing and audit coverage.
+- [ ] Move remaining workspace security and account controls into durable settings surfaces.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
 - [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
 
