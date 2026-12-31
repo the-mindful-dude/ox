@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { reserveResearchRun } from "./research-run-reservation";
+import { listResearchRefreshCandidates } from "./research-refresh-candidates";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -66,6 +67,24 @@ integration("research run database integrity", () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("prioritizes never-attempted sources ahead of the bounded refresh window", async () => {
+    const attempted = await createFixture("refresh-attempted");
+    const untouchedOne = await createFixture("refresh-untouched-one");
+    const untouchedTwo = await createFixture("refresh-untouched-two");
+    fixtures.push(attempted, untouchedOne, untouchedTwo);
+
+    await pool.query(
+      "UPDATE research_sources SET last_attempt_at = now() - interval '30 minutes' WHERE id = $1 AND workspace_id = $2",
+      [attempted.sourceId, attempted.workspaceId],
+    );
+
+    const candidates = await listResearchRefreshCandidates(2);
+    expect(candidates.map((source) => source.id)).toEqual([
+      untouchedOne.sourceId,
+      untouchedTwo.sourceId,
+    ]);
   });
 
   it("serializes manual and scheduled reservations through one source-scoped operation", async () => {
