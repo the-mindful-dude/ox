@@ -60,18 +60,20 @@ export async function GET(request: Request) {
       // Lock the source row as well as taking the shared per-source advisory
       // lock. A concurrent disable or URL change must serialize with reservation.
       const currentSourceResult = await tx.execute(sql`
-        SELECT is_enabled, source_url, poll_interval_minutes, last_attempt_at
+        SELECT is_enabled, source_type, source_url, poll_interval_minutes, last_attempt_at
         FROM research_sources
         WHERE id = ${source.id} AND workspace_id = ${source.workspaceId}
         FOR UPDATE
       `);
       const currentSource = currentSourceResult.rows[0] as {
         is_enabled: boolean;
+        source_type: string;
         source_url: string | null;
         poll_interval_minutes: number;
         last_attempt_at: Date | null;
       } | undefined;
-      if (!currentSource?.is_enabled || !currentSource.source_url) return null;
+      if (!currentSource?.is_enabled || !currentSource.source_url ||
+          !["rss", "website"].includes(currentSource.source_type)) return null;
       const intervalMs = Math.max(15, currentSource.poll_interval_minutes) * 60_000;
       if (currentSource.last_attempt_at &&
           now.getTime() - currentSource.last_attempt_at.getTime() < intervalMs) return null;
