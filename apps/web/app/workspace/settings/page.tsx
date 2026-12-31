@@ -8,10 +8,14 @@ import { ensurePersonalWorkspace } from "@/lib/workspaces";
 
 export const dynamic = "force-dynamic";
 
-export default async function WorkspaceSettingsPage() {
+export default async function WorkspaceSettingsPage({ searchParams }: { searchParams: Promise<{ returnTo?: string }> }) {
   const session = await getCurrentSession();
   if (!session) redirect("/sign-in");
   const workspace = await ensurePersonalWorkspace(session.user.id);
+  const { returnTo } = await searchParams;
+  const backHref = typeof returnTo === "string" && /^\\/workspace\\/c(?:\\/|$)/.test(returnTo)
+    ? returnTo
+    : "/workspace/c";
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-8 md:px-8 md:py-12">
@@ -24,7 +28,7 @@ export default async function WorkspaceSettingsPage() {
           </p>
         </div>
         <Button asChild variant="outline">
-          <Link href="/workspace/c">Back to chat</Link>
+          <Link href={backHref}>Back to chat</Link>
         </Button>
       </header>
 
