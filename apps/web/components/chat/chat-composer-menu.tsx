@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChatConnectedAccountsMenuItem } from "./chat-connected-accounts-dialog";
+import { ChatApprovalsMenuItem } from "./chat-approvals-dialog";
 import { ChatCapabilitiesMenuItem } from "./chat-capabilities-dialog";
 import { ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -139,6 +140,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Agent</DropdownMenuLabel>
         <ChatCapabilitiesMenuItem />
+        <ChatApprovalsMenuItem />
         <DropdownMenuItem onSelect={() => setPreferencesOpen(true)}>
           <Settings2 size={15} /> Model preferences
         </DropdownMenuItem>
@@ -188,7 +190,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
               </SelectContent>
             </Select>
           </label>
-          <p className="ox-chat-menu-hint">Observe disables workspace writes. Prepare permits only operations allowed by your current workspace role. External actions remain separately approval-gated and unavailable to this chat runtime.</p>
+          <p className="ox-chat-menu-hint">Observe disables workspace writes. Prepare permits only operations allowed by your current workspace role. Approval-bound internal writes pause for independent owner/admin review; external actions remain unavailable to this chat runtime.</p>
           <label>Operating instructions
             <Textarea rows={5} maxLength={4000} disabled={!canManagePreferences} value={operatingInstructions}
               onChange={(event) => setOperatingInstructions(event.currentTarget.value)}
