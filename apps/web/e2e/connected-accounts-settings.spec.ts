@@ -97,7 +97,7 @@ test("connected-account settings show credential lifecycle and granted scopes", 
   });
 
   await page.goto("/e2e-fixtures/operating-settings");
-  const section = page.getByRole("region", { name: "Connected accounts" });
+  const section = page.getByRole("region", { name: "Workspace accounts" });
   await expect(section.getByText("Credential expires within 7 days")).toBeVisible();
   await expect(section.getByText("Credential expired")).toBeVisible();
   await expect(section.getByText("openid, profile, w_member_social")).toBeVisible();
@@ -141,7 +141,7 @@ test("connected-account settings remain inspectable but immutable for ordinary m
   });
 
   await page.goto("/e2e-fixtures/operating-settings");
-  const section = page.getByRole("region", { name: "Connected accounts" });
+  const section = page.getByRole("region", { name: "Workspace accounts" });
   await expect(section.getByText("OX Workspace")).toBeVisible();
   await expect(section.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
