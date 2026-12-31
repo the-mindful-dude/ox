@@ -9,7 +9,7 @@ function parseToken(value: unknown): OAuthTokenSet {
     throw new Error("oauth_token_response_invalid");
   }
   const token = value as Record<string, unknown>;
-  if (token.expires_in !== undefined && (typeof token.expires_in !== "number" || !Number.isFinite(token.expires_in))) throw new Error("oauth_expiry_invalid");
+  if (token.expires_in !== undefined && (typeof token.expires_in !== "number" || !Number.isFinite(token.expires_in) || token.expires_in <= 0)) throw new Error("oauth_expiry_invalid");
   return token as OAuthTokenSet;
 }
 async function readJson(response: Response): Promise<unknown> {
