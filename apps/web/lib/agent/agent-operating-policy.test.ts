@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  canAgentAutonomyInvoke, evaluateAgentToolAccess, formatAgentOperatingInstructions,
+  canAgentAutonomyInvoke, canManageAgentPreferences, evaluateAgentToolAccess, formatAgentOperatingInstructions,
   readAgentOperatingPreferences, validateAgentOperatingInstructions,
 } from "./agent-operating-policy";
 
 describe("agent operating preferences", () => {
+  it("allows preference changes only for workspace owners, admins and editors", () => {
+    expect(["owner", "admin", "editor"].every(canManageAgentPreferences)).toBe(true);
+    expect(["reviewer", "member", "viewer", "unknown"].some(canManageAgentPreferences)).toBe(false);
+  });
   it("defaults legacy runs to prepare mode without custom instructions", () => {
     expect(readAgentOperatingPreferences(undefined)).toEqual({ autonomyMode: "prepare", operatingInstructions: "" });
   });
