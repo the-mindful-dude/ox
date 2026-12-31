@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { reserveResearchRun } from "./research-run-reservation";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -65,6 +66,53 @@ integration("research run database integrity", () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("serializes manual and scheduled reservations through one source-scoped operation", async () => {
+    const fixture = await createFixture("shared-reservation");
+    fixtures.push(fixture);
+
+    const input = {
+      workspaceId: fixture.workspaceId,
+      sourceId: fixture.sourceId,
+      requestedBy: fixture.userId,
+    };
+    const results = await Promise.all([
+      reserveResearchRun(input),
+      reserveResearchRun(input),
+    ]);
+    expect(results.filter((result) => result.kind === "reserved")).toHaveLength(1);
+    expect(results.filter((result) => result.kind === "active")).toHaveLength(1);
+  });
+
+  it("rejects a source disabled after request preflight and respects the scheduled poll interval", async () => {
+    const disabled = await createFixture("disabled-source");
+    const throttled = await createFixture("scheduled-throttle");
+    fixtures.push(disabled, throttled);
+
+    await pool.query(
+      "UPDATE research_sources SET is_enabled = false WHERE id = $1 AND workspace_id = $2",
+      [disabled.sourceId, disabled.workspaceId],
+    );
+    await expect(reserveResearchRun({
+      workspaceId: disabled.workspaceId,
+      sourceId: disabled.sourceId,
+      requestedBy: disabled.userId,
+    })).resolves.toEqual({ kind: "source_unavailable" });
+
+    const first = await reserveResearchRun({
+      workspaceId: throttled.workspaceId,
+      sourceId: throttled.sourceId,
+      requestedBy: null,
+    });
+    expect(first.kind).toBe("reserved");
+    const scheduled = await reserveResearchRun({
+      workspaceId: throttled.workspaceId,
+      sourceId: throttled.sourceId,
+      requestedBy: null,
+      respectPollInterval: true,
+    });
+    expect(scheduled).toEqual({ kind: "not_due" });
   });
 
   it("allows only one active run per workspace source, including concurrent inserts", async () => {
