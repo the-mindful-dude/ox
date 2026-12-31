@@ -1283,8 +1283,9 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 ## Research ingestion concurrency and tenant integrity
 
-- [ ] Enforce one active research run per workspace/source with a PostgreSQL partial unique index; fail migration with an actionable diagnostic if legacy duplicate active runs exist; cover concurrent inserts, terminal transitions and cross-workspace independence.
-- [ ] Fence manual ingestion enqueue-failure settlement by both workspace and active run state so a late failure cannot mutate a terminal or differently scoped record.
+- [x] Enforce one active research run per workspace/source with a PostgreSQL partial unique index; fail migration with an actionable diagnostic if legacy duplicate active runs exist; cover concurrent inserts, terminal transitions and cross-workspace independence (CI run #53022409005 passed).
+- [x] Fence manual ingestion enqueue-failure settlement by both workspace and active run state so a late failure cannot mutate a terminal or differently scoped record (CI run #53022409005 passed).
+- [ ] Revalidate and row-lock the workspace-owned source inside manual run reservation so a stale preflight read cannot enqueue work after the source has been disabled or changed.
 
 ## Phase V1.10 — Public API MVP and scalable external access
 
