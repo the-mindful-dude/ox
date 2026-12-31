@@ -2,7 +2,6 @@ import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   activityEvents,
-  workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
   workspaceAgentToolApprovals,
