@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChatConnectedAccountsMenuItem } from "./chat-connected-accounts-dialog";
 import { Check, ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -125,9 +126,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
         <DropdownMenuItem disabled>
           <FileText size={15} /> Research source selection <span className="ox-chat-menu-hint">Not available in chat yet</span>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled>
-          <Check size={15} /> Connected account selection <span className="ox-chat-menu-hint">Not available in chat yet</span>
-        </DropdownMenuItem>
+        <ChatConnectedAccountsMenuItem />
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Agent</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => setPreferencesOpen(true)}>
