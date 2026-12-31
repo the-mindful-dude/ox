@@ -119,11 +119,14 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     )).limit(1).for("share", { of: socialAccounts });
   if (!job) return "lost_lease";
 
+  const accountHasPublishCapability = (job.capabilities as Record<string, unknown> | null)?.publish === true;
+  const accountEligibleForRefresh = job.accountStatus === "expired";
+  const accountReady = accountEligibleForRefresh
+    || (job.accountStatus === "connected" && accountHasPublishCapability);
+
   if (!isSocialProvider(job.platform) || job.draftStatus !== "scheduled"
     || job.revision !== job.approvedRevision || job.approvalRevision !== job.revision
-    || job.decision !== "approved"
-    || !(job.accountStatus === "connected" && (job.capabilities as Record<string, unknown>).publish === true)
-      && job.accountStatus !== "expired") {
+    || job.decision !== "approved" || !accountReady) {
     await finishFailure({
       id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
       code: "publishing_precondition_failed", retryable: false, ambiguous: false,
