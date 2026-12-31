@@ -147,5 +147,6 @@ test("connected-account settings remain inspectable but immutable for ordinary m
   await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
   await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Refresh credential" }).first()).toBeDisabled();
-  await expect(section.getByRole("button", { name: "Owner/admin only" })).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Owner/admin only" })).toHaveCount(2);
+  await expect(section.getByRole("button", { name: "Owner/admin only" }).first()).toBeDisabled();
 });
