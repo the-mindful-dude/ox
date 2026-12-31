@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { AgentOperatingSettings } from "@/components/agent/operating-settings";
-import { ChatConnectedAccountsMenuItem } from "@/components/chat/chat-connected-accounts-dialog";
+import { WorkspaceConnectedAccountsSettings } from "@/components/chat/chat-connected-accounts-dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ export default function OperatingSettingsTestPage() {
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-8">
       <h1 className="text-2xl font-semibold">Agent settings test</h1>
-      <AgentOperatingSettings />\n      <ChatConnectedAccountsMenuItem standalone />
+      <AgentOperatingSettings />\n      <WorkspaceConnectedAccountsSettings />
     </main>
   );
 }
