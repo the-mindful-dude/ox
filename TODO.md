@@ -109,7 +109,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Allow independent reviewers to attach an optional, bounded decision note to approval or rejection; persist the note with the immutable decision audit record.
 - [x] Add PostgreSQL coverage for approval persistence, workspace isolation, separation of duties, competing reviewer decisions, immutable decisions, expiry and same-run resumption.
 - [x] Add browser-level approval interaction tests for exact-input inspection, reviewer decisions, persisted decision notes and ordinary-member restrictions.
-- [x] Add browser-level cancellation tests for active chat runs and approval-waiting runs, including cancellation-request acknowledgement and terminal-state UI recovery.
+- [x] Add browser-level cancellation tests for active chat runs and approval-waiting runs, including cancellation-request acknowledgement, terminal-state UI recovery and duplicate-request prevention while the stop action is busy.
 - [x] Honor the existing workspace reviewer role in chat approval authorization, approval-queue visibility and active-run review controls; retain owner/admin access and requester separation of duties.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
