@@ -5,7 +5,7 @@ import {
   type AutomationCapability,
 } from "./automation-actions";
 
-export type AutomationWorkspaceRole = "owner" | "admin" | "editor" | "reviewer" | "member";
+export type AutomationWorkspaceRole = "owner" | "admin" | "editor" | "reviewer" | "member" | "viewer";
 
 const ROLE_CAPABILITIES: Record<AutomationWorkspaceRole, readonly AutomationCapability[]> = {
   owner: ["research.read", "research.write", "content.read", "content.write", "publishing.write"],
@@ -13,6 +13,7 @@ const ROLE_CAPABILITIES: Record<AutomationWorkspaceRole, readonly AutomationCapa
   editor: ["research.read", "research.write", "content.read", "content.write"],
   reviewer: ["research.read", "content.read"],
   member: ["research.read", "content.read"],
+  viewer: ["research.read", "content.read"],
 };
 
 export function capabilitiesForAutomationRole(role: string | null | undefined): AutomationCapability[] {
