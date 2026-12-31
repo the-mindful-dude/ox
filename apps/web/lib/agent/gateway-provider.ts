@@ -730,7 +730,7 @@ export async function processGatewayRun(input: {
         let result: Awaited<ReturnType<typeof executeAgentTool>>;
         if (!isAutomationToolAllowed(claimed.inputSnapshot, call.name)) {
           result = { ok: false, content: "This tool is not permitted by the pinned automation capability policy.", metadata: { code: "automation_action_not_allowed" } };
-        } else if (!automationExecution && access.reasonCode === "approval_required") {
+        } else if (!automationExecution && !access.allowed && access.reasonCode === "approval_required") {
           const approval = await getAgentToolApprovalForExecution({
             workspaceId: input.workspaceId, runId: input.runId,
             toolCallId: call.id, toolName: call.name, rawArguments: call.arguments,
