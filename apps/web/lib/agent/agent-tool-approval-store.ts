@@ -145,7 +145,6 @@ export async function createAgentToolApprovalRequest(input: {
 
     const [paused] = await tx.update(workspaceAgentRuns).set({
       status: "waiting_for_approval",
-      workflowRunId: null,
       leaseOwner: null,
       leaseToken: null,
       leaseExpiresAt: null,
@@ -354,7 +353,6 @@ async function resumeAgentRunAfterApproval(
     status: "queued",
     resumeGeneration: input.resumeGeneration + 1,
     attemptCount: sql`greatest(${workspaceAgentRuns.attemptCount} - 1, 0)`,
-    workflowRunId: null,
     errorCode: null,
     finishedAt: null,
     leaseOwner: null,
@@ -367,19 +365,6 @@ async function resumeAgentRunAfterApproval(
     eq(workspaceAgentRuns.status, "waiting_for_approval"),
   )).returning({ id: workspaceAgentRuns.id });
   if (!resumed) throw new Error("agent_tool_approval_run_transition_conflict");
-
-  const [outbox] = await tx.update(workspaceAgentOutbox).set({
-    availableAt: input.now,
-    claimedAt: null,
-    claimToken: null,
-    completedAt: null,
-    lastError: null,
-  }).where(and(
-    eq(workspaceAgentOutbox.workspaceId, input.workspaceId),
-    eq(workspaceAgentOutbox.runId, input.runId),
-    eq(workspaceAgentOutbox.eventType, "agent.run.requested"),
-  )).returning({ id: workspaceAgentOutbox.id });
-  if (!outbox) throw new Error("agent_tool_approval_outbox_missing");
 
   await appendApprovalEvent(tx, {
     workspaceId: input.workspaceId,
