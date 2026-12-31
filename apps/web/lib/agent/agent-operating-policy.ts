@@ -48,6 +48,9 @@ export function evaluateAgentToolAccess(role: string, mode: AgentAutonomyMode, t
   const capability = getAgentCapabilityAccess(role, toolName);
   if (!capability.action) return { allowed: false, reasonCode: "tool_not_allowed", reason: capability.reason ?? "This capability is not registered." };
   if (!capability.allowed) {
+    if (capability.reasonCode === "approval_required" && !canAgentAutonomyInvoke(mode, capability.action)) {
+      return { allowed: false, reasonCode: "autonomy_restricted", reason: "Observe mode permits read operations only. Workspace changes are disabled." };
+    }
     if (capability.reasonCode === "approval_required" && approvalGranted && mode === "prepare") {
       return { allowed: true, action: capability.action };
     }
