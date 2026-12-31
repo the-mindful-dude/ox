@@ -136,7 +136,7 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
     if (!current || current.status === "cancelled" || current.status === "succeeded" || current.status === "failed") return;
     // A running execution is owned by a fenced lease. Leave it recoverable if a
     // workflow step fails unexpectedly; the scheduled dispatcher reclaims it
-    // only after the lease expires.
+    // only after the lease expires. An approval-waiting workflow has no active lease.
     if (current.status === "running") return;
 
     const cancelled = Boolean(current.cancelRequestedAt);
@@ -152,7 +152,7 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
     }).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      inArray(workspaceAgentRuns.status, ["queued", "waiting_for_approval"]),
     ));
 
     const [last] = await tx.select({
