@@ -104,7 +104,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
 - [x] Enforce approval-required action metadata at chat tool exposure and invocation boundaries; fail closed until a durable chat approval lifecycle is available.
 - [x] Persist chat tool approval requests with workspace/run/tool-call uniqueness, action-version and canonical input binding, reviewer identity, decision and bounded expiry; enforce immutable request identity and one-time decisions in PostgreSQL.
-- [x] Connect approval-bound chat tool calls to durable request creation, gateway suspension, reviewer decisions and generation-fenced outbox resumption; execute only the exact approved action version and input.
+- [x] Connect approval-bound chat tool calls to durable request creation, gateway suspension, reviewer decisions and durable resumption inside the original workflow; execute only the exact approved action version and input.
 - [x] Add bounded cron-driven expiry recovery and in-conversation review controls with exact action-input disclosure and separation-of-duties enforcement.
 - [ ] Add PostgreSQL concurrency/tenant-isolation coverage and browser-level approval interaction tests.
 - [ ] Ensure the agent selects from the server-authorized capability set.
