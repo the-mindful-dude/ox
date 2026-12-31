@@ -473,10 +473,10 @@ export async function executeAgentTool(
   }
 
   const toolName = call.name;
-  if (!["research_search_saved_evidence", "research_create_brief", "content_create_draft"].includes(toolName)) {
+  const access = getAgentCapabilityAccess(context.role, toolName);
+  if (!access.action) {
     return { ok: false, content: "This tool is not available on the current OX agent surface.", metadata: { code: "tool_not_allowed" } };
   }
-  const access = getAgentCapabilityAccess(context.role, toolName);
   if (!access.allowed) {
     return { ok: false, content: access.reason ?? "Your workspace role cannot invoke this capability.", metadata: { code: "forbidden" } };
   }
