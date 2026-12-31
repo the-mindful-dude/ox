@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const readCapability = {
   id: "research_search_saved_evidence",
@@ -42,7 +42,7 @@ const draftCapability = {
   parameters: { properties: {}, required: [] },
 };
 
-async function openCapabilityDialog(page: Parameters<typeof test>[0] extends never ? never : import("@playwright/test").Page) {
+async function openCapabilityDialog(page: Page) {
   await page.goto("/e2e-fixtures/capability-discovery");
   await page.getByRole("button", { name: "Open workspace menu" }).click();
   await page.getByRole("menuitem", { name: "Available capabilities" }).click();
