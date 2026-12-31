@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AgentModelSettings } from "@/components/agent/model-settings";
 import { AgentOperatingSettings } from "@/components/agent/operating-settings";
+import { ChatConnectedAccountsMenuItem } from "@/components/chat/chat-connected-accounts-dialog";
 import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
