@@ -28,6 +28,7 @@ export function getAgentCapabilityAccess(role: string, name: string): {
   definition: AutomationActionDefinition | null;
   allowed: boolean;
   reason: string | null;
+  reasonCode: "tool_not_allowed" | "forbidden" | "approval_required" | null;
 } {
   const definition = findAgentAction(name);
   const action = getAgentCapabilityAction(name);
