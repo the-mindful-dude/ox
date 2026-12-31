@@ -13,26 +13,40 @@ describe("getAgentCapabilityCatalog", () => {
 
   it("keeps read capability available while restricting writes for read-only roles", () => {
     const capabilities = getAgentCapabilityCatalog("viewer");
-    expect(capabilities.map(({ available }) => available)).toEqual([true, false, false]);
+    expect(capabilities.map(({ available, availability }) => ({ available, availability }))).toEqual([
+      { available: true, availability: "available" },
+      { available: false, availability: "restricted" },
+      { available: false, availability: "restricted" },
+    ]);
     expect(capabilities[1]?.reason).toContain("lacks the required capability");
   });
 
-  it("keeps approval-bound writes unavailable while exposing their review policy", () => {
+  it("distinguishes approvable proposals from role-restricted workspace writes", () => {
     const capabilities = getAgentCapabilityCatalog("editor");
-    expect(capabilities.map(({ available }) => available)).toEqual([true, false, false]);
+    expect(capabilities.map(({ available, availability }) => ({ available, availability }))).toEqual([
+      { available: true, availability: "available" },
+      { available: false, availability: "approval_required" },
+      { available: false, availability: "approval_required" },
+    ]);
     expect(capabilities.slice(1)).toEqual(expect.arrayContaining([
       expect.objectContaining({
         available: false,
+        availability: "approval_required",
         approvalRequired: true,
         approvalPolicy: "independent_reviewer",
         idempotencyPolicy: "transactional_workspace_effect",
-        reason: expect.stringContaining("independent reviewer approval"),
+        reason: expect.stringContaining("must approve the exact proposed input"),
       }),
     ]));
   });
 
   it("fails closed for unknown roles", () => {
-    expect(getAgentCapabilityCatalog("unknown").map(({ available }) => available)).toEqual([false, false, false]);
-    expect(getAgentCapabilityCatalog("unknown")[0]?.reason).toContain("role could not be verified");
+    const capabilities = getAgentCapabilityCatalog("unknown");
+    expect(capabilities.map(({ available, availability }) => ({ available, availability }))).toEqual([
+      { available: false, availability: "restricted" },
+      { available: false, availability: "restricted" },
+      { available: false, availability: "restricted" },
+    ]);
+    expect(capabilities[0]?.reason).toContain("role could not be verified");
   });
 });
