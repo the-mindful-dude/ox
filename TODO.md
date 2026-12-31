@@ -113,6 +113,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Honor the existing workspace reviewer role in chat approval authorization, approval-queue visibility and active-run review controls; retain owner/admin access and requester separation of duties.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
+- [x] Distinguish approval-proposable capabilities from role-restricted actions in capability discovery; show the independent-review gate and exact-input requirement without implying that approval-bound actions can execute immediately.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
 - [ ] Preserve deeper settings and security controls outside transient popovers.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
