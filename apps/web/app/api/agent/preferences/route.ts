@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceAgentPreferences } from "@/lib/db/schema";
+import { saveAgentOperatingPreferences } from "@/lib/agent/agent-operating-preferences";
 import { getCurrentSession } from "@/lib/session";
 import { canManageAgentPreferences, isAgentAutonomyMode, validateAgentOperatingInstructions } from "@/lib/agent/agent-operating-policy";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -220,58 +221,11 @@ export async function PATCH(request: Request) {
   }
 
   try {
-    const saved = await getDb().transaction(async (tx) => {
-      const [existing] = await tx.select({
-        modelGateway: workspaceAgentPreferences.modelGateway,
-        modelProvider: workspaceAgentPreferences.modelProvider,
-        modelId: workspaceAgentPreferences.modelId,
-      }).from(workspaceAgentPreferences)
-        .where(eq(workspaceAgentPreferences.workspaceId, workspace.id))
-        .limit(1);
-
-      const values = {
-        workspaceId: workspace.id,
-        modelGateway: existing?.modelGateway ?? DEFAULT_PREFERENCE.modelGateway,
-        modelProvider: existing?.modelProvider ?? DEFAULT_PREFERENCE.modelProvider,
-        modelId: existing?.modelId ?? DEFAULT_PREFERENCE.modelId,
-        operatingInstructions: instructions.value,
-        autonomyMode,
-        updatedBy: session.user.id,
-      };
-      const [preference] = await tx.insert(workspaceAgentPreferences)
-        .values(values)
-        .onConflictDoUpdate({
-          target: workspaceAgentPreferences.workspaceId,
-          set: {
-            operatingInstructions: instructions.value,
-            autonomyMode,
-            updatedBy: session.user.id,
-            updatedAt: new Date(),
-          },
-        })
-        .returning({
-          modelGateway: workspaceAgentPreferences.modelGateway,
-          modelProvider: workspaceAgentPreferences.modelProvider,
-          modelId: workspaceAgentPreferences.modelId,
-          operatingInstructions: workspaceAgentPreferences.operatingInstructions,
-          autonomyMode: workspaceAgentPreferences.autonomyMode,
-          updatedAt: workspaceAgentPreferences.updatedAt,
-        });
-
-      if (!preference) throw new Error("The operating preferences were not saved.");
-      await tx.insert(activityEvents).values({
-        workspaceId: workspace.id,
-        actorUserId: session.user.id,
-        eventType: "agent.operating_preferences.updated",
-        entityType: "workspace_agent_preferences",
-        entityId: String(workspace.id),
-        summary: "Agent operating preferences updated",
-        metadata: {
-          autonomyMode,
-          operatingInstructionsLength: instructions.value.length,
-        },
-      });
-      return preference;
+    const saved = await saveAgentOperatingPreferences({
+      workspaceId: workspace.id,
+      actorUserId: session.user.id,
+      autonomyMode,
+      operatingInstructions: instructions.value,
     });
 
     return NextResponse.json({ preference: saved }, {
