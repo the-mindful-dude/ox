@@ -43,6 +43,15 @@ const accountPayload = {
 };
 
 test("connected-account settings show credential lifecycle and granted scopes", async ({ page }) => {
+  let refreshRequests = 0;
+  await page.route("**/api/integrations/accounts/41/refresh", async (route) => {
+    refreshRequests += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ refreshed: true, accountId: 41 }),
+    });
+  });
   await page.route("**/api/integrations/accounts", async (route) => {
     await route.fulfill({
       status: 200,
@@ -77,6 +86,10 @@ test("connected-account settings show credential lifecycle and granted scopes", 
   await expect(section.getByText("users.read")).toBeVisible();
   await expect(section.getByText(/Credential expiry:/).first()).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" })).toHaveCount(2);
+  await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
+  await section.getByRole("button", { name: "Refresh credential" }).first().click();
+  await expect.poll(() => refreshRequests).toBe(1);
+  await expect(section.getByRole("status")).toHaveText("Credentials refreshed for OX Workspace.");
   await expect(section.getByRole("button", { name: "Connect" })).toBeEnabled();
   await expect(section.getByRole("button", { name: "Not configured" })).toBeDisabled();
 });
@@ -113,5 +126,6 @@ test("connected-account settings remain inspectable but immutable for ordinary m
   await expect(section.getByText("OX Workspace")).toBeVisible();
   await expect(section.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Refresh credential" }).first()).toBeDisabled();
   await expect(section.getByRole("button", { name: "Owner/admin only" })).toBeDisabled();
 });
