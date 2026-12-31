@@ -28,5 +28,10 @@ export async function GET() {
     configured: Boolean(getOAuthProvider(id)) && encryptionReady
       && (id !== "linkedin" || /^20\\d{4}$/.test(process.env.LINKEDIN_API_VERSION ?? "")),
   }));
-  return NextResponse.json({ accounts, providers, workspaceTimezone: workspace.timezone });
+  return NextResponse.json({
+    accounts,
+    providers,
+    workspaceTimezone: workspace.timezone,
+    canManageAccounts: ["owner", "admin"].includes(workspace.role),
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
