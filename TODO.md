@@ -100,6 +100,7 @@ Issue: [#69 — Make OX a proactive, evidence-grounded researcher through chat](
 Issue: [#70 — Unify agent capabilities, integrations and settings behind the composer](https://github.com/the-mindful-dude/ox/issues/70)
 
 - [ ] Establish shared typed capability contracts for agent and automation execution.
+- [x] Derive chat tool schemas and role authorization from the versioned automation action catalogue; expose action version, approval policy, idempotency policy and timeout metadata in capability discovery.
 - [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
