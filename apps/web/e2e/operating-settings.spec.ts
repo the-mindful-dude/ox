@@ -69,7 +69,7 @@ test("members without preference-management authority can inspect but cannot cha
   });
 
   await page.goto("/e2e-fixtures/operating-settings");
-  const card = page.getByRole("heading", { name: "Agent operating policy" }).locator("..").locator("..").locator("..");
+  const card = page.locator("main");
   await expect(card.getByText("Only workspace owners, admins and editors can change agent preferences.")).toBeVisible();
   await expect(card.getByRole("combobox", { name: "Autonomy mode" })).toBeDisabled();
   await expect(card.getByLabel("Operating instructions")).toBeDisabled();
