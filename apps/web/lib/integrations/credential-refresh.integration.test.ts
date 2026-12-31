@@ -251,14 +251,19 @@ integration("credential refresh service PostgreSQL integration", () => {
   it("marks rejected refresh credentials for reauthorization and audits the failure", async () => {
     const fixture = await createFixture("Credential refresh rejected token");
     const { accountId } = await createAccount(fixture.workspaceId);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+    const fetchMock = vi.fn(async () => new Response(
       JSON.stringify({ error: "invalid_grant" }),
       { status: 400, headers: { "content-type": "application/json" } },
-    )));
+    ));
+    vi.stubGlobal("fetch", fetchMock);
 
     await expect(refreshSocialAccountCredential({
       workspaceId: fixture.workspaceId, accountId, actorUserId: fixture.userId, db: database(),
     })).resolves.toEqual({ status: "reauthorization_required", errorCode: "oauth_provider_rejected" });
+    await expect(refreshSocialAccountCredential({
+      workspaceId: fixture.workspaceId, accountId, actorUserId: fixture.userId, db: database(),
+    })).resolves.toEqual({ status: "reauthorization_required", errorCode: "oauth_reauthorization_required" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const account = await pool.query(
       "SELECT status,capabilities FROM social_accounts WHERE workspace_id=$1 AND id=$2",
