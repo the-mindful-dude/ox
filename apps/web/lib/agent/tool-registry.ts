@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { getAgentCapabilityAccess, isAgentWorkspaceRole } from "./agent-capability-policy";
+import { evaluateAgentToolAccess, type AgentAutonomyMode } from "./agent-operating-policy";
 import {
   activityEvents,
   contentDrafts,
@@ -20,6 +20,7 @@ export type AgentToolContext = {
   workspaceId: number;
   userId: string;
   role: string;
+  autonomyMode: AgentAutonomyMode;
   leaseToken: string;
 };
 
@@ -468,17 +469,10 @@ export async function executeAgentTool(
   if (!Number.isSafeInteger(context.runId) || context.runId <= 0 || !/^[0-9a-f-]{36}$/i.test(context.leaseToken)) {
     return { ok: false, content: "Invalid agent run context.", metadata: { code: "invalid_run_context" } };
   }
-  if (!isAgentWorkspaceRole(context.role)) {
-    return { ok: false, content: "Your workspace role cannot use agent tools.", metadata: { code: "forbidden" } };
-  }
-
   const toolName = call.name;
-  const access = getAgentCapabilityAccess(context.role, toolName);
-  if (!access.action) {
-    return { ok: false, content: "This tool is not available on the current OX agent surface.", metadata: { code: "tool_not_allowed" } };
-  }
+  const access = evaluateAgentToolAccess(context.role, context.autonomyMode, toolName);
   if (!access.allowed) {
-    return { ok: false, content: access.reason ?? "Your workspace role cannot invoke this capability.", metadata: { code: "forbidden" } };
+    return { ok: false, content: access.reason, metadata: { code: access.reasonCode } };
   }
 
   try {
