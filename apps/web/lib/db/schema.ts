@@ -206,6 +206,17 @@ export const integrationCredentials = pgTable("integration_credentials", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("integration_credentials_workspace_idx").on(table.workspaceId, table.provider),
+  index("integration_credentials_refresh_lease_expiry_idx")
+    .on(table.refreshLeaseExpiresAt, table.id)
+    .where(sql`${table.refreshLeaseToken} IS NOT NULL`),
+  check("integration_credentials_refresh_lease_pair_check", sql`
+    (${table.refreshLeaseToken} IS NULL AND ${table.refreshLeaseExpiresAt} IS NULL)
+    OR
+    (${table.refreshLeaseToken} IS NOT NULL AND ${table.refreshLeaseExpiresAt} IS NOT NULL)
+  `),
+  check("integration_credentials_refresh_error_code_length_check", sql`
+    ${table.refreshErrorCode} IS NULL OR length(${table.refreshErrorCode}) <= 96
+  `),
   foreignKey({ columns: [table.workspaceId, table.socialAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "integration_credentials_social_account_workspace_fk" }),
 ]);
 
