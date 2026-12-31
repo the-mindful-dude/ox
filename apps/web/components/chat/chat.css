@@ -120,3 +120,5 @@
 .ox-chat-capability ul{margin:7px 0 0;padding-left:17px}
 .ox-chat-capability li{margin:4px 0;line-height:1.5}
 .ox-chat-capability code{color:var(--ox-fg)}
+
+.ox-chat-preferences-fields .ui-textarea{width:100%;min-height:112px;resize:vertical}
