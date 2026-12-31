@@ -7,7 +7,7 @@ import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "@/lib/integrations/credential-vault";
 import { hasPublishScope, normalizeScopes, refreshProviderToken } from "@/lib/integrations/oauth-client";
-import { getOAuthProvider, isSocialProvider } from "@/lib/integrations/provider-registry";
+import { getOAuthProvider, isSocialProvider, type SocialProvider } from "@/lib/integrations/provider-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ type StoredSocialCredential = {
 
 type RefreshClaim = {
   id: number;
-  provider: string;
+  provider: SocialProvider;
   encryptedPayload: Buffer;
   keyVersion: string;
   scopes: string[];
