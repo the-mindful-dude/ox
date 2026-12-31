@@ -40,7 +40,8 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 - [x] Extract PDF text in the workspace-scoped agent runtime with PDF.js; enforce a 25-page and 30,000-character ceiling, isolate extracted text as untrusted input, and fail clearly for unsupported or non-extractable documents.
 - [x] Add a grouped plus menu for attachments, integrations, capability inspection and agent model preferences; expose a role-aware capability catalog projected from the runtime tool registry without granting invocation authority; share explicit action classification and role authorization between catalog and runtime, with unknown roles failing closed. Research source selection remains deferred until the runtime defines a persisted source-context contract.
 - [x] Reflect the current availability boundary; unsupported source/account selection is explicitly disabled and labelled unavailable.
-- [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
+- [x] Add a dedicated workspace agent-settings surface for model selection, autonomy and operating instructions; keep quick preferences in the composer and preserve the active conversation as the return destination.
+- [ ] Route deeper account/security configuration to appropriate settings surfaces without losing conversation context.
 - [ ] Add component and browser tests for keyboard, touch, menu, focus and viewport states.
 
 ## Phase V1.3 — Minimal contextual tabs and unified work surfaces
@@ -117,7 +118,8 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
 - [x] Distinguish approval-proposable capabilities from role-restricted actions in capability discovery; show the independent-review gate and exact-input requirement without implying that approval-bound actions can execute immediately.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
-- [ ] Preserve deeper settings and security controls outside transient popovers.
+- [x] Preserve model selection, autonomy and operating instructions outside transient popovers in a dedicated workspace settings page; retain composer quick preferences.
+- [ ] Move connected-account security, credential lifecycle and remaining workspace controls into durable settings surfaces.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
 - [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
 
