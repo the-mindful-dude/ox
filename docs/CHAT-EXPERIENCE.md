@@ -60,6 +60,20 @@ The plus menu groups:
 
 The agent chooses tools based on intent from the authorized set. The user does not have to select tools for routine requests. The plus menu is for optional context, inspection and configuration—not an authorization bypass. Deep account/security settings may open a dedicated surface while preserving conversation context.
 
+## Approval-bound chat actions
+
+Approval-required internal writes are proposed through the normal agent tool loop but are not executed immediately.
+
+- The run enters a persisted waiting_for_approval state and the conversation displays the action name, version, expiry and exact structured input.
+- The requester can inspect the proposal but cannot approve it. A different workspace owner or admin must approve or reject it.
+- The decision endpoint rechecks membership, role, separation of duties, expiry and the immutable action/input binding. The same checks are repeated by the runtime before execution.
+- Approval requests expire after 24 hours by default. The dispatch cron marks expired requests and resumes the workflow without executing the action.
+- The original durable workflow remains alive while waiting and resumes the same run after approval, rejection or expiry. It does not create a second workflow or a second run.
+- Rejection, expiry, changed inputs or changed action versions never execute the proposed write.
+- Approval requests and decisions are persisted and appear in run events and workspace activity history.
+
+The approval card is a review surface, not an authority boundary. The server and database enforce every decision. The composer stop action remains available while a run waits for approval.
+
 ## Ambient work presentation
 
 When OX is working, the chat may show small translucent/blurred activity cards in a secondary layer around the conversation. Examples include source discovery, source retrieval, evidence comparison, report composition and artifact creation.
