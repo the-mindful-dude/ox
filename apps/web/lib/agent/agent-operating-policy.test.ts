@@ -32,7 +32,7 @@ describe("agent operating preferences", () => {
     expect(canAgentAutonomyInvoke("observe", "read")).toBe(true);
     expect(canAgentAutonomyInvoke("observe", "workspace_write")).toBe(false);
     expect(evaluateAgentToolAccess("editor", "observe", "research_search_saved_evidence").allowed).toBe(true);
-    expect(evaluateAgentToolAccess("editor", "observe", "research_create_brief")).toMatchObject({ allowed: false, reasonCode: "approval_required" });
+    expect(evaluateAgentToolAccess("editor", "observe", "research_create_brief")).toMatchObject({ allowed: false, reasonCode: "autonomy_restricted" });
     expect(evaluateAgentToolAccess("editor", "prepare", "research_create_brief")).toMatchObject({ allowed: false, reasonCode: "approval_required" });
     expect(evaluateAgentToolAccess("owner", "prepare", "content_create_draft")).toMatchObject({ allowed: false, reasonCode: "approval_required" });
     expect(evaluateAgentToolAccess("viewer", "prepare", "research_create_brief")).toMatchObject({ allowed: false, reasonCode: "forbidden" });
