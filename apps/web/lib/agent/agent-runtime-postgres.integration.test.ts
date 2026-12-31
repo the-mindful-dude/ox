@@ -110,6 +110,14 @@ function draftCall(id = "draft-call-001") {
   };
 }
 
+function searchCall(id = "search-call-001") {
+  return {
+    id,
+    name: "research_search_saved_evidence",
+    arguments: JSON.stringify({ query: "market" }),
+  };
+}
+
 function context(fixture: Fixture, leaseToken = fixture.leaseToken) {
   return {
     runId: fixture.runId,
@@ -838,7 +846,7 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     expect(first.rowCount! + second.rowCount!).toBe(1);
   });
 
-  it("rejects a stale worker's content write after lease takeover", async () => {
+  it("rejects a stale worker's read operation after lease takeover", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
     const replacementToken = randomUUID();
@@ -856,12 +864,12 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
     );
     expect(reclaimed.rowCount).toBe(1);
 
-    await expect(executeAgentTool(draftCall(), context(fixture))).rejects.toThrow("agent_lease_lost");
+    await expect(executeAgentTool(searchCall(), context(fixture))).rejects.toThrow("agent_lease_lost");
     const drafts = await pool.query("SELECT id FROM content_drafts WHERE workspace_id = $1", [fixture.workspaceId]);
     expect(drafts.rowCount).toBe(0);
   });
 
-  it("commits one content draft and replays its original effect for duplicate tool-call IDs", async () => {
+  it("refuses duplicate content draft calls without independent approval", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
 
@@ -869,9 +877,8 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
       executeAgentTool(draftCall(), context(fixture)),
       executeAgentTool(draftCall(), context(fixture)),
     ]);
-    expect(first.ok).toBe(true);
-    expect(replay.ok).toBe(true);
-    expect(replay.metadata.draftId).toBe(first.metadata.draftId);
+    expect(first).toMatchObject({ ok: false, metadata: { code: "approval_required" } });
+    expect(replay).toMatchObject({ ok: false, metadata: { code: "approval_required" } });
 
     const drafts = await pool.query("SELECT id FROM content_drafts WHERE workspace_id = $1", [fixture.workspaceId]);
     const receipts = await pool.query(
@@ -879,10 +886,9 @@ integration("agent runtime PostgreSQL integration and fault-injection", () => {
        WHERE run_id = $1 AND event_type = 'tool.effect_committed'`,
       [fixture.runId],
     );
-    expect(drafts.rowCount).toBe(1);
-    expect(receipts.rowCount).toBe(1);
+    expect(drafts.rowCount).toBe(0);
+    expect(receipts.rowCount).toBe(0);
   });
-
   it("persists immutable checkpoints and rejects a conflicting replay", async () => {
     const fixture = await createFixture();
     fixtures.push(fixture);
