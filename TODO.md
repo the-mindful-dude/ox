@@ -105,7 +105,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Expose approval-bound chat actions only as proposals; enforce persisted independent approval, current role/autonomy, action-version and exact-input binding before execution.
 - [x] Persist chat tool approval requests with workspace/run/tool-call uniqueness, action-version and canonical input binding, reviewer identity, decision and bounded expiry; enforce immutable request identity and one-time decisions in PostgreSQL.
 - [x] Connect approval-bound chat tool calls to durable request creation, gateway suspension, reviewer decisions and durable resumption inside the original workflow; execute only the exact approved action version and input.
-- [x] Add bounded cron-driven expiry recovery and in-conversation review controls with exact action-input disclosure and separation-of-duties enforcement.
+- [x] Add bounded cron-driven expiry recovery, in-conversation review controls and a workspace approval queue with exact action-input disclosure and separation-of-duties enforcement.
 - [x] Add PostgreSQL coverage for approval persistence, workspace isolation, separation of duties, competing reviewer decisions, immutable decisions, expiry and same-run resumption.
 - [ ] Add browser-level approval interaction and cancellation tests.
 - [ ] Ensure the agent selects from the server-authorized capability set.
