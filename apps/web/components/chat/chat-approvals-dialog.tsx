@@ -112,7 +112,7 @@ export function ChatApprovalsMenuItem() {
           {approvals.map((approval) => <article className="ox-chat-approval-item" key={approval.approvalId}>
             <div className="ox-chat-approval-heading">
               <strong>{approval.actionTitle}</strong>
-              <span>{STATUS_LABELS[approval.status]}</span>
+              <span>{approval.status === "pending" && approval.expired ? "Expired" : STATUS_LABELS[approval.status]}</span>
             </div>
             <p>{approval.actionId} · v{approval.actionVersion} · Run {approval.runId}</p>
             <small>Requested {new Date(approval.createdAt).toLocaleString()} · Expires {new Date(approval.expiresAt).toLocaleString()}</small>
