@@ -102,11 +102,12 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [ ] Establish shared typed capability contracts for agent and automation execution.
 - [x] Derive chat tool schemas and role authorization from the versioned automation action catalogue; expose action version, approval policy, idempotency policy and timeout metadata in capability discovery.
 - [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
-- [x] Enforce approval-required action metadata at chat tool exposure and invocation boundaries; fail closed until a durable chat approval lifecycle is available.
+- [x] Expose approval-bound chat actions only as proposals; enforce persisted independent approval, current role/autonomy, action-version and exact-input binding before execution.
 - [x] Persist chat tool approval requests with workspace/run/tool-call uniqueness, action-version and canonical input binding, reviewer identity, decision and bounded expiry; enforce immutable request identity and one-time decisions in PostgreSQL.
 - [x] Connect approval-bound chat tool calls to durable request creation, gateway suspension, reviewer decisions and durable resumption inside the original workflow; execute only the exact approved action version and input.
 - [x] Add bounded cron-driven expiry recovery and in-conversation review controls with exact action-input disclosure and separation-of-duties enforcement.
-- [ ] Add PostgreSQL concurrency/tenant-isolation coverage and browser-level approval interaction tests.
+- [x] Add PostgreSQL coverage for approval persistence, workspace isolation, separation of duties, competing reviewer decisions, immutable decisions, expiry and same-run resumption.
+- [ ] Add browser-level approval interaction and cancellation tests.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
