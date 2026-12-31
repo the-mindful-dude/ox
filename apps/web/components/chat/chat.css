@@ -135,3 +135,10 @@
 .ox-chat-approval pre{max-height:220px;overflow:auto;margin:8px 0 0;padding:10px;border-radius:8px;background:var(--ox-panel);color:var(--ox-fg);font-size:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .ox-chat-approval-actions{display:flex;flex-wrap:wrap;gap:8px}
 .ox-chat-approval-wait{color:var(--ox-muted);font-size:11px}
+
+.ox-chat-approvals-dialog{width:min(720px,calc(100vw - 28px));max-height:min(82vh,760px);overflow-y:auto}
+.ox-chat-approvals-list{display:flex;flex-direction:column;gap:12px}
+.ox-chat-approval-item{display:flex;flex-direction:column;gap:8px;border:1px solid var(--ox-border);border-radius:11px;padding:12px}
+.ox-chat-approval-item>p,.ox-chat-approval-item>small{margin:0;color:var(--ox-muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.ox-chat-approval-item details{border-top:1px solid var(--ox-border);padding-top:7px;color:var(--ox-muted);font-size:10px}
+.ox-chat-approval-open{display:inline-flex;align-items:center;gap:5px;width:max-content;color:var(--ox-fg);font-size:10px;text-decoration:underline;text-underline-offset:3px}
