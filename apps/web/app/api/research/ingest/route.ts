@@ -50,9 +50,29 @@ export async function POST(request: Request) {
   }
 
   const reservation = await getDb().transaction(async (tx) => {
-    // Use the same per-source lock as the scheduler so manual and scheduled
-    // ingestion cannot create overlapping active runs.
+    // Re-read and lock the source after acquiring the same per-source lock as
+    // the scheduler. The earlier request-level read is only an early rejection;
+    // it must not authorize a run after the source has been disabled or changed.
     await tx.execute(sql`select pg_advisory_xact_lock(${source.id}::bigint)`);
+    const lockedSourceResult = await tx.execute(sql`
+      SELECT id, source_type, source_url, is_enabled
+      FROM research_sources
+      WHERE id = ${source.id} AND workspace_id = ${workspace.id}
+      FOR UPDATE
+    `);
+    const currentSource = lockedSourceResult.rows[0] as {
+      id: number;
+      source_type: string;
+      source_url: string | null;
+      is_enabled: boolean;
+    } | undefined;
+    if (!currentSource || !currentSource.is_enabled) {
+      return { kind: "source_unavailable" as const };
+    }
+    if (!["rss", "website"].includes(currentSource.source_type) || !currentSource.source_url) {
+      return { kind: "unsupported_source" as const };
+    }
+
     const [active] = await tx.select({ id: researchRuns.id })
       .from(researchRuns)
       .where(and(
@@ -61,7 +81,7 @@ export async function POST(request: Request) {
         inArray(researchRuns.status, ["queued", "running"]),
       ))
       .limit(1);
-    if (active) return { activeRunId: active.id, run: null };
+    if (active) return { kind: "active" as const, activeRunId: active.id };
 
     const [created] = await tx.insert(researchRuns).values({
       workspaceId: workspace.id,
@@ -69,23 +89,37 @@ export async function POST(request: Request) {
       requestedBy: session.user.id,
       status: "queued",
     }).returning({ id: researchRuns.id });
-    if (!created) return { activeRunId: null, run: null };
-    await tx.update(researchSources).set({ lastAttemptAt: new Date(), updatedAt: new Date() }).where(and(
+    if (!created) return { kind: "creation_failed" as const };
+    const attemptedAt = new Date();
+    await tx.update(researchSources).set({
+      lastAttemptAt: attemptedAt,
+      updatedAt: attemptedAt,
+    }).where(and(
       eq(researchSources.id, source.id),
       eq(researchSources.workspaceId, workspace.id),
     ));
-    return { activeRunId: null, run: created };
+    return { kind: "reserved" as const, run: created, sourceType: currentSource.source_type };
   });
 
-  if (reservation.activeRunId) {
+  if (reservation.kind === "source_unavailable") {
+    return NextResponse.json({ error: "Enabled source not found in this workspace." }, { status: 404 });
+  }
+  if (reservation.kind === "unsupported_source") {
+    return NextResponse.json({
+      error: "Only RSS feeds and individual HTTPS website URLs can be ingested in this release.",
+    }, { status: 422 });
+  }
+  if (reservation.kind === "active") {
     return NextResponse.json({
       error: "This source already has an active ingestion run.",
       code: "research_run_already_active",
       runId: reservation.activeRunId,
     }, { status: 409 });
   }
+  if (reservation.kind === "creation_failed") {
+    return NextResponse.json({ error: "Unable to create research run." }, { status: 500 });
+  }
   const run = reservation.run;
-  if (!run) return NextResponse.json({ error: "Unable to create research run." }, { status: 500 });
 
   try {
     const workflowRun = await start(researchIngestionWorkflow, [run.id]);
@@ -100,7 +134,7 @@ export async function POST(request: Request) {
       runId: run.id,
       workflowRunId: workflowRun.runId,
       status: "queued",
-      sourceType: source.sourceType,
+      sourceType: reservation.sourceType,
     }, { status: 202, headers: { "Cache-Control": "no-store" } });
   } catch {
     await getDb().update(researchRuns).set({
