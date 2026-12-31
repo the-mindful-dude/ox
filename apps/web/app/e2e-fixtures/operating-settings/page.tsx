@@ -9,7 +9,8 @@ export default function OperatingSettingsTestPage() {
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-8">
       <h1 className="text-2xl font-semibold">Agent settings test</h1>
-      <AgentOperatingSettings />\n      <WorkspaceConnectedAccountsSettings />
+      <AgentOperatingSettings />
+      <WorkspaceConnectedAccountsSettings />
     </main>
   );
 }
