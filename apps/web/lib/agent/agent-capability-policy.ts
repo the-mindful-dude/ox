@@ -66,7 +66,7 @@ export function getAgentCapabilityAccess(role: string, name: string): {
       action,
       definition,
       allowed: false,
-      reason: "This action requires an independent reviewer approval. Chat approval handling is not yet available, so invocation is disabled.",
+      reason: "OX can propose this workspace change, but a designated independent reviewer must approve the exact proposed input before execution.",
       reasonCode: "approval_required",
     };
   }
