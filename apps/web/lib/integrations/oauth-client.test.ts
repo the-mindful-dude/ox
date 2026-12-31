@@ -9,6 +9,8 @@ describe("social OAuth policy", () => {
   });
   it("normalizes provider scopes and derives publish capability from explicit permission", () => {
     expect(normalizeScopes("tweet.read tweet.write tweet.write", [])).toEqual(["tweet.read", "tweet.write"]);
+    expect(normalizeScopes("", ["tweet.write"])).toEqual([]);
+    expect(normalizeScopes(undefined, ["tweet.write"])).toEqual(["tweet.write"]);
     expect(hasPublishScope("x", ["tweet.read"])).toBe(false);
     expect(hasPublishScope("x", ["tweet.write"])).toBe(true);
     expect(hasPublishScope("linkedin", ["openid", "w_member_social"])).toBe(true);
