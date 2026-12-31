@@ -599,6 +599,7 @@ export const workspaceAgentToolApprovals = pgTable("workspace_agent_tool_approva
   index("workspace_agent_tool_approvals_run_idx").on(table.workspaceId, table.runId, table.createdAt),
   foreignKey({ columns: [table.workspaceId, table.runId], foreignColumns: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.id], name: "workspace_agent_tool_approvals_run_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.decidedByUserId], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "workspace_agent_tool_approvals_decider_member_fk" }),
+  check("workspace_agent_tool_approvals_separation_check", sql`decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id`),
 ]);
 
 
