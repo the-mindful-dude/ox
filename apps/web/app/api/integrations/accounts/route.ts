@@ -65,7 +65,7 @@ export async function GET() {
       && (id !== "linkedin" || /^20\\d{4}$/.test(process.env.LINKEDIN_API_VERSION ?? "")),
   }));
   return NextResponse.json({
-    accounts,
+    accounts: accountsWithCredentialState,
     providers,
     workspaceTimezone: workspace.timezone,
     canManageAccounts: ["owner", "admin"].includes(workspace.role),
