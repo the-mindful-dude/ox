@@ -52,7 +52,7 @@ async function releaseFailedClaim(input: {
   db: Database;
   workspaceId: number;
   accountId: number;
-  actorUserId: string;
+  actorUserId: string | null;
   claim: RefreshClaim;
   errorCode: string;
   requiresReauthorization: boolean;
@@ -93,7 +93,7 @@ async function releaseFailedClaim(input: {
 export async function refreshSocialAccountCredential(input: {
   workspaceId: number;
   accountId: number;
-  actorUserId: string;
+  actorUserId: string | null;
   db?: Database;
 }): Promise<CredentialRefreshResult> {
   const db = input.db ?? getDb();
