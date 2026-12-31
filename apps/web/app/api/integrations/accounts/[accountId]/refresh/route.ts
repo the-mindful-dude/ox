@@ -66,6 +66,9 @@ export async function POST(request: Request, context: { params: Promise<{ accoun
       code: result.errorCode,
     }, { status: 409 });
   }
+  if (result.status !== "failed") {
+    return NextResponse.json({ error: "The credential refresh could not be completed." }, { status: 409 });
+  }
   return NextResponse.json({
     error: result.retryable
       ? "The provider could not refresh this credential. Try again later."
