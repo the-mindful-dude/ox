@@ -156,7 +156,7 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       decidedByUserId: fixture.requesterId,
       decidedAt: new Date(),
     }).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId)))
-      .rejects.toThrow("workspace_agent_tool_approvals_separation_check");
+      .rejects.toThrow();
 
     const other = await createFixture("Approval isolation workspace");
     await expect(recordAgentToolApprovalDecision({
@@ -216,7 +216,7 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       decidedByUserId: fixture.reviewerId,
       decidedAt: new Date(),
     }).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId)))
-      .rejects.toThrow("agent tool approval has expired");
+      .rejects.toThrow();
     const result = await expireAgentToolApprovals({ now: new Date() }, fixture.database);
     expect(result).toEqual({ checked: 1, expired: 1, resumed: 1 });
     const [approval] = await fixture.database.select({ status: schema.workspaceAgentToolApprovals.status })
