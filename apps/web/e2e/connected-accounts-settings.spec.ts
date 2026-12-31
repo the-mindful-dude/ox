@@ -51,6 +51,24 @@ test("connected-account settings show credential lifecycle and granted scopes", 
     });
   });
 
+  await page.route("**/api/agent/preferences", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        preference: {
+          modelGateway: "demo",
+          modelProvider: "ox",
+          modelId: "ox-deterministic-demo-v1",
+          autonomyMode: "observe",
+          operatingInstructions: "",
+        },
+        canManagePreferences: true,
+        gateways: [{ id: "demo", label: "OX Demo", configured: true }],
+      }),
+    });
+  });
+
   await page.goto("/e2e-fixtures/operating-settings");
   const section = page.getByRole("region", { name: "Connected accounts" });
   await expect(section.getByText("Credential expires within 7 days")).toBeVisible();
@@ -69,6 +87,24 @@ test("connected-account settings remain inspectable but immutable for ordinary m
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ ...accountPayload, canManageAccounts: false }),
+    });
+  });
+
+  await page.route("**/api/agent/preferences", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        preference: {
+          modelGateway: "demo",
+          modelProvider: "ox",
+          modelId: "ox-deterministic-demo-v1",
+          autonomyMode: "observe",
+          operatingInstructions: "",
+        },
+        canManagePreferences: true,
+        gateways: [{ id: "demo", label: "OX Demo", configured: true }],
+      }),
     });
   });
 
