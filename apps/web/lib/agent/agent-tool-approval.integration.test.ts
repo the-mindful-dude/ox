@@ -165,15 +165,9 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       toolCallId: "tool_call_approval_3", toolName: "research_create_brief",
       rawArguments: JSON.stringify({ title: "Expiry test", researchQuestion: "Should expire?" }),
       requesterUserId: fixture.requesterId, role: "owner", leaseToken: run.leaseToken,
+      expiresAt: new Date(Date.now() + 1_000),
     }, fixture.database);
-    const expiredAt = new Date(Date.now() - 1_000);
-    await fixture.database.update(schema.workspaceAgentToolApprovals).set({
-      expiresAt: new Date(Date.now() - 500),
-      createdAt: new Date(Date.now() - 86_400_000),
-    }).where(and(
-      eq(schema.workspaceAgentToolApprovals.workspaceId, fixture.workspaceId),
-      eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId),
-    ));
+    const expiredAt = new Date(Date.now() + 2_000);
     const result = await expireAgentToolApprovals({ now: expiredAt }, fixture.database);
     expect(result).toEqual({ checked: 1, expired: 1, resumed: 1 });
     const [approval] = await fixture.database.select({ status: schema.workspaceAgentToolApprovals.status })
