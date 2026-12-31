@@ -20,7 +20,7 @@ type ConnectedAccount = {
 };
 
 type Provider = { id: "x" | "linkedin"; configured: boolean };
-type AccountPayload = { accounts: ConnectedAccount[]; providers: Provider[] };
+type AccountPayload = { accounts: ConnectedAccount[]; providers: Provider[]; canManageAccounts: boolean };
 
 const PROVIDER_LABELS: Record<Provider["id"], string> = { x: "X", linkedin: "LinkedIn" };
 
@@ -28,6 +28,7 @@ export function ChatConnectedAccountsMenuItem() {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [canManageAccounts, setCanManageAccounts] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [busyAccount, setBusyAccount] = useState<number | null>(null);
@@ -42,6 +43,7 @@ export function ChatConnectedAccountsMenuItem() {
       if (!response.ok) throw new Error(payload.error || "Connected accounts could not be loaded.");
       setAccounts(payload.accounts ?? []);
       setProviders(payload.providers ?? []);
+      setCanManageAccounts(payload.canManageAccounts === true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Connected accounts could not be loaded.");
     } finally {
@@ -114,7 +116,7 @@ export function ChatConnectedAccountsMenuItem() {
               <small>{account.status.replaceAll("_", " ")} · {account.capabilities?.publish ? "Publishing enabled" : "Read-only or unavailable"}</small>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={() => void disconnect(account)}
-              disabled={busyAccount === account.id || account.status === "revoked"}>
+              disabled={!canManageAccounts || busyAccount === account.id || account.status === "revoked"}>
               {busyAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <Unplug size={14} />}
               Disconnect
             </Button>
@@ -124,12 +126,13 @@ export function ChatConnectedAccountsMenuItem() {
             {providers.map((provider) => <div className="ox-chat-connected-provider" key={provider.id}>
               <span>{PROVIDER_LABELS[provider.id]}</span>
               <Button type="button" size="sm" onClick={() => void connect(provider)}
-                disabled={!provider.configured || busyProvider !== null}>
+                disabled={!canManageAccounts || !provider.configured || busyProvider !== null}>
                 {busyProvider === provider.id ? <Loader2 size={14} className="animate-spin" /> : <ExternalLink size={14} />}
-                {provider.configured ? "Connect" : "Not configured"}
+                {!canManageAccounts ? "Owner/admin only" : provider.configured ? "Connect" : "Not configured"}
               </Button>
             </div>)}
           </div>
+          {!canManageAccounts && <p className="ox-chat-menu-hint">Only workspace owners and admins can connect or disconnect accounts.</p>}
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
         </div>
       </DialogContent>
