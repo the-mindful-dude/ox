@@ -54,6 +54,15 @@ export async function GET(request: Request, context: { params: Promise<{ provide
     const metadata = { ...profile.metadata, imageUrl: profile.imageUrl };
     const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
     const accountId = await getDb().transaction(async (tx) => {
+      const membership = await tx.execute(sql`
+        SELECT role FROM workspace_members
+        WHERE workspace_id=${row.workspace_id} AND user_id=${session.user.id}
+        FOR SHARE
+      `);
+      const role = (membership.rows[0] as { role: string } | undefined)?.role;
+      if (role !== "owner" && role !== "admin") {
+        throw new Error("oauth_workspace_permission_changed");
+      }
       const account = await tx.execute(sql`
         INSERT INTO social_accounts (
           workspace_id,platform,provider_account_id,handle,display_name,status,capabilities,
