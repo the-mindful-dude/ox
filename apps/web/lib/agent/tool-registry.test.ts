@@ -40,6 +40,23 @@ describe("agent tool registry", () => {
     expect(result.metadata.code).toBe("forbidden");
   });
 
+  it("blocks approval-bound workspace writes before any persistence is attempted", async () => {
+    const brief = await executeAgentTool({
+      id: "call_approval_1",
+      name: "research_create_brief",
+      arguments: JSON.stringify({ title: "Market research", researchQuestion: "What changed in this market?" }),
+    }, { ...context, role: "owner" });
+    const draft = await executeAgentTool({
+      id: "call_approval_2",
+      name: "content_create_draft",
+      arguments: JSON.stringify({ platform: "x", body: "A proposed post" }),
+    }, { ...context, role: "editor" });
+
+    expect(brief).toMatchObject({ ok: false, metadata: { code: "approval_required" } });
+    expect(draft).toMatchObject({ ok: false, metadata: { code: "approval_required" } });
+    expect(brief.content).toContain("independent reviewer approval");
+  });
+
   it("rejects tools outside the server allowlist", async () => {
     const result = await executeAgentTool({
       id: "call_125",

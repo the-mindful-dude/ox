@@ -37,6 +37,7 @@ export function getAgentCapabilityAccess(role: string, name: string): {
       definition: null,
       allowed: false,
       reason: "This capability is not registered as an available server runtime action.",
+      reasonCode: "tool_not_allowed",
     };
   }
   if (!isAgentWorkspaceRole(role)) {
@@ -45,6 +46,7 @@ export function getAgentCapabilityAccess(role: string, name: string): {
       definition,
       allowed: false,
       reason: "The workspace role could not be verified; access is denied.",
+      reasonCode: "forbidden",
     };
   }
   const capabilities = capabilitiesForAutomationRole(role);
@@ -55,7 +57,17 @@ export function getAgentCapabilityAccess(role: string, name: string): {
       definition,
       allowed: false,
       reason: `The workspace role lacks the required capability: ${missing.join(", ")}.`,
+      reasonCode: "forbidden",
     };
   }
-  return { action, definition, allowed: true, reason: null };
+  if (definition.approvalRequired || definition.approvalPolicy !== "none") {
+    return {
+      action,
+      definition,
+      allowed: false,
+      reason: "This action requires an independent reviewer approval. Chat approval handling is not yet available, so invocation is disabled.",
+      reasonCode: "approval_required",
+    };
+  }
+  return { action, definition, allowed: true, reason: null, reasonCode: null };
 }
