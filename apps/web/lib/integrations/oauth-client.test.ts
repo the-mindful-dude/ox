@@ -67,4 +67,29 @@ describe("OAuth token refresh", () => {
 
     await expect(refreshProviderToken({ config, refreshToken: "refresh" })).rejects.toThrow("oauth_expiry_invalid");
   });
+
+  it.each([
+    [{ access_token: "" }, "oauth_access_token_invalid"],
+    [{ access_token: "new-access", refresh_token: "" }, "oauth_refresh_token_invalid"],
+    [{ access_token: "new-access", refresh_token: null }, "oauth_refresh_token_invalid"],
+    [{ access_token: "new-access", token_type: "MAC" }, "oauth_token_type_unsupported"],
+    [{ access_token: "new-access", scope: ["users.read"] }, "oauth_scope_invalid"],
+    [{ access_token: "new-access", expires_in: 1.5 }, "oauth_expiry_invalid"],
+    [{ access_token: "new-access", expires_in: 31_536_001 }, "oauth_expiry_invalid"],
+  ] as const)("rejects malformed or unsupported token fields", async (payload, errorCode) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(payload), {
+      status: 200, headers: { "content-type": "application/json" },
+    })));
+
+    await expect(refreshProviderToken({ config, refreshToken: "refresh" })).rejects.toThrow(errorCode);
+  });
+
+  it("rejects array-shaped token responses", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+      status: 200, headers: { "content-type": "application/json" },
+    })));
+
+    await expect(refreshProviderToken({ config, refreshToken: "refresh" }))
+      .rejects.toThrow("oauth_token_response_invalid");
+  });
 });
