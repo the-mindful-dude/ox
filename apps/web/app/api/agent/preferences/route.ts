@@ -183,3 +183,101 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Unable to save the model preference." }, { status: 500 });
   }
 }
+
+
+export async function PATCH(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ error: "Cross-origin request rejected." }, { status: 403 });
+  }
+
+  const session = await getCurrentSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  if (!canManageAgentPreferences(workspace.role)) {
+    return NextResponse.json({ error: "Your workspace role cannot change agent preferences." }, { status: 403 });
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const input = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  const autonomyMode = input.autonomyMode;
+  const instructions = validateAgentOperatingInstructions(input.operatingInstructions);
+  if (!isAgentAutonomyMode(autonomyMode)) {
+    return NextResponse.json({ error: "Autonomy mode must be observe or prepare." }, { status: 400 });
+  }
+  if (!instructions.valid) {
+    return NextResponse.json({
+      error: instructions.reason === "too_long"
+        ? "Operating instructions must not exceed 4,000 characters."
+        : "Operating instructions must be valid text without null bytes.",
+    }, { status: 400 });
+  }
+
+  try {
+    const saved = await getDb().transaction(async (tx) => {
+      const [existing] = await tx.select({
+        modelGateway: workspaceAgentPreferences.modelGateway,
+        modelProvider: workspaceAgentPreferences.modelProvider,
+        modelId: workspaceAgentPreferences.modelId,
+      }).from(workspaceAgentPreferences)
+        .where(eq(workspaceAgentPreferences.workspaceId, workspace.id))
+        .limit(1);
+
+      const values = {
+        workspaceId: workspace.id,
+        modelGateway: existing?.modelGateway ?? DEFAULT_PREFERENCE.modelGateway,
+        modelProvider: existing?.modelProvider ?? DEFAULT_PREFERENCE.modelProvider,
+        modelId: existing?.modelId ?? DEFAULT_PREFERENCE.modelId,
+        operatingInstructions: instructions.value,
+        autonomyMode,
+        updatedBy: session.user.id,
+      };
+      const [preference] = await tx.insert(workspaceAgentPreferences)
+        .values(values)
+        .onConflictDoUpdate({
+          target: workspaceAgentPreferences.workspaceId,
+          set: {
+            operatingInstructions: instructions.value,
+            autonomyMode,
+            updatedBy: session.user.id,
+            updatedAt: new Date(),
+          },
+        })
+        .returning({
+          modelGateway: workspaceAgentPreferences.modelGateway,
+          modelProvider: workspaceAgentPreferences.modelProvider,
+          modelId: workspaceAgentPreferences.modelId,
+          operatingInstructions: workspaceAgentPreferences.operatingInstructions,
+          autonomyMode: workspaceAgentPreferences.autonomyMode,
+          updatedAt: workspaceAgentPreferences.updatedAt,
+        });
+
+      if (!preference) throw new Error("The operating preferences were not saved.");
+      await tx.insert(activityEvents).values({
+        workspaceId: workspace.id,
+        actorUserId: session.user.id,
+        eventType: "agent.operating_preferences.updated",
+        entityType: "workspace_agent_preferences",
+        entityId: String(workspace.id),
+        summary: "Agent operating preferences updated",
+        metadata: {
+          autonomyMode,
+          operatingInstructionsLength: instructions.value.length,
+        },
+      });
+      return preference;
+    });
+
+    return NextResponse.json({ preference: saved }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch {
+    return NextResponse.json({ error: "Unable to save the operating preferences." }, { status: 500 });
+  }
+}
