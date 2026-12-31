@@ -15,8 +15,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "pnpm --filter @ox/web start --hostname 127.0.0.1 --port 3100",
-    url: "http://127.0.0.1:3100/__e2e/approval-review",
+    command: "pnpm exec next start --hostname 127.0.0.1 --port 3100",
+    url: "http://127.0.0.1:3100/e2e-fixtures/approval-review",
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
     env: { OX_E2E_TEST_MODE: "1" },
