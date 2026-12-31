@@ -24,6 +24,8 @@ type ConnectedAccount = {
     scopes: string[];
     expiresAt: string | null;
     updatedAt: string | null;
+    lastRefreshAttemptAt: string | null;
+    refreshErrorCode: string | null;
   };
 };
 
@@ -57,6 +59,8 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
   const [loading, setLoading] = useState(false);
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [busyAccount, setBusyAccount] = useState<number | null>(null);
+  const [refreshingAccount, setRefreshingAccount] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadAccounts = useCallback(async () => {
@@ -100,6 +104,23 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
     }
   }
 
+  async function refreshCredential(account: ConnectedAccount) {
+    setRefreshingAccount(account.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/integrations/accounts/${account.id}/refresh`, { method: "POST" });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "The credential could not be refreshed.");
+      setNotice(`Credentials refreshed for ${account.displayName || account.handle}.`);
+      await loadAccounts();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The credential could not be refreshed.");
+    } finally {
+      setRefreshingAccount(null);
+    }
+  }
+
   async function disconnect(account: ConnectedAccount) {
     setBusyAccount(account.id);
     setError(null);
@@ -124,7 +145,7 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="text-sm">{account.displayName || account.handle}</strong>
-              <Badge variant={credentialVariant(account.credential.status)}>{credentialLabel(account.credential.status)}</Badge>
+              <Badge variant={account.status === "reauthorization_required" ? "destructive" : credentialVariant(account.credential.status)}>{account.status === "reauthorization_required" ? "Reconnect required" : credentialLabel(account.credential.status)}</Badge>
             </div>
             <p className="text-xs text-muted-foreground">{account.platform.toUpperCase()} · @{account.handle} · {account.status.replaceAll("_", " ")}</p>
             <p className="text-xs text-muted-foreground">{account.capabilities?.publish ? "Publishing capability recorded" : "Read-only or unavailable capability"}</p>
@@ -136,12 +157,21 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
             <p className="break-words text-xs text-muted-foreground">
               Granted scopes: {account.credential.scopes.length ? account.credential.scopes.join(", ") : "Not recorded"}
             </p>
+            {account.credential.lastRefreshAttemptAt && <p className="text-xs text-muted-foreground">Last refresh attempt: {new Date(account.credential.lastRefreshAttemptAt).toLocaleString()}</p>}
+            {account.credential.refreshErrorCode && <p className="text-xs text-destructive">Last refresh error: {account.credential.refreshErrorCode.replaceAll("_", " ")}</p>}
           </div>
+          <div className="flex flex-wrap gap-2">
+          {(account.credential.status === "expired" || account.credential.status === "expiring_soon") && account.status !== "reauthorization_required" && <Button type="button" size="sm" variant="outline" onClick={() => void refreshCredential(account)}
+            disabled={!canManageAccounts || refreshingAccount === account.id || busyAccount === account.id}>
+            {refreshingAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+            Refresh credential
+          </Button>}
           <Button type="button" size="sm" variant="outline" onClick={() => void disconnect(account)}
-            disabled={!canManageAccounts || busyAccount === account.id || account.status === "revoked"}>
+            disabled={!canManageAccounts || busyAccount === account.id || refreshingAccount === account.id || account.status === "revoked"}>
             {busyAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <Unplug size={14} />}
             Disconnect
           </Button>
+          </div>
         </div>
       ))}
     </div>
@@ -166,6 +196,7 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
   const errors = <>
     {!canManageAccounts && !loading && <p className="text-sm text-muted-foreground">Only workspace owners and admins can connect or disconnect accounts.</p>}
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+    {notice && <p className="text-sm text-muted-foreground" role="status">{notice}</p>}
   </>;
 
   if (standalone) {
