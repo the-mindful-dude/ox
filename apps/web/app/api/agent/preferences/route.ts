@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, workspaceAgentPreferences } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
-import { isAgentAutonomyMode, validateAgentOperatingInstructions } from "@/lib/agent/agent-operating-policy";
+import { canManageAgentPreferences, isAgentAutonomyMode, validateAgentOperatingInstructions } from "@/lib/agent/agent-operating-policy";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import {
@@ -46,6 +46,7 @@ export async function GET() {
 
   return NextResponse.json({
     preference: preference ?? DEFAULT_PREFERENCE,
+    canManagePreferences: canManageAgentPreferences(workspace.role),
     gateways: getGatewayOptions(),
   }, {
     headers: { "Cache-Control": "private, no-store" },
@@ -61,7 +62,7 @@ export async function PUT(request: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
-  if (!["owner", "admin", "editor"].includes(workspace.role)) {
+  if (!canManageAgentPreferences(workspace.role)) {
     return NextResponse.json({ error: "Your workspace role cannot change agent preferences." }, { status: 403 });
   }
 
