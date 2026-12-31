@@ -78,7 +78,7 @@ async function installApprovalApiMock(page: Page, canDecide = true) {
 }
 
 async function openApprovalQueue(page: Page) {
-  await page.goto("/__e2e/approval-review");
+  await page.goto("/e2e-fixtures/approval-review");
   await page.getByRole("button", { name: "Open workspace menu" }).click();
   await page.getByRole("menuitem", { name: /Approval requests/ }).click();
   return page.getByRole("dialog", { name: "Approval requests" });
