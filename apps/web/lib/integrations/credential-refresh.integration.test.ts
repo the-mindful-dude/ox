@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "./credential-vault";
 import { refreshSocialAccountCredential } from "./credential-refresh";
+import { getValidSocialAccessToken } from "./credential-store";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -235,6 +236,45 @@ integration("credential refresh service PostgreSQL integration", () => {
       event_type: "social_account.credential_refresh_failed",
       actor_user_id: fixture.userId,
       metadata: { errorCode: "oauth_provider_rejected", requiresReauthorization: true },
+    });
+  });
+
+  it("automatically refreshes expiring credentials before publishing and records worker attribution", async () => {
+    const fixture = await createFixture("Credential refresh publishing preflight");
+    const { accountId, context } = await createAccount(fixture.workspaceId);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      access_token: "publishing-access",
+      refresh_token: "publishing-rotated-refresh",
+      expires_in: 3600,
+      scope: "users.read tweet.write offline.access",
+    }), { status: 200, headers: { "content-type": "application/json" } })));
+
+    await expect(getValidSocialAccessToken({
+      workspaceId: fixture.workspaceId,
+      accountId,
+      provider: "x",
+      db: database(),
+    })).resolves.toBe("publishing-access");
+
+    const row = await pool.query(
+      "SELECT encrypted_payload FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    expect(decryptCredential<{ accessToken: string; refreshToken: string }>(
+      row.rows[0].encrypted_payload, context, encryptionKey,
+    )).toMatchObject({
+      accessToken: "publishing-access",
+      refreshToken: "publishing-rotated-refresh",
+    });
+    const audit = await pool.query(
+      "SELECT event_type,actor_user_id,metadata FROM activity_events WHERE workspace_id=$1 AND entity_id=$2",
+      [fixture.workspaceId, String(accountId)],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]).toMatchObject({
+      event_type: "social_account.credential_refreshed",
+      actor_user_id: null,
+      metadata: { initiatedBy: "publishing_worker" },
     });
   });
 
