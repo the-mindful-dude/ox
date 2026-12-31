@@ -15,6 +15,7 @@ import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import { classifyAgentDispatchFailure, getAgentDispatchRetryDelayMs, shouldRetryAgentDispatch } from "@/lib/agent/agent-dispatch-policy";
 import { reconcileAutomationWorkflowLifecycles } from "@/lib/agent/automation-workflow-lifecycle";
+import { expireAgentToolApprovals } from "@/lib/agent/agent-tool-approval-store";
 import {
   AGENT_DISPATCH_BATCH_SIZE,
   AGENT_OUTBOX_CLAIM_STALE_MS,
@@ -239,6 +240,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
+  const expiredToolApprovals = await expireAgentToolApprovals();
   const workflowLifecycle = await reconcileAutomationWorkflowLifecycles();
   const now = new Date();
   const staleClaim = new Date(now.getTime() - AGENT_OUTBOX_CLAIM_STALE_MS);
@@ -444,6 +446,7 @@ export async function GET(request: Request) {
     skipped,
     failed,
     batchLimitReached: candidates.length === AGENT_DISPATCH_BATCH_SIZE,
+    expiredToolApprovals,
     workflowLifecycle,
   }, { headers: { "Cache-Control": "no-store" } });
 }
