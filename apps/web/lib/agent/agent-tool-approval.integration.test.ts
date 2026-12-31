@@ -46,6 +46,7 @@ async function createFixture(label: string) {
 
 async function createRunningRun(fixture: Awaited<ReturnType<typeof createFixture>>, idempotencyKey: string) {
   const leaseToken = randomUUID();
+  const workflowRunId = "workflow-" + randomUUID();
   const [run] = await fixture.database.insert(schema.workspaceAgentRuns).values({
     workspaceId: fixture.workspaceId,
     conversationId: fixture.conversationId,
@@ -57,7 +58,7 @@ async function createRunningRun(fixture: Awaited<ReturnType<typeof createFixture
     leaseOwner: "agent-workflow",
     leaseToken,
     leaseExpiresAt: new Date(Date.now() + 60_000),
-    workflowRunId: "workflow-" + randomUUID(),
+    workflowRunId,
     inputSnapshot: { modelSelection: { gatewayId: "vercel", providerId: "test", modelId: "test" } },
   }).returning({ id: schema.workspaceAgentRuns.id });
   if (!run) throw new Error("run_fixture_failed");
@@ -68,7 +69,7 @@ async function createRunningRun(fixture: Awaited<ReturnType<typeof createFixture
     claimedAt: new Date(),
     claimToken: randomUUID(),
   });
-  return { runId: run.id, leaseToken };
+  return { runId: run.id, leaseToken, workflowRunId };
 }
 
 integration("chat tool approval persistence and resumption PostgreSQL integration", () => {
@@ -100,7 +101,7 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       workflowRunId: schema.workspaceAgentRuns.workflowRunId,
       leaseToken: schema.workspaceAgentRuns.leaseToken,
     }).from(schema.workspaceAgentRuns).where(eq(schema.workspaceAgentRuns.id, run.runId));
-    expect(paused).toMatchObject({ status: "waiting_for_approval", workflowRunId: expect.any(String), leaseToken: null });
+    expect(paused).toEqual({ status: "waiting_for_approval", workflowRunId: run.workflowRunId, leaseToken: null });
 
     const decision = await recordAgentToolApprovalDecision({
       workspaceId: fixture.workspaceId, approvalId: request.approvalId,
@@ -113,7 +114,7 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       resumeGeneration: schema.workspaceAgentRuns.resumeGeneration,
       workflowRunId: schema.workspaceAgentRuns.workflowRunId,
     }).from(schema.workspaceAgentRuns).where(eq(schema.workspaceAgentRuns.id, run.runId));
-    expect(resumed).toMatchObject({ status: "queued", resumeGeneration: 1, workflowRunId: expect.any(String) });
+    expect(resumed).toEqual({ status: "queued", resumeGeneration: 1, workflowRunId: run.workflowRunId });
 
     const [outbox] = await fixture.database.select({
       completedAt: schema.workspaceAgentOutbox.completedAt,
@@ -207,9 +208,9 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       toolCallId: "tool_call_approval_3", toolName: "research_create_brief",
       rawArguments: JSON.stringify({ title: "Expiry test", researchQuestion: "Should expire?" }),
       requesterUserId: fixture.requesterId, role: "owner", leaseToken: run.leaseToken,
-      expiresAt: new Date(Date.now() + 100),
+      expiresAt: new Date(Date.now() + 2_000),
     }, fixture.database);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
     await expect(fixture.database.update(schema.workspaceAgentToolApprovals).set({
       status: "approved",
       decidedByUserId: fixture.reviewerId,
