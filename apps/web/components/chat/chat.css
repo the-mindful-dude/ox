@@ -93,3 +93,15 @@
 .ox-chat-message-attachment small{flex:0 0 auto;color:var(--ox-muted);font-size:9px}
 .ox-chat-message-attachment:hover{border-color:var(--ox-border-strong);background:var(--ox-accent-soft)}
 .ox-chat-message.is-user .ox-chat-message-attachments{justify-content:flex-end}
+
+
+.ox-chat-connected-account-heading,.ox-chat-connected-provider{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ox-chat-connected-account-heading>strong,.ox-chat-connected-providers>strong{font-size:12px;font-weight:650}
+.ox-chat-connected-account{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--ox-border);border-radius:10px;padding:10px}
+.ox-chat-connected-account-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:4px}
+.ox-chat-connected-account-copy strong{overflow-wrap:anywhere;font-size:12px;font-weight:600}
+.ox-chat-connected-account-copy span{color:var(--ox-muted);font-size:10px}
+.ox-chat-connected-account-copy small{color:var(--ox-subtle);font-size:9px}
+.ox-chat-connected-providers{display:flex;flex-direction:column;gap:9px;border-top:1px solid var(--ox-border);padding-top:13px}
+.ox-chat-connected-provider{min-height:36px;color:var(--ox-muted);font-size:11px}
+@media(max-width:480px){.ox-chat-connected-account{align-items:flex-start}.ox-chat-connected-account .ui-button{min-height:30px;padding:0 8px;font-size:10px}}
