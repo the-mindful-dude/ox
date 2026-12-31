@@ -103,6 +103,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
+- [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
 - [ ] Preserve deeper settings and security controls outside transient popovers.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
 - [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
