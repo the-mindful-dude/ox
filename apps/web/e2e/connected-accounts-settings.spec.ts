@@ -98,6 +98,7 @@ test("connected-account settings show credential lifecycle and granted scopes", 
 
   await page.goto("/e2e-fixtures/operating-settings");
   const section = page.getByRole("region", { name: "Workspace accounts" });
+  const providers = page.getByRole("region", { name: "Available providers" });
   await expect(section.getByText("Credential expires within 7 days")).toBeVisible();
   await expect(section.getByText("Credential expired")).toBeVisible();
   await expect(section.getByText("openid, profile, w_member_social")).toBeVisible();
@@ -108,9 +109,9 @@ test("connected-account settings show credential lifecycle and granted scopes", 
   await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
   await section.getByRole("button", { name: "Refresh credential" }).first().click();
   await expect.poll(() => refreshRequests).toBe(1);
-  await expect(section.getByRole("status")).toHaveText("Credentials refreshed for OX Workspace.");
-  await expect(section.getByRole("button", { name: "Connect" })).toBeEnabled();
-  await expect(section.getByRole("button", { name: "Not configured" })).toBeDisabled();
+  await expect(page.getByRole("status")).toHaveText("Credentials refreshed for OX Workspace.");
+  await expect(providers.getByRole("button", { name: "Connect" })).toBeEnabled();
+  await expect(providers.getByRole("button", { name: "Not configured" })).toBeDisabled();
 });
 
 test("connected-account settings remain inspectable but immutable for ordinary members", async ({ page }) => {
@@ -143,10 +144,10 @@ test("connected-account settings remain inspectable but immutable for ordinary m
   await page.goto("/e2e-fixtures/operating-settings");
   const section = page.getByRole("region", { name: "Workspace accounts" });
   await expect(section.getByText("OX Workspace")).toBeVisible();
-  await expect(section.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
+  await expect(page.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
   await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Refresh credential" }).first()).toBeDisabled();
-  await expect(section.getByRole("button", { name: "Owner/admin only" })).toHaveCount(2);
+  await expect(providers.getByRole("button", { name: "Owner/admin only" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Owner/admin only" }).first()).toBeDisabled();
 });
