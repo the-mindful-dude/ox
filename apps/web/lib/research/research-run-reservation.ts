@@ -88,7 +88,7 @@ export async function reserveResearchRun(
     return {
       kind: "reserved",
       runId: created.id,
-      sourceType: source.source_type,
+      sourceType: source.source_type as "rss" | "website",
     };
   });
 }
