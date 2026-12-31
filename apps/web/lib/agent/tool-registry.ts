@@ -1,6 +1,7 @@
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { evaluateAgentToolAccess, type AgentAutonomyMode } from "./agent-operating-policy";
+import { listAutomationActions } from "./automation-actions";
 import {
   activityEvents,
   contentDrafts,
@@ -36,66 +37,18 @@ export type AgentToolResult = {
   metadata: Record<string, unknown>;
 };
 
-const evidenceIdSchema = {
-  type: "array",
-  maxItems: 10,
-  uniqueItems: true,
-  items: { type: "integer", minimum: 1 },
-} as const;
-
-export const AGENT_TOOL_DEFINITIONS = [
-  {
-    type: "function",
+/** Model-visible function schemas are projected from the versioned action catalogue. */
+export const AGENT_TOOL_DEFINITIONS = listAutomationActions().flatMap((action) => {
+  if (action.status !== "available" || !action.runtimeReady || !action.runtimeTool) return [];
+  return [{
+    type: "function" as const,
     function: {
-      name: "research_search_saved_evidence",
-      description: "Search research evidence already saved in the current OX workspace. This tool does not browse the public web or verify claims.",
-      parameters: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          query: { type: "string", minLength: 2, maxLength: 200, description: "Words or a phrase to find in saved research titles and excerpts." },
-          limit: { type: "integer", minimum: 1, maximum: 4, default: 4 },
-        },
-        required: ["query"],
-      },
+      name: action.runtimeTool,
+      description: action.description,
+      parameters: structuredClone(action.inputSchema),
     },
-  },
-  {
-    type: "function",
-    function: {
-      name: "research_create_brief",
-      description: "Create a draft research brief in the current OX workspace. Optionally attach evidence item IDs returned by the saved-evidence search tool. This does not publish or send anything.",
-      parameters: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          title: { type: "string", minLength: 2, maxLength: 160 },
-          researchQuestion: { type: "string", minLength: 5, maxLength: 2000 },
-          summary: { type: "string", maxLength: 12000 },
-          evidenceItemIds: evidenceIdSchema,
-        },
-        required: ["title", "researchQuestion"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "content_create_draft",
-      description: "Create a content draft for a supported social platform in the current OX workspace. Drafts are always created as needs_review and are never published or approved by this tool.",
-      parameters: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          platform: { type: "string", enum: ["x", "linkedin", "facebook_page", "daily_dev"] },
-          body: { type: "string", minLength: 1, maxLength: 20000 },
-          evidenceItemIds: evidenceIdSchema,
-        },
-        required: ["platform", "body"],
-      },
-    },
-  },
-] as const;
+  }];
+});
 
 const MAX_TOOL_CALLS_PER_TURN = 5;
 const MAX_RESULT_CHARS = 8_000;
