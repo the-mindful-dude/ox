@@ -58,7 +58,7 @@ The plus menu groups:
 - Agent/model preferences and operating instructions.
 - Autonomy and approval settings where the user has permission.
 
-The agent chooses tools based on intent from the authorized set. The user does not have to select tools for routine requests. The plus menu is for optional context, inspection and configuration—not an authorization bypass. Full agent configuration is available at `/workspace/settings`, where workspace members with the required role can manage model selection, autonomy and operating instructions. The composer retains quick model preferences and links to the full settings page with the current conversation as its return destination. Connected-account security and credential lifecycle controls remain a separate follow-up.
+The agent chooses tools based on intent from the authorized set. The user does not have to select tools for routine requests. The plus menu is for optional context, inspection and configuration—not an authorization bypass. Full agent configuration is available at `/workspace/settings`, where workspace members with the required role can manage model selection, autonomy and operating instructions. The composer retains quick model preferences and links to the full settings page with the current conversation as its return destination. The same settings page includes connected-account inspection and owner/admin connect/disconnect controls, plus granted-scope and credential expiry/revocation status. Token material remains server-side; provider-specific refresh/rotation and recovery are not yet implemented.
 
 ## Approval-bound chat actions
 
