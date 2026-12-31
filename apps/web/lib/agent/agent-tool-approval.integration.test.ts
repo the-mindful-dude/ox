@@ -32,7 +32,7 @@ async function createFixture(label: string) {
   );
   const workspaceId = Number(workspaceResult.rows[0].id);
   await pool.query(
-    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'admin'), ($1, $4, 'admin')",
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'admin'), ($1, $4, 'reviewer')",
     [workspaceId, requesterId, reviewerId, secondReviewerId],
   );
   fixtures.push({ workspaceId, userIds: [requesterId, reviewerId, secondReviewerId] });
@@ -163,6 +163,29 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       workspaceId: other.workspaceId, approvalId: request.approvalId,
       actorUserId: other.reviewerId, decision: "approved",
     }, other.database)).rejects.toThrow("agent_tool_approval_not_found");
+  });
+
+  it("allows a designated workspace reviewer to approve another member's proposal", async () => {
+    const fixture = await createFixture("Designated reviewer approval");
+    const run = await createRunningRun(fixture, "approval-designated-reviewer");
+    const request = await createAgentToolApprovalRequest({
+      workspaceId: fixture.workspaceId, runId: run.runId,
+      toolCallId: "tool_call_designated_reviewer", toolName: "research_create_brief",
+      rawArguments: JSON.stringify({ title: "Reviewer decision", researchQuestion: "Can a reviewer approve?" }),
+      requesterUserId: fixture.requesterId, role: "owner", leaseToken: run.leaseToken,
+    }, fixture.database);
+
+    const decision = await recordAgentToolApprovalDecision({
+      workspaceId: fixture.workspaceId, approvalId: request.approvalId,
+      actorUserId: fixture.secondReviewerId, decision: "approved",
+      comment: "Reviewed as the designated workspace reviewer.",
+    }, fixture.database);
+    expect(decision).toMatchObject({ status: "approved", runId: run.runId, resumed: true });
+    const [stored] = await fixture.database.select({
+      status: schema.workspaceAgentToolApprovals.status,
+      decidedByUserId: schema.workspaceAgentToolApprovals.decidedByUserId,
+    }).from(schema.workspaceAgentToolApprovals).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId));
+    expect(stored).toEqual({ status: "approved", decidedByUserId: fixture.secondReviewerId });
   });
 
   it("serializes competing independent reviewer decisions into one durable outcome", async () => {

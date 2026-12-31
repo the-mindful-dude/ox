@@ -21,7 +21,7 @@ export async function GET() {
   if (!membership) return NextResponse.json({ error: "Workspace membership required." }, { status: 403 });
 
   const conditions = [eq(workspaceAgentToolApprovals.workspaceId, workspace.id)];
-  if (membership.role !== "owner" && membership.role !== "admin") {
+  if (!["owner", "admin", "reviewer"].includes(membership.role)) {
     conditions.push(eq(workspaceAgentToolApprovals.requestedByUserId, session.user.id));
   }
   const approvals = await getDb().select({
@@ -51,7 +51,7 @@ export async function GET() {
       ...approval,
       actionTitle: getAutomationAction(approval.actionId)?.title ?? approval.actionId,
       expired: approval.status === "pending" && approval.expiresAt <= new Date(),
-      canDecide: ["owner", "admin"].includes(membership.role)
+      canDecide: ["owner", "admin", "reviewer"].includes(membership.role)
         && approval.requestedByUserId !== session.user.id
         && approval.status === "pending"
         && approval.expiresAt > new Date(),

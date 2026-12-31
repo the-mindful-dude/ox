@@ -108,6 +108,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Add bounded cron-driven expiry recovery, in-conversation review controls and a workspace approval queue with exact action-input disclosure and separation-of-duties enforcement.
 - [x] Add PostgreSQL coverage for approval persistence, workspace isolation, separation of duties, competing reviewer decisions, immutable decisions, expiry and same-run resumption.
 - [ ] Add browser-level approval interaction and cancellation tests.
+- [x] Honor the existing workspace reviewer role in chat approval authorization, approval-queue visibility and active-run review controls; retain owner/admin access and requester separation of duties.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.

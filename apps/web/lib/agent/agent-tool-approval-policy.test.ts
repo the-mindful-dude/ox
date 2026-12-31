@@ -38,10 +38,14 @@ describe("agent tool approval policy", () => {
     expect(evaluateAgentToolApprovalRequest("owner", "unregistered_action").allowed).toBe(false);
   });
 
-  it("requires a different owner or admin to decide the request", () => {
-    expect(canDecideAgentToolApproval({ role: "admin", actorUserId: "reviewer", requesterUserId: "requester" })).toBe(true);
+  it("allows a different owner, admin or designated reviewer to decide the request", () => {
+    for (const role of ["owner", "admin", "reviewer"]) {
+      expect(canDecideAgentToolApproval({ role, actorUserId: "reviewer", requesterUserId: "requester" })).toBe(true);
+    }
     expect(canDecideAgentToolApproval({ role: "owner", actorUserId: "requester", requesterUserId: "requester" })).toBe(false);
     expect(canDecideAgentToolApproval({ role: "editor", actorUserId: "reviewer", requesterUserId: "requester" })).toBe(false);
+    expect(canDecideAgentToolApproval({ role: "member", actorUserId: "reviewer", requesterUserId: "requester" })).toBe(false);
+    expect(canDecideAgentToolApproval({ role: null, actorUserId: "reviewer", requesterUserId: "requester" })).toBe(false);
   });
 
   it("enforces approval expiry bounds and rejects changed action or input bindings", () => {

@@ -6,7 +6,8 @@ Team workspaces support a controlled membership lifecycle.
 
 - **Owner**: can invite any non-owner role, change member roles, revoke invitations and remove non-owner members.
 - **Admin**: can invite editor, reviewer and member roles, revoke invitations, and remove non-admin members.
-- **Editor, reviewer, member**: can view the workspace member directory. They cannot invite or manage other members.
+- **Reviewer**: can view the workspace member directory and approve or reject chat tool approval requests raised by other members. Reviewers cannot approve their own requests or manage workspace membership.
+- **Editor, member**: can view the workspace member directory. They cannot invite or manage other members and cannot decide chat approvals.
 - **Owner protection**: owner membership cannot be removed or changed through the member API. Ownership transfer is not implemented.
 
 ## Invitation flow
@@ -23,6 +24,8 @@ Only one pending invitation per workspace/email is allowed. A workspace may have
 ## API
 
 - `GET /api/workspace/members`: authenticated member directory.
+- `GET /api/agent/approvals`: owner/admin/reviewer approval queue; other members see only their own requests.
+- `POST /api/agent/approvals/:approvalId/decision`: owner/admin/reviewer decision endpoint with independent-reviewer enforcement.
 - `GET /api/workspace/invitations`: owner/admin pending invitation list.
 - `POST /api/workspace/invitations`: create an invitation.
 - `DELETE /api/workspace/invitations/:id`: revoke a pending invitation.

@@ -88,7 +88,7 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     ...approval,
     actionTitle: getAutomationAction(approval.actionId)?.title ?? approval.actionId,
     expired: approval.expiresAt <= new Date(),
-    canDecide: ["owner", "admin"].includes(membership?.role ?? "")
+    canDecide: ["owner", "admin", "reviewer"].includes(membership?.role ?? "")
       && approval.requestedByUserId !== session.user.id
       && approval.expiresAt > new Date(),
   } : null;

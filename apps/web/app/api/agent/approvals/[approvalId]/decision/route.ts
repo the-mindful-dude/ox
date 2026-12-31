@@ -65,7 +65,7 @@ export async function POST(
     const code = error instanceof Error ? error.message : "agent_tool_approval_failed";
     const issues: Record<string, { message: string; status: number }> = {
       agent_tool_approval_not_found: { message: "Approval request not found in this workspace.", status: 404 },
-      agent_tool_approval_forbidden: { message: "Only workspace owners and admins can decide chat approvals.", status: 403 },
+      agent_tool_approval_forbidden: { message: "Only workspace owners, admins and designated reviewers can decide chat approvals.", status: 403 },
       agent_tool_approval_separation_of_duties_required: { message: "The requester cannot approve their own action.", status: 403 },
       agent_tool_approval_already_decided: { message: "This approval request already has a final decision.", status: 409 },
       agent_tool_approval_run_binding_mismatch: { message: "The approval is no longer bound to a waiting agent run.", status: 409 },

@@ -1,6 +1,5 @@
 import { hashAutomationStepInput } from "./automation-execution";
 import { getAgentCapabilityAccess } from "./agent-capability-policy";
-import { canApproveAutomationStep } from "./automation-execution";
 
 export const AGENT_TOOL_APPROVAL_INPUT_LIMIT = 4_096;
 export const AGENT_TOOL_APPROVAL_COMMENT_LIMIT = 2_000;
@@ -71,7 +70,9 @@ export function canDecideAgentToolApproval(input: {
   actorUserId: string;
   requesterUserId: string | null | undefined;
 }): boolean {
-  return canApproveAutomationStep(input);
+  return (input.role === "owner" || input.role === "admin" || input.role === "reviewer")
+    && Boolean(input.requesterUserId)
+    && input.requesterUserId !== input.actorUserId;
 }
 
 export function validateAgentToolApprovalExpiry(expiresAt: Date, now = new Date()): boolean {

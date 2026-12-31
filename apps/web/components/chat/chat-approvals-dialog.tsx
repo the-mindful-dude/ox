@@ -98,7 +98,7 @@ export function ChatApprovalsMenuItem() {
       <DialogContent className="ox-chat-approvals-dialog">
         <DialogHeader>
           <DialogTitle>Approval requests</DialogTitle>
-          <DialogDescription>Review exact proposed workspace actions. Only a different workspace owner or admin can approve or reject a request.</DialogDescription>
+          <DialogDescription>Review exact proposed workspace actions. Only a different workspace owner, admin or designated reviewer can approve or reject a request.</DialogDescription>
         </DialogHeader>
         <div className="ox-chat-approvals-list">
           <div className="ox-chat-approval-heading">
@@ -128,7 +128,7 @@ export function ChatApprovalsMenuItem() {
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => void decide(approval, "rejected")} disabled={busyApprovalId !== null}>Reject</Button>
             </div>}
-            {approval.status === "pending" && !approval.expired && !approval.canDecide && <p className="ox-chat-approval-wait">Only an independent owner or admin can decide this request. The requester cannot approve it.</p>}
+            {approval.status === "pending" && !approval.expired && !approval.canDecide && <p className="ox-chat-approval-wait">Only an independent owner, admin or designated reviewer can decide this request. The requester cannot approve it.</p>}
             {approval.decisionComment && <p className="ox-chat-approval-wait">Review note: {approval.decisionComment}</p>}
             <a className="ox-chat-approval-open" href={"/workspace/c/" + approval.conversationId}>
               Open conversation <ExternalLink size={12} />

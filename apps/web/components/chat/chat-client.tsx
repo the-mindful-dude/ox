@@ -386,7 +386,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
               <Button size="sm" variant="outline" onClick={() => void decideApproval("rejected")} disabled={approvalDecisionBusy}>Reject</Button>
             </div> : <p className="ox-chat-approval-wait">{activeRun.pendingApproval.expired
               ? "This request has expired and will be resumed without executing the action."
-              : "An independent workspace owner or admin must review this request. The requester cannot approve their own action."}</p>}
+              : "An independent workspace owner, admin or designated reviewer must review this request. The requester cannot approve their own action."}</p>}
           </section>}
           {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
