@@ -50,6 +50,7 @@ export async function createAgentToolApprovalRequest(input: {
   requesterUserId: string;
   role: string;
   leaseToken: string;
+  expiresAt?: Date;
 }, database = getDb()) {
   if (!Number.isSafeInteger(input.workspaceId) || input.workspaceId <= 0
     || !Number.isSafeInteger(input.runId) || input.runId <= 0
@@ -122,7 +123,10 @@ export async function createAgentToolApprovalRequest(input: {
     }
 
     const now = new Date();
-    const expiresAt = nextApprovalExpiry(now);
+    const expiresAt = input.expiresAt ?? nextApprovalExpiry(now);
+    if (!validateAgentToolApprovalExpiry(expiresAt, now)) {
+      throw new Error("agent_tool_approval_expiry_invalid");
+    }
     const [created] = await tx.insert(workspaceAgentToolApprovals).values({
       workspaceId: input.workspaceId,
       runId: input.runId,
