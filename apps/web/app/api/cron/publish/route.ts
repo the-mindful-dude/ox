@@ -121,8 +121,9 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
 
   if (!isSocialProvider(job.platform) || job.draftStatus !== "scheduled"
     || job.revision !== job.approvedRevision || job.approvalRevision !== job.revision
-    || job.decision !== "approved" || job.accountStatus !== "connected"
-    || (job.capabilities as Record<string, unknown>).publish !== true) {
+    || job.decision !== "approved"
+    || !(job.accountStatus === "connected" && (job.capabilities as Record<string, unknown>).publish === true)
+      && job.accountStatus !== "expired") {
     await finishFailure({
       id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
       code: "publishing_precondition_failed", retryable: false, ambiguous: false,
