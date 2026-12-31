@@ -9,6 +9,7 @@ import {
 describe("automation capability and autonomy policy", () => {
   it("maps workspace roles to explicit least-privilege capabilities", () => {
     expect(capabilitiesForAutomationRole("member")).toEqual(["research.read", "content.read"]);
+    expect(capabilitiesForAutomationRole("viewer")).toEqual(["research.read", "content.read"]);
     expect(capabilitiesForAutomationRole("reviewer")).not.toContain("content.write");
     expect(capabilitiesForAutomationRole("editor")).toContain("research.write");
     expect(capabilitiesForAutomationRole("owner")).toContain("publishing.write");
