@@ -38,4 +38,19 @@ describe("agent operating preferences", () => {
     expect(evaluateAgentToolAccess("viewer", "prepare", "research_create_brief")).toMatchObject({ allowed: false, reasonCode: "forbidden" });
     expect(evaluateAgentToolAccess("unknown", "prepare", "research_search_saved_evidence").allowed).toBe(false);
   });
+  it("permits approval-bound writes only with an internal approval grant in prepare mode", () => {
+    expect(evaluateAgentToolAccess("editor", "prepare", "research_create_brief")).toMatchObject({
+      allowed: false, reasonCode: "approval_required",
+    });
+    expect(evaluateAgentToolAccess("editor", "prepare", "research_create_brief", true)).toMatchObject({
+      allowed: true, action: "workspace_write",
+    });
+    expect(evaluateAgentToolAccess("editor", "observe", "research_create_brief", true)).toMatchObject({
+      allowed: false, reasonCode: "autonomy_restricted",
+    });
+    expect(evaluateAgentToolAccess("viewer", "prepare", "research_create_brief", true)).toMatchObject({
+      allowed: false, reasonCode: "forbidden",
+    });
+  });
+
 });

@@ -35,6 +35,7 @@ import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
 import { recordAgentRunLifecycleEvent } from "@/lib/agent/trusted-internal-events";
 import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
 import { startAgentTraceSpan, finishAgentTraceSpan, withAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import { createAgentToolApprovalRequest, getAgentToolApprovalForExecution } from "@/lib/agent/agent-tool-approval-store";
 import {
   hashCheckpointInput,
   readAgentCheckpoint,
@@ -210,6 +211,7 @@ async function executeToolCheckpointed(input: {
   userId: string;
   role: string;
   autonomyMode: AgentAutonomyMode;
+  approvalGranted?: boolean;
   leaseToken: string;
   call: { id: string; name: string; arguments: string };
   traceId: string;
@@ -222,7 +224,7 @@ async function executeToolCheckpointed(input: {
       eq(workspaceMembers.userId, input.userId),
     )).limit(1);
   const currentRole = membership?.role ?? "unknown";
-  const access = evaluateAgentToolAccess(currentRole, input.autonomyMode, input.call.name);
+  const access = evaluateAgentToolAccess(currentRole, input.autonomyMode, input.call.name, input.approvalGranted === true);
   if (!access.allowed) {
     return { ok: false, content: access.reason, metadata: { code: access.reasonCode } };
   }
@@ -234,6 +236,7 @@ async function executeToolCheckpointed(input: {
     runId: input.runId,
     role: currentRole,
     autonomyMode: input.autonomyMode,
+    approvalGranted: input.approvalGranted === true,
   });
   const existing = await withAgentTraceSpan({
     traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
@@ -269,7 +272,8 @@ async function executeToolCheckpointed(input: {
   try {
     result = await executeAgentTool(input.call, {
       runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
-      role: currentRole, autonomyMode: input.autonomyMode, leaseToken: input.leaseToken,
+      role: currentRole, autonomyMode: input.autonomyMode, approvalGranted: input.approvalGranted === true,
+      leaseToken: input.leaseToken,
     });
     if (toolSpan) {
       try { await finishAgentTraceSpan({ ...toolSpan, status: result.ok ? "succeeded" : "failed",
@@ -383,7 +387,7 @@ export async function processGatewayRun(input: {
       name: "agent.run", kind: "run", attributes: { attempt: "claimed" },
     });
   } catch { /* tracing is best-effort */ }
-  async function finishRoot(status: "succeeded" | "failed" | "cancelled") {
+  async function finishRoot(status: "succeeded" | "failed" | "cancelled" | "waiting_for_approval") {
     if (!rootSpan) return;
     try { await finishAgentTraceSpan({ ...rootSpan, status }); } catch { /* tracing is best-effort */ }
   }
@@ -492,7 +496,8 @@ export async function processGatewayRun(input: {
     const toolDefinitions = AGENT_TOOL_DEFINITIONS.filter((tool) => {
       const toolName = tool.function.name;
       if (automationExecution && !allowedAutomationToolNames.includes(toolName)) return false;
-      return evaluateAgentToolAccess(currentRole, automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode, toolName).allowed;
+      const access = evaluateAgentToolAccess(currentRole, automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode, toolName);
+      return access.allowed || (!automationExecution && access.reasonCode === "approval_required");
     });
     const automationToolsAllowed = isAutomationToolExecutionAllowed(claimed.inputSnapshot);
     const automationObserveOnly = automationExecution?.autonomy === "observe";
@@ -720,19 +725,48 @@ export async function processGatewayRun(input: {
           leaseToken,
         });
 
-        const result = !isAutomationToolAllowed(claimed.inputSnapshot, call.name)
-          ? { ok: false, content: "This tool is not permitted by the pinned automation capability policy.", metadata: { code: "automation_action_not_allowed" } }
-          : await executeToolCheckpointed({
-            runId: input.runId,
-            workspaceId: input.workspaceId,
-            userId: input.userId,
-            role: currentRole,
-            autonomyMode: automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode,
-            leaseToken,
-            call,
-            traceId: claimed.traceId,
-            parentSpanId: rootSpan?.spanId ?? null,
+        const toolAutonomy = automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode;
+        const access = evaluateAgentToolAccess(currentRole, toolAutonomy, call.name);
+        let result: Awaited<ReturnType<typeof executeAgentTool>>;
+        if (!isAutomationToolAllowed(claimed.inputSnapshot, call.name)) {
+          result = { ok: false, content: "This tool is not permitted by the pinned automation capability policy.", metadata: { code: "automation_action_not_allowed" } };
+        } else if (!automationExecution && access.reasonCode === "approval_required") {
+          const approval = await getAgentToolApprovalForExecution({
+            workspaceId: input.workspaceId, runId: input.runId,
+            toolCallId: call.id, toolName: call.name, rawArguments: call.arguments,
           });
+          if (approval.status === "missing" || approval.status === "pending") {
+            await createAgentToolApprovalRequest({
+              workspaceId: input.workspaceId, runId: input.runId,
+              toolCallId: call.id, toolName: call.name, rawArguments: call.arguments,
+              requesterUserId: input.userId, role: currentRole, leaseToken,
+            });
+            await finishRoot("waiting_for_approval");
+            return { processed: true, status: "waiting_for_approval" as const, result: null };
+          }
+          if (approval.status === "approved") {
+            result = await executeToolCheckpointed({
+              runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
+              role: currentRole, autonomyMode: toolAutonomy, approvalGranted: true,
+              leaseToken, call, traceId: claimed.traceId, parentSpanId: rootSpan?.spanId ?? null,
+            });
+          } else {
+            const code = approval.status === "rejected" ? "approval_rejected"
+              : approval.status === "expired" ? "approval_expired" : "approval_binding_mismatch";
+            const content = approval.status === "rejected"
+              ? "An independent reviewer rejected this action. No workspace change was made."
+              : approval.status === "expired"
+                ? "The approval request expired. No workspace change was made."
+                : "The approval no longer matches this exact action version and input. No workspace change was made.";
+            result = { ok: false, content, metadata: { code, approvalId: approval.approval?.approvalId ?? null } };
+          }
+        } else {
+          result = await executeToolCheckpointed({
+            runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
+            role: currentRole, autonomyMode: toolAutonomy, leaseToken, call,
+            traceId: claimed.traceId, parentSpanId: rootSpan?.spanId ?? null,
+          });
+        }
 
         await appendAgentRunEvent({
           workspaceId: input.workspaceId,

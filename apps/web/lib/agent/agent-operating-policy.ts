@@ -42,16 +42,21 @@ export function canAgentAutonomyInvoke(mode: AgentAutonomyMode, action: AgentCap
   return mode === "prepare" || action === "read";
 }
 
-export function evaluateAgentToolAccess(role: string, mode: AgentAutonomyMode, toolName: string):
+export function evaluateAgentToolAccess(role: string, mode: AgentAutonomyMode, toolName: string, approvalGranted = false):
   | { allowed: true; action: AgentCapabilityAction }
   | { allowed: false; reasonCode: "tool_not_allowed" | "forbidden" | "autonomy_restricted" | "approval_required"; reason: string } {
   const capability = getAgentCapabilityAccess(role, toolName);
   if (!capability.action) return { allowed: false, reasonCode: "tool_not_allowed", reason: capability.reason ?? "This capability is not registered." };
-  if (!capability.allowed) return {
-    allowed: false,
-    reasonCode: capability.reasonCode ?? "forbidden",
-    reason: capability.reason ?? "Your workspace role cannot invoke this capability.",
-  };
+  if (!capability.allowed) {
+    if (capability.reasonCode === "approval_required" && approvalGranted && mode === "prepare") {
+      return { allowed: true, action: capability.action };
+    }
+    return {
+      allowed: false,
+      reasonCode: capability.reasonCode ?? "forbidden",
+      reason: capability.reason ?? "Your workspace role cannot invoke this capability.",
+    };
+  }
   if (!canAgentAutonomyInvoke(mode, capability.action)) {
     return { allowed: false, reasonCode: "autonomy_restricted", reason: "Observe mode permits read operations only. Workspace changes are disabled." };
   }

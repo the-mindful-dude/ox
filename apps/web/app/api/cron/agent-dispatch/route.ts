@@ -40,8 +40,10 @@ async function startOrRecoverAgentWorkflow(input: {
   workspaceId: number;
   userId: string;
   role: string;
+  resumeGeneration: number;
 }) {
-  const token = `ox:agent-run:${input.workspaceId}:${input.runId}`;
+  const baseToken = `ox:agent-run:${input.workspaceId}:${input.runId}`;
+  const token = input.resumeGeneration > 0 ? `${baseToken}:resume:${input.resumeGeneration}` : baseToken;
   try {
     const workflow = await start(agentRunWorkflow, [{
       runId: input.runId,
@@ -246,6 +248,7 @@ export async function GET(request: Request) {
     runId: workspaceAgentOutbox.runId,
     traceId: workspaceAgentRuns.traceId,
     status: workspaceAgentRuns.status,
+    resumeGeneration: workspaceAgentRuns.resumeGeneration,
     requestedBy: workspaceAgentRuns.requestedBy,
     attemptCount: workspaceAgentRuns.attemptCount,
     maxAttempts: workspaceAgentRuns.maxAttempts,
@@ -377,6 +380,7 @@ export async function GET(request: Request) {
         workspaceId: candidate.workspaceId,
         userId: candidate.requestedBy,
         role: membership.role,
+        resumeGeneration: candidate.resumeGeneration,
       });
       if (dispatchSpan) {
         try { await finishAgentTraceSpan({ ...dispatchSpan, status: "succeeded" }); } catch { /* best-effort */ }

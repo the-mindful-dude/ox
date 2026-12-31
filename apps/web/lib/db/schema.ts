@@ -762,7 +762,7 @@ export const workspaceAgentTraceSpans = pgTable("workspace_agent_trace_spans", {
   parentSpanId: uuid("parent_span_id"),
   spanName: text("span_name").notNull(),
   spanKind: text("span_kind", { enum: ["run", "model", "tool", "database", "workflow"] }).notNull(),
-  status: text("status", { enum: ["running", "succeeded", "failed", "cancelled"] }).notNull().default("running"),
+  status: text("status", { enum: ["running", "succeeded", "failed", "cancelled", "waiting_for_approval"] }).notNull().default("running"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   durationMs: bigint("duration_ms", { mode: "number" }),

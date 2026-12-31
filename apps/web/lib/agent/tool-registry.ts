@@ -23,6 +23,7 @@ export type AgentToolContext = {
   role: string;
   autonomyMode: AgentAutonomyMode;
   leaseToken: string;
+  approvalGranted?: boolean;
 };
 
 export type AgentToolCall = {
@@ -423,7 +424,7 @@ export async function executeAgentTool(
     return { ok: false, content: "Invalid agent run context.", metadata: { code: "invalid_run_context" } };
   }
   const toolName = call.name;
-  const access = evaluateAgentToolAccess(context.role, context.autonomyMode, toolName);
+  const access = evaluateAgentToolAccess(context.role, context.autonomyMode, toolName, context.approvalGranted === true);
   if (!access.allowed) {
     return { ok: false, content: access.reason, metadata: { code: access.reasonCode } };
   }
