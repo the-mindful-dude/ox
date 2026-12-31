@@ -231,6 +231,8 @@ export async function POST(request: Request, context: RouteContext) {
         modelGateway: workspaceAgentPreferences.modelGateway,
         modelProvider: workspaceAgentPreferences.modelProvider,
         modelId: workspaceAgentPreferences.modelId,
+        operatingInstructions: workspaceAgentPreferences.operatingInstructions,
+        autonomyMode: workspaceAgentPreferences.autonomyMode,
       })
       .from(workspaceAgentPreferences)
       .where(eq(workspaceAgentPreferences.workspaceId, conversation.workspaceId))
@@ -241,6 +243,10 @@ export async function POST(request: Request, context: RouteContext) {
       providerId: savedPreference?.modelProvider ?? "ox",
       modelId: savedPreference?.modelId ?? "ox-deterministic-demo-v1",
     };
+    const agentPreferences = {
+      operatingInstructions: savedPreference?.operatingInstructions ?? "",
+      autonomyMode: savedPreference?.autonomyMode ?? "prepare",
+    };
 
     const [createdRun] = await tx
       .insert(workspaceAgentRuns)
@@ -249,7 +255,7 @@ export async function POST(request: Request, context: RouteContext) {
         conversationId: conversation.id,
         requestedBy: session.user.id,
         idempotencyKey,
-        inputSnapshot: { message: content, modelSelection, referencedConversationIds: referenceIds, attachmentIds },
+        inputSnapshot: { message: content, modelSelection, agentPreferences, referencedConversationIds: referenceIds, attachmentIds },
       })
       .onConflictDoNothing({
         target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.conversationId, workspaceAgentRuns.idempotencyKey],
@@ -328,7 +334,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     await tx
       .update(workspaceAgentRuns)
-      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, referencedConversationIds: referenceIds, attachmentIds, attachments: attachmentMetadata }, updatedAt: new Date() })
+      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, agentPreferences, referencedConversationIds: referenceIds, attachmentIds, attachments: attachmentMetadata }, updatedAt: new Date() })
       .where(eq(workspaceAgentRuns.id, createdRun.id));
 
     await tx.insert(workspaceAgentRunEvents).values({
