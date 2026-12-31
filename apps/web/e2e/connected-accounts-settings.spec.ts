@@ -34,6 +34,24 @@ const accountPayload = {
         updatedAt: "2026-12-19T10:00:00.000Z",
       },
     },
+    {
+      id: 43,
+      platform: "linkedin",
+      handle: "ox-reauthorize",
+      displayName: "OX Reauthorization",
+      status: "reauthorization_required",
+      capabilities: { read: false, publish: false },
+      connectedAt: "2026-12-01T10:00:00.000Z",
+      lastSyncedAt: null,
+      credential: {
+        status: "expired",
+        scopes: ["openid"],
+        expiresAt: "2026-12-20T10:00:00.000Z",
+        updatedAt: "2026-12-19T10:00:00.000Z",
+        lastRefreshAttemptAt: "2026-12-31T10:00:00.000Z",
+        refreshErrorCode: "oauth_provider_rejected",
+      },
+    },
   ],
   providers: [
     { id: "x", configured: false },
@@ -85,7 +103,8 @@ test("connected-account settings show credential lifecycle and granted scopes", 
   await expect(section.getByText("openid, profile, w_member_social")).toBeVisible();
   await expect(section.getByText("users.read")).toBeVisible();
   await expect(section.getByText(/Credential expiry:/).first()).toBeVisible();
-  await expect(section.getByRole("button", { name: "Disconnect" })).toHaveCount(2);
+  await expect(section.getByRole("button", { name: "Disconnect" })).toHaveCount(3);
+  await expect(section.getByText("Reconnect required")).toBeVisible();
   await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
   await section.getByRole("button", { name: "Refresh credential" }).first().click();
   await expect.poll(() => refreshRequests).toBe(1);
@@ -126,6 +145,7 @@ test("connected-account settings remain inspectable but immutable for ordinary m
   await expect(section.getByText("OX Workspace")).toBeVisible();
   await expect(section.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Refresh credential" }).first()).toBeDisabled();
   await expect(section.getByRole("button", { name: "Owner/admin only" })).toBeDisabled();
 });
