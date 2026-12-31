@@ -31,9 +31,22 @@ async function createFixture(label: string): Promise<Fixture> {
   return { userId, workspaceId, sourceId: Number(source.rows[0].id) };
 }
 
+async function withDeadlockRetry(operation: () => Promise<unknown>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await operation();
+      return;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== "40P01" || attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * (2 ** attempt)));
+    }
+  }
+}
+
 async function destroyFixture(fixture: Fixture) {
-  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
-  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+  await withDeadlockRetry(() => pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]));
+  await withDeadlockRetry(() => pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]));
 }
 
 integration("research run database integrity", () => {
