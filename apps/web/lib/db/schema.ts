@@ -252,6 +252,9 @@ export const researchRuns = pgTable("research_runs", {
   index("research_runs_workspace_recent_idx").on(table.workspaceId, table.startedAt),
   uniqueIndex("research_runs_workspace_id_unique").on(table.workspaceId, table.id),
   uniqueIndex("research_runs_workspace_id_source_unique").on(table.workspaceId, table.id, table.sourceId),
+  uniqueIndex("research_runs_one_active_per_source_unique")
+    .on(table.workspaceId, table.sourceId)
+    .where(sql`${table.status} IN ('queued', 'running')`),
   foreignKey({ columns: [table.workspaceId, table.sourceId], foreignColumns: [researchSources.workspaceId, researchSources.id], name: "research_runs_source_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.requestedBy], foreignColumns: [workspaceMembers.workspaceId, workspaceMembers.userId], name: "research_runs_requested_by_member_fk" }),
 ]);
