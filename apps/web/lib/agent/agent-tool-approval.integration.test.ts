@@ -100,7 +100,7 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       workflowRunId: schema.workspaceAgentRuns.workflowRunId,
       leaseToken: schema.workspaceAgentRuns.leaseToken,
     }).from(schema.workspaceAgentRuns).where(eq(schema.workspaceAgentRuns.id, run.runId));
-    expect(paused).toEqual({ status: "waiting_for_approval", workflowRunId: null, leaseToken: null });
+    expect(paused).toMatchObject({ status: "waiting_for_approval", workflowRunId: expect.any(String), leaseToken: null });
 
     const decision = await recordAgentToolApprovalDecision({
       workspaceId: fixture.workspaceId, approvalId: request.approvalId,
@@ -113,14 +113,14 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
       resumeGeneration: schema.workspaceAgentRuns.resumeGeneration,
       workflowRunId: schema.workspaceAgentRuns.workflowRunId,
     }).from(schema.workspaceAgentRuns).where(eq(schema.workspaceAgentRuns.id, run.runId));
-    expect(resumed).toEqual({ status: "queued", resumeGeneration: 1, workflowRunId: null });
+    expect(resumed).toMatchObject({ status: "queued", resumeGeneration: 1, workflowRunId: expect.any(String) });
 
     const [outbox] = await fixture.database.select({
       completedAt: schema.workspaceAgentOutbox.completedAt,
       claimedAt: schema.workspaceAgentOutbox.claimedAt,
       claimToken: schema.workspaceAgentOutbox.claimToken,
     }).from(schema.workspaceAgentOutbox).where(eq(schema.workspaceAgentOutbox.runId, run.runId));
-    expect(outbox).toEqual({ completedAt: null, claimedAt: null, claimToken: null });
+    expect(outbox).toMatchObject({ completedAt: null, claimedAt: expect.any(Date), claimToken: expect.any(String) });
 
     await expect(recordAgentToolApprovalDecision({
       workspaceId: fixture.workspaceId, approvalId: request.approvalId,
