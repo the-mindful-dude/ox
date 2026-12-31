@@ -54,7 +54,12 @@ export async function reserveResearchRun(
 
     if (input.respectPollInterval && source.last_attempt_at) {
       const intervalMs = Math.max(15, source.poll_interval_minutes) * 60_000;
-      // Raw SQL results may expose timestamptz as an ISO string depending on\n      // the driver/parser path; normalize before comparing poll deadlines.\n      const lastAttemptAt = source.last_attempt_at instanceof Date\n        ? source.last_attempt_at.getTime()\n        : new Date(source.last_attempt_at).getTime();\n      if (Number.isFinite(lastAttemptAt) && now.getTime() - lastAttemptAt < intervalMs) {
+      // Raw SQL results may expose timestamptz as an ISO string depending on
+      // the driver/parser path; normalize before comparing poll deadlines.
+      const lastAttemptAt = source.last_attempt_at instanceof Date
+        ? source.last_attempt_at.getTime()
+        : new Date(source.last_attempt_at).getTime();
+      if (Number.isFinite(lastAttemptAt) && now.getTime() - lastAttemptAt < intervalMs) {
         return { kind: "not_due" };
       }
     }
