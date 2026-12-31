@@ -4,6 +4,7 @@ import { inArray } from "drizzle-orm";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema";
+import { saveAgentOperatingPreferences } from "./agent-operating-preferences";
 vi.mock("server-only", () => ({}));
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -70,6 +71,48 @@ integration("workspace agent operating preferences PostgreSQL integration", () =
     });
     expect(rows.find((row) => row.workspaceId === second.workspaceId)).toMatchObject({
       operatingInstructions: "", autonomyMode: "prepare", updatedBy: second.userId,
+    });
+  });
+
+  it("updates operating policy without overwriting model selection and writes one attributed audit event", async () => {
+    const fixture = await createFixture("Agent operating policy partial update");
+    await database().insert(schema.workspaceAgentPreferences).values({
+      workspaceId: fixture.workspaceId,
+      modelGateway: "cloudflare",
+      modelProvider: "openai",
+      modelId: "openai/gpt-4.1",
+      operatingInstructions: "Old instructions",
+      autonomyMode: "observe",
+      updatedBy: fixture.userId,
+    });
+
+    const saved = await saveAgentOperatingPreferences({
+      workspaceId: fixture.workspaceId,
+      actorUserId: fixture.userId,
+      autonomyMode: "prepare",
+      operatingInstructions: "Preserve the model while updating policy.",
+    }, database());
+
+    expect(saved).toMatchObject({
+      modelGateway: "cloudflare",
+      modelProvider: "openai",
+      modelId: "openai/gpt-4.1",
+      autonomyMode: "prepare",
+      operatingInstructions: "Preserve the model while updating policy.",
+    });
+
+    const events = await database().select({
+      eventType: schema.activityEvents.eventType,
+      actorUserId: schema.activityEvents.actorUserId,
+      metadata: schema.activityEvents.metadata,
+    }).from(schema.activityEvents).where(
+      inArray(schema.activityEvents.workspaceId, [fixture.workspaceId]),
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      eventType: "agent.operating_preferences.updated",
+      actorUserId: fixture.userId,
+      metadata: { autonomyMode: "prepare" },
     });
   });
 
