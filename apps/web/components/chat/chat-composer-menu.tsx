@@ -6,6 +6,7 @@ import { ChatCapabilitiesMenuItem } from "./chat-capabilities-dialog";
 import { ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -28,6 +29,8 @@ export function ChatComposerMenu({ onFilesSelected }: {
   const [gateways, setGateways] = useState<GatewayOption[]>([]);
   const [gateway, setGateway] = useState("demo");
   const [modelId, setModelId] = useState("");
+  const [autonomyMode, setAutonomyMode] = useState<"observe" | "prepare">("prepare");
+  const [operatingInstructions, setOperatingInstructions] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -64,7 +67,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
       try {
         const response = await fetch("/api/agent/preferences", { cache: "no-store" });
         const payload = await response.json() as {
-          preference?: { modelGateway?: string; modelId?: string };
+          preference?: { modelGateway?: string; modelId?: string; autonomyMode?: "observe" | "prepare"; operatingInstructions?: string };
           gateways?: GatewayOption[];
           error?: string;
         };
@@ -74,6 +77,8 @@ export function ChatComposerMenu({ onFilesSelected }: {
         setGateways(payload.gateways ?? []);
         setGateway(selectedGateway);
         setModelId(payload.preference?.modelId ?? "");
+        setAutonomyMode(payload.preference?.autonomyMode === "observe" ? "observe" : "prepare");
+        setOperatingInstructions(payload.preference?.operatingInstructions ?? "");
         const catalogResponse = await fetch(`/api/agent/models?gateway=${encodeURIComponent(selectedGateway)}`, { cache: "no-store" });
         const catalog = await catalogResponse.json() as { models?: ModelOption[]; error?: string };
         if (!catalogResponse.ok) throw new Error(catalog.error || "Model catalog is unavailable.");
@@ -96,7 +101,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
       const response = await fetch("/api/agent/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gatewayId: gateway, modelId }),
+        body: JSON.stringify({ gatewayId: gateway, modelId, autonomyMode, operatingInstructions }),
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error || "Agent preferences could not be saved.");
@@ -146,7 +151,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
       <DialogContent className="ox-chat-preferences-dialog">
         <DialogHeader>
           <DialogTitle>Agent model preferences</DialogTitle>
-          <DialogDescription>Choose the configured model gateway and model used for new runs in this workspace.</DialogDescription>
+          <DialogDescription>Configure the model, workspace operating instructions and the maximum autonomy allowed for new runs. These settings cannot grant permissions or bypass approvals.</DialogDescription>
         </DialogHeader>
         <div className="ox-chat-preferences-fields">
           <label>Model gateway
@@ -171,6 +176,22 @@ export function ChatComposerMenu({ onFilesSelected }: {
               </SelectContent>
             </Select>
           </label>
+          <label>Autonomy mode
+            <Select value={autonomyMode} onValueChange={(value) => setAutonomyMode(value as "observe" | "prepare")}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="observe">Observe — read-only</SelectItem>
+                <SelectItem value="prepare">Prepare — create workspace drafts</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+          <p className="ox-chat-menu-hint">Observe disables workspace writes. Prepare permits only operations allowed by your current workspace role. External actions remain separately approval-gated and unavailable to this chat runtime.</p>
+          <label>Operating instructions
+            <Textarea rows={5} maxLength={4000} value={operatingInstructions}
+              onChange={(event) => setOperatingInstructions(event.currentTarget.value)}
+              placeholder="Describe preferred response style, research depth, formatting or working conventions." />
+          </label>
+          <p className="ox-chat-menu-hint">Up to 4,000 characters. Instructions guide the agent but cannot change permissions, safety rules or approval requirements.</p>
           {selectedGateway && !selectedGateway.configured && <p className="ox-chat-menu-hint">This gateway is not configured for the current OX deployment.</p>}
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
           {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
