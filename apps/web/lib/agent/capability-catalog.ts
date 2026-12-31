@@ -1,12 +1,12 @@
 import { AGENT_TOOL_DEFINITIONS } from "./tool-registry";
-
-const WRITE_ROLES = new Set(["owner", "admin", "editor"]);
+import { getAgentCapabilityAccess } from "./agent-capability-policy";
 
 export function getAgentCapabilityCatalog(role: string) {
-  const canWrite = WRITE_ROLES.has(role);
   return AGENT_TOOL_DEFINITIONS.map(({ function: definition }) => {
-    const action = definition.name === "research_search_saved_evidence" ? "read" as const : "workspace_write" as const;
-    const available = action === "read" || canWrite;
+    const access = getAgentCapabilityAccess(role, definition.name);
+    if (!access.action) throw new Error(`Agent capability ${definition.name} has no authorization classification.`);
+    const action = access.action;
+    const available = access.allowed;
     return {
       id: definition.name,
       name: definition.name.replaceAll("_", " "),
@@ -14,7 +14,7 @@ export function getAgentCapabilityCatalog(role: string) {
       category: definition.name.startsWith("research_") ? "research" as const : "content" as const,
       action,
       available,
-      reason: available ? null : "Your workspace role can inspect agent capabilities but cannot create or modify workspace records.",
+      reason: access.reason,
       parameters: definition.parameters,
     };
   });

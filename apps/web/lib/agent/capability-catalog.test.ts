@@ -22,6 +22,7 @@ describe("getAgentCapabilityCatalog", () => {
   });
 
   it("fails closed for unknown roles", () => {
-    expect(getAgentCapabilityCatalog("unknown").map(({ available }) => available)).toEqual([true, false, false]);
+    expect(getAgentCapabilityCatalog("unknown").map(({ available }) => available)).toEqual([false, false, false]);
+    expect(getAgentCapabilityCatalog("unknown")[0]?.reason).toContain("role could not be verified");
   });
 });

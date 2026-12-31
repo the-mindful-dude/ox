@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { getAgentCapabilityAccess, getAgentCapabilityAction } from "./agent-capability-policy";
+
+describe("agent capability authorization policy", () => {
+  it("classifies every registered capability explicitly", () => {
+    expect(getAgentCapabilityAction("research_search_saved_evidence")).toBe("read");
+    expect(getAgentCapabilityAction("research_create_brief")).toBe("workspace_write");
+    expect(getAgentCapabilityAction("content_create_draft")).toBe("workspace_write");
+    expect(getAgentCapabilityAction("future_unclassified_tool")).toBeNull();
+  });
+  it("allows read operations to every verified workspace role", () => {
+    for (const role of ["owner", "admin", "editor", "reviewer", "member", "viewer"]) {
+      expect(getAgentCapabilityAccess(role, "research_search_saved_evidence").allowed).toBe(true);
+    }
+  });
+  it("restricts workspace writes to owner, admin and editor", () => {
+    for (const role of ["owner", "admin", "editor"]) expect(getAgentCapabilityAccess(role, "research_create_brief").allowed).toBe(true);
+    for (const role of ["reviewer", "member", "viewer"]) expect(getAgentCapabilityAccess(role, "research_create_brief").allowed).toBe(false);
+  });
+  it("denies unknown roles and unclassified capabilities", () => {
+    expect(getAgentCapabilityAccess("unknown", "research_search_saved_evidence").allowed).toBe(false);
+    expect(getAgentCapabilityAccess("owner", "future_unclassified_tool")).toMatchObject({ action: null, allowed: false });
+  });
+});

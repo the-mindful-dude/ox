@@ -1,5 +1,6 @@
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../db";
+import { getAgentCapabilityAccess, isAgentWorkspaceRole } from "./agent-capability-policy";
 import {
   activityEvents,
   contentDrafts,
@@ -95,8 +96,6 @@ export const AGENT_TOOL_DEFINITIONS = [
   },
 ] as const;
 
-const READ_ROLES = new Set<AgentToolRole>(["owner", "admin", "editor", "reviewer", "member", "viewer"]);
-const WRITE_ROLES = new Set<AgentToolRole>(["owner", "admin", "editor"]);
 const MAX_TOOL_CALLS_PER_TURN = 5;
 const MAX_RESULT_CHARS = 8_000;
 const platforms = new Set(["x", "linkedin", "facebook_page", "daily_dev"]);
@@ -469,7 +468,7 @@ export async function executeAgentTool(
   if (!Number.isSafeInteger(context.runId) || context.runId <= 0 || !/^[0-9a-f-]{36}$/i.test(context.leaseToken)) {
     return { ok: false, content: "Invalid agent run context.", metadata: { code: "invalid_run_context" } };
   }
-  if (!READ_ROLES.has(context.role as AgentToolRole)) {
+  if (!isAgentWorkspaceRole(context.role)) {
     return { ok: false, content: "Your workspace role cannot use agent tools.", metadata: { code: "forbidden" } };
   }
 
@@ -477,8 +476,9 @@ export async function executeAgentTool(
   if (!["research_search_saved_evidence", "research_create_brief", "content_create_draft"].includes(toolName)) {
     return { ok: false, content: "This tool is not available on the current OX agent surface.", metadata: { code: "tool_not_allowed" } };
   }
-  if (toolName !== "research_search_saved_evidence" && !WRITE_ROLES.has(context.role as AgentToolRole)) {
-    return { ok: false, content: "Your workspace role cannot create research briefs or content drafts.", metadata: { code: "forbidden" } };
+  const access = getAgentCapabilityAccess(context.role, toolName);
+  if (!access.allowed) {
+    return { ok: false, content: access.reason ?? "Your workspace role cannot invoke this capability.", metadata: { code: "forbidden" } };
   }
 
   try {
