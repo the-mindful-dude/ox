@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChatConnectedAccountsMenuItem } from "./chat-connected-accounts-dialog";
+import { ChatCapabilitiesMenuItem } from "./chat-capabilities-dialog";
 import { ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,6 +130,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
         <ChatConnectedAccountsMenuItem />
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Agent</DropdownMenuLabel>
+        <ChatCapabilitiesMenuItem />
         <DropdownMenuItem onSelect={() => setPreferencesOpen(true)}>
           <Settings2 size={15} /> Model preferences
         </DropdownMenuItem>
