@@ -14,6 +14,7 @@ import {
   workspaceAgentRunEvents,
   workspaceAgentRuns,
   workspaceAgentFiles,
+  workspaceMembers,
 } from "@/lib/db/schema";
 import {
   assertModelSupportsImageInput,
@@ -27,6 +28,7 @@ import {
   AGENT_TOOL_LIMITS,
   executeAgentTool,
 } from "@/lib/agent/tool-registry";
+import { evaluateAgentToolAccess, formatAgentOperatingInstructions, readAgentOperatingPreferences, type AgentAutonomyMode } from "@/lib/agent/agent-operating-policy";
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
@@ -207,18 +209,31 @@ async function executeToolCheckpointed(input: {
   workspaceId: number;
   userId: string;
   role: string;
+  autonomyMode: AgentAutonomyMode;
   leaseToken: string;
   call: { id: string; name: string; arguments: string };
   traceId: string;
   parentSpanId: string | null;
 }) {
   const checkpointKey = `tool_result:${hashCheckpointInput(input.call.id).slice(0, 40)}`;
+  const [membership] = await getDb().select({ role: workspaceMembers.role })
+    .from(workspaceMembers).where(and(
+      eq(workspaceMembers.workspaceId, input.workspaceId),
+      eq(workspaceMembers.userId, input.userId),
+    )).limit(1);
+  const currentRole = membership?.role ?? "unknown";
+  const access = evaluateAgentToolAccess(currentRole, input.autonomyMode, input.call.name);
+  if (!access.allowed) {
+    return { ok: false, content: access.reason, metadata: { code: access.reasonCode } };
+  }
   const requestHash = hashCheckpointInput({
     toolCallId: input.call.id,
     toolName: input.call.name,
     arguments: input.call.arguments,
     workspaceId: input.workspaceId,
     runId: input.runId,
+    role: currentRole,
+    autonomyMode: input.autonomyMode,
   });
   const existing = await withAgentTraceSpan({
     traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
@@ -254,7 +269,7 @@ async function executeToolCheckpointed(input: {
   try {
     result = await executeAgentTool(input.call, {
       runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
-      role: input.role, leaseToken: input.leaseToken,
+      role: currentRole, autonomyMode: input.autonomyMode, leaseToken: input.leaseToken,
     });
     if (toolSpan) {
       try { await finishAgentTraceSpan({ ...toolSpan, status: result.ok ? "succeeded" : "failed",
@@ -463,10 +478,22 @@ export async function processGatewayRun(input: {
       && !Array.isArray(claimed.inputSnapshot.automationExecution)
       ? claimed.inputSnapshot.automationExecution as Record<string, unknown>
       : null;
+    const [membership] = await db.select({ role: workspaceMembers.role }).from(workspaceMembers)
+      .where(and(
+        eq(workspaceMembers.workspaceId, input.workspaceId),
+        eq(workspaceMembers.userId, input.userId),
+      )).limit(1);
+    if (!membership) throw new ModelGatewayError("workspace_membership_missing", "The requesting user is no longer a member of this workspace.");
+    const currentRole = membership.role;
+    const agentOperatingPreferences = automationExecution
+      ? { autonomyMode: "prepare" as const, operatingInstructions: "" }
+      : readAgentOperatingPreferences(claimed.inputSnapshot.agentPreferences);
     const allowedAutomationToolNames = getAutomationAllowedToolNames(claimed.inputSnapshot);
-    const toolDefinitions = automationExecution
-      ? AGENT_TOOL_DEFINITIONS.filter((tool) => allowedAutomationToolNames.includes(tool.function.name))
-      : [...AGENT_TOOL_DEFINITIONS];
+    const toolDefinitions = AGENT_TOOL_DEFINITIONS.filter((tool) => {
+      const toolName = tool.function.name;
+      if (automationExecution && !allowedAutomationToolNames.includes(toolName)) return false;
+      return evaluateAgentToolAccess(currentRole, automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode, toolName).allowed;
+    });
     const automationToolsAllowed = isAutomationToolExecutionAllowed(claimed.inputSnapshot);
     const automationObserveOnly = automationExecution?.autonomy === "observe";
     const automationToolsUnavailable = Boolean(automationExecution) && !automationToolsAllowed;
@@ -598,6 +625,14 @@ export async function processGatewayRun(input: {
           "Be precise, distinguish evidence from assumptions, and ask for missing context when needed.",
           "Never claim that you searched, inspected sources, created a draft, or performed an external action unless a connected OX tool actually did so.",
           "External actions such as publishing always require explicit approval through OX.",
+          ...(automationExecution ? [] : [
+            agentOperatingPreferences.autonomyMode === "observe"
+              ? "Workspace autonomy is observe-only. You may inspect available evidence but must not create or modify workspace records."
+              : "Workspace autonomy is prepare. You may perform only role-authorized internal workspace operations. Never publish, send or perform external actions.",
+            ...(formatAgentOperatingInstructions(agentOperatingPreferences.operatingInstructions)
+              ? [formatAgentOperatingInstructions(agentOperatingPreferences.operatingInstructions)!]
+              : []),
+          ]),
           ...(attachmentContextTruncated
             ? ["Some older attachments were omitted from this run's model context because of the attachment processing budget. Do not claim to have inspected omitted files."]
             : []),
@@ -691,7 +726,8 @@ export async function processGatewayRun(input: {
             runId: input.runId,
             workspaceId: input.workspaceId,
             userId: input.userId,
-            role: input.role,
+            role: currentRole,
+            autonomyMode: automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode,
             leaseToken,
             call,
             traceId: claimed.traceId,
