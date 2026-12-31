@@ -269,14 +269,18 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision }),
       });
-      const payload = await response.json().catch(() => ({})) as { error?: string };
+      const payload = await response.json().catch(() => ({})) as { error?: string; approval?: { status?: string } };
       if (!response.ok) throw new Error(payload.error || "The approval decision could not be recorded.");
       const refreshed = await fetch("/api/agent/runs/" + activeRun.id, { cache: "no-store" });
       if (refreshed.ok) {
         const detail = await refreshed.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
         setActiveRun({ ...detail.run, pendingApproval: detail.pendingApproval ?? null });
       }
-      setNotice(decision === "approved" ? "Approval recorded. OX is resuming the run." : "Rejection recorded. OX is resuming without that action.");
+      setNotice(payload.approval?.status === "expired"
+        ? "The approval request expired. OX is resuming without executing the action."
+        : decision === "approved"
+          ? "Approval recorded. OX is resuming the run."
+          : "Rejection recorded. OX is resuming without that action.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The approval decision could not be recorded.");
     } finally {
