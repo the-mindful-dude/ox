@@ -190,7 +190,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
           </label>
           <p className="ox-chat-menu-hint">Observe disables workspace writes. Prepare permits only operations allowed by your current workspace role. External actions remain separately approval-gated and unavailable to this chat runtime.</p>
           <label>Operating instructions
-            <Textarea rows={5} maxLength={4000} disabled={!canManagePreferences} value={operatingInstructions>
+            <Textarea rows={5} maxLength={4000} disabled={!canManagePreferences} value={operatingInstructions}>
               onChange={(event) => setOperatingInstructions(event.currentTarget.value)}
               placeholder="Describe preferred response style, research depth, formatting or working conventions." />
           </label>
