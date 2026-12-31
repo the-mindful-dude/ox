@@ -199,6 +199,55 @@ integration("credential refresh service PostgreSQL integration", () => {
     expect(row.rows[0].refresh_lease_token).toBe(replacementLease);
   });
 
+  it("does not overwrite a credential replaced by a completed OAuth reconnect", async () => {
+    const fixture = await createFixture("Credential refresh OAuth reconnect fence");
+    const { accountId, context } = await createAccount(fixture.workspaceId);
+    let resolveProviderResponse!: (response: Response) => void;
+    let markRequestStarted!: () => void;
+    const providerStarted = new Promise<void>((resolve) => { markRequestStarted = resolve; });
+    const providerResponse = new Promise<Response>((resolve) => { resolveProviderResponse = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      markRequestStarted();
+      return providerResponse;
+    }));
+
+    const refresh = refreshSocialAccountCredential({
+      workspaceId: fixture.workspaceId, accountId, actorUserId: fixture.userId, db: database(),
+    });
+    await providerStarted;
+    const reconnected = encryptCredential({
+      accessToken: "reconnected-access",
+      refreshToken: "reconnected-refresh",
+      tokenType: "Bearer",
+      scopes: ["users.read", "tweet.write", "offline.access"],
+    }, context, encryptionKey);
+    await pool.query(
+      `UPDATE integration_credentials
+       SET encrypted_payload=$3,refresh_lease_token=NULL,refresh_lease_expires_at=NULL,
+         expires_at=now()+interval '1 hour',refresh_error_code=NULL
+       WHERE workspace_id=$1 AND social_account_id=$2`,
+      [fixture.workspaceId, accountId, reconnected],
+    );
+    resolveProviderResponse(new Response(JSON.stringify({
+      access_token: "stale-refresh-access",
+      refresh_token: "stale-refresh-token",
+      expires_in: 3600,
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+
+    await expect(refresh).resolves.toEqual({ status: "lease_lost" });
+    const row = await pool.query(
+      "SELECT encrypted_payload,refresh_lease_token FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    expect(decryptCredential<{ accessToken: string; refreshToken: string }>(
+      row.rows[0].encrypted_payload, context, encryptionKey,
+    )).toMatchObject({
+      accessToken: "reconnected-access",
+      refreshToken: "reconnected-refresh",
+    });
+    expect(row.rows[0].refresh_lease_token).toBeNull();
+  });
+
   it("marks rejected refresh credentials for reauthorization and audits the failure", async () => {
     const fixture = await createFixture("Credential refresh rejected token");
     const { accountId } = await createAccount(fixture.workspaceId);
