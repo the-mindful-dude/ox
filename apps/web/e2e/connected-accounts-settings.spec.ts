@@ -59,7 +59,8 @@ test("connected-account settings show credential lifecycle and granted scopes", 
   await expect(section.getByText("users.read")).toBeVisible();
   await expect(section.getByText(/Credential expiry:/).first()).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" })).toHaveCount(2);
-  await expect(section.getByRole("button", { name: "Connect" })).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Connect" })).toBeEnabled();
+  await expect(section.getByRole("button", { name: "Not configured" })).toBeDisabled();
 });
 
 test("connected-account settings remain inspectable but immutable for ordinary members", async ({ page }) => {
