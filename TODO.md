@@ -103,7 +103,8 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Derive chat tool schemas and role authorization from the versioned automation action catalogue; expose action version, approval policy, idempotency policy and timeout metadata in capability discovery.
 - [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
 - [x] Enforce approval-required action metadata at chat tool exposure and invocation boundaries; fail closed until a durable chat approval lifecycle is available.
-- [ ] Implement durable chat approval requests, independent reviewer decisions, action-version/input binding, approved-run resumption, expiry and audit presentation.
+- [x] Persist chat tool approval requests with workspace/run/tool-call uniqueness, action-version and canonical input binding, reviewer identity, decision and bounded expiry; enforce immutable request identity and one-time decisions in PostgreSQL.
+- [ ] Connect approval requests to gateway suspension, reviewer APIs, expiry recovery and generation-fenced run resumption.
 - [ ] Ensure the agent selects from the server-authorized capability set.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
