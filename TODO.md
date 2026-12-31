@@ -1285,7 +1285,7 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 
 - [x] Enforce one active research run per workspace/source with a PostgreSQL partial unique index; fail migration with an actionable diagnostic if legacy duplicate active runs exist; cover concurrent inserts, terminal transitions and cross-workspace independence (CI run #53022409005 passed).
 - [x] Fence manual ingestion enqueue-failure settlement by both workspace and active run state so a late failure cannot mutate a terminal or differently scoped record (CI run #53022409005 passed).
-- [ ] Centralize manual and scheduled ingestion reservation in one transaction-backed service; lock and revalidate the workspace-owned source, enforce the scheduled poll interval, and test concurrent reservation plus disablement after preflight.
+- [x] Centralize manual and scheduled ingestion reservation in one transaction-backed service; lock and revalidate the workspace-owned source, enforce the scheduled poll interval, prioritize never-attempted sources in the bounded cron candidate window to prevent starvation, and test concurrent reservation, disablement after preflight, poll-interval enforcement and candidate fairness (CI run #53025301248 passed migrations, typecheck, unit/PostgreSQL tests, production build and Playwright).
 
 ## Phase V1.10 — Public API MVP and scalable external access
 
