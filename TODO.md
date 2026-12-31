@@ -121,6 +121,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Preserve model selection, autonomy and operating instructions outside transient popovers in a dedicated workspace settings page; retain composer quick preferences.
 - [x] Move connected-account inspection, connect/disconnect controls, granted-scope visibility and credential expiry/revocation state into the durable workspace settings surface; keep token material server-side.
 - [x] Revalidate owner/admin workspace membership inside the OAuth callback transaction before persisting a provider account or credential; lock the membership row against concurrent role changes.
+- [x] Add an explicit database-constrained `reauthorization_required` social-account state; prevent further refresh attempts until the account is reconnected.
 - [ ] Complete verification of the implemented X/LinkedIn refresh-token lifecycle: encrypted token replacement, database-time leases, stale-lease fencing, retry/reauthorization classification, actor-attributed audit events, publishing preflight integration, PostgreSQL concurrency and workspace isolation (implementation landed; CI verification pending).
 - [ ] Verify credential refresh and rotated-token behavior against provider-approved test accounts; confirm provider-specific refresh-token availability and expiry semantics before enabling production publishing.
 - [ ] Move remaining workspace security and account controls into durable settings surfaces.
