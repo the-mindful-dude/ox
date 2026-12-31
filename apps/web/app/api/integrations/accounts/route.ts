@@ -5,6 +5,7 @@ import { integrationCredentials, socialAccounts } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { getOAuthProvider, type SocialProvider } from "@/lib/integrations/provider-registry";
+import { getCredentialLifecycleState } from "@/lib/integrations/credential-lifecycle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,17 +43,8 @@ export async function GET() {
   }
   const accountsWithCredentialState = accounts.map((account) => {
     const credential = credentialByAccount.get(account.id);
-    const now = Date.now();
     const expiresAt = credential?.expiresAt ?? null;
-    const credentialStatus = !credential
-      ? "missing"
-      : credential.revokedAt
-        ? "revoked"
-        : expiresAt && expiresAt.getTime() <= now
-          ? "expired"
-          : expiresAt && expiresAt.getTime() <= now + 7 * 24 * 60 * 60 * 1000
-            ? "expiring_soon"
-            : "active";
+    const credentialStatus = getCredentialLifecycleState(credential ?? null);
     return {
       ...account,
       credential: credential ? {
