@@ -14,7 +14,7 @@ type Capability = {
   description: string;
   category: "research" | "content";
   action: "read" | "workspace_write";
-  availability: "available" | "approval_required" | "restricted";
+  availability: "available" | "approval_required" | "autonomy_restricted" | "restricted";
   available: boolean;
   approvalRequired: boolean;
   approvalPolicy: string;
@@ -28,6 +28,7 @@ type Capability = {
 export function ChatCapabilitiesMenuItem() {
   const [open, setOpen] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
+  const [autonomyMode, setAutonomyMode] = useState<"observe" | "prepare">("prepare");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,9 +37,10 @@ export function ChatCapabilitiesMenuItem() {
     setError(null);
     try {
       const response = await fetch("/api/agent/capabilities", { cache: "no-store" });
-      const payload = await response.json() as { capabilities?: Capability[]; error?: string };
+      const payload = await response.json() as { capabilities?: Capability[]; autonomyMode?: "observe" | "prepare"; error?: string };
       if (!response.ok) throw new Error(payload.error || "Agent capabilities could not be loaded.");
       setCapabilities(payload.capabilities ?? []);
+      setAutonomyMode(payload.autonomyMode === "observe" ? "observe" : "prepare");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Agent capabilities could not be loaded.");
     } finally {
@@ -58,7 +60,7 @@ export function ChatCapabilitiesMenuItem() {
       <DialogContent className="ox-chat-preferences-dialog">
         <DialogHeader>
           <DialogTitle>Available capabilities</DialogTitle>
-          <DialogDescription>These are the agent operations currently registered for this workspace. OX selects them from your request; this panel does not grant additional permissions. Workspace changes marked for approval can be proposed, but cannot execute until an independent reviewer approves the exact input.</DialogDescription>
+          <DialogDescription>These are the agent operations currently registered for this workspace. OX selects them from your request; this panel does not grant additional permissions. The current autonomy mode is {autonomyMode === "observe" ? "Observe" : "Prepare"}. Observe mode excludes workspace writes. Prepare mode can propose approval-bound changes, but cannot execute them until an independent reviewer approves the exact input.</DialogDescription>
         </DialogHeader>
         <div className="ox-chat-capabilities-list">
           {loading && <p className="ox-chat-menu-hint">Loading capability catalog…</p>}
@@ -70,12 +72,15 @@ export function ChatCapabilitiesMenuItem() {
                 "ox-chat-capability-state",
                 capability.availability === "available" ? "is-available" : "",
                 capability.availability === "approval_required" ? "is-approval-required" : "",
+                capability.availability === "autonomy_restricted" ? "is-approval-required" : "",
               ].filter(Boolean).join(" ")}>
                 {capability.availability === "available"
                   ? "Available"
                   : capability.availability === "approval_required"
                     ? "Approval required"
-                    : "Restricted"}
+                    : capability.availability === "autonomy_restricted"
+                      ? "Disabled in Observe mode"
+                      : "Restricted"}
               </span>
             </div>
             <p>{capability.description}</p>
