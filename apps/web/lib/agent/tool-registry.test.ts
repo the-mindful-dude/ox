@@ -111,5 +111,5 @@ describe("agent tool registry", () => {
 
     expect(brief.metadata.code).toBe("approval_required");
     expect(draft.metadata.code).toBe("approval_required");
-  });;
+  });
 });
