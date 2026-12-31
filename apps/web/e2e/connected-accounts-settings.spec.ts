@@ -1,0 +1,80 @@
+import { expect, test } from "@playwright/test";
+
+const accountPayload = {
+  accounts: [
+    {
+      id: 41,
+      platform: "linkedin",
+      handle: "ox-workspace",
+      displayName: "OX Workspace",
+      status: "connected",
+      capabilities: { read: true, publish: false },
+      connectedAt: "2026-12-01T10:00:00.000Z",
+      lastSyncedAt: null,
+      credential: {
+        status: "expiring_soon",
+        scopes: ["openid", "profile", "w_member_social"],
+        expiresAt: "2027-01-03T10:00:00.000Z",
+        updatedAt: "2026-12-30T10:00:00.000Z",
+      },
+    },
+    {
+      id: 42,
+      platform: "x",
+      handle: "ox-readonly",
+      displayName: "OX Read Only",
+      status: "connected",
+      capabilities: { read: true, publish: false },
+      connectedAt: "2026-12-01T10:00:00.000Z",
+      lastSyncedAt: null,
+      credential: {
+        status: "expired",
+        scopes: ["users.read"],
+        expiresAt: "2026-12-20T10:00:00.000Z",
+        updatedAt: "2026-12-19T10:00:00.000Z",
+      },
+    },
+  ],
+  providers: [
+    { id: "x", configured: false },
+    { id: "linkedin", configured: true },
+  ],
+  canManageAccounts: true,
+};
+
+test("connected-account settings show credential lifecycle and granted scopes", async ({ page }) => {
+  await page.route("**/api/integrations/accounts", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(accountPayload),
+    });
+  });
+
+  await page.goto("/e2e-fixtures/operating-settings");
+  const section = page.getByRole("region", { name: "Connected accounts" });
+  await expect(section.getByText("Credential expires within 7 days")).toBeVisible();
+  await expect(section.getByText("Credential expired")).toBeVisible();
+  await expect(section.getByText("openid, profile, w_member_social")).toBeVisible();
+  await expect(section.getByText("users.read")).toBeVisible();
+  await expect(section.getByText(/Credential expiry:/).first()).toBeVisible();
+  await expect(section.getByRole("button", { name: "Disconnect" })).toHaveCount(2);
+  await expect(section.getByRole("button", { name: "Connect" })).toBeDisabled();
+});
+
+test("connected-account settings remain inspectable but immutable for ordinary members", async ({ page }) => {
+  await page.route("**/api/integrations/accounts", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...accountPayload, canManageAccounts: false }),
+    });
+  });
+
+  await page.goto("/e2e-fixtures/operating-settings");
+  const section = page.getByRole("region", { name: "Connected accounts" });
+  await expect(section.getByText("OX Workspace")).toBeVisible();
+  await expect(section.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
+  await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Owner/admin only" })).toBeDisabled();
+});
