@@ -1,34 +1,44 @@
 import { AGENT_TOOL_DEFINITIONS } from "./tool-registry";
-import { getAgentCapabilityAccess } from "./agent-capability-policy";
+import { evaluateAgentToolAccess, type AgentAutonomyMode } from "./agent-operating-policy";
 
-export function getAgentCapabilityCatalog(role: string) {
+export type AgentCapabilityAvailability =
+  | "available"
+  | "approval_required"
+  | "autonomy_restricted"
+  | "restricted";
+
+export function getAgentCapabilityCatalog(role: string, autonomyMode: AgentAutonomyMode = "prepare") {
   return AGENT_TOOL_DEFINITIONS.map(({ function: definition }) => {
-    const access = getAgentCapabilityAccess(role, definition.name);
-    if (!access.action || !access.definition) {
-      throw new Error(`Agent capability ${definition.name} has no available action contract.`);
-    }
-    const action = access.action;
-    const contract = access.definition;
-    const availability = access.allowed
-      ? "available" as const
-      : access.reasonCode === "approval_required"
-        ? "approval_required" as const
-        : "restricted" as const;
+    const access = evaluateAgentToolAccess(role, autonomyMode, definition.name);
+    const policy = access.allowed
+      ? null
+      : access.reasonCode;
+    const availability: AgentCapabilityAvailability = access.allowed
+      ? "available"
+      : policy === "approval_required"
+        ? "approval_required"
+        : policy === "autonomy_restricted"
+          ? "autonomy_restricted"
+          : "restricted";
+    const action = access.allowed
+      ? access.action
+      : policy === "approval_required" || policy === "autonomy_restricted"
+        ? "workspace_write" as const
+        : null;
+
     return {
       id: definition.name,
-      actionId: contract.id,
-      actionVersion: contract.version,
       name: definition.name.replaceAll("_", " "),
       description: definition.description,
-      category: contract.id.startsWith("research.") ? "research" as const : "content" as const,
+      category: definition.name.startsWith("research_") ? "research" as const : "content" as const,
       action,
       availability,
       available: access.allowed,
-      reason: access.reason,
-      approvalRequired: contract.approvalRequired || contract.approvalPolicy !== "none",
-      approvalPolicy: contract.approvalPolicy,
-      idempotencyPolicy: contract.idempotencyPolicy,
-      timeoutMs: contract.timeoutMs,
+      modelVisible: access.allowed || policy === "approval_required",
+      proposalAvailable: policy === "approval_required" && autonomyMode === "prepare",
+      autonomyMode,
+      reason: access.allowed ? null : access.reason,
+      approvalRequired: definition.name !== "research_search_saved_evidence",
       parameters: definition.parameters,
     };
   });
