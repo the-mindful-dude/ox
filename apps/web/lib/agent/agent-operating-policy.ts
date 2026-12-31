@@ -4,6 +4,12 @@ export type AgentAutonomyMode = "observe" | "prepare";
 export type AgentOperatingPreferences = { autonomyMode: AgentAutonomyMode; operatingInstructions: string };
 export const DEFAULT_AGENT_OPERATING_PREFERENCES: AgentOperatingPreferences = { autonomyMode: "prepare", operatingInstructions: "" };
 
+const PREFERENCE_MANAGEMENT_ROLES = new Set(["owner", "admin", "editor"]);
+
+export function canManageAgentPreferences(role: string): boolean {
+  return PREFERENCE_MANAGEMENT_ROLES.has(role);
+}
+
 export function isAgentAutonomyMode(value: unknown): value is AgentAutonomyMode {
   return value === "observe" || value === "prepare";
 }
