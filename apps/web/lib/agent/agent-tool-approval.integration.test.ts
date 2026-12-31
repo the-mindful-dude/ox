@@ -157,6 +157,41 @@ integration("chat tool approval persistence and resumption PostgreSQL integratio
     }, other.database)).rejects.toThrow("agent_tool_approval_not_found");
   });
 
+  it("serializes competing independent reviewer decisions into one durable outcome", async () => {
+    const fixture = await createFixture("Competing approval decisions");
+    const run = await createRunningRun(fixture, "approval-competing-decisions");
+    const request = await createAgentToolApprovalRequest({
+      workspaceId: fixture.workspaceId, runId: run.runId,
+      toolCallId: "tool_call_approval_race", toolName: "research_create_brief",
+      rawArguments: JSON.stringify({ title: "Concurrent review", researchQuestion: "Which decision wins?" }),
+      requesterUserId: fixture.requesterId, role: "owner", leaseToken: run.leaseToken,
+    }, fixture.database);
+
+    const outcomes = await Promise.allSettled([
+      recordAgentToolApprovalDecision({
+        workspaceId: fixture.workspaceId, approvalId: request.approvalId,
+        actorUserId: fixture.reviewerId, decision: "approved", comment: "First reviewer.",
+      }, fixture.database),
+      recordAgentToolApprovalDecision({
+        workspaceId: fixture.workspaceId, approvalId: request.approvalId,
+        actorUserId: fixture.secondReviewerId, decision: "rejected", comment: "Second reviewer.",
+      }, fixture.database),
+    ]);
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome.status === "rejected")).toHaveLength(1);
+    const [approval] = await fixture.database.select({
+      status: schema.workspaceAgentToolApprovals.status,
+      decidedByUserId: schema.workspaceAgentToolApprovals.decidedByUserId,
+    }).from(schema.workspaceAgentToolApprovals).where(eq(schema.workspaceAgentToolApprovals.approvalId, request.approvalId));
+    expect(["approved", "rejected"]).toContain(approval?.status);
+    expect([fixture.reviewerId, fixture.secondReviewerId]).toContain(approval?.decidedByUserId);
+    const [resumed] = await fixture.database.select({
+      status: schema.workspaceAgentRuns.status,
+      resumeGeneration: schema.workspaceAgentRuns.resumeGeneration,
+    }).from(schema.workspaceAgentRuns).where(eq(schema.workspaceAgentRuns.id, run.runId));
+    expect(resumed).toEqual({ status: "queued", resumeGeneration: 1 });
+  });
+
   it("expires pending requests and resumes waiting runs without granting execution", async () => {
     const fixture = await createFixture("Approval expiry recovery");
     const run = await createRunningRun(fixture, "approval-expiry");
