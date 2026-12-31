@@ -107,7 +107,11 @@ export async function POST(request: Request) {
       status: "failed",
       errorCode: "workflow_enqueue_failed",
       finishedAt: new Date(),
-    }).where(eq(researchRuns.id, run.id));
+    }).where(and(
+      eq(researchRuns.id, run.id),
+      eq(researchRuns.workspaceId, workspace.id),
+      inArray(researchRuns.status, ["queued", "running"]),
+    ));
     return NextResponse.json({
       error: "The research workflow could not be queued.",
       code: "workflow_enqueue_failed",
