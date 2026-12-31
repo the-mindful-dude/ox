@@ -106,6 +106,7 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Persist chat tool approval requests with workspace/run/tool-call uniqueness, action-version and canonical input binding, reviewer identity, decision and bounded expiry; enforce immutable request identity and one-time decisions in PostgreSQL.
 - [x] Connect approval-bound chat tool calls to durable request creation, gateway suspension, reviewer decisions and durable resumption inside the original workflow; execute only the exact approved action version and input.
 - [x] Add bounded cron-driven expiry recovery, in-conversation review controls and a workspace approval queue with exact action-input disclosure and separation-of-duties enforcement.
+- [x] Allow independent reviewers to attach an optional, bounded decision note to approval or rejection; persist the note with the immutable decision audit record.
 - [x] Add PostgreSQL coverage for approval persistence, workspace isolation, separation of duties, competing reviewer decisions, immutable decisions, expiry and same-run resumption.
 - [ ] Add browser-level approval interaction and cancellation tests.
 - [x] Honor the existing workspace reviewer role in chat approval authorization, approval-queue visibility and active-run review controls; retain owner/admin access and requester separation of duties.
