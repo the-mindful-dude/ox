@@ -14,7 +14,10 @@ type Capability = {
   description: string;
   category: "research" | "content";
   action: "read" | "workspace_write";
+  availability: "available" | "approval_required" | "restricted";
   available: boolean;
+  approvalRequired: boolean;
+  approvalPolicy: string;
   reason: string | null;
   parameters: {
     required?: string[];
@@ -55,7 +58,7 @@ export function ChatCapabilitiesMenuItem() {
       <DialogContent className="ox-chat-preferences-dialog">
         <DialogHeader>
           <DialogTitle>Available capabilities</DialogTitle>
-          <DialogDescription>These are the agent operations currently registered for this workspace. OX selects them from your request; this panel does not grant additional permissions.</DialogDescription>
+          <DialogDescription>These are the agent operations currently registered for this workspace. OX selects them from your request; this panel does not grant additional permissions. Workspace changes marked for approval can be proposed, but cannot execute until an independent reviewer approves the exact input.</DialogDescription>
         </DialogHeader>
         <div className="ox-chat-capabilities-list">
           {loading && <p className="ox-chat-menu-hint">Loading capability catalog…</p>}
@@ -63,17 +66,25 @@ export function ChatCapabilitiesMenuItem() {
           {capabilities.map((capability) => <section className="ox-chat-capability" key={capability.id}>
             <div className="ox-chat-capability-heading">
               <strong>{capability.name}</strong>
-              <span className={capability.available ? "ox-chat-capability-state is-available" : "ox-chat-capability-state"}>
-                {capability.available ? "Available" : "Restricted"}
+              <span className={[
+                "ox-chat-capability-state",
+                capability.availability === "available" ? "is-available" : "",
+                capability.availability === "approval_required" ? "is-approval-required" : "",
+              ].filter(Boolean).join(" ")}>
+                {capability.availability === "available"
+                  ? "Available"
+                  : capability.availability === "approval_required"
+                    ? "Approval required"
+                    : "Restricted"}
               </span>
             </div>
             <p>{capability.description}</p>
             <div className="ox-chat-capability-meta">
               <span>{capability.category === "research" ? "Research" : "Content"}</span>
               <span>{capability.action === "read" ? "Read-only" : "Workspace write"}</span>
-              {capability.available && <span><ShieldCheck size={12} /> Permission checked</span>}
+              {capability.availability !== "restricted" && <span><ShieldCheck size={12} /> Permission checked</span>}
             </div>
-            {!capability.available && capability.reason && <p className="ox-chat-menu-hint">{capability.reason}</p>}
+            {capability.reason && <p className="ox-chat-menu-hint">{capability.reason}</p>}
             {Object.keys(capability.parameters.properties ?? {}).length > 0 && <details>
               <summary>Input requirements</summary>
               <ul>
