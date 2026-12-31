@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChatConnectedAccountsMenuItem } from "./chat-connected-accounts-dialog";
-import { Check, ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
+import { ChevronDown, FileText, Plus, Settings2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
