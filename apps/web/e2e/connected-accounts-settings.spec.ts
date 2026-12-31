@@ -143,11 +143,12 @@ test("connected-account settings remain inspectable but immutable for ordinary m
 
   await page.goto("/e2e-fixtures/operating-settings");
   const section = page.getByRole("region", { name: "Workspace accounts" });
+  const providers = page.getByRole("region", { name: "Available providers" });
   await expect(section.getByText("OX Workspace")).toBeVisible();
   await expect(page.getByText("Only workspace owners and admins can connect or disconnect accounts.")).toBeVisible();
   await expect(section.getByRole("button", { name: "Disconnect" }).first()).toBeDisabled();
   await expect(section.getByRole("button", { name: "Refresh credential" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Refresh credential" }).first()).toBeDisabled();
   await expect(providers.getByRole("button", { name: "Owner/admin only" })).toHaveCount(2);
-  await expect(section.getByRole("button", { name: "Owner/admin only" }).first()).toBeDisabled();
+  await expect(providers.getByRole("button", { name: "Owner/admin only" }).first()).toBeDisabled();
 });
