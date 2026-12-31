@@ -120,7 +120,8 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
 - [x] Preserve model selection, autonomy and operating instructions outside transient popovers in a dedicated workspace settings page; retain composer quick preferences.
 - [x] Move connected-account inspection, connect/disconnect controls, granted-scope visibility and credential expiry/revocation state into the durable workspace settings surface; keep token material server-side.
-- [ ] Implement provider-specific credential refresh/rotation and recovery for expired or expiring credentials; add refresh-token concurrency fencing and audit coverage.
+- [x] Implement X and LinkedIn refresh-token grant handling, encrypted access/refresh-token replacement, database-time refresh leases, lease-token fencing, retry classification, reauthorization-required state and actor-attributed success/failure audit events; verify concurrency, stale completion and workspace isolation against PostgreSQL.
+- [ ] Verify credential refresh and rotated-token behavior against provider-approved test accounts; confirm provider-specific refresh-token availability and expiry semantics before enabling production publishing.
 - [ ] Move remaining workspace security and account controls into durable settings surfaces.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
 - [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
