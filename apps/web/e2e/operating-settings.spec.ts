@@ -40,7 +40,7 @@ test("workspace operating settings persist autonomy and instructions independent
   });
 
   await page.goto("/e2e-fixtures/operating-settings");
-  const card = page.getByRole("heading", { name: "Agent operating policy" }).locator("..").locator("..").locator("..");
+  const card = page.locator("main");
   await expect(card.getByText("Read-only", { exact: true })).toBeVisible();
 
   await card.getByRole("combobox", { name: "Autonomy mode" }).click();
