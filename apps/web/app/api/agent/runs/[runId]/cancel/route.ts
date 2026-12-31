@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import {
@@ -64,7 +64,7 @@ export async function POST(request: Request, context: { params: Promise<{ runId:
       }).where(and(
         eq(workspaceAgentRuns.id, runId),
         eq(workspaceAgentRuns.workspaceId, workspace.id),
-        eq(workspaceAgentRuns.status, "queued"),
+        inArray(workspaceAgentRuns.status, ["queued", "waiting_for_approval"]),
         isNull(workspaceAgentRuns.cancelRequestedAt),
       )).returning({ id: workspaceAgentRuns.id });
       if (!updated) return { error: "changed" as const };
