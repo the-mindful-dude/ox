@@ -101,7 +101,7 @@ export async function refreshSocialAccountCredential(input: {
   const claimResult = await db.transaction(async (tx) => {
     const selected = await tx.execute(sql`
       SELECT c.id,c.provider,c.encrypted_payload,c.key_version,c.scopes,c.revoked_at,
-        (c.refresh_lease_expires_at > now()) AS refresh_lease_active
+        a.status AS account_status,(c.refresh_lease_expires_at > now()) AS refresh_lease_active
       FROM integration_credentials c
       INNER JOIN social_accounts a
         ON a.id=c.social_account_id AND a.workspace_id=c.workspace_id
@@ -118,10 +118,14 @@ export async function refreshSocialAccountCredential(input: {
       key_version: string;
       scopes: string[];
       revoked_at: Date | null;
+      account_status: string;
       refresh_lease_active: boolean;
     } | undefined;
     if (!row) return { status: "not_found" as const };
     if (row.revoked_at) return { status: "revoked" as const };
+    if (row.account_status === "reauthorization_required") {
+      return { status: "reauthorization_required" as const, errorCode: "oauth_reauthorization_required" };
+    }
     if (row.refresh_lease_active) return { status: "busy" as const };
     if (!isSocialProvider(row.provider)) return { status: "unsupported" as const };
     const updated = await tx.execute(sql`
