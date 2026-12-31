@@ -38,6 +38,8 @@ function safeRefreshError(error: unknown): string {
     "oauth_expiry_invalid",
     "oauth_encryption_key_missing",
     "oauth_encryption_key_invalid",
+    "oauth_refresh_token_missing",
+    "credential_key_version_unsupported",
   ].includes(code)) return code;
   if (error instanceof Error && error.name === "TimeoutError") return "oauth_provider_timeout";
   return "oauth_refresh_failed";
@@ -153,7 +155,7 @@ export async function POST(request: Request, context: { params: Promise<{ accoun
     return NextResponse.json({ error: "This account credential has been revoked. Reconnect the provider." }, { status: 409 });
   }
   if (claimResult.status === "busy") {
-    return NextResponse.json({ error: "A credential refresh is already in progress." }, { status: 409 },);
+    return NextResponse.json({ error: "A credential refresh is already in progress." }, { status: 409 });
   }
   if (claimResult.status === "unsupported") {
     return NextResponse.json({ error: "This provider does not support credential refresh." }, { status: 422 });
@@ -244,7 +246,7 @@ export async function POST(request: Request, context: { params: Promise<{ accoun
     return NextResponse.json({
       refreshed: true,
       accountId,
-      credential: { status: expiresAt ? "active" : "active", scopes, expiresAt },
+      credential: { status: "active", scopes, expiresAt },
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     const errorCode = safeRefreshError(error);
