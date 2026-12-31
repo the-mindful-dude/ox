@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   activityEvents,
@@ -345,7 +345,7 @@ export async function recordAgentToolApprovalDecision(input: {
 async function resumeAgentRunAfterApproval(
   tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
   input: {
-    workspaceId: number; runId: number; resumeGeneration: number; actorUserId: string;
+    workspaceId: number; runId: number; resumeGeneration: number; actorUserId: string | null;
     approvalId: string; decision: "approved" | "rejected" | "expired";
     priorWorkflowRunId: string | null; now: Date;
   },
@@ -406,4 +406,65 @@ async function resumeAgentRunAfterApproval(
     summary: `Agent tool approval ${input.decision}`,
     metadata: { approvalId: input.approvalId, decision: input.decision },
   });
+}
+
+
+export async function expireAgentToolApprovals(input: { limit?: number; now?: Date } = {}, database = getDb()) {
+  const now = input.now ?? new Date();
+  const limit = Number.isSafeInteger(input.limit) ? Math.min(100, Math.max(1, input.limit!)) : 25;
+  const candidates = await database.select({
+    workspaceId: workspaceAgentToolApprovals.workspaceId,
+    approvalId: workspaceAgentToolApprovals.approvalId,
+    runId: workspaceAgentToolApprovals.runId,
+  }).from(workspaceAgentToolApprovals).where(and(
+    eq(workspaceAgentToolApprovals.status, "pending"),
+    lte(workspaceAgentToolApprovals.expiresAt, now),
+  )).orderBy(workspaceAgentToolApprovals.expiresAt).limit(limit);
+
+  let expired = 0;
+  let resumed = 0;
+  for (const candidate of candidates) {
+    const outcome = await database.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${candidate.runId}::bigint)`);
+      const [approval] = await tx.select().from(workspaceAgentToolApprovals).where(and(
+        eq(workspaceAgentToolApprovals.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentToolApprovals.approvalId, candidate.approvalId),
+      )).for("update").limit(1);
+      if (!approval || approval.status !== "pending" || approval.expiresAt > now) return "skipped" as const;
+
+      const [run] = await tx.select({
+        status: workspaceAgentRuns.status,
+        resumeGeneration: workspaceAgentRuns.resumeGeneration,
+        workflowRunId: workspaceAgentRuns.workflowRunId,
+      }).from(workspaceAgentRuns).where(and(
+        eq(workspaceAgentRuns.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentRuns.id, candidate.runId),
+      )).for("update").limit(1);
+
+      await tx.update(workspaceAgentToolApprovals).set({
+        status: "expired",
+        decidedAt: now,
+      }).where(and(
+        eq(workspaceAgentToolApprovals.workspaceId, candidate.workspaceId),
+        eq(workspaceAgentToolApprovals.approvalId, candidate.approvalId),
+        eq(workspaceAgentToolApprovals.status, "pending"),
+      ));
+
+      if (!run || run.status !== "waiting_for_approval") return "expired" as const;
+      await resumeAgentRunAfterApproval(tx, {
+        workspaceId: candidate.workspaceId,
+        runId: candidate.runId,
+        resumeGeneration: run.resumeGeneration,
+        actorUserId: null,
+        approvalId: candidate.approvalId,
+        decision: "expired",
+        priorWorkflowRunId: run.workflowRunId,
+        now,
+      });
+      return "resumed" as const;
+    });
+    if (outcome !== "skipped") expired += 1;
+    if (outcome === "resumed") resumed += 1;
+  }
+  return { checked: candidates.length, expired, resumed };
 }
