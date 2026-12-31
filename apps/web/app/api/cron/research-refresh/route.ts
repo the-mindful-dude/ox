@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { researchRuns, researchSources } from "@/lib/db/schema";
 import { researchIngestionWorkflow } from "@/lib/research/research-ingestion-workflow";
 import { reserveResearchRun } from "@/lib/research/research-run-reservation";
+import { listResearchRefreshCandidates } from "@/lib/research/research-refresh-candidates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,17 +31,7 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
-  const sources = await getDb().select({
-    id: researchSources.id,
-    workspaceId: researchSources.workspaceId,
-    sourceType: researchSources.sourceType,
-    sourceUrl: researchSources.sourceUrl,
-    pollIntervalMinutes: researchSources.pollIntervalMinutes,
-    lastAttemptAt: researchSources.lastAttemptAt,
-  }).from(researchSources).where(and(
-    eq(researchSources.isEnabled, true),
-    inArray(researchSources.sourceType, ["rss", "website"]),
-  )).orderBy(researchSources.lastAttemptAt).limit(250);
+  const sources = await listResearchRefreshCandidates(250);
 
   const dueSources = sources.filter((source) => {
     if (!source.sourceUrl) return false;
