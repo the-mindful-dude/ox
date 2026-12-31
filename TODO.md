@@ -1281,6 +1281,11 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Omit request idempotency keys from read models and bound list/detail history queries.
 - [x] Add a partial workspace/entity/time index for recovery audit lookup (migration 0098), plus unit and PostgreSQL projection coverage.
 
+## Research ingestion concurrency and tenant integrity
+
+- [ ] Enforce one active research run per workspace/source with a PostgreSQL partial unique index; fail migration with an actionable diagnostic if legacy duplicate active runs exist; cover concurrent inserts, terminal transitions and cross-workspace independence.
+- [ ] Fence manual ingestion enqueue-failure settlement by both workspace and active run state so a late failure cannot mutate a terminal or differently scoped record.
+
 ## Phase V1.10 — Public API MVP and scalable external access
 
 Issue: [#73 — Establish a versioned public API for external OX clients and integrations](https://github.com/the-mindful-dude/ox/issues/73)
