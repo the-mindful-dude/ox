@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ChatConnectedAccountsMenuItem } from "./chat-connected-accounts-dialog";
 import { ChatApprovalsMenuItem } from "./chat-approvals-dialog";
 import { ChatCapabilitiesMenuItem } from "./chat-capabilities-dialog";
@@ -26,6 +28,7 @@ export function ChatComposerMenu({ onFilesSelected }: {
   onFilesSelected: (files: File[]) => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
+  const pathname = usePathname();
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [gateways, setGateways] = useState<GatewayOption[]>([]);
   const [gateway, setGateway] = useState("demo");
@@ -141,8 +144,13 @@ export function ChatComposerMenu({ onFilesSelected }: {
         <DropdownMenuLabel>Agent</DropdownMenuLabel>
         <ChatCapabilitiesMenuItem />
         <ChatApprovalsMenuItem />
+        <DropdownMenuItem asChild>
+          <Link href={`/workspace/settings?returnTo=${encodeURIComponent(pathname || "/workspace/c")}`}>
+            <Settings2 size={15} /> All agent settings
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setPreferencesOpen(true)}>
-          <Settings2 size={15} /> Model preferences
+          <Settings2 size={15} /> Quick model preferences
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
