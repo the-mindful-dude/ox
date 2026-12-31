@@ -84,7 +84,7 @@ async function releaseFailedClaim(input: {
       INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
       VALUES(${input.workspaceId},${input.actorUserId},'social_account.credential_refresh_failed',
         'social_account',${String(input.accountId)},'Social account credential refresh failed',
-        ${JSON.stringify({ provider: input.claim.provider, errorCode: input.errorCode, requiresReauthorization: input.requiresReauthorization })}::jsonb)
+        ${JSON.stringify({ provider: input.claim.provider, errorCode: input.errorCode, requiresReauthorization: input.requiresReauthorization, initiatedBy: input.actorUserId ? "workspace_member" : "publishing_worker" })}::jsonb)
     `);
     return true;
   });
@@ -254,7 +254,7 @@ export async function refreshSocialAccountCredential(input: {
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
         VALUES(${input.workspaceId},${input.actorUserId},'social_account.credential_refreshed',
           'social_account',${String(input.accountId)},'Social account credential refreshed',
-          ${JSON.stringify({ provider: claim.provider, scopes, expiresAt: expiresAt?.toISOString() ?? null })}::jsonb)
+          ${JSON.stringify({ provider: claim.provider, scopes, expiresAt: expiresAt?.toISOString() ?? null, initiatedBy: input.actorUserId ? "workspace_member" : "publishing_worker" })}::jsonb)
       `);
       return true;
     });
