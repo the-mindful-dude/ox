@@ -34,6 +34,7 @@ export function AgentModelSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [canManagePreferences, setCanManagePreferences] = useState(false);
 
   const providers = useMemo(
     () => [...new Map(models.map((model) => [model.providerId, model.providerLabel])).entries()],
@@ -98,6 +99,7 @@ export function AgentModelSettings() {
         const payload = await response.json() as {
           preference?: Preference;
           gateways?: GatewayOption[];
+          canManagePreferences?: boolean;
           error?: string;
         };
         if (!response.ok || !payload.preference || !payload.gateways) {
@@ -107,6 +109,7 @@ export function AgentModelSettings() {
 
         setPreference(payload.preference);
         setGateways(payload.gateways);
+        setCanManagePreferences(payload.canManagePreferences === true);
         const savedGateway = payload.gateways.find((item) => item.id === payload.preference?.modelGateway);
         const selectedGateway = savedGateway?.configured ? payload.preference.modelGateway : "demo";
         setGatewayId(selectedGateway);
@@ -160,6 +163,14 @@ export function AgentModelSettings() {
   }
 
   const selectedGateway = gateways.find((gateway) => gateway.id === gatewayId);
+  const selectedModel = filteredModels.find((model) => model.id === modelId);
+  const imageInputStatus = gatewayId === "vercel"
+    ? "Vercel Gateway vision filter enforced per request"
+    : selectedModel?.imageInput === true
+      ? "Supported by gateway metadata"
+      : selectedModel?.imageInput === false
+        ? "Not supported by this model"
+        : "Not confirmed by the gateway";
   const selectionChanged = preference.modelGateway !== gatewayId
     || preference.modelId !== effectiveModelId;
 
@@ -178,7 +189,7 @@ export function AgentModelSettings() {
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-2">
             <Label htmlFor="agent-gateway">Model gateway</Label>
-            <Select value={gatewayId} onValueChange={changeGateway} disabled={loading || saving}>
+            <Select value={gatewayId} onValueChange={changeGateway} disabled={loading || saving || !canManagePreferences}>
               <SelectTrigger id="agent-gateway"><SelectValue placeholder="Select a gateway" /></SelectTrigger>
               <SelectContent>
                 {gateways.map((gateway) => (
@@ -195,7 +206,7 @@ export function AgentModelSettings() {
               setProviderId(value);
               const firstModel = models.find((model) => model.providerId === value);
               setModelId(firstModel?.id ?? "");
-            }} disabled={loading || loadingModels || providers.length === 0 || saving}>
+            }} disabled={loading || loadingModels || providers.length === 0 || saving || !canManagePreferences}>
               <SelectTrigger id="agent-model-provider"><SelectValue placeholder="Select a provider" /></SelectTrigger>
               <SelectContent>
                 {providers.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
@@ -204,7 +215,7 @@ export function AgentModelSettings() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="agent-model-id">Model</Label>
-            <Select value={modelId} onValueChange={setModelId} disabled={loading || loadingModels || filteredModels.length === 0 || saving}>
+            <Select value={modelId} onValueChange={setModelId} disabled={loading || loadingModels || filteredModels.length === 0 || saving || !canManagePreferences}>
               <SelectTrigger id="agent-model-id"><SelectValue placeholder="Select a model" /></SelectTrigger>
               <SelectContent>
                 {filteredModels.map((model) => (
@@ -213,6 +224,13 @@ export function AgentModelSettings() {
               </SelectContent>
             </Select>
           </div>
+        </div>
+
+        <div className="rounded-lg border border-border/70 bg-muted/20 p-3 text-sm">
+          <p className="font-medium">Image attachment capability: {imageInputStatus}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            OX enforces image support on the server. Vercel requests require a vision-capable serving provider; Cloudflare models must explicitly report image support. Unknown or unsupported Cloudflare models can still handle text and extracted PDF content, but image attachments are rejected.
+          </p>
         </div>
 
         {usesCustomCloudflareModel && (
@@ -224,6 +242,7 @@ export function AgentModelSettings() {
               onChange={(event) => setCustomModelId(event.target.value)}
               placeholder="e.g. openai/gpt-4.1"
               autoComplete="off"
+              disabled={!canManagePreferences || saving}
             />
             <p className="text-xs text-muted-foreground">Enter the exact provider/model ID supported by Cloudflare AI Gateway. Cloudflare's account model search currently lists Workers AI models; third-party IDs are entered explicitly.</p>
           </div>
@@ -236,6 +255,7 @@ export function AgentModelSettings() {
           <p className="mt-2">To enable Vercel, configure AI_GATEWAY_API_KEY or deployment OIDC. To enable Cloudflare, configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN on the server, then redeploy.</p>
         </div>
 
+        {!loading && !canManagePreferences && <p className="text-sm text-muted-foreground">Only workspace owners, admins and editors can change agent model preferences.</p>}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {notice && <p className="text-sm text-emerald-400" role="status">{notice}</p>}
 
@@ -243,7 +263,7 @@ export function AgentModelSettings() {
           <p className="text-xs text-muted-foreground">
             This selection applies to new conversations and runs. Existing runs retain their original model snapshot.
           </p>
-          <Button onClick={savePreference} disabled={loading || loadingModels || saving || !effectiveModelId || !selectionChanged}>
+          <Button onClick={savePreference} disabled={loading || loadingModels || saving || !canManagePreferences || !effectiveModelId || !selectionChanged}>
             {saving ? "Saving…" : "Save model preference"}
           </Button>
         </div>

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
@@ -11,6 +11,7 @@ import {
   workspaceAgentRuns,
   workspaceAgentPreferences,
   workspaceAgentBudgets,
+  workspaceAgentFiles,
 } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
@@ -18,6 +19,7 @@ import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { agentRunWorkflow } from "@/lib/agent/agent-workflow";
 import { consumeAgentMessageRateLimit } from "@/lib/agent/agent-message-rate-limit";
 import { parseConversationReferenceIds } from "@/lib/agent/conversation-reference-policy";
+import { parseAgentFileIds } from "@/lib/agent/file-storage-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -122,7 +124,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const input = payload && typeof payload === "object"
-    ? payload as { content?: unknown; referencedConversationIds?: unknown }
+    ? payload as { content?: unknown; referencedConversationIds?: unknown; attachmentIds?: unknown }
     : {};
   const content = typeof input.content === "string" ? input.content.trim() : "";
   if (!content || content.length > 20000) {
@@ -130,6 +132,9 @@ export async function POST(request: Request, context: RouteContext) {
       error: "Message content must be between 1 and 20,000 characters.",
     }, { status: 400 });
   }
+
+  const attachmentIds = parseAgentFileIds(input.attachmentIds);
+  if (!attachmentIds) return NextResponse.json({ error: "Attachment references must contain at most five unique valid file IDs." }, { status: 400 });
 
   const referenceIds = parseConversationReferenceIds(input.referencedConversationIds, conversation.id);
   if (!referenceIds) {
@@ -148,6 +153,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const result = await getDb().transaction(async (tx) => {
+    const attachmentMetadata: Array<{ id: string; name: string; contentType: string; size: number; downloadUrl: string }> = [];
     const [idempotentRun] = await tx.select({ id: workspaceAgentRuns.id })
       .from(workspaceAgentRuns)
       .where(and(
@@ -166,6 +172,32 @@ export async function POST(request: Request, context: RouteContext) {
           eq(workspaceAgentRuns.idempotencyKey, idempotencyKey),
         )).limit(1);
       if (!idempotentAfterLock) {
+      if (attachmentIds.length) {
+        const ownedFiles = await tx.select({
+          id: workspaceAgentFiles.id,
+          uploadedBy: workspaceAgentFiles.uploadedBy,
+          messageId: workspaceAgentFiles.messageId,
+          conversationId: workspaceAgentFiles.conversationId,
+          name: workspaceAgentFiles.fileName,
+          contentType: workspaceAgentFiles.contentType,
+          size: workspaceAgentFiles.byteSize,
+        }).from(workspaceAgentFiles).where(and(
+          eq(workspaceAgentFiles.workspaceId, conversation.workspaceId),
+          inArray(workspaceAgentFiles.id, attachmentIds),
+        )).for("update");
+        if (ownedFiles.length !== attachmentIds.length
+          || ownedFiles.some((file) => file.uploadedBy !== session.user.id
+            || file.messageId !== null || file.conversationId !== null)) {
+          return { run: null, duplicate: false, message: null, payloadMismatch: false, attachmentInvalid: true as const };
+        }
+        attachmentMetadata.push(...ownedFiles.map((file) => ({
+          id: file.id,
+          name: file.name,
+          contentType: file.contentType,
+          size: file.size,
+          downloadUrl: `/api/agent/files/${file.id}`,
+        })));
+      }
       await tx.insert(workspaceAgentBudgets).values({ workspaceId: conversation.workspaceId })
         .onConflictDoNothing();
       const [budget] = await tx.select({
@@ -199,6 +231,8 @@ export async function POST(request: Request, context: RouteContext) {
         modelGateway: workspaceAgentPreferences.modelGateway,
         modelProvider: workspaceAgentPreferences.modelProvider,
         modelId: workspaceAgentPreferences.modelId,
+        operatingInstructions: workspaceAgentPreferences.operatingInstructions,
+        autonomyMode: workspaceAgentPreferences.autonomyMode,
       })
       .from(workspaceAgentPreferences)
       .where(eq(workspaceAgentPreferences.workspaceId, conversation.workspaceId))
@@ -209,6 +243,10 @@ export async function POST(request: Request, context: RouteContext) {
       providerId: savedPreference?.modelProvider ?? "ox",
       modelId: savedPreference?.modelId ?? "ox-deterministic-demo-v1",
     };
+    const agentPreferences = {
+      operatingInstructions: savedPreference?.operatingInstructions ?? "",
+      autonomyMode: savedPreference?.autonomyMode ?? "prepare",
+    };
 
     const [createdRun] = await tx
       .insert(workspaceAgentRuns)
@@ -217,7 +255,7 @@ export async function POST(request: Request, context: RouteContext) {
         conversationId: conversation.id,
         requestedBy: session.user.id,
         idempotencyKey,
-        inputSnapshot: { message: content, modelSelection, referencedConversationIds: referenceIds },
+        inputSnapshot: { message: content, modelSelection, agentPreferences, referencedConversationIds: referenceIds, attachmentIds },
       })
       .onConflictDoNothing({
         target: [workspaceAgentRuns.workspaceId, workspaceAgentRuns.conversationId, workspaceAgentRuns.idempotencyKey],
@@ -252,8 +290,12 @@ export async function POST(request: Request, context: RouteContext) {
       const existingReferences = Array.isArray(existingRun?.inputSnapshot.referencedConversationIds)
         ? existingRun.inputSnapshot.referencedConversationIds
         : [];
+      const existingAttachmentIds = Array.isArray(existingRun?.inputSnapshot.attachmentIds)
+        ? existingRun.inputSnapshot.attachmentIds
+        : [];
       const payloadMismatch = existingRun?.inputSnapshot.message !== content
-        || JSON.stringify(existingReferences) !== JSON.stringify(referenceIds);
+        || JSON.stringify(existingReferences) !== JSON.stringify(referenceIds)
+        || JSON.stringify(existingAttachmentIds) !== JSON.stringify(attachmentIds);
       return { run: existingRun ?? null, duplicate: true, message: null, payloadMismatch };
     }
 
@@ -264,6 +306,7 @@ export async function POST(request: Request, context: RouteContext) {
         conversationId: conversation.id,
         role: "user",
         content,
+        metadata: { attachmentIds, attachments: attachmentMetadata },
       })
       .returning({
         id: workspaceAgentMessages.id,
@@ -273,9 +316,25 @@ export async function POST(request: Request, context: RouteContext) {
       });
     if (!message) throw new Error("Message insert did not return a row.");
 
+    if (attachmentIds.length) {
+      const attached = await tx.update(workspaceAgentFiles).set({
+        conversationId: conversation.id,
+        messageId: message.id,
+        attachedAt: new Date(),
+      }).where(and(
+        eq(workspaceAgentFiles.workspaceId, conversation.workspaceId),
+        eq(workspaceAgentFiles.uploadedBy, session.user.id),
+        inArray(workspaceAgentFiles.id, attachmentIds),
+        isNull(workspaceAgentFiles.messageId),
+      )).returning({ id: workspaceAgentFiles.id });
+      if (attached.length !== attachmentIds.length) {
+        throw new Error("agent_file_attachment_conflict");
+      }
+    }
+
     await tx
       .update(workspaceAgentRuns)
-      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, referencedConversationIds: referenceIds }, updatedAt: new Date() })
+      .set({ inputSnapshot: { messageId: message.id, message: content, modelSelection, agentPreferences, referencedConversationIds: referenceIds, attachmentIds, attachments: attachmentMetadata }, updatedAt: new Date() })
       .where(eq(workspaceAgentRuns.id, createdRun.id));
 
     await tx.insert(workspaceAgentRunEvents).values({
@@ -303,6 +362,9 @@ export async function POST(request: Request, context: RouteContext) {
     return { run: createdRun, duplicate: false, message, payloadMismatch: false };
   });
 
+  if ("attachmentInvalid" in result && result.attachmentInvalid) {
+    return NextResponse.json({ error: "One or more files are unavailable, belong to another workspace or have already been attached." }, { status: 409 });
+  }
   if ("budgetExceeded" in result && result.budgetExceeded) {
     return NextResponse.json({
       error: result.budgetExceeded === "daily"

@@ -1,7 +1,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, workspaceAgentOutbox, workspaceAgentRunEvents, workspaceAgentRuns } from "@/lib/db/schema";
+import { activityEvents, workspaceAgentOutbox, workspaceAgentRunEvents, workspaceAgentRuns, workspaceAgentToolApprovals, workspaceMembers } from "@/lib/db/schema";
+import { getAutomationAction } from "@/lib/agent/automation-actions";
 import { AGENT_WORKFLOW_DISPATCH_MAX_ATTEMPTS } from "@/lib/agent/agent-dispatch-policy";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -62,6 +63,35 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
   )).limit(1);
 
   if (!run) return NextResponse.json({ error: "Agent run not found." }, { status: 404 });
+  const [membership] = await getDb().select({ role: workspaceMembers.role })
+    .from(workspaceMembers).where(and(
+      eq(workspaceMembers.workspaceId, workspace.id),
+      eq(workspaceMembers.userId, session.user.id),
+    )).limit(1);
+  const [approval] = await getDb().select({
+    approvalId: workspaceAgentToolApprovals.approvalId,
+    toolName: workspaceAgentToolApprovals.toolName,
+    actionId: workspaceAgentToolApprovals.actionId,
+    actionVersion: workspaceAgentToolApprovals.actionVersion,
+    inputHash: workspaceAgentToolApprovals.inputHash,
+    inputSnapshot: workspaceAgentToolApprovals.inputSnapshot,
+    requestedByUserId: workspaceAgentToolApprovals.requestedByUserId,
+    status: workspaceAgentToolApprovals.status,
+    expiresAt: workspaceAgentToolApprovals.expiresAt,
+    createdAt: workspaceAgentToolApprovals.createdAt,
+  }).from(workspaceAgentToolApprovals).where(and(
+    eq(workspaceAgentToolApprovals.workspaceId, workspace.id),
+    eq(workspaceAgentToolApprovals.runId, runId),
+    eq(workspaceAgentToolApprovals.status, "pending"),
+  )).orderBy(asc(workspaceAgentToolApprovals.createdAt)).limit(1);
+  const pendingApproval = approval ? {
+    ...approval,
+    actionTitle: getAutomationAction(approval.actionId)?.title ?? approval.actionId,
+    expired: approval.expiresAt <= new Date(),
+    canDecide: ["owner", "admin", "reviewer"].includes(membership?.role ?? "")
+      && approval.requestedByUserId !== session.user.id
+      && approval.expiresAt > new Date(),
+  } : null;
   const events = await getDb().select({
     sequence: workspaceAgentRunEvents.sequence,
     eventType: workspaceAgentRunEvents.eventType,
@@ -109,7 +139,7 @@ export async function GET(_request: Request, context: { params: Promise<{ runId:
     })),
   });
 
-  return NextResponse.json({ run, events, trace, investigation: { ...investigation, recoveryHistory } }, {
+  return NextResponse.json({ run, pendingApproval, events, trace, investigation: { ...investigation, recoveryHistory } }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

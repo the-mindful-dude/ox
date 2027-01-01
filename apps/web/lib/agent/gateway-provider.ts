@@ -1,6 +1,11 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lte, lt, or, sql } from "drizzle-orm";
 import { getAutomationAllowedToolNames, isAutomationToolAllowed, isAutomationToolExecutionAllowed } from "../../../../packages/agent-runtime/src/automation";
 import { getDb } from "@/lib/db";
+import { buildImageAttachmentContent } from "@/lib/agent/image-attachment-content";
+import { extractPdfAttachmentText } from "@/lib/agent/pdf-attachment-text";
+import { parseAgentFileIds } from "@/lib/agent/file-storage-policy";
+import { validateStoredAttachmentIntegrity } from "@/lib/agent/stored-attachment-integrity";
+
 import {
   activityEvents,
   workspaceAgentConversations,
@@ -8,8 +13,11 @@ import {
   workspaceAgentOutbox,
   workspaceAgentRunEvents,
   workspaceAgentRuns,
+  workspaceAgentFiles,
+  workspaceMembers,
 } from "@/lib/db/schema";
 import {
+  assertModelSupportsImageInput,
   generateChatCompletion,
   ModelGatewayError,
   type ChatMessage,
@@ -20,12 +28,14 @@ import {
   AGENT_TOOL_LIMITS,
   executeAgentTool,
 } from "@/lib/agent/tool-registry";
+import { evaluateAgentToolAccess, formatAgentOperatingInstructions, readAgentOperatingPreferences, type AgentAutonomyMode } from "@/lib/agent/agent-operating-policy";
 import { appendAgentRunEvent } from "@/lib/agent/agent-run-events";
 import { AGENT_RUN_LEASE_DURATION_MS } from "@/lib/agent/agent-run-lease-policy";
 import { recordAgentModelUsage } from "@/lib/agent/usage-accounting";
 import { recordAgentRunLifecycleEvent } from "@/lib/agent/trusted-internal-events";
 import { startAgentModelAttempt, finishAgentModelAttempt } from "@/lib/agent/model-attempt-telemetry";
 import { startAgentTraceSpan, finishAgentTraceSpan, withAgentTraceSpan } from "@/lib/agent/agent-tracing";
+import { createAgentToolApprovalRequest, getAgentToolApprovalForExecution } from "@/lib/agent/agent-tool-approval-store";
 import {
   hashCheckpointInput,
   readAgentCheckpoint,
@@ -200,18 +210,33 @@ async function executeToolCheckpointed(input: {
   workspaceId: number;
   userId: string;
   role: string;
+  autonomyMode: AgentAutonomyMode;
+  approvalGranted?: boolean;
   leaseToken: string;
   call: { id: string; name: string; arguments: string };
   traceId: string;
   parentSpanId: string | null;
 }) {
   const checkpointKey = `tool_result:${hashCheckpointInput(input.call.id).slice(0, 40)}`;
+  const [membership] = await getDb().select({ role: workspaceMembers.role })
+    .from(workspaceMembers).where(and(
+      eq(workspaceMembers.workspaceId, input.workspaceId),
+      eq(workspaceMembers.userId, input.userId),
+    )).limit(1);
+  const currentRole = membership?.role ?? "unknown";
+  const access = evaluateAgentToolAccess(currentRole, input.autonomyMode, input.call.name, input.approvalGranted === true);
+  if (!access.allowed) {
+    return { ok: false, content: access.reason, metadata: { code: access.reasonCode } };
+  }
   const requestHash = hashCheckpointInput({
     toolCallId: input.call.id,
     toolName: input.call.name,
     arguments: input.call.arguments,
     workspaceId: input.workspaceId,
     runId: input.runId,
+    role: currentRole,
+    autonomyMode: input.autonomyMode,
+    approvalGranted: input.approvalGranted === true,
   });
   const existing = await withAgentTraceSpan({
     traceId: input.traceId, workspaceId: input.workspaceId, runId: input.runId,
@@ -247,7 +272,8 @@ async function executeToolCheckpointed(input: {
   try {
     result = await executeAgentTool(input.call, {
       runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
-      role: input.role, leaseToken: input.leaseToken,
+      role: currentRole, autonomyMode: input.autonomyMode, approvalGranted: input.approvalGranted === true,
+      leaseToken: input.leaseToken,
     });
     if (toolSpan) {
       try { await finishAgentTraceSpan({ ...toolSpan, status: result.ok ? "succeeded" : "failed",
@@ -361,7 +387,7 @@ export async function processGatewayRun(input: {
       name: "agent.run", kind: "run", attributes: { attempt: "claimed" },
     });
   } catch { /* tracing is best-effort */ }
-  async function finishRoot(status: "succeeded" | "failed" | "cancelled") {
+  async function finishRoot(status: "succeeded" | "failed" | "cancelled" | "waiting_for_approval") {
     if (!rootSpan) return;
     try { await finishAgentTraceSpan({ ...rootSpan, status }); } catch { /* tracing is best-effort */ }
   }
@@ -456,10 +482,23 @@ export async function processGatewayRun(input: {
       && !Array.isArray(claimed.inputSnapshot.automationExecution)
       ? claimed.inputSnapshot.automationExecution as Record<string, unknown>
       : null;
+    const [membership] = await db.select({ role: workspaceMembers.role }).from(workspaceMembers)
+      .where(and(
+        eq(workspaceMembers.workspaceId, input.workspaceId),
+        eq(workspaceMembers.userId, input.userId),
+      )).limit(1);
+    if (!membership) throw new ModelGatewayError("workspace_membership_missing", "The requesting user is no longer a member of this workspace.");
+    const currentRole = membership.role;
+    const agentOperatingPreferences = automationExecution
+      ? { autonomyMode: "prepare" as const, operatingInstructions: "" }
+      : readAgentOperatingPreferences(claimed.inputSnapshot.agentPreferences);
     const allowedAutomationToolNames = getAutomationAllowedToolNames(claimed.inputSnapshot);
-    const toolDefinitions = automationExecution
-      ? AGENT_TOOL_DEFINITIONS.filter((tool) => allowedAutomationToolNames.includes(tool.function.name))
-      : [...AGENT_TOOL_DEFINITIONS];
+    const toolDefinitions = AGENT_TOOL_DEFINITIONS.filter((tool) => {
+      const toolName = tool.function.name;
+      if (automationExecution && !allowedAutomationToolNames.includes(toolName)) return false;
+      const access = evaluateAgentToolAccess(currentRole, automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode, toolName);
+      return access.allowed || (!automationExecution && access.reasonCode === "approval_required");
+    });
     const automationToolsAllowed = isAutomationToolExecutionAllowed(claimed.inputSnapshot);
     const automationObserveOnly = automationExecution?.autonomy === "observe";
     const automationToolsUnavailable = Boolean(automationExecution) && !automationToolsAllowed;
@@ -470,6 +509,7 @@ export async function processGatewayRun(input: {
 
     const storedMessages = await db
       .select({
+        id: workspaceAgentMessages.id,
         role: workspaceAgentMessages.role,
         content: workspaceAgentMessages.content,
       })
@@ -480,6 +520,84 @@ export async function processGatewayRun(input: {
       ))
       .orderBy(asc(workspaceAgentMessages.id))
       .limit(80);
+
+    const userMessageIds = storedMessages
+      .filter((message) => message.role === "user")
+      .map((message) => message.id);
+    const attachmentIds = parseAgentFileIds(claimed.inputSnapshot.attachmentIds);
+    if (!attachmentIds) {
+      throw new ModelGatewayError("attachment_reference_invalid", "This run contains invalid attachment references.");
+    }
+    const attachedFiles = userMessageIds.length
+      ? await db.select({
+          id: workspaceAgentFiles.id,
+          messageId: workspaceAgentFiles.messageId,
+          fileName: workspaceAgentFiles.fileName,
+          contentType: workspaceAgentFiles.contentType,
+          byteSize: workspaceAgentFiles.byteSize,
+          sha256: workspaceAgentFiles.sha256,
+          content: workspaceAgentFiles.content,
+        }).from(workspaceAgentFiles).where(and(
+          eq(workspaceAgentFiles.workspaceId, input.workspaceId),
+          eq(workspaceAgentFiles.conversationId, claimed.conversationId),
+          inArray(workspaceAgentFiles.messageId, userMessageIds),
+          inArray(workspaceAgentFiles.contentType, ["image/png", "image/jpeg", "image/webp", "application/pdf"]),
+        )).orderBy(desc(workspaceAgentFiles.createdAt)).limit(20)
+      : [];
+    const linkedFileIds = new Set(attachedFiles.map((file) => file.id.toLowerCase()));
+    if (attachmentIds.some((id) => !linkedFileIds.has(id))) {
+      throw new ModelGatewayError("attachment_reference_mismatch", "One or more run attachments are no longer linked to this conversation.");
+    }
+    const selectedFiles: typeof attachedFiles = [];
+    let selectedAttachmentBytes = 0;
+    let attachmentContextTruncated = attachedFiles.length > 10;
+    for (const file of attachedFiles) {
+      if (selectedFiles.length >= 10 || selectedAttachmentBytes + file.byteSize > 20 * 1024 * 1024) {
+        attachmentContextTruncated = true;
+        continue;
+      }
+      selectedFiles.push(file);
+      selectedAttachmentBytes += file.byteSize;
+    }
+    selectedFiles.reverse();
+    for (const file of selectedFiles) {
+      const integrityError = validateStoredAttachmentIntegrity({
+        fileName: file.fileName,
+        contentType: file.contentType,
+        byteSize: file.byteSize,
+        sha256: file.sha256,
+        content: new Uint8Array(file.content),
+      });
+      if (integrityError) {
+        throw new ModelGatewayError(
+          "attachment_integrity_failed",
+          "An attached file failed storage-integrity validation and was not sent to the model. Remove it and upload the file again.",
+        );
+      }
+    }
+    if (selectedFiles.some((file) => file.contentType.startsWith("image/"))) {
+      // Resolve capability from the gateway's current catalog on the server.
+      // Neither the saved preference nor client input is authority for vision support.
+      await assertModelSupportsImageInput(selection);
+    }
+    const imagesByMessage = new Map<number, typeof attachedFiles>();
+    const pdfTextByMessage = new Map<number, string[]>();
+    for (const file of selectedFiles) {
+      if (file.messageId === null) continue;
+      if (file.contentType === "application/pdf") {
+        const extracted = await extractPdfAttachmentText({
+          name: file.fileName,
+          bytes: new Uint8Array(file.content),
+        });
+        const current = pdfTextByMessage.get(file.messageId) ?? [];
+        current.push(extracted);
+        pdfTextByMessage.set(file.messageId, current);
+        continue;
+      }
+      const current = imagesByMessage.get(file.messageId) ?? [];
+      current.push(file);
+      imagesByMessage.set(file.messageId, current);
+    }
 
     const referencedConversationIds = Array.isArray(claimed.inputSnapshot.referencedConversationIds)
       ? claimed.inputSnapshot.referencedConversationIds.filter((id): id is number =>
@@ -512,6 +630,17 @@ export async function processGatewayRun(input: {
           "Be precise, distinguish evidence from assumptions, and ask for missing context when needed.",
           "Never claim that you searched, inspected sources, created a draft, or performed an external action unless a connected OX tool actually did so.",
           "External actions such as publishing always require explicit approval through OX.",
+          ...(automationExecution ? [] : [
+            agentOperatingPreferences.autonomyMode === "observe"
+              ? "Workspace autonomy is observe-only. You may inspect available evidence but must not create or modify workspace records."
+              : "Workspace autonomy is prepare. You may perform only role-authorized internal workspace operations. Never publish, send or perform external actions.",
+            ...(formatAgentOperatingInstructions(agentOperatingPreferences.operatingInstructions)
+              ? [formatAgentOperatingInstructions(agentOperatingPreferences.operatingInstructions)!]
+              : []),
+          ]),
+          ...(attachmentContextTruncated
+            ? ["Some older attachments were omitted from this run's model context because of the attachment processing budget. Do not claim to have inspected omitted files."]
+            : []),
           ...(automationExecution ? [
             `This run belongs to automation ${String(automationExecution.automationId ?? "unknown")} version ${String(automationExecution.version ?? "unknown")}.`,
             automationObserveOnly
@@ -535,7 +664,18 @@ export async function processGatewayRun(input: {
       }] : []),
       ...storedMessages.flatMap((message): ChatMessage[] => {
         if (message.role !== "user" && message.role !== "assistant") return [];
-        return [{ role: message.role, content: message.content }];
+        if (message.role !== "user") return [{ role: message.role, content: message.content }];
+        const images = imagesByMessage.get(message.id) ?? [];
+        const extractedPdfs = pdfTextByMessage.get(message.id) ?? [];
+        const messageText = [message.content, ...extractedPdfs].filter(Boolean).join("\n\n");
+        return [{
+          role: "user",
+          content: buildImageAttachmentContent(messageText, images.map((image) => ({
+            name: image.fileName,
+            contentType: image.contentType,
+            bytes: new Uint8Array(image.content),
+          }))),
+        }];
       }),
     ];
 
@@ -585,18 +725,48 @@ export async function processGatewayRun(input: {
           leaseToken,
         });
 
-        const result = !isAutomationToolAllowed(claimed.inputSnapshot, call.name)
-          ? { ok: false, content: "This tool is not permitted by the pinned automation capability policy.", metadata: { code: "automation_action_not_allowed" } }
-          : await executeToolCheckpointed({
-            runId: input.runId,
-            workspaceId: input.workspaceId,
-            userId: input.userId,
-            role: input.role,
-            leaseToken,
-            call,
-            traceId: claimed.traceId,
-            parentSpanId: rootSpan?.spanId ?? null,
+        const toolAutonomy = automationExecution ? "prepare" : agentOperatingPreferences.autonomyMode;
+        const access = evaluateAgentToolAccess(currentRole, toolAutonomy, call.name);
+        let result: Awaited<ReturnType<typeof executeAgentTool>>;
+        if (!isAutomationToolAllowed(claimed.inputSnapshot, call.name)) {
+          result = { ok: false, content: "This tool is not permitted by the pinned automation capability policy.", metadata: { code: "automation_action_not_allowed" } };
+        } else if (!automationExecution && !access.allowed && access.reasonCode === "approval_required") {
+          const approval = await getAgentToolApprovalForExecution({
+            workspaceId: input.workspaceId, runId: input.runId,
+            toolCallId: call.id, toolName: call.name, rawArguments: call.arguments,
           });
+          if (approval.status === "missing" || approval.status === "pending") {
+            await createAgentToolApprovalRequest({
+              workspaceId: input.workspaceId, runId: input.runId,
+              toolCallId: call.id, toolName: call.name, rawArguments: call.arguments,
+              requesterUserId: input.userId, role: currentRole, leaseToken,
+            });
+            await finishRoot("waiting_for_approval");
+            return { processed: true, status: "waiting_for_approval" as const, result: null };
+          }
+          if (approval.status === "approved") {
+            result = await executeToolCheckpointed({
+              runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
+              role: currentRole, autonomyMode: toolAutonomy, approvalGranted: true,
+              leaseToken, call, traceId: claimed.traceId, parentSpanId: rootSpan?.spanId ?? null,
+            });
+          } else {
+            const code = approval.status === "rejected" ? "approval_rejected"
+              : approval.status === "expired" ? "approval_expired" : "approval_binding_mismatch";
+            const content = approval.status === "rejected"
+              ? "An independent reviewer rejected this action. No workspace change was made."
+              : approval.status === "expired"
+                ? "The approval request expired. No workspace change was made."
+                : "The approval no longer matches this exact action version and input. No workspace change was made.";
+            result = { ok: false, content, metadata: { code, approvalId: approval.approval?.approvalId ?? null } };
+          }
+        } else {
+          result = await executeToolCheckpointed({
+            runId: input.runId, workspaceId: input.workspaceId, userId: input.userId,
+            role: currentRole, autonomyMode: toolAutonomy, leaseToken, call,
+            traceId: claimed.traceId, parentSpanId: rootSpan?.spanId ?? null,
+          });
+        }
 
         await appendAgentRunEvent({
           workspaceId: input.workspaceId,

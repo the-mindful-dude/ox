@@ -119,10 +119,14 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     )).limit(1).for("share", { of: socialAccounts });
   if (!job) return "lost_lease";
 
+  const accountHasPublishCapability = (job.capabilities as Record<string, unknown> | null)?.publish === true;
+  const accountEligibleForRefresh = job.accountStatus === "expired";
+  const accountReady = accountEligibleForRefresh
+    || (job.accountStatus === "connected" && accountHasPublishCapability);
+
   if (!isSocialProvider(job.platform) || job.draftStatus !== "scheduled"
     || job.revision !== job.approvedRevision || job.approvalRevision !== job.revision
-    || job.decision !== "approved" || job.accountStatus !== "connected"
-    || (job.capabilities as Record<string, unknown>).publish !== true) {
+    || job.decision !== "approved" || !accountReady) {
     await finishFailure({
       id: job.id, workspaceId: job.workspaceId, draftId: job.draftId, token: claim.leaseToken,
       code: "publishing_precondition_failed", retryable: false, ambiguous: false,
@@ -195,7 +199,14 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
       throw providerError;
     }
   } catch (error) {
-    if (error instanceof Error && ["social_credential_expired", "social_credential_missing", "social_credential_decryption_failed", "social_credential_key_version_unsupported", "oauth_provider_rejected", "provider_authorization_failed"].includes(error.message)) {
+    if (error instanceof Error && error.message === "social_credential_reauthorization_required") {
+      await getDb().update(socialAccounts).set({
+        status: "reauthorization_required", capabilities: { read: false, publish: false }, updatedAt: new Date(),
+      }).where(and(eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId)));
+    } else if (error instanceof Error && [
+      "social_credential_expired", "social_credential_missing", "social_credential_decryption_failed",
+      "social_credential_key_version_unsupported", "oauth_provider_rejected", "provider_authorization_failed",
+    ].includes(error.message)) {
       await getDb().update(socialAccounts).set({
         status: "expired", capabilities: { read: false, publish: false }, updatedAt: new Date(),
       }).where(and(eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId)));
@@ -205,7 +216,7 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
       : new SocialPublishError(
         "Credentials could not be prepared for publishing.",
         error instanceof Error ? error.message : "credential_refresh_failed",
-        error instanceof Error && ["oauth_rate_limited", "oauth_provider_unavailable"].includes(error.message),
+        error instanceof Error && ["oauth_rate_limited", "oauth_provider_unavailable", "social_credential_refresh_in_progress"].includes(error.message),
         false,
       );
     await finishFailure({

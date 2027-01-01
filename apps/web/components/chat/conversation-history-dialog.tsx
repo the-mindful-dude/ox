@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 export type ChatConversationSummary = { id: number; title: string; status: "active" | "archived"; lastMessageAt: string | null };
-export function ConversationHistoryDialog({ conversations, selectedId, onSelect, onNew }: {
+export function ConversationHistoryDialog({ conversations, selectedId, onSelect, onNew, hasMore, loadingMore, onLoadMore }: {
   conversations: ChatConversationSummary[]; selectedId: number | null; onSelect: (id: number) => void; onNew: () => void;
+  hasMore: boolean; loadingMore: boolean; onLoadMore: () => void;
 }) {
   return <Dialog>
     <DialogTrigger asChild><Button variant="outline" size="sm" className="ox-chat-history-trigger"><History size={15} /> History</Button></DialogTrigger>
@@ -18,6 +19,9 @@ export function ConversationHistoryDialog({ conversations, selectedId, onSelect,
           <MessageSquareText size={15} /><span><strong>{conversation.title}</strong>
             <small>{conversation.lastMessageAt ? new Date(conversation.lastMessageAt).toLocaleString() : "No messages yet"}</small></span>
         </Button>) : <p className="ox-chat-history-empty">Your conversations will appear here.</p>}
+        {hasMore && <Button variant="outline" className="ox-chat-history-load-more" disabled={loadingMore} onClick={onLoadMore}>
+          {loadingMore ? "Loading older conversations…" : "Load older conversations"}
+        </Button>}
       </ScrollArea>
     </DialogContent>
   </Dialog>;

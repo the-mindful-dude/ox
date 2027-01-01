@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CircleStop, Sparkles } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatComposer } from "./chat-composer";
+import type { ComposerAttachment } from "@/lib/agent/composer-attachments";
 import { ConversationHistoryDialog, type ChatConversationSummary } from "./conversation-history-dialog";
+import { createRequestGeneration, isConversationRouteChange } from "@/lib/async-request-generation";
 import "./chat.css";
 
-type ChatMessage = { id: number; role: "user" | "assistant" | "system" | "tool"; content: string; createdAt: string };
-type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null };
-type PendingMessage = { key: string; content: string };
+type MessageAttachment = { id: string; name: string; contentType: string; size: number; downloadUrl: string };
+type ChatMessage = { id: number; role: "user" | "assistant" | "system" | "tool"; content: string; metadata?: { attachments?: MessageAttachment[] }; createdAt: string };
+type AgentToolApproval = { approvalId: string; toolName: string; actionTitle: string; actionId: string; actionVersion: number; inputSnapshot: Record<string, unknown>; expiresAt: string; expired: boolean; canDecide: boolean };
+type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null; pendingApproval?: AgentToolApproval | null };
+type PendingMessage = { key: string; content: string; attachmentIds: string[] };
 const ACTIVE_RUN_STATUSES = new Set(["queued", "running", "waiting_for_approval"]);
 
 export function ChatClient({ initialConversationId = null }: { initialConversationId?: number | null }) {
@@ -20,6 +24,9 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const [conversationId, setConversationId] = useState<number | null>(initialConversationId);
   const [conversationTitle, setConversationTitle] = useState("New conversation");
   const [conversations, setConversations] = useState<ChatConversationSummary[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [referencedConversations, setReferencedConversations] = useState<Array<Pick<ChatConversationSummary, "id" | "title">>>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
@@ -27,36 +34,107 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [approvalDecisionBusy, setApprovalDecisionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const pendingMessage = useRef<PendingMessage | null>(null);
   const conversationCreationKey = useRef<string | null>(null);
   const messageViewport = useRef<HTMLDivElement | null>(null);
+  const activeConversationId = useRef<number | null>(initialConversationId);
+  activeConversationId.current = conversationId;
+  const historyRequests = useRef(createRequestGeneration());
+  const messageRequests = useRef(createRequestGeneration());
+  const runRequests = useRef(createRequestGeneration());
 
   const loadConversations = useCallback(async () => {
-    const response = await fetch("/api/agent/conversations", { cache: "no-store" });
+    const request = historyRequests.current.begin();
+    setLoadingMoreConversations(false);
+    const response = await fetch("/api/agent/conversations?limit=30", { cache: "no-store" });
+    if (!historyRequests.current.isCurrent(request)) return;
     if (!response.ok) throw new Error("Conversation history is temporarily unavailable.");
-    const payload = await response.json() as { conversations: ChatConversationSummary[] };
-    setConversations(payload.conversations);
+    const payload = await response.json() as { conversations: ChatConversationSummary[]; nextCursor: string | null; hasMore: boolean };
+    if (historyRequests.current.isCurrent(request)) {
+      setConversations(payload.conversations);
+      setHistoryCursor(payload.nextCursor);
+      setHasMoreConversations(payload.hasMore);
+    }
   }, []);
 
+
+  const loadMoreConversations = useCallback(async () => {
+    if (!historyCursor || !hasMoreConversations || loadingMoreConversations) return;
+    const request = historyRequests.current.begin();
+    setLoadingMoreConversations(true);
+    try {
+      const response = await fetch("/api/agent/conversations?limit=30&cursor=" + encodeURIComponent(historyCursor), { cache: "no-store" });
+      if (!historyRequests.current.isCurrent(request)) return;
+      if (!response.ok) throw new Error("Older conversations could not be loaded.");
+      const payload = await response.json() as { conversations: ChatConversationSummary[]; nextCursor: string | null; hasMore: boolean };
+      if (!historyRequests.current.isCurrent(request)) return;
+      setConversations((current) => {
+        const existing = new Set(current.map((conversation) => conversation.id));
+        return [...current, ...payload.conversations.filter((conversation) => !existing.has(conversation.id))];
+      });
+      setHistoryCursor(payload.nextCursor);
+      setHasMoreConversations(payload.hasMore);
+    } catch (cause) {
+      if (historyRequests.current.isCurrent(request)) {
+        setError(cause instanceof Error ? cause.message : "Older conversations could not be loaded.");
+      }
+    } finally {
+      if (historyRequests.current.isCurrent(request)) setLoadingMoreConversations(false);
+    }
+  }, [hasMoreConversations, historyCursor, loadingMoreConversations]);
+
   const loadMessages = useCallback(async (id: number) => {
+    if (activeConversationId.current !== id) return;
+    const request = messageRequests.current.begin();
     const response = await fetch(`/api/agent/conversations/${id}/messages`, { cache: "no-store" });
+    if (!messageRequests.current.isCurrent(request)) return;
     if (!response.ok) throw new Error(response.status === 404
       ? "This conversation is unavailable in the current workspace."
       : "Conversation messages could not be loaded.");
     const payload = await response.json() as { conversation: { id: number; title: string }; messages: ChatMessage[] };
+    if (!messageRequests.current.isCurrent(request) || activeConversationId.current !== id) return;
     setConversationTitle(payload.conversation.title);
     setMessages(payload.messages);
   }, []);
 
   const loadActiveRun = useCallback(async (id: number) => {
+    if (activeConversationId.current !== id) return;
+    const request = runRequests.current.begin();
     const response = await fetch("/api/agent/runs", { cache: "no-store" });
-    if (!response.ok) return;
+    if (!runRequests.current.isCurrent(request) || !response.ok) return;
     const payload = await response.json() as { runs: AgentRun[] };
+    if (!runRequests.current.isCurrent(request) || activeConversationId.current !== id) return;
     const run = payload.runs.find((candidate) => candidate.conversationId === id && ACTIVE_RUN_STATUSES.has(candidate.status));
+    if (run?.status === "waiting_for_approval") {
+      const detail = await fetch("/api/agent/runs/" + run.id, { cache: "no-store" });
+      if (detail.ok && runRequests.current.isCurrent(request) && activeConversationId.current === id) {
+        const detailPayload = await detail.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
+        setActiveRun({ ...detailPayload.run, pendingApproval: detailPayload.pendingApproval ?? null });
+        return;
+      }
+    }
     setActiveRun(run ?? null);
   }, []);
+
+  useEffect(() => {
+    if (!isConversationRouteChange(activeConversationId.current, initialConversationId)) return;
+    historyRequests.current.invalidate();
+    setLoadingMoreConversations(false);
+    messageRequests.current.invalidate();
+    runRequests.current.invalidate();
+    setConversationId(initialConversationId);
+    setConversationTitle("New conversation");
+    setMessages([]);
+    setActiveRun(null);
+    setReferencedConversations([]);
+    setError(null);
+    setNotice(null);
+    pendingMessage.current = null;
+    conversationCreationKey.current = null;
+  }, [initialConversationId]);
 
   useEffect(() => {
     let current = true;
@@ -90,8 +168,8 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       try {
         const response = await fetch(`/api/agent/runs/${runId}`, { cache: "no-store" });
         if (response.ok) {
-          const payload = await response.json() as { run: AgentRun };
-          if (stopped) return;
+          const payload = await response.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
+          if (stopped || activeConversationId.current !== conversationId) return;
           if (!ACTIVE_RUN_STATUSES.has(payload.run.status)) {
             setActiveRun(null);
             setNotice(payload.run.status === "succeeded"
@@ -102,7 +180,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
             if (conversationId !== null) await loadMessages(conversationId);
             return;
           }
-          setActiveRun(payload.run);
+          setActiveRun({ ...payload.run, pendingApproval: payload.pendingApproval ?? null });
         }
       } catch {
         // Preserve the last confirmed state and retry; the run remains durable.
@@ -113,12 +191,14 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     return () => { stopped = true; if (timer) clearTimeout(timer); };
   }, [activeRun?.id, conversationId, loadMessages]);
 
-  async function submitMessage() {
-    const content = prompt.trim();
-    if (!content || sending) return;
+  async function submitMessage(submittedContent?: string, attachments: ComposerAttachment[] = []): Promise<boolean> {
+    const content = (submittedContent ?? prompt).trim();
+    if (!content || sending) return false;
+    const attachmentIds = attachments.map((file) => file.id);
     const pending = pendingMessage.current?.content === content
+      && JSON.stringify(pendingMessage.current.attachmentIds) === JSON.stringify(attachmentIds)
       ? pendingMessage.current
-      : { key: `agent-message:${crypto.randomUUID()}`, content };
+      : { key: `agent-message:${crypto.randomUUID()}`, content, attachmentIds };
     pendingMessage.current = pending;
     setSending(true);
     setError(null);
@@ -150,6 +230,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
           referencedConversationIds: referencedConversations
             .filter((reference) => content.includes(`@${reference.title.replaceAll("@", "")} (#${reference.id})`))
             .map((reference) => reference.id),
+          attachmentIds,
         }),
       });
       const result = await response.json().catch(() => ({})) as {
@@ -168,10 +249,42 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         setNotice("Your message and run were saved, but the background workflow could not be started. The run remains available for recovery.");
       }
       if (conversationId === null) router.push(`/workspace/c/${targetConversationId}`);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to send the message. Retry to resume the same submission.");
+      return false;
     } finally {
       setSending(false);
+    }
+  }
+
+  async function decideApproval(decision: "approved" | "rejected") {
+    const approval = activeRun?.pendingApproval;
+    if (!activeRun || !approval?.canDecide || approvalDecisionBusy) return;
+    setApprovalDecisionBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/agent/approvals/" + approval.approvalId + "/decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const payload = await response.json().catch(() => ({})) as { error?: string; approval?: { status?: string } };
+      if (!response.ok) throw new Error(payload.error || "The approval decision could not be recorded.");
+      const refreshed = await fetch("/api/agent/runs/" + activeRun.id, { cache: "no-store" });
+      if (refreshed.ok) {
+        const detail = await refreshed.json() as { run: AgentRun; pendingApproval?: AgentToolApproval | null };
+        setActiveRun({ ...detail.run, pendingApproval: detail.pendingApproval ?? null });
+      }
+      setNotice(payload.approval?.status === "expired"
+        ? "The approval request expired. OX is resuming without executing the action."
+        : decision === "approved"
+          ? "Approval recorded. OX is resuming the run."
+          : "Rejection recorded. OX is resuming without that action.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The approval decision could not be recorded.");
+    } finally {
+      setApprovalDecisionBusy(false);
     }
   }
 
@@ -206,6 +319,10 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
 
   function openConversation(id: number) { router.push(`/workspace/c/${id}`); }
   function startNewConversation() {
+    historyRequests.current.invalidate();
+    setLoadingMoreConversations(false);
+    messageRequests.current.invalidate();
+    runRequests.current.invalidate();
     setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
     setActiveRun(null); setPrompt(""); setError(null); setNotice(null); setReferencedConversations([]);
     pendingMessage.current = null; conversationCreationKey.current = null;
@@ -218,7 +335,8 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <span><strong>OX</strong><small>{conversationId === null ? "Start a conversation" : conversationTitle}</small></span>
       </div>
       <div className="ox-chat-header-actions">
-        <ConversationHistoryDialog conversations={conversations} selectedId={conversationId} onSelect={openConversation} onNew={startNewConversation} />
+        <ConversationHistoryDialog conversations={conversations} selectedId={conversationId} onSelect={openConversation} onNew={startNewConversation}
+          hasMore={hasMoreConversations} loadingMore={loadingMoreConversations} onLoadMore={() => void loadMoreConversations()} />
         <Button variant="ghost" size="icon" aria-label="Open workspace" onClick={() => router.push("/workspace/legacy")}><ArrowLeft size={17} /></Button>
       </div>
     </header>
@@ -227,7 +345,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <div className="ox-chat-welcome-mark"><Sparkles size={22} /></div>
         <h1>What should we work on?</h1>
         <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
-        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
+        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId && conversation.status === "active")}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
@@ -241,19 +359,40 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
                 <div className="ox-chat-message-author">{message.role === "user" ? "You" : "OX"}
                   <time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></div>
                 <p>{message.content}</p>
+                {message.metadata?.attachments?.length ? <div className="ox-chat-message-attachments" aria-label="Message attachments">
+                  {message.metadata.attachments.map((file) => <a key={file.id} href={file.downloadUrl} className="ox-chat-message-attachment">
+                    <span>{file.name}</span><small>{Math.ceil(file.size / 1024)} KB</small>
+                  </a>)}
+                </div> : null}
               </div>
             </article>)}
           {activeRun && <div className="ox-chat-run-state" role="status"><span className="ox-chat-run-dot" />
             <span><strong>{activeRun.status === "waiting_for_approval" ? "Waiting for approval" : activeRun.status === "running" ? "OX is working" : "OX is queued"}</strong>
               <small>{activeRun.cancelRequestedAt ? "Cancellation requested" : "This run continues if you leave the conversation."}</small></span>
-            <Button variant="outline" size="sm" onClick={() => void cancelRun()} disabled={cancelling || Boolean(activeRun.cancelRequestedAt)}>
-              <CircleStop size={14} /> {cancelling ? "Stopping…" : "Stop"}</Button>
           </div>}
+          {activeRun?.status === "waiting_for_approval" && activeRun.pendingApproval && <section className="ox-chat-approval" aria-label="Agent action approval">
+            <div className="ox-chat-approval-heading"><strong>Review required</strong><span>Action approval</span></div>
+            <p>OX is requesting approval to {activeRun.pendingApproval.actionTitle.toLowerCase()}.</p>
+            <div className="ox-chat-approval-meta">
+              <span>{activeRun.pendingApproval.actionId} · v{activeRun.pendingApproval.actionVersion}</span>
+              <span>Expires {new Date(activeRun.pendingApproval.expiresAt).toLocaleString()}</span>
+            </div>
+            <details>
+              <summary>Review exact action input</summary>
+              <pre>{JSON.stringify(activeRun.pendingApproval.inputSnapshot, null, 2)}</pre>
+            </details>
+            {activeRun.pendingApproval.canDecide ? <div className="ox-chat-approval-actions">
+              <Button size="sm" onClick={() => void decideApproval("approved")} disabled={approvalDecisionBusy}>{approvalDecisionBusy ? "Saving…" : "Approve action"}</Button>
+              <Button size="sm" variant="outline" onClick={() => void decideApproval("rejected")} disabled={approvalDecisionBusy}>Reject</Button>
+            </div> : <p className="ox-chat-approval-wait">{activeRun.pendingApproval.expired
+              ? "This request has expired and will be resumed without executing the action."
+              : "An independent workspace owner, admin or designated reviewer must review this request. The requester cannot approve their own action."}</p>}
+          </section>}
           {notice && <p className="ox-chat-notice" role="status">{notice}</p>}
           {error && <p className="ox-chat-error" role="alert">{error}</p>}
           <div ref={messageViewport} />
         </div></ScrollArea>
-        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={() => void submitMessage()} busy={sending}
+        <div className="ox-chat-conversation-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId)}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>

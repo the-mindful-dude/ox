@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { getDb } from "@/lib/db";
 import { researchRuns, researchSources } from "@/lib/db/schema";
 import { researchIngestionWorkflow } from "@/lib/research/research-ingestion-workflow";
+import { reserveResearchRun } from "@/lib/research/research-run-reservation";
+import { listResearchRefreshCandidates } from "@/lib/research/research-refresh-candidates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,17 +31,7 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
-  const sources = await getDb().select({
-    id: researchSources.id,
-    workspaceId: researchSources.workspaceId,
-    sourceType: researchSources.sourceType,
-    sourceUrl: researchSources.sourceUrl,
-    pollIntervalMinutes: researchSources.pollIntervalMinutes,
-    lastAttemptAt: researchSources.lastAttemptAt,
-  }).from(researchSources).where(and(
-    eq(researchSources.isEnabled, true),
-    inArray(researchSources.sourceType, ["rss", "website"]),
-  )).orderBy(researchSources.lastAttemptAt).limit(250);
+  const sources = await listResearchRefreshCandidates(250);
 
   const dueSources = sources.filter((source) => {
     if (!source.sourceUrl) return false;
@@ -53,59 +45,25 @@ export async function GET(request: Request) {
   let failed = 0;
 
   for (const source of dueSources) {
-    const run = await getDb().transaction(async (tx) => {
-      // Serialize scheduler invocations per source so overlapping cron requests
-      // cannot enqueue duplicate active runs.
-      await tx.execute(sql`select pg_advisory_xact_lock(${source.id}::bigint)`);
-      const [currentSource] = await tx.select({
-        isEnabled: researchSources.isEnabled,
-        sourceUrl: researchSources.sourceUrl,
-        pollIntervalMinutes: researchSources.pollIntervalMinutes,
-        lastAttemptAt: researchSources.lastAttemptAt,
-      }).from(researchSources).where(and(
-        eq(researchSources.id, source.id),
-        eq(researchSources.workspaceId, source.workspaceId),
-      )).limit(1);
-      if (!currentSource?.isEnabled || !currentSource.sourceUrl) return null;
-      const intervalMs = Math.max(15, currentSource.pollIntervalMinutes) * 60_000;
-      if (currentSource.lastAttemptAt &&
-          now.getTime() - currentSource.lastAttemptAt.getTime() < intervalMs) return null;
-
-      const [active] = await tx.select({ id: researchRuns.id })
-        .from(researchRuns)
-        .where(and(
-          eq(researchRuns.workspaceId, source.workspaceId),
-          eq(researchRuns.sourceId, source.id),
-          inArray(researchRuns.status, ["queued", "running"]),
-        ))
-        .limit(1);
-      if (active) return null;
-
-      const [created] = await tx.insert(researchRuns).values({
-        workspaceId: source.workspaceId,
-        sourceId: source.id,
-        requestedBy: null,
-        status: "queued",
-      }).returning({ id: researchRuns.id });
-      if (!created) return null;
-      await tx.update(researchSources).set({ lastAttemptAt: now, updatedAt: now }).where(and(
-        eq(researchSources.id, source.id),
-        eq(researchSources.workspaceId, source.workspaceId),
-      ));
-      return created;
+    const reservation = await reserveResearchRun({
+      workspaceId: source.workspaceId,
+      sourceId: source.id,
+      requestedBy: null,
+      now,
+      respectPollInterval: true,
     });
 
-    if (!run) {
+    if (reservation.kind !== "reserved") {
       skipped += 1;
       continue;
     }
 
     try {
-      const workflowRun = await start(researchIngestionWorkflow, [run.id]);
+      const workflowRun = await start(researchIngestionWorkflow, [reservation.runId]);
       await getDb().update(researchRuns).set({
         workflowRunId: workflowRun.runId,
       }).where(and(
-        eq(researchRuns.id, run.id),
+        eq(researchRuns.id, reservation.runId),
         eq(researchRuns.workspaceId, source.workspaceId),
       ));
       queued += 1;
@@ -115,7 +73,7 @@ export async function GET(request: Request) {
         errorCode: "workflow_enqueue_failed",
         finishedAt: new Date(),
       }).where(and(
-        eq(researchRuns.id, run.id),
+        eq(researchRuns.id, reservation.runId),
         eq(researchRuns.workspaceId, source.workspaceId),
         inArray(researchRuns.status, ["queued", "running"]),
       ));

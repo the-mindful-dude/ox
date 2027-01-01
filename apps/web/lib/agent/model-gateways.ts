@@ -13,6 +13,8 @@ export type ModelCatalogEntry = {
   name: string;
   description: string | null;
   contextLength: number | null;
+  /** True/false only when the gateway explicitly reports image input support; null means unknown. */
+  imageInput: boolean | null;
 };
 
 export type GatewayOption = {
@@ -22,9 +24,13 @@ export type GatewayOption = {
   description: string;
 };
 
+export type ChatMessageContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } };
+
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
-  content: string;
+  content: string | ChatMessageContentPart[];
   tool_call_id?: string;
   tool_calls?: Array<{
     id: string;
@@ -50,6 +56,7 @@ const DEMO_MODEL: ModelCatalogEntry = {
   name: "Local demo runtime",
   description: "Deterministic responses. No language model or external API is used.",
   contextLength: null,
+  imageInput: false,
 };
 
 function hasVercelCredentials() {
@@ -112,6 +119,43 @@ function asPositiveInteger(value: unknown): number | null {
     : null;
 }
 
+/**
+ * Reads only explicit upstream capability metadata. Model-name heuristics are
+ * intentionally excluded: an unknown capability must never be treated as vision support.
+ */
+export function readImageInputCapability(value: unknown): boolean | null {
+  const root = asRecord(value);
+  if (!root) return null;
+  const candidates = [
+    root,
+    asRecord(root.architecture),
+    asRecord(root.properties),
+    asRecord(root.capabilities),
+  ].filter((candidate): candidate is Record<string, unknown> => candidate !== null);
+  const booleanKeys = [
+    "supports_vision", "supportsVision",
+    "supports_image_input", "supportsImageInput",
+    "image_input", "imageInput",
+  ];
+  const modalityKeys = ["input_modalities", "inputModalities", "modalities"];
+
+  for (const candidate of candidates) {
+    for (const key of booleanKeys) {
+      if (typeof candidate[key] === "boolean") return candidate[key] as boolean;
+    }
+    const tags = candidate.tags;
+    if (Array.isArray(tags) && tags.every((tag) => typeof tag === "string")
+      && tags.some((tag) => tag.toLowerCase() === "vision")) return true;
+    for (const key of modalityKeys) {
+      const modalities = candidate[key];
+      if (Array.isArray(modalities) && modalities.every((item) => typeof item === "string")) {
+        return modalities.some((item) => item.toLowerCase() === "image");
+      }
+    }
+  }
+  return null;
+}
+
 function providerLabel(providerId: string) {
   const labels: Record<string, string> = {
     alibaba: "Alibaba",
@@ -153,6 +197,7 @@ function mapVercelModels(payload: unknown): ModelCatalogEntry[] {
       name: asString(model.name) ?? id,
       description: asString(model.description),
       contextLength,
+      imageInput: readImageInputCapability(model),
     });
   }
 
@@ -185,6 +230,7 @@ function mapCloudflareModels(payload: unknown): ModelCatalogEntry[] {
       name: asString(model.description) ?? id,
       description: taskName,
       contextLength: asPositiveInteger(properties?.context_length),
+      imageInput: readImageInputCapability(model),
     });
   }
 
@@ -253,8 +299,46 @@ export async function listModels(gatewayId: ModelGatewayId): Promise<ModelCatalo
     name: "Enter a third-party model ID",
     description: "Use the exact provider/model identifier supported by Cloudflare AI Gateway.",
     contextLength: null,
+    imageInput: null,
   });
   return models;
+}
+
+export function assertImageInputCapability(model: ModelCatalogEntry | null): void {
+  if (model?.imageInput === true) return;
+  if (model?.imageInput === false) {
+    throw new ModelGatewayError(
+      "model_image_input_unsupported",
+      "The selected model does not support image input. Choose a model whose catalog entry explicitly supports images, or remove the image attachment.",
+    );
+  }
+  throw new ModelGatewayError(
+    "model_image_input_unknown",
+    "The selected model's image-input capability is not confirmed by its gateway. OX will not send image data to a model with unknown capabilities.",
+  );
+}
+
+export async function assertModelSupportsImageInput(selection: ModelSelection): Promise<void> {
+  // Vercel AI Gateway has an authoritative per-request vision capability filter.
+  // Cloudflare currently has no equivalent filter in this adapter, so it requires
+  // explicit model catalog metadata and fails closed when that metadata is absent.
+  if (selection.gatewayId === "vercel") return;
+  const catalog = await listModels(selection.gatewayId);
+  const model = catalog.find((candidate) => candidate.id === selection.modelId) ?? null;
+  assertImageInputCapability(model);
+}
+
+export function getGatewayRequestCapabilityOptions(
+  selection: ModelSelection,
+  messages: ChatMessage[],
+): Record<string, unknown> {
+  const includesImage = messages.some((message) =>
+    Array.isArray(message.content) && message.content.some((part) => part.type === "image_url"),
+  );
+  if (selection.gatewayId === "vercel" && includesImage) {
+    return { providerOptions: { gateway: { has: ["vision"] } } };
+  }
+  return {};
 }
 
 function extractText(value: unknown): string | null {
@@ -312,6 +396,7 @@ export async function generateChatCompletion(input: {
       body: JSON.stringify({
         model: selection.modelId,
         messages,
+        ...getGatewayRequestCapabilityOptions(selection, messages),
         max_tokens: 1800,
         temperature: 0.7,
         ...(input.tools?.length ? { tools: input.tools, tool_choice: "auto" } : {}),

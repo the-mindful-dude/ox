@@ -32,7 +32,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ acco
     `);
     if (active.rows.length) return "publishing" as const;
 
-    await tx.execute(sql`UPDATE integration_credentials SET revoked_at=now(),updated_at=now()
+    await tx.execute(sql`UPDATE integration_credentials SET revoked_at=now(),refresh_lease_token=NULL,refresh_lease_expires_at=NULL,updated_at=now()
       WHERE workspace_id=${workspace.id} AND social_account_id=${accountId} AND revoked_at IS NULL`);
     await tx.update(socialAccounts).set({
       status: "revoked", capabilities: { read: false, publish: false }, updatedAt: new Date(),

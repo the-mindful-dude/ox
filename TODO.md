@@ -18,6 +18,8 @@ Issue: [#64 — Establish the chat-first authenticated entry and conversation li
 - [x] Submit the first prompt through the existing durable conversation/run APIs.
 - [x] Transition to the canonical `/workspace/c/[conversationId]` route without duplicate/lost messages or duplicate runs; conversation creation and message submission use stable idempotency keys.
 - [x] Restore conversation history and active run state after reload/navigation using the persisted conversation and run APIs.
+- [x] Synchronize the mounted chat client with canonical conversation-route changes and fence late history/message/run responses so navigation cannot restore stale conversation state.
+- [x] Replace the fixed 100-conversation history cap with workspace-scoped keyset pagination, validated opaque cursors, a matching database index and incremental history loading in the dialog; verify equal-timestamp ordering and cross-workspace isolation in PostgreSQL.
 - [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
 - [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
 
@@ -28,10 +30,18 @@ Issue: [#65 — Build the premium prompt composer and contextual plus menu](http
 - [ ] Redesign the composer as a primary product surface with consistent geometry, typography, spacing, controls and interaction states.
 - [x] Add keyboard-driven `/` shortcuts for supported local composer actions and `@` autocomplete for existing conversation mentions.
 - [x] Resolve selected mentions to workspace-scoped persisted conversation excerpts for gateway runs, with bounded context and prompt-injection isolation.
-- [ ] Implement multiline growth, keyboard behavior, send/stop states, attachments and responsive keyboard/safe-area handling.
-- [ ] Add a grouped plus menu for attachments, research context, integrations, capabilities and agent preferences.
-- [ ] Reflect real connection/capability availability; never imply unsupported integrations are live.
-- [ ] Route deeper account/security configuration to an appropriate settings surface without losing conversation context.
+- [x] Implement bounded multiline growth, Enter-to-send / Shift+Enter, and a single composer-level send/stop control driven by persisted run state.
+- [x] Add text-file attachments for TXT, Markdown, CSV, JSON, YAML and XML with five-file, 256 KB-per-file, 512 KB-total and 12,000-character extraction bounds; content is included in the persisted user message.
+- [x] Add durable workspace file storage for text, PDF and image attachments; enforce five files per upload, 5 MB per file, 20 MB per batch and 100 MB per workspace, validate text encodings and binary signatures, persist workspace-scoped file references with messages, and provide authenticated downloads and orphan cleanup.
+- [x] Load workspace-scoped PNG, JPEG and WebP attachments into the agent runtime as bounded multimodal image inputs; preserve the upstream model's vision-capability boundary.
+- [x] Expose explicit nullable image-input capability metadata in the gateway model catalog; enforce it in the server worker, use Vercel's provider-level `vision` routing filter, and reject unsupported or unknown Cloudflare models before constructing multimodal requests.
+- [x] Cover explicit modality parsing, unsupported/unknown capability rejection and server-side catalog resolution with focused tests.
+- [x] Verify persisted attachment byte counts, SHA-256 digests, filename/MIME agreement and binary signatures immediately before PDF extraction or image inference; reject corrupted stored content with focused regression tests.
+- [x] Extract PDF text in the workspace-scoped agent runtime with PDF.js; enforce a 25-page and 30,000-character ceiling, isolate extracted text as untrusted input, and fail clearly for unsupported or non-extractable documents.
+- [x] Add a grouped plus menu for attachments, integrations, capability inspection and agent model preferences; expose a role-aware capability catalog projected from the runtime tool registry without granting invocation authority; share explicit action classification and role authorization between catalog and runtime, with unknown roles failing closed. Research source selection remains deferred until the runtime defines a persisted source-context contract.
+- [x] Reflect the current availability boundary; unsupported source/account selection is explicitly disabled and labelled unavailable.
+- [x] Add a dedicated workspace agent-settings surface for model selection, autonomy and operating instructions; keep quick preferences in the composer and preserve the active conversation as the return destination.
+- [ ] Route deeper account/security configuration to appropriate settings surfaces without losing conversation context.
 - [ ] Add component and browser tests for keyboard, touch, menu, focus and viewport states.
 
 ## Phase V1.3 — Minimal contextual tabs and unified work surfaces
@@ -91,10 +101,31 @@ Issue: [#69 — Make OX a proactive, evidence-grounded researcher through chat](
 Issue: [#70 — Unify agent capabilities, integrations and settings behind the composer](https://github.com/the-mindful-dude/ox/issues/70)
 
 - [ ] Establish shared typed capability contracts for agent and automation execution.
+- [x] Derive chat tool schemas and role authorization from the versioned automation action catalogue; expose action version, approval policy, idempotency policy and timeout metadata in capability discovery.
 - [ ] Define action class, permissions, invocation modes, approval, idempotency, timeout/retry and audit behavior.
-- [ ] Ensure the agent selects from the server-authorized capability set.
+- [x] Expose approval-bound chat actions only as proposals; enforce persisted independent approval, current role/autonomy, action-version and exact-input binding before execution.
+- [x] Persist chat tool approval requests with workspace/run/tool-call uniqueness, action-version and canonical input binding, reviewer identity, decision and bounded expiry; enforce immutable request identity and one-time decisions in PostgreSQL.
+- [x] Connect approval-bound chat tool calls to durable request creation, gateway suspension, reviewer decisions and durable resumption inside the original workflow; execute only the exact approved action version and input.
+- [x] Add bounded cron-driven expiry recovery, in-conversation review controls and a workspace approval queue with exact action-input disclosure and separation-of-duties enforcement.
+- [x] Allow independent reviewers to attach an optional, bounded decision note to approval or rejection; persist the note with the immutable decision audit record.
+- [x] Add PostgreSQL coverage for approval persistence, workspace isolation, separation of duties, competing reviewer decisions, immutable decisions, expiry and same-run resumption.
+- [x] Add browser-level approval interaction tests for exact-input inspection, reviewer decisions, persisted decision notes and ordinary-member restrictions.
+- [x] Add browser-level cancellation tests for active chat runs and approval-waiting runs, including cancellation-request acknowledgement, terminal-state UI recovery and duplicate-request prevention while the stop action is busy.
+- [x] Honor the existing workspace reviewer role in chat approval authorization, approval-queue visibility and active-run review controls; retain owner/admin access and requester separation of duties.
+- [x] Ensure the agent selects from the server-authorized capability set; project the same role and autonomy policy into model-visible tools and capability discovery, including approval proposals in Prepare mode and read-only visibility in Observe mode.
+- [x] Enforce each versioned action contract's `allowedAutonomy` list in chat tool authorization, in addition to the workspace Observe/Prepare policy; expose Observe-mode restrictions in capability discovery.
+- [x] Verify Prepare and Observe mode disclosures and effective capability states in the browser suite.
 - [ ] Surface real integrations, resources, capabilities and agent settings through the plus menu.
-- [ ] Preserve deeper settings and security controls outside transient popovers.
+- [x] Distinguish approval-proposable capabilities from role-restricted actions in capability discovery; show the independent-review gate and exact-input requirement without implying that approval-bound actions can execute immediately.
+- [x] Persist workspace operating instructions and observe/prepare autonomy preferences; snapshot them into new runs, filter model-visible tools, and enforce role plus autonomy policy again at execution time.
+- [x] Preserve model selection, autonomy and operating instructions outside transient popovers in a dedicated workspace settings page; retain composer quick preferences.
+- [x] Move connected-account inspection, connect/disconnect controls, granted-scope visibility and credential expiry/revocation state into the durable workspace settings surface; keep token material server-side.
+- [x] Revalidate owner/admin workspace membership inside the OAuth callback transaction before persisting a provider account or credential; lock the membership row against concurrent role changes.
+- [x] Add an explicit database-constrained `reauthorization_required` social-account state; prevent further refresh attempts until the account is reconnected.
+- [x] Complete verification of the implemented X/LinkedIn refresh-token lifecycle: encrypted token replacement, database-time leases, stale-lease fencing, retry/reauthorization classification, actor-attributed audit events, publishing preflight integration, PostgreSQL concurrency and workspace isolation (CI run #53011764677 passed all stages).
+- [x] Harden OAuth token response parsing and scope interpretation: reject malformed access/refresh tokens, unsupported token types, malformed scopes and unreasonable expiry values; treat an explicitly empty provider scope grant as no permissions rather than falling back to requested scopes (migrations, typecheck, unit/PostgreSQL tests, production build and Playwright passed in CI run #53021784579).
+- [ ] Verify credential refresh and rotated-token behavior against provider-approved test accounts; confirm provider-specific refresh-token availability and expiry semantics before enabling production publishing.
+- [ ] Move remaining workspace security and account controls into durable settings surfaces.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
 - [ ] Test capability contracts, cross-workspace isolation, authorization, approval and replay behavior.
 
@@ -1249,6 +1280,12 @@ No live publishing release until tenant isolation, encrypted credentials, revisi
 - [x] Expose recent recovery outcomes in the owner/admin agent workspace after eligible recovery actions leave the pending-recovery list.
 - [x] Omit request idempotency keys from read models and bound list/detail history queries.
 - [x] Add a partial workspace/entity/time index for recovery audit lookup (migration 0098), plus unit and PostgreSQL projection coverage.
+
+## Research ingestion concurrency and tenant integrity
+
+- [x] Enforce one active research run per workspace/source with a PostgreSQL partial unique index; fail migration with an actionable diagnostic if legacy duplicate active runs exist; cover concurrent inserts, terminal transitions and cross-workspace independence (CI run #53022409005 passed).
+- [x] Fence manual ingestion enqueue-failure settlement by both workspace and active run state so a late failure cannot mutate a terminal or differently scoped record (CI run #53022409005 passed).
+- [x] Centralize manual and scheduled ingestion reservation in one transaction-backed service; lock and revalidate the workspace-owned source, enforce the scheduled poll interval, prioritize never-attempted sources in the bounded cron candidate window to prevent starvation, and test concurrent reservation, disablement after preflight, poll-interval enforcement and candidate fairness (CI run #53025301248 passed migrations, typecheck, unit/PostgreSQL tests, production build and Playwright).
 
 ## Phase V1.10 — Public API MVP and scalable external access
 

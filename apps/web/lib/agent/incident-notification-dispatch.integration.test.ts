@@ -42,9 +42,25 @@ async function createFixture(label: string): Promise<Fixture> {
   return { userId, workspaceId, destinationId: String(destination.rows[0].id) };
 }
 
+async function withDeadlockRetry(operation: () => Promise<unknown>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await operation();
+      return;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== "40P01" || attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * (2 ** attempt)));
+    }
+  }
+}
+
 async function destroyFixture(fixture: Fixture) {
-  await pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]);
-  await pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]);
+  // Vitest runs PostgreSQL integration files concurrently. Cascading workspace
+  // deletes can contend on shared FK indexes even when fixtures are unrelated.
+  // Teardown is idempotent, so retry only PostgreSQL's explicit deadlock abort.
+  await withDeadlockRetry(() => pool.query("DELETE FROM workspaces WHERE id = $1", [fixture.workspaceId]));
+  await withDeadlockRetry(() => pool.query('DELETE FROM "user" WHERE id = $1', [fixture.userId]));
 }
 
 function dispatchDependencies(sendRequest: (input: { headers: Record<string, string>; body: string }) => Promise<{

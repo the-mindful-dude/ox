@@ -54,6 +54,15 @@ export async function GET(request: Request, context: { params: Promise<{ provide
     const metadata = { ...profile.metadata, imageUrl: profile.imageUrl };
     const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
     const accountId = await getDb().transaction(async (tx) => {
+      const membership = await tx.execute(sql`
+        SELECT role FROM workspace_members
+        WHERE workspace_id=${row.workspace_id} AND user_id=${session.user.id}
+        FOR SHARE
+      `);
+      const role = (membership.rows[0] as { role: string } | undefined)?.role;
+      if (role !== "owner" && role !== "admin") {
+        throw new Error("oauth_workspace_permission_changed");
+      }
       const account = await tx.execute(sql`
         INSERT INTO social_accounts (
           workspace_id,platform,provider_account_id,handle,display_name,status,capabilities,
@@ -83,7 +92,9 @@ export async function GET(request: Request, context: { params: Promise<{ provide
         ON CONFLICT (workspace_id,social_account_id,provider)
         WHERE revoked_at IS NULL AND social_account_id IS NOT NULL
         DO UPDATE SET encrypted_payload=EXCLUDED.encrypted_payload,key_version=EXCLUDED.key_version,
-          scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,revoked_at=NULL,updated_at=now()
+          scopes=EXCLUDED.scopes,expires_at=EXCLUDED.expires_at,revoked_at=NULL,
+          refresh_lease_token=NULL,refresh_lease_expires_at=NULL,refresh_attempted_at=NULL,
+          refresh_error_code=NULL,updated_at=now()
       `);
       await tx.execute(sql`
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)

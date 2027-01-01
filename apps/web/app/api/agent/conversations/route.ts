@@ -1,8 +1,6 @@
-import { desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import { workspaceAgentConversations } from "@/lib/db/schema";
 import { createAgentConversation } from "@/lib/agent/conversation-persistence";
+import { decodeConversationHistoryCursor, listAgentConversationHistory } from "@/lib/agent/conversation-history";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -10,26 +8,31 @@ import { ensurePersonalWorkspace } from "@/lib/workspaces";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const workspace = await ensurePersonalWorkspace(session.user.id);
-  const conversations = await getDb()
-    .select({
-      id: workspaceAgentConversations.id,
-      title: workspaceAgentConversations.title,
-      status: workspaceAgentConversations.status,
-      lastMessageAt: workspaceAgentConversations.lastMessageAt,
-      createdAt: workspaceAgentConversations.createdAt,
-      updatedAt: workspaceAgentConversations.updatedAt,
-    })
-    .from(workspaceAgentConversations)
-    .where(eq(workspaceAgentConversations.workspaceId, workspace.id))
-    .orderBy(desc(workspaceAgentConversations.updatedAt))
-    .limit(100);
+  const params = new URL(request.url).searchParams;
+  const rawLimit = params.get("limit");
+  const limit = rawLimit === null ? 30 : Number(rawLimit);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+    return NextResponse.json({ error: "Conversation history limit must be between 1 and 50." }, { status: 400 });
+  }
+  const rawCursor = params.get("cursor");
+  const cursor = rawCursor === null ? null : decodeConversationHistoryCursor(rawCursor);
+  if (rawCursor !== null && !cursor) {
+    return NextResponse.json({ error: "Conversation history cursor is invalid." }, { status: 400 });
+  }
 
-  return NextResponse.json({ conversations });
+  const workspace = await ensurePersonalWorkspace(session.user.id);
+  const page = await listAgentConversationHistory({
+    workspaceId: workspace.id,
+    limit,
+    cursor,
+  });
+  return NextResponse.json(page, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }
 
 export async function POST(request: Request) {

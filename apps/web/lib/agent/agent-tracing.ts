@@ -3,7 +3,7 @@ import { getDb } from "../db";
 import { workspaceAgentTraceSpans } from "../db/schema";
 
 export type AgentTraceSpanKind = "run" | "model" | "tool" | "database" | "workflow";
-export type AgentTraceSpanStatus = "succeeded" | "failed" | "cancelled";
+export type AgentTraceSpanStatus = "succeeded" | "failed" | "cancelled" | "waiting_for_approval";
 
 const SAFE_ATTRIBUTE_KEY = /^[a-z][a-z0-9_.-]{0,63}$/;
 

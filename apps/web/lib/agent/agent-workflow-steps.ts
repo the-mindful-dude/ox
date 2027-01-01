@@ -33,6 +33,7 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
 
   if (!run) throw new FatalError("agent_run_not_found");
   if (run.status === "cancelled") return { status: "cancelled" as const };
+  if (run.status === "waiting_for_approval") return { status: "waiting_for_approval" as const };
   if (run.cancelRequestedAt) {
     await getDb().transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(${input.runId}::bigint)`);
@@ -56,7 +57,7 @@ export async function executeAgentRunStep(input: AgentWorkflowInput) {
       }).where(and(
         eq(workspaceAgentRuns.id, input.runId),
         eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-        inArray(workspaceAgentRuns.status, ["queued", "running"]),
+        inArray(workspaceAgentRuns.status, ["queued", "running", "waiting_for_approval"]),
       ));
 
       const [last] = await tx.select({
@@ -135,7 +136,7 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
     if (!current || current.status === "cancelled" || current.status === "succeeded" || current.status === "failed") return;
     // A running execution is owned by a fenced lease. Leave it recoverable if a
     // workflow step fails unexpectedly; the scheduled dispatcher reclaims it
-    // only after the lease expires.
+    // only after the lease expires. An approval-waiting workflow has no active lease.
     if (current.status === "running") return;
 
     const cancelled = Boolean(current.cancelRequestedAt);
@@ -151,7 +152,7 @@ export async function failAgentRunStep(input: { runId: number; workspaceId: numb
     }).where(and(
       eq(workspaceAgentRuns.id, input.runId),
       eq(workspaceAgentRuns.workspaceId, input.workspaceId),
-      inArray(workspaceAgentRuns.status, ["queued", "running"]),
+      inArray(workspaceAgentRuns.status, ["queued", "waiting_for_approval"]),
     ));
 
     const [last] = await tx.select({
