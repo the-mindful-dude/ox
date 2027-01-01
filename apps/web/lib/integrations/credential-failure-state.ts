@@ -10,7 +10,7 @@ export async function updateSocialAccountStateForCredentialFailure(input: {
   workspaceId: number;
   accountId: number;
   credentialId: number | null;
-  credentialUpdatedAt: Date | null;
+  credentialUpdatedAt: string | null;
   status: "expired" | "reauthorization_required";
   db?: Database;
 }): Promise<boolean> {
@@ -29,7 +29,7 @@ export async function updateSocialAccountStateForCredentialFailure(input: {
         AND workspace_id=${input.workspaceId}
         AND social_account_id=${input.accountId}
         AND revoked_at IS NULL
-        AND updated_at=${input.credentialUpdatedAt}
+        AND updated_at=${input.credentialUpdatedAt}::timestamptz
     )`,
   )).returning({ id: socialAccounts.id });
 
