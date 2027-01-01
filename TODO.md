@@ -124,8 +124,8 @@ Issue: [#70 — Unify agent capabilities, integrations and settings behind the c
 - [x] Add an explicit database-constrained `reauthorization_required` social-account state; prevent further refresh attempts until the account is reconnected.
 - [x] Complete verification of the implemented X/LinkedIn refresh-token lifecycle: encrypted token replacement, database-time leases, stale-lease fencing, retry/reauthorization classification, actor-attributed audit events, publishing preflight integration, PostgreSQL concurrency and workspace isolation (CI run #53011764677 passed all stages).
 - [x] Harden OAuth token response parsing and scope interpretation: reject malformed access/refresh tokens, unsupported token types, malformed scopes and unreasonable expiry values; treat an explicitly empty provider scope grant as no permissions rather than falling back to requested scopes (migrations, typecheck, unit/PostgreSQL tests, production build and Playwright passed in CI run #53021784579).
-- [ ] Fence publishing-worker credential failure updates against the exact credential version observed before the provider call, so delayed failures cannot overwrite a reconnect or rotated credential; keep transient provider outages from forcing reauthorization and cover reconnect races, outage classification and active-versus-revoked credential ordering with PostgreSQL integration tests.
-- [ ] Render connected-account management on the durable workspace settings page and prioritize active credentials over newer revoked records in the account read model.
+- [x] Fence publishing-worker credential failure updates against the exact credential version observed before the provider call, so delayed failures cannot overwrite a reconnect or rotated credential; keep transient provider outages from forcing reauthorization and cover reconnect races, outage classification and active-versus-revoked credential ordering with PostgreSQL integration tests (CI run #53172266760 passed all stages).
+- [x] Render connected-account management on the durable workspace settings page and prioritize active credentials over newer revoked records in the account read model (CI run #53172266760 passed all stages).
 - [ ] Verify credential refresh and rotated-token behavior against provider-approved test accounts; confirm provider-specific refresh-token availability and expiry semantics before enabling production publishing.
 - [ ] Move remaining workspace security and account controls into durable settings surfaces.
 - [ ] Map current research, content, publishing, monitoring and incident capabilities without falsely enabling reserved actions.
@@ -299,6 +299,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Add owner/admin reconciliation for uncertain outcomes with provider post ID/URL confirmation or explicit not-published retry, both audited.
 - [ ] Confirm provider-side revocation and build a provider-credential rotation workflow.
 - [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
+- [ ] Validate an existing published-post identity after provider-ID uniqueness conflicts before settling a publishing job; quarantine conflicting ownership instead of silently marking another draft as published.
 - [ ] Provider-backed analytics with source and freshness metadata.
 - [x] Replace dashboard preview metrics and illustrative activity bars with database-backed workspace counts and a timezone-aware seven-day activity series.
 - [x] Workspace activity timeline with cursor pagination and category filters, backed by the existing activity audit stream.

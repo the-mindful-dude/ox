@@ -10,6 +10,7 @@ import { isSocialProvider } from "@/lib/integrations/provider-registry";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
 import { startAgentTraceSpan, finishAgentTraceSpan } from "@/lib/agent/agent-tracing";
 import { recordTrustedInternalEvent } from "@/lib/agent/trusted-internal-events";
+import { assertPublishedPostIdentity } from "@/lib/content/published-post-identity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -252,11 +253,22 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
         eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, claim.leaseToken),
       )).for("update").limit(1);
       if (!locked) throw new Error("publishing_lease_lost_after_provider_success");
-      await tx.insert(publishedPosts).values({
+      const insertedPost = await tx.insert(publishedPosts).values({
         workspaceId: job.workspaceId, draftId: job.draftId, socialAccountId: job.accountId,
         providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl,
         publishedAt: now, providerMetadata: published.metadata,
-      }).onConflictDoNothing();
+      }).onConflictDoNothing().returning({ id: publishedPosts.id });
+      if (!insertedPost.length) {
+        await assertPublishedPostIdentity(
+          (query) => tx.execute(query) as unknown as Promise<{ rows: unknown[] }>,
+          {
+            workspaceId: job.workspaceId,
+            draftId: job.draftId,
+            socialAccountId: job.accountId,
+            providerPostId: published.providerPostId,
+          },
+        );
+      }
       await tx.update(publishingJobs).set({
         status: "succeeded",
         providerResult: { providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl },
