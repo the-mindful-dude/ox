@@ -6,6 +6,7 @@ import * as schema from "@/lib/db/schema";
 import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "./credential-vault";
 import { refreshSocialAccountCredential } from "./credential-refresh";
 import { getValidSocialAccessToken } from "./credential-store";
+import { updateSocialAccountStateForCredentialFailure } from "./credential-failure-state";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -290,6 +291,64 @@ integration("credential refresh service PostgreSQL integration", () => {
       event_type: "social_account.credential_refresh_failed",
       actor_user_id: fixture.userId,
       metadata: { errorCode: "oauth_provider_rejected", requiresReauthorization: true },
+    });
+  });
+
+  it("does not apply a delayed publishing credential failure after OAuth reconnect", async () => {
+    const fixture = await createFixture("Credential failure reconnect fence");
+    const { accountId } = await createAccount(fixture.workspaceId);
+    const original = await pool.query(
+      "SELECT id,updated_at FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    const credentialId = Number(original.rows[0].id);
+    const observedUpdatedAt = new Date(original.rows[0].updated_at);
+
+    // Model a completed OAuth reconnect replacing the credential after the
+    // publishing worker captured its preflight snapshot.
+    await pool.query(
+      "UPDATE integration_credentials SET updated_at=now()+interval '1 second' WHERE id=$1",
+      [credentialId],
+    );
+    const staleUpdate = await updateSocialAccountStateForCredentialFailure({
+      workspaceId: fixture.workspaceId,
+      accountId,
+      credentialId,
+      credentialUpdatedAt: observedUpdatedAt,
+      status: "reauthorization_required",
+      db: database(),
+    });
+    expect(staleUpdate).toBe(false);
+
+    const accountAfterReconnect = await pool.query(
+      "SELECT status,capabilities FROM social_accounts WHERE workspace_id=$1 AND id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    expect(accountAfterReconnect.rows[0]).toMatchObject({
+      status: "connected",
+      capabilities: { read: true, publish: true },
+    });
+
+    const current = await pool.query(
+      "SELECT updated_at FROM integration_credentials WHERE id=$1",
+      [credentialId],
+    );
+    const currentUpdate = await updateSocialAccountStateForCredentialFailure({
+      workspaceId: fixture.workspaceId,
+      accountId,
+      credentialId,
+      credentialUpdatedAt: new Date(current.rows[0].updated_at),
+      status: "reauthorization_required",
+      db: database(),
+    });
+    expect(currentUpdate).toBe(true);
+    const accountAfterCurrentFailure = await pool.query(
+      "SELECT status,capabilities FROM social_accounts WHERE workspace_id=$1 AND id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    expect(accountAfterCurrentFailure.rows[0]).toMatchObject({
+      status: "reauthorization_required",
+      capabilities: { read: false, publish: false },
     });
   });
 
