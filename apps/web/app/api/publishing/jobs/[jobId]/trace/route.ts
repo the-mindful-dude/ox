@@ -5,6 +5,7 @@ import { publishingJobAttempts, publishingJobs } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { listPublishingTraceSpans } from "@/lib/agent/agent-tracing";
+import { listPublishingReconciliationEvents } from "@/lib/content/publishing-queue-read-model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
     eq(publishingJobs.workspaceId, workspace.id),
   )).limit(1);
   if (!job) return NextResponse.json({ error: "Publishing job not found." }, { status: 404 });
-  const [spans, attempts] = await Promise.all([
+  const [spans, attempts, reconciliationEvents] = await Promise.all([
     listPublishingTraceSpans({ workspaceId: workspace.id, publishingJobId: jobId }),
     getDb().select({
       id: publishingJobAttempts.id,
@@ -44,12 +45,15 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
       eq(publishingJobAttempts.workspaceId, workspace.id),
       eq(publishingJobAttempts.publishingJobId, jobId),
     )).orderBy(desc(publishingJobAttempts.attemptNumber)).limit(100),
+    listPublishingReconciliationEvents(getDb(), workspace.id, jobId),
   ]);
   attempts.reverse();
   return NextResponse.json({
     job,
     spans,
     attempts,
+    reconciliationEvents,
+    reconciliationHistoryTruncated: reconciliationEvents.length === 50,
     attemptHistoryTruncated: job.totalAttemptCount > attempts.length,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
