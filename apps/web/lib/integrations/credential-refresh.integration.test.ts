@@ -329,11 +329,11 @@ integration("credential refresh service PostgreSQL integration", () => {
     const fixture = await createFixture("Credential failure reconnect fence");
     const { accountId } = await createAccount(fixture.workspaceId);
     const original = await pool.query(
-      "SELECT id,updated_at FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
+      "SELECT id,updated_at::text AS updated_at FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
       [fixture.workspaceId, accountId],
     );
     const credentialId = Number(original.rows[0].id);
-    const observedUpdatedAt = new Date(original.rows[0].updated_at);
+    const observedUpdatedAt = String(original.rows[0].updated_at);
 
     // Model a completed OAuth reconnect replacing the credential after the
     // publishing worker captured its preflight snapshot.
@@ -361,14 +361,14 @@ integration("credential refresh service PostgreSQL integration", () => {
     });
 
     const current = await pool.query(
-      "SELECT updated_at FROM integration_credentials WHERE id=$1",
+      "SELECT updated_at::text AS updated_at FROM integration_credentials WHERE id=$1",
       [credentialId],
     );
     const currentUpdate = await updateSocialAccountStateForCredentialFailure({
       workspaceId: fixture.workspaceId,
       accountId,
       credentialId,
-      credentialUpdatedAt: new Date(current.rows[0].updated_at),
+      credentialUpdatedAt: String(current.rows[0].updated_at),
       status: "reauthorization_required",
       db: database(),
     });
