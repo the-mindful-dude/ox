@@ -103,7 +103,7 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     providerMetadata: socialAccounts.providerMetadata, capabilities: socialAccounts.capabilities,
     accountStatus: socialAccounts.status,
     credentialId: integrationCredentials.id,
-    credentialUpdatedAt: integrationCredentials.updatedAt,
+    credentialUpdatedAt: sql<string>`${integrationCredentials.updatedAt}::text`,
   }).from(publishingJobs)
     .innerJoin(contentDrafts, and(
       eq(contentDrafts.id, publishingJobs.draftId), eq(contentDrafts.workspaceId, publishingJobs.workspaceId),
