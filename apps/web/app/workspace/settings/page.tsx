@@ -39,6 +39,9 @@ export default async function WorkspaceSettingsPage({ searchParams }: { searchPa
       <section aria-label="Agent operating policy">
         <AgentOperatingSettings />
       </section>
+      <section aria-label="Connected accounts">
+        <WorkspaceConnectedAccountsSettings />
+      </section>
     </main>
   );
 }
