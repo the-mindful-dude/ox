@@ -294,6 +294,37 @@ integration("credential refresh service PostgreSQL integration", () => {
     });
   });
 
+  it("selects an active credential ahead of a newer revoked credential", async () => {
+    const fixture = await createFixture("Credential active ordering");
+    const { accountId, context } = await createAccount(fixture.workspaceId);
+    const original = await pool.query(
+      "SELECT id FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    const activeCredentialId = Number(original.rows[0].id);
+    const revokedPayload = encryptCredential({
+      accessToken: "revoked-access",
+      refreshToken: "revoked-refresh",
+      tokenType: "Bearer",
+      scopes: ["users.read"],
+    }, context, encryptionKey);
+    await pool.query(
+      `INSERT INTO integration_credentials
+        (workspace_id,social_account_id,provider,encrypted_payload,key_version,scopes,revoked_at,updated_at)
+       VALUES ($1,$2,'x',$3,$4,'["users.read"]'::jsonb,now(),now()+interval '1 minute')`,
+      [fixture.workspaceId, accountId, revokedPayload, CREDENTIAL_KEY_VERSION],
+    );
+
+    const selected = await pool.query(
+      `SELECT id FROM integration_credentials
+       WHERE workspace_id=$1 AND social_account_id=$2
+       ORDER BY revoked_at DESC,updated_at DESC,id DESC
+       LIMIT 1`,
+      [fixture.workspaceId, accountId],
+    );
+    expect(Number(selected.rows[0].id)).toBe(activeCredentialId);
+  });
+
   it("does not apply a delayed publishing credential failure after OAuth reconnect", async () => {
     const fixture = await createFixture("Credential failure reconnect fence");
     const { accountId } = await createAccount(fixture.workspaceId);
