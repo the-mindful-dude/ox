@@ -47,7 +47,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
 
   const result = await getDb().transaction(async (tx) => {
     const selected = await tx.execute(sql`
-      SELECT j.id,j.status,j.draft_id,j.target_account_id,j.approval_id,j.attempt_count,j.max_attempts,
+      SELECT j.id,j.status,j.draft_id,j.target_account_id,j.approval_id,j.attempt_count,j.total_attempt_count,j.max_attempts,
         d.status AS draft_status,d.revision,d.approved_revision,d.platform,
         a.status AS account_status,a.capabilities,
         ca.revision AS approval_revision,ca.decision AS approval_decision
@@ -60,7 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
     `);
     const job = selected.rows[0] as {
       id: number; status: string; draft_id: number; target_account_id: number; approval_id: number;
-      attempt_count: number; max_attempts: number; draft_status: string; revision: number;
+      attempt_count: number; total_attempt_count: number; max_attempts: number; draft_status: string; revision: number;
       approved_revision: number | null; platform: string; account_status: string;
       capabilities: Record<string, unknown>; approval_revision: number; approval_decision: string;
     } | undefined;
@@ -99,6 +99,12 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
         }
       }
       await tx.execute(sql`
+        UPDATE publishing_job_attempts SET state='reconciled_published',
+          provider_post_id=${providerPostId},canonical_url=${canonicalUrl},actor_user_id=${session.user.id},finished_at=${now}
+        WHERE workspace_id=${workspace.id} AND publishing_job_id=${jobId}
+          AND attempt_number=${job.total_attempt_count} AND state='uncertain'
+      `);
+      await tx.execute(sql`
         UPDATE publishing_jobs SET status='succeeded',provider_result=${JSON.stringify({ providerPostId, canonicalUrl, reconciled: true })}::jsonb,
           error_code=NULL,finished_at=${now},lease_token=NULL,lease_expires_at=NULL
         WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
@@ -121,6 +127,12 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
     }
     const now = new Date();
     await tx.execute(sql`
+      UPDATE publishing_job_attempts SET state='reconciled_not_published',
+        actor_user_id=${session.user.id},finished_at=${now}
+      WHERE workspace_id=${workspace.id} AND publishing_job_id=${jobId}
+        AND attempt_number=${job.total_attempt_count} AND state='uncertain'
+    `);
+    await tx.execute(sql`
       UPDATE publishing_jobs SET status='queued',available_at=${now},attempt_count=0,
         error_code=NULL,finished_at=NULL,lease_token=NULL,lease_expires_at=NULL
       WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
@@ -133,7 +145,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
       VALUES(${workspace.id},${session.user.id},'publishing.reconciled_not_published','publishing_job',${String(jobId)},
         'Uncertain provider outcome confirmed not published; job requeued',
-        ${JSON.stringify({ provider: job.platform, comment, attemptsReset: true })}::jsonb)
+        ${JSON.stringify({ provider: job.platform, comment, cycleAttemptsReset: true, lifetimeAttempts: job.total_attempt_count })}::jsonb)
     `);
     return { status: 200 as const, body: { reconciled: true, decision: "not_published", jobId } };
   });

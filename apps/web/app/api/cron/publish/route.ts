@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, contentApprovals, contentDrafts, integrationCredentials, publishedPosts, publishingJobs, socialAccounts } from "@/lib/db/schema";
+import { activityEvents, contentApprovals, contentDrafts, integrationCredentials, publishedPosts, publishingJobAttempts, publishingJobs, socialAccounts } from "@/lib/db/schema";
 import { getValidSocialAccessToken } from "@/lib/integrations/credential-store";
 import { updateSocialAccountStateForCredentialFailure } from "@/lib/integrations/credential-failure-state";
 import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social-publishers";
@@ -39,10 +39,23 @@ async function claimJob() {
       leaseToken,
       leaseExpiresAt: new Date(Date.now() + LEASE_MS),
       attemptCount: sql`${publishingJobs.attemptCount}+1`,
+      totalAttemptCount: sql`${publishingJobs.totalAttemptCount}+1`,
       startedAt: new Date(),
     }).where(and(eq(publishingJobs.id, candidate.id), eq(publishingJobs.status, "queued")))
-      .returning({ id: publishingJobs.id, workspaceId: publishingJobs.workspaceId, leaseToken: publishingJobs.leaseToken, traceId: publishingJobs.traceId });
-    return claimed ? { ...claimed, leaseToken } : null;
+      .returning({
+        id: publishingJobs.id, workspaceId: publishingJobs.workspaceId,
+        leaseToken: publishingJobs.leaseToken, traceId: publishingJobs.traceId,
+        totalAttemptCount: publishingJobs.totalAttemptCount,
+      });
+    if (!claimed) return null;
+    await tx.insert(publishingJobAttempts).values({
+      workspaceId: claimed.workspaceId,
+      publishingJobId: claimed.id,
+      attemptNumber: claimed.totalAttemptCount,
+      leaseToken,
+      state: "started",
+    });
+    return { ...claimed, leaseToken };
   });
 }
 
@@ -65,6 +78,16 @@ async function finishFailure(input: {
       eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, input.token),
     )).returning({ id: publishingJobs.id });
     if (!updated) return;
+    await tx.update(publishingJobAttempts).set({
+      state: uncertain ? "uncertain" : retry ? "retry_scheduled" : "failed",
+      errorCode: input.code,
+      finishedAt: now,
+    }).where(and(
+      eq(publishingJobAttempts.workspaceId, input.workspaceId),
+      eq(publishingJobAttempts.publishingJobId, input.id),
+      eq(publishingJobAttempts.leaseToken, input.token),
+      eq(publishingJobAttempts.state, "started"),
+    ));
     if (!retry && !uncertain) {
       await tx.execute(sql`UPDATE content_drafts SET status='failed',updated_at=${now}
         WHERE id=${input.draftId} AND workspace_id=${input.workspaceId} AND status IN ('scheduled','publishing')`);
@@ -269,6 +292,17 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
           },
         );
       }
+      await tx.update(publishingJobAttempts).set({
+        state: "succeeded",
+        providerPostId: published.providerPostId,
+        canonicalUrl: published.canonicalUrl,
+        finishedAt: now,
+      }).where(and(
+        eq(publishingJobAttempts.workspaceId, job.workspaceId),
+        eq(publishingJobAttempts.publishingJobId, job.id),
+        eq(publishingJobAttempts.leaseToken, claim.leaseToken),
+        eq(publishingJobAttempts.state, "started"),
+      ));
       await tx.update(publishingJobs).set({
         status: "succeeded",
         providerResult: { providerPostId: published.providerPostId, canonicalUrl: published.canonicalUrl },
@@ -318,6 +352,7 @@ export async function GET(request: Request) {
     id: publishingJobs.id,
     workspaceId: publishingJobs.workspaceId,
     attemptCount: publishingJobs.attemptCount,
+    totalAttemptCount: publishingJobs.totalAttemptCount,
   }).from(publishingJobs).where(and(
     eq(publishingJobs.status, "publishing"),
     lte(publishingJobs.leaseExpiresAt, new Date()),
@@ -339,6 +374,16 @@ export async function GET(request: Request) {
         lte(publishingJobs.leaseExpiresAt, now),
       )).returning({ id: publishingJobs.id, attemptCount: publishingJobs.attemptCount });
       if (!stale) return;
+      await tx.update(publishingJobAttempts).set({
+        state: "uncertain",
+        errorCode: "publishing_lease_expired",
+        finishedAt: now,
+      }).where(and(
+        eq(publishingJobAttempts.workspaceId, candidate.workspaceId),
+        eq(publishingJobAttempts.publishingJobId, candidate.id),
+        eq(publishingJobAttempts.attemptNumber, candidate.totalAttemptCount),
+        eq(publishingJobAttempts.state, "started"),
+      ));
 
       await recordTrustedInternalEvent(tx, {
         workspaceId: candidate.workspaceId,

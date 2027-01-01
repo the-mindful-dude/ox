@@ -330,6 +330,7 @@ export const publishingJobs = pgTable("publishing_jobs", {
   status: text("status").notNull().default("queued"),
   scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
   attemptCount: integer("attempt_count").notNull().default(0),
+  totalAttemptCount: integer("total_attempt_count").notNull().default(0),
   maxAttempts: integer("max_attempts").notNull().default(5),
   availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
   leaseToken: text("lease_token"),
@@ -345,6 +346,26 @@ export const publishingJobs = pgTable("publishing_jobs", {
   foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "publishing_jobs_draft_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.approvalId], foreignColumns: [contentApprovals.workspaceId, contentApprovals.id], name: "publishing_jobs_approval_workspace_fk" }).onDelete("restrict"),
   foreignKey({ columns: [table.workspaceId, table.targetAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "publishing_jobs_account_workspace_fk" }).onDelete("restrict"),
+]);
+
+export const publishingJobAttempts = pgTable("publishing_job_attempts", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: bigint("workspace_id", { mode: "number" }).notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  publishingJobId: bigint("publishing_job_id", { mode: "number" }).notNull(),
+  attemptNumber: integer("attempt_number").notNull(),
+  leaseToken: uuid("lease_token").notNull().unique(),
+  state: text("state").notNull(),
+  errorCode: text("error_code"),
+  providerPostId: text("provider_post_id"),
+  canonicalUrl: text("canonical_url"),
+  actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("publishing_job_attempts_job_number_unique").on(table.publishingJobId, table.attemptNumber),
+  index("publishing_job_attempts_workspace_job_idx").on(table.workspaceId, table.publishingJobId, table.attemptNumber),
+  foreignKey({ columns: [table.workspaceId, table.publishingJobId], foreignColumns: [publishingJobs.workspaceId, publishingJobs.id], name: "publishing_job_attempts_job_workspace_fk" }).onDelete("cascade"),
+  check("publishing_job_attempts_state_check", sql`${table.state} IN ('started','retry_scheduled','failed','uncertain','succeeded','reconciled_not_published','reconciled_published')`),
 ]);
 
 export const publishedPosts = pgTable("published_posts", {
