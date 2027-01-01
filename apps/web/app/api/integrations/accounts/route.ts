@@ -35,7 +35,7 @@ export async function GET() {
           eq(integrationCredentials.workspaceId, workspace.id),
           inArray(integrationCredentials.socialAccountId, accounts.map((account) => account.id)),
         ))
-        .orderBy(desc(integrationCredentials.updatedAt), desc(integrationCredentials.id))
+        .orderBy(desc(integrationCredentials.revokedAt), desc(integrationCredentials.updatedAt), desc(integrationCredentials.id))
     : [];
   const credentialByAccount = new Map<number, (typeof credentials)[number]>();
   for (const credential of credentials) {
