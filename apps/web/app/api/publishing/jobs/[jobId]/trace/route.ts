@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { publishingJobs } from "@/lib/db/schema";
+import { publishingJobAttempts, publishingJobs } from "@/lib/db/schema";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { listPublishingTraceSpans } from "@/lib/agent/agent-tracing";
@@ -27,6 +27,22 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
     eq(publishingJobs.workspaceId, workspace.id),
   )).limit(1);
   if (!job) return NextResponse.json({ error: "Publishing job not found." }, { status: 404 });
-  const spans = await listPublishingTraceSpans({ workspaceId: workspace.id, publishingJobId: jobId });
-  return NextResponse.json({ job, spans }, { headers: { "Cache-Control": "private, no-store" } });
+  const [spans, attempts] = await Promise.all([
+    listPublishingTraceSpans({ workspaceId: workspace.id, publishingJobId: jobId }),
+    getDb().select({
+      id: publishingJobAttempts.id,
+      attemptNumber: publishingJobAttempts.attemptNumber,
+      state: publishingJobAttempts.state,
+      errorCode: publishingJobAttempts.errorCode,
+      providerPostId: publishingJobAttempts.providerPostId,
+      canonicalUrl: publishingJobAttempts.canonicalUrl,
+      actorUserId: publishingJobAttempts.actorUserId,
+      startedAt: publishingJobAttempts.startedAt,
+      finishedAt: publishingJobAttempts.finishedAt,
+    }).from(publishingJobAttempts).where(and(
+      eq(publishingJobAttempts.workspaceId, workspace.id),
+      eq(publishingJobAttempts.publishingJobId, jobId),
+    )).orderBy(publishingJobAttempts.attemptNumber).limit(100),
+  ]);
+  return NextResponse.json({ job, spans, attempts }, { headers: { "Cache-Control": "private, no-store" } });
 }
