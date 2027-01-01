@@ -1,9 +1,10 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { activityEvents, contentApprovals, contentDrafts, integrationCredentials, publishedPosts, publishingJobs, socialAccounts } from "@/lib/db/schema";
 import { getValidSocialAccessToken } from "@/lib/integrations/credential-store";
+import { updateSocialAccountStateForCredentialFailure } from "@/lib/integrations/credential-failure-state";
 import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social-publishers";
 import { isSocialProvider } from "@/lib/integrations/provider-registry";
 import { validateDraftContent } from "@/lib/content/platform-constraints";
@@ -123,7 +124,8 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     .where(and(
       eq(publishingJobs.id, claim.id), eq(publishingJobs.workspaceId, claim.workspaceId),
       eq(publishingJobs.status, "publishing"), eq(publishingJobs.leaseToken, claim.leaseToken),
-    )).limit(1).for("share", { of: socialAccounts });
+    )).orderBy(desc(integrationCredentials.updatedAt), desc(integrationCredentials.id))
+    .limit(1).for("share", { of: socialAccounts });
   if (!job) return "lost_lease";
 
   const accountHasPublishCapability = (job.capabilities as Record<string, unknown> | null)?.publish === true;
@@ -207,38 +209,24 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     }
   } catch (error) {
     if (error instanceof Error && error.message === "social_credential_reauthorization_required") {
-      await getDb().update(socialAccounts).set({
-        status: "reauthorization_required", capabilities: { read: false, publish: false }, updatedAt: new Date(),
-      }).where(and(
-        eq(socialAccounts.id, job.accountId),
-        eq(socialAccounts.workspaceId, job.workspaceId),
-        sql`EXISTS (
-          SELECT 1 FROM integration_credentials
-          WHERE id=${job.credentialId}
-            AND workspace_id=${job.workspaceId}
-            AND social_account_id=${job.accountId}
-            AND revoked_at IS NULL
-            AND updated_at=${job.credentialUpdatedAt}
-        )`,
-      ));
+      await updateSocialAccountStateForCredentialFailure({
+        workspaceId: job.workspaceId,
+        accountId: job.accountId,
+        credentialId: job.credentialId,
+        credentialUpdatedAt: job.credentialUpdatedAt,
+        status: "reauthorization_required",
+      });
     } else if (error instanceof Error && [
       "social_credential_expired", "social_credential_missing", "social_credential_decryption_failed",
       "social_credential_key_version_unsupported", "oauth_provider_rejected", "provider_authorization_failed",
     ].includes(error.message)) {
-      await getDb().update(socialAccounts).set({
-        status: "expired", capabilities: { read: false, publish: false }, updatedAt: new Date(),
-      }).where(and(
-        eq(socialAccounts.id, job.accountId),
-        eq(socialAccounts.workspaceId, job.workspaceId),
-        sql`EXISTS (
-          SELECT 1 FROM integration_credentials
-          WHERE id=${job.credentialId}
-            AND workspace_id=${job.workspaceId}
-            AND social_account_id=${job.accountId}
-            AND revoked_at IS NULL
-            AND updated_at=${job.credentialUpdatedAt}
-        )`,
-      ));
+      await updateSocialAccountStateForCredentialFailure({
+        workspaceId: job.workspaceId,
+        accountId: job.accountId,
+        credentialId: job.credentialId,
+        credentialUpdatedAt: job.credentialUpdatedAt,
+        status: "expired",
+      });
     }
     const failure = error instanceof SocialPublishError
       ? error
