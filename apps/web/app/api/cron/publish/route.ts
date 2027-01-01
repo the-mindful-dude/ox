@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { activityEvents, contentApprovals, contentDrafts, publishedPosts, publishingJobs, socialAccounts } from "@/lib/db/schema";
+import { activityEvents, contentApprovals, contentDrafts, integrationCredentials, publishedPosts, publishingJobs, socialAccounts } from "@/lib/db/schema";
 import { getValidSocialAccessToken } from "@/lib/integrations/credential-store";
 import { publishSocialPost, SocialPublishError } from "@/lib/integrations/social-publishers";
 import { isSocialProvider } from "@/lib/integrations/provider-registry";
@@ -101,6 +101,8 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     providerAccountId: socialAccounts.providerAccountId, handle: socialAccounts.handle,
     providerMetadata: socialAccounts.providerMetadata, capabilities: socialAccounts.capabilities,
     accountStatus: socialAccounts.status,
+    credentialId: integrationCredentials.id,
+    credentialUpdatedAt: integrationCredentials.updatedAt,
   }).from(publishingJobs)
     .innerJoin(contentDrafts, and(
       eq(contentDrafts.id, publishingJobs.draftId), eq(contentDrafts.workspaceId, publishingJobs.workspaceId),
@@ -112,6 +114,11 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     ))
     .innerJoin(socialAccounts, and(
       eq(socialAccounts.id, publishingJobs.targetAccountId), eq(socialAccounts.workspaceId, publishingJobs.workspaceId),
+    ))
+    .leftJoin(integrationCredentials, and(
+      eq(integrationCredentials.socialAccountId, socialAccounts.id),
+      eq(integrationCredentials.workspaceId, socialAccounts.workspaceId),
+      sql`${integrationCredentials.revokedAt} IS NULL`,
     ))
     .where(and(
       eq(publishingJobs.id, claim.id), eq(publishingJobs.workspaceId, claim.workspaceId),
@@ -202,14 +209,36 @@ async function processJob(claim: { id: number; workspaceId: number; leaseToken: 
     if (error instanceof Error && error.message === "social_credential_reauthorization_required") {
       await getDb().update(socialAccounts).set({
         status: "reauthorization_required", capabilities: { read: false, publish: false }, updatedAt: new Date(),
-      }).where(and(eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId)));
+      }).where(and(
+        eq(socialAccounts.id, job.accountId),
+        eq(socialAccounts.workspaceId, job.workspaceId),
+        sql`EXISTS (
+          SELECT 1 FROM integration_credentials
+          WHERE id=${job.credentialId}
+            AND workspace_id=${job.workspaceId}
+            AND social_account_id=${job.accountId}
+            AND revoked_at IS NULL
+            AND updated_at=${job.credentialUpdatedAt}
+        )`,
+      ));
     } else if (error instanceof Error && [
       "social_credential_expired", "social_credential_missing", "social_credential_decryption_failed",
       "social_credential_key_version_unsupported", "oauth_provider_rejected", "provider_authorization_failed",
     ].includes(error.message)) {
       await getDb().update(socialAccounts).set({
         status: "expired", capabilities: { read: false, publish: false }, updatedAt: new Date(),
-      }).where(and(eq(socialAccounts.id, job.accountId), eq(socialAccounts.workspaceId, job.workspaceId)));
+      }).where(and(
+        eq(socialAccounts.id, job.accountId),
+        eq(socialAccounts.workspaceId, job.workspaceId),
+        sql`EXISTS (
+          SELECT 1 FROM integration_credentials
+          WHERE id=${job.credentialId}
+            AND workspace_id=${job.workspaceId}
+            AND social_account_id=${job.accountId}
+            AND revoked_at IS NULL
+            AND updated_at=${job.credentialUpdatedAt}
+        )`,
+      ));
     }
     const failure = error instanceof SocialPublishError
       ? error
