@@ -188,10 +188,16 @@ export async function refreshSocialAccountCredential(input: {
     tokens = await refreshProviderToken({ config, refreshToken: stored.refreshToken });
   } catch (error) {
     const errorCode = safeRefreshError(error);
-    const requiresReauthorization = errorCode !== "oauth_rate_limited"
-      && errorCode !== "oauth_provider_not_configured"
-      && errorCode !== "oauth_encryption_key_missing"
-      && errorCode !== "oauth_encryption_key_invalid";
+    // Only definitive credential/provider rejection or an unusable token response
+    // requires reconnect. Provider outages and rate limits must not revoke a still
+    // usable account; ambiguous timeouts remain non-retryable without rotation recovery.
+    const requiresReauthorization = [
+      "oauth_provider_rejected",
+      "oauth_token_response_invalid",
+      "oauth_expiry_invalid",
+      "oauth_refresh_token_missing",
+      "credential_key_version_unsupported",
+    ].includes(errorCode);
     const released = await releaseFailedClaim({
       db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
       claim, errorCode, requiresReauthorization,
