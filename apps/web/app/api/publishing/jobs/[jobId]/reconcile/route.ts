@@ -117,7 +117,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
         VALUES(${workspace.id},${session.user.id},'publishing.reconciled_published','publishing_job',${String(jobId)},
           'Uncertain provider outcome reconciled as published',
-          ${JSON.stringify({ provider: job.platform, providerPostId, canonicalUrl, comment })}::jsonb)
+          ${JSON.stringify({ provider: job.platform, attemptNumber: job.total_attempt_count, lifetimeAttempts: job.total_attempt_count, providerPostId, canonicalUrl, comment })}::jsonb)
       `);
       return { status: 200 as const, body: { reconciled: true, decision: "published", jobId } };
     }
@@ -145,7 +145,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
       VALUES(${workspace.id},${session.user.id},'publishing.reconciled_not_published','publishing_job',${String(jobId)},
         'Uncertain provider outcome confirmed not published; job requeued',
-        ${JSON.stringify({ provider: job.platform, comment, cycleAttemptsReset: true, lifetimeAttempts: job.total_attempt_count })}::jsonb)
+        ${JSON.stringify({ provider: job.platform, attemptNumber: job.total_attempt_count, comment, cycleAttemptsReset: true, lifetimeAttempts: job.total_attempt_count })}::jsonb)
     `);
     return { status: 200 as const, body: { reconciled: true, decision: "not_published", jobId } };
   });
