@@ -300,7 +300,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Confirm provider-side revocation and build a provider-credential rotation workflow.
 - [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
 - [x] Validate an existing published-post identity after provider-ID uniqueness conflicts before settling a publishing job; quarantine conflicting ownership instead of silently marking another draft as published (CI run #53172945270 passed all stages).
-- [ ] Persist an immutable workspace-scoped ledger for every publishing attempt, including lease identity, provider outcome and operator reconciliation; preserve lifetime attempt numbering when an uncertain job is explicitly requeued.
+- [ ] Persist a durable workspace-scoped ledger for every publishing attempt, including lease identity, provider outcome and operator reconciliation; preserve lifetime attempt numbering when an uncertain job is explicitly requeued.
 - [ ] Align the publishing-job database state constraint with the worker's queued, publishing, uncertain and terminal lifecycle states; preserve legacy running rows.
 - [ ] Expose bounded, workspace-scoped publishing attempt history through the existing investigation API without leaking lease tokens.
 - [ ] Provider-backed analytics with source and freshness metadata.
