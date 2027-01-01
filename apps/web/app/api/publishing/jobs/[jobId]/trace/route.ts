@@ -45,15 +45,17 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
       eq(publishingJobAttempts.workspaceId, workspace.id),
       eq(publishingJobAttempts.publishingJobId, jobId),
     )).orderBy(desc(publishingJobAttempts.attemptNumber)).limit(100),
-    listPublishingReconciliationEvents(getDb(), workspace.id, jobId),
+    listPublishingReconciliationEvents(getDb(), workspace.id, jobId, 51),
   ]);
   attempts.reverse();
+  const reconciliationHistoryTruncated = reconciliationEvents.length > 50;
+  const visibleReconciliationEvents = reconciliationEvents.slice(-50);
   return NextResponse.json({
     job,
     spans,
     attempts,
-    reconciliationEvents,
-    reconciliationHistoryTruncated: reconciliationEvents.length === 50,
+    reconciliationEvents: visibleReconciliationEvents,
+    reconciliationHistoryTruncated,
     attemptHistoryTruncated: job.totalAttemptCount > attempts.length,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
