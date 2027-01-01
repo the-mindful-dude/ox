@@ -346,6 +346,7 @@ export const publishingJobs = pgTable("publishing_jobs", {
   foreignKey({ columns: [table.workspaceId, table.draftId], foreignColumns: [contentDrafts.workspaceId, contentDrafts.id], name: "publishing_jobs_draft_workspace_fk" }).onDelete("cascade"),
   foreignKey({ columns: [table.workspaceId, table.approvalId], foreignColumns: [contentApprovals.workspaceId, contentApprovals.id], name: "publishing_jobs_approval_workspace_fk" }).onDelete("restrict"),
   foreignKey({ columns: [table.workspaceId, table.targetAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "publishing_jobs_account_workspace_fk" }).onDelete("restrict"),
+  check("publishing_jobs_status_check", sql`${table.status} IN ('queued','running','publishing','succeeded','failed','cancelled','uncertain')`),
 ]);
 
 export const publishingJobAttempts = pgTable("publishing_job_attempts", {
