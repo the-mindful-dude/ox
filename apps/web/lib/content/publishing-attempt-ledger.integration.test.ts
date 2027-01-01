@@ -192,6 +192,10 @@ integration("publishing attempt ledger PostgreSQL integration", () => {
     });
     expect(events[1].metadata).toMatchObject({ attemptNumber: 3, cycleAttemptsReset: true });
     expect(events[0]).not.toHaveProperty("leaseToken");
+
+    const boundedEvents = await listPublishingReconciliationEvents(db, fixture.workspaceId, fixture.jobId, 1);
+    expect(boundedEvents).toHaveLength(1);
+    expect(boundedEvents[0].eventType).toBe("publishing.reconciled_not_published");
   });
 
   it("rejects attempt rows that claim another workspace's publishing job", async () => {
