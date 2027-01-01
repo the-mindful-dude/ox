@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "@/lib/db/schema";
+import { listLatestPublishingAttempts } from "@/lib/content/publishing-queue-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -117,6 +120,40 @@ integration("publishing attempt ledger PostgreSQL integration", () => {
       { attempt_number: 2, state: "started" },
     ]);
     expect(job.rows[0]).toMatchObject({ attempt_count: 1, total_attempt_count: 2 });
+  });
+
+  it("projects only the newest attempt for each requested job within the requested workspace", async () => {
+    const first = await createFixture();
+    const otherWorkspace = await createFixture();
+    const firstToken = randomUUID();
+    const latestToken = randomUUID();
+    const foreignToken = randomUUID();
+
+    await pool.query(
+      `INSERT INTO publishing_job_attempts
+        (workspace_id,publishing_job_id,attempt_number,lease_token,state,error_code)
+       VALUES ($1,$2,1,$3,'failed','provider_timeout'),
+              ($1,$2,2,$4,'uncertain','publishing_lease_expired'),
+              ($5,$6,1,$7,'succeeded',NULL)`,
+      [first.workspaceId, first.jobId, firstToken, latestToken,
+       otherWorkspace.workspaceId, otherWorkspace.jobId, foreignToken],
+    );
+
+    const db = drizzle(pool, { schema });
+    const attempts = await listLatestPublishingAttempts(
+      db,
+      first.workspaceId,
+      [first.jobId, otherWorkspace.jobId],
+    );
+
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      publishingJobId: first.jobId,
+      attemptNumber: 2,
+      state: "uncertain",
+      errorCode: "publishing_lease_expired",
+    });
+    expect(attempts[0]).not.toHaveProperty("leaseToken");
   });
 
   it("rejects attempt rows that claim another workspace's publishing job", async () => {
