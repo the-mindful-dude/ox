@@ -293,6 +293,52 @@ integration("credential refresh service PostgreSQL integration", () => {
     });
   });
 
+  it("keeps the account connected when the provider is temporarily unavailable", async () => {
+    const fixture = await createFixture("Credential refresh provider outage");
+    const { accountId } = await createAccount(fixture.workspaceId);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+      JSON.stringify({ error: "temporarily_unavailable" }),
+      { status: 503, headers: { "content-type": "application/json" } },
+    )));
+
+    await expect(refreshSocialAccountCredential({
+      workspaceId: fixture.workspaceId,
+      accountId,
+      actorUserId: fixture.userId,
+      db: database(),
+    })).resolves.toEqual({
+      status: "failed",
+      errorCode: "oauth_provider_unavailable",
+      retryable: false,
+    });
+
+    const account = await pool.query(
+      "SELECT status,capabilities FROM social_accounts WHERE workspace_id=$1 AND id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    expect(account.rows[0]).toMatchObject({
+      status: "connected",
+      capabilities: { read: true, publish: true },
+    });
+    const credential = await pool.query(
+      "SELECT refresh_lease_token,refresh_error_code FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
+      [fixture.workspaceId, accountId],
+    );
+    expect(credential.rows[0]).toMatchObject({
+      refresh_lease_token: null,
+      refresh_error_code: "oauth_provider_unavailable",
+    });
+    const audit = await pool.query(
+      "SELECT metadata FROM activity_events WHERE workspace_id=$1 AND entity_id=$2",
+      [fixture.workspaceId, String(accountId)],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].metadata).toMatchObject({
+      errorCode: "oauth_provider_unavailable",
+      requiresReauthorization: false,
+    });
+  });
+
   it("automatically refreshes expiring credentials before publishing and records worker attribution", async () => {
     const fixture = await createFixture("Credential refresh publishing preflight");
     const { accountId, context } = await createAccount(fixture.workspaceId);
