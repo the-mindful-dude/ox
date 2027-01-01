@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
+import { listPublishingReconciliationEvents } from "@/lib/content/publishing-queue-read-model";
 import { listLatestPublishingAttempts } from "@/lib/content/publishing-queue-read-model";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -154,6 +155,43 @@ integration("publishing attempt ledger PostgreSQL integration", () => {
       errorCode: "publishing_lease_expired",
     });
     expect(attempts[0]).not.toHaveProperty("leaseToken");
+  });
+
+  it("projects bounded reconciliation audit evidence for the exact workspace and publishing job", async () => {
+    const fixture = await createFixture();
+    const foreign = await createFixture();
+    const db = drizzle(pool, { schema });
+
+    const firstActor = fixtures.find((item) => item.workspaceId === fixture.workspaceId)!.userId;
+    const foreignActor = fixtures.find((item) => item.workspaceId === foreign.workspaceId)!.userId;
+    await pool.query(
+      `INSERT INTO activity_events
+        (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata,created_at)
+       VALUES
+        ($1,$2,'publishing.reconciled_published','publishing_job',$3,'Confirmed published',
+          '{"attemptNumber":2,"providerPostId":"post-2"}'::jsonb,'2026-12-30T10:00:00Z'),
+        ($1,$2,'publishing.reconciled_not_published','publishing_job',$3,'Confirmed not published',
+          '{"attemptNumber":3,"cycleAttemptsReset":true}'::jsonb,'2026-12-30T11:00:00Z'),
+        ($1,$2,'publishing.job_created','publishing_job',$3,'Unrelated event',
+          '{}'::jsonb,'2026-12-30T12:00:00Z'),
+        ($4,$5,'publishing.reconciled_published','publishing_job',$6,'Foreign workspace event',
+          '{"attemptNumber":1}'::jsonb,'2026-12-30T13:00:00Z')`,
+      [fixture.workspaceId, firstActor, String(fixture.jobId), foreign.workspaceId, foreignActor, String(foreign.jobId)],
+    );
+
+    const events = await listPublishingReconciliationEvents(db, fixture.workspaceId, fixture.jobId);
+    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.eventType)).toEqual([
+      "publishing.reconciled_published",
+      "publishing.reconciled_not_published",
+    ]);
+    expect(events[0]).toMatchObject({
+      actorUserId: firstActor,
+      summary: "Confirmed published",
+      metadata: { attemptNumber: 2, providerPostId: "post-2" },
+    });
+    expect(events[1].metadata).toMatchObject({ attemptNumber: 3, cycleAttemptsReset: true });
+    expect(events[0]).not.toHaveProperty("leaseToken");
   });
 
   it("rejects attempt rows that claim another workspace's publishing job", async () => {
