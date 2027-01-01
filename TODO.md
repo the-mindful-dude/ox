@@ -304,6 +304,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Align the publishing-job database state constraint with the worker's queued, publishing, uncertain and terminal lifecycle states; preserve legacy running rows (CI run #53180652857 passed all stages).
 - [x] Expose bounded, workspace-scoped publishing attempt history through the existing investigation API without leaking lease tokens (CI run #53180652857 passed all stages).
 - [x] Include the latest attempt outcome and lifetime attempt count in the publishing queue projection, with workspace-isolation and lease-token omission coverage (CI run #53181238234 passed migrations, typecheck, tests, production build and Playwright).
+- [x] Correlate publishing attempt outcomes with actor-attributed reconciliation audit events in the bounded job trace; index the workspace/job audit lookup and verify ordering, event filtering, workspace isolation and response bounds (CI run #53182132007 passed migrations, typecheck, tests, production build and Playwright).
 - [ ] Provider-backed analytics with source and freshness metadata.
 - [x] Replace dashboard preview metrics and illustrative activity bars with database-backed workspace counts and a timezone-aware seven-day activity series.
 - [x] Workspace activity timeline with cursor pagination and category filters, backed by the existing activity audit stream.
