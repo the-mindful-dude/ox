@@ -303,7 +303,7 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [x] Persist a durable workspace-scoped ledger for every publishing attempt, including lease identity, provider outcome and operator reconciliation; preserve lifetime attempt numbering when an uncertain job is explicitly requeued (CI run #53180652857 passed migrations, typecheck, tests, production build and Playwright).
 - [x] Align the publishing-job database state constraint with the worker's queued, publishing, uncertain and terminal lifecycle states; preserve legacy running rows (CI run #53180652857 passed all stages).
 - [x] Expose bounded, workspace-scoped publishing attempt history through the existing investigation API without leaking lease tokens (CI run #53180652857 passed all stages).
-- [ ] Include the latest attempt outcome and lifetime attempt count in the publishing queue projection, with workspace-isolation and lease-token omission coverage.
+- [x] Include the latest attempt outcome and lifetime attempt count in the publishing queue projection, with workspace-isolation and lease-token omission coverage (CI run #53181238234 passed migrations, typecheck, tests, production build and Playwright).
 - [ ] Provider-backed analytics with source and freshness metadata.
 - [x] Replace dashboard preview metrics and illustrative activity bars with database-backed workspace counts and a timezone-aware seven-day activity series.
 - [x] Workspace activity timeline with cursor pagination and category filters, backed by the existing activity audit stream.
