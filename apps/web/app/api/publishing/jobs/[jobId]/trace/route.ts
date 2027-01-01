@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { publishingJobAttempts, publishingJobs } from "@/lib/db/schema";
@@ -22,6 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
     id: publishingJobs.id,
     traceId: publishingJobs.traceId,
     status: publishingJobs.status,
+    totalAttemptCount: publishingJobs.totalAttemptCount,
   }).from(publishingJobs).where(and(
     eq(publishingJobs.id, jobId),
     eq(publishingJobs.workspaceId, workspace.id),
@@ -42,7 +43,13 @@ export async function GET(_request: Request, context: { params: Promise<{ jobId:
     }).from(publishingJobAttempts).where(and(
       eq(publishingJobAttempts.workspaceId, workspace.id),
       eq(publishingJobAttempts.publishingJobId, jobId),
-    )).orderBy(publishingJobAttempts.attemptNumber).limit(100),
+    )).orderBy(desc(publishingJobAttempts.attemptNumber)).limit(100),
   ]);
-  return NextResponse.json({ job, spans, attempts }, { headers: { "Cache-Control": "private, no-store" } });
+  attempts.reverse();
+  return NextResponse.json({
+    job,
+    spans,
+    attempts,
+    attemptHistoryTruncated: job.totalAttemptCount > attempts.length,
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
