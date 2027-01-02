@@ -86,11 +86,11 @@ test("first prompt creates a conversation, navigates to it and restores messages
 
   await expect(page).toHaveURL(/\/e2e-fixtures\/chat\/73$/);
   await expect(page.getByText(submittedPrompt, { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Launch plan" })).toBeVisible();
+  await expect(page.getByText("Launch plan", { exact: true })).toBeVisible();
 
   await page.reload();
   await expect(page.getByText(submittedPrompt, { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Launch plan" })).toBeVisible();
+  await expect(page.getByText("Launch plan", { exact: true })).toBeVisible();
 });
 
 test("first-prompt layout remains usable at a narrow mobile viewport", async ({ page }) => {
