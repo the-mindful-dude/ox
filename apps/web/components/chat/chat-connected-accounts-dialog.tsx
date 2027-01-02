@@ -184,6 +184,18 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
             </p>
             {account.credential.lastRefreshAttemptAt && <p className="text-xs text-muted-foreground">Last refresh attempt: {new Date(account.credential.lastRefreshAttemptAt).toLocaleString()}</p>}
             {account.credential.refreshErrorCode && <p className="text-xs text-destructive">Last refresh error: {account.credential.refreshErrorCode.replaceAll("_", " ")}</p>}
+            {account.status === "revoked" && account.credential.providerRevocationStatus === "succeeded" && (
+              <p className="text-xs text-muted-foreground">Provider authorization revoked.</p>
+            )}
+            {account.status === "revoked" && account.credential.providerRevocationStatus === "unsupported" && (
+              <p className="text-xs text-muted-foreground">Provider-side revocation is unsupported. Remove OX from the provider's authorized-app settings.</p>
+            )}
+            {account.status === "revoked" && account.credential.providerRevocationStatus === "pending" && (
+              <p className="text-xs text-muted-foreground">Provider token revocation pending.</p>
+            )}
+            {account.credential.providerRevocationErrorCode && (
+              <p className="text-xs text-destructive">Provider revocation error: {account.credential.providerRevocationErrorCode.replaceAll("_", " ")}</p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
           {(account.credential.status === "expired" || account.credential.status === "expiring_soon") && account.status !== "reauthorization_required" && <Button type="button" size="sm" variant="outline" onClick={() => void refreshCredential(account)}
