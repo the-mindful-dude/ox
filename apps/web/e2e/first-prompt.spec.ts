@@ -82,8 +82,12 @@ test("first prompt creates a conversation, navigates to it and restores messages
   await page.goto("/e2e-fixtures/chat");
   await page.getByRole("button", { name: "Build a plan" }).click();
   const composer = page.getByRole("textbox", { name: "Message OX" });
+  await composer.fill("First line");
+  await composer.press("Shift+Enter");
+  await composer.type("Second line");
+  await expect(composer).toHaveValue("First line\nSecond line");
   await composer.fill(submittedPrompt);
-  await page.getByRole("button", { name: "Send", exact: false }).click();
+  await composer.press("Enter");
 
   await expect(page).toHaveURL(/\/e2e-fixtures\/chat\/73$/);
   await expect(page.getByText(submittedPrompt, { exact: true })).toBeVisible();
