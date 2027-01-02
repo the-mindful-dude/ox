@@ -18,7 +18,7 @@ const COMMANDS: ComposerCommand[] = [
   { name: "/help", description: "Show prompt shortcuts", value: "help" },
 ];
 
-export function ChatComposer({ value, onChange, onSubmit, busy, running = false, stopping = false, onStop, references = [], onCommand, onReferenceSelect }: {
+export function ChatComposer({ value, onChange, onSubmit, busy, running = false, stopping = false, onStop, references = [], onCommand, onReferenceSelect, focusRequest = 0 }: {
   value: string;
   onChange: (value: string) => void;
   onSubmit: (content: string, attachments: ComposerAttachment[]) => Promise<boolean>;
