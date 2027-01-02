@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
+import { lockCurrentUncertainPublishingAttempt } from "@/lib/content/publishing-reconciliation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,6 +71,15 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       && job.revision === job.approval_revision
       && job.approval_decision === "approved";
     if (!currentApproval) return { status: 409 as const, body: { error: "The job no longer has a current approved revision. Do not replay it." } };
+    const hasCurrentAttempt = await lockCurrentUncertainPublishingAttempt(
+      tx,
+      workspace.id,
+      jobId,
+      Number(job.total_attempt_count),
+    );
+    if (!hasCurrentAttempt) {
+      return { status: 409 as const, body: { error: "The current uncertain publishing attempt is missing or already settled. No reconciliation changes were made." } };
+    }
 
     if (input.decision === "published") {
       const providerPostId = typeof input.providerPostId === "string" ? input.providerPostId.trim() : "";
@@ -98,21 +108,27 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
           return { status: 409 as const, body: { error: "That provider post ID is already associated with another OX draft." } };
         }
       }
-      await tx.execute(sql`
+      const settledAttempt = await tx.execute(sql`
         UPDATE publishing_job_attempts SET state='reconciled_published',
           provider_post_id=${providerPostId},canonical_url=${canonicalUrl},actor_user_id=${session.user.id},finished_at=${now}
         WHERE workspace_id=${workspace.id} AND publishing_job_id=${jobId}
           AND attempt_number=${job.total_attempt_count} AND state='uncertain'
+        RETURNING id
       `);
-      await tx.execute(sql`
+      if (settledAttempt.rows.length !== 1) throw new Error("Locked publishing attempt could not be settled.");
+      const settledJob = await tx.execute(sql`
         UPDATE publishing_jobs SET status='succeeded',provider_result=${JSON.stringify({ providerPostId, canonicalUrl, reconciled: true })}::jsonb,
           error_code=NULL,finished_at=${now},lease_token=NULL,lease_expires_at=NULL
         WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
+        RETURNING id
       `);
-      await tx.execute(sql`
+      if (settledJob.rows.length !== 1) throw new Error("Locked publishing job could not be settled.");
+      const settledDraft = await tx.execute(sql`
         UPDATE content_drafts SET status='published',published_at=${now},updated_at=${now}
         WHERE id=${job.draft_id} AND workspace_id=${workspace.id} AND revision=${job.revision}
+        RETURNING id
       `);
+      if (settledDraft.rows.length !== 1) throw new Error("Locked publishing draft could not be marked published.");
       await tx.execute(sql`
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
         VALUES(${workspace.id},${session.user.id},'publishing.reconciled_published','publishing_job',${String(jobId)},
@@ -126,21 +142,27 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       return { status: 409 as const, body: { error: "The connected account no longer has publishing capability. Reconnect it before retrying." } };
     }
     const now = new Date();
-    await tx.execute(sql`
+    const settledAttempt = await tx.execute(sql`
       UPDATE publishing_job_attempts SET state='reconciled_not_published',
         actor_user_id=${session.user.id},finished_at=${now}
       WHERE workspace_id=${workspace.id} AND publishing_job_id=${jobId}
         AND attempt_number=${job.total_attempt_count} AND state='uncertain'
+      RETURNING id
     `);
-    await tx.execute(sql`
+    if (settledAttempt.rows.length !== 1) throw new Error("Locked publishing attempt could not be settled.");
+    const settledJob = await tx.execute(sql`
       UPDATE publishing_jobs SET status='queued',available_at=${now},attempt_count=0,
         error_code=NULL,finished_at=NULL,lease_token=NULL,lease_expires_at=NULL
       WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
+      RETURNING id
     `);
-    await tx.execute(sql`
+    if (settledJob.rows.length !== 1) throw new Error("Locked publishing job could not be requeued.");
+    const settledDraft = await tx.execute(sql`
       UPDATE content_drafts SET status='scheduled',updated_at=${now}
       WHERE id=${job.draft_id} AND workspace_id=${workspace.id} AND revision=${job.revision}
+      RETURNING id
     `);
+    if (settledDraft.rows.length !== 1) throw new Error("Locked publishing draft could not be returned to scheduled state.");
     await tx.execute(sql`
       INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
       VALUES(${workspace.id},${session.user.id},'publishing.reconciled_not_published','publishing_job',${String(jobId)},
