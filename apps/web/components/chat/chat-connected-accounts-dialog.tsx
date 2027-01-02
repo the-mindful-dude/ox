@@ -207,6 +207,9 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
             {account.status === "revoked" && account.credential.providerRevocationStatus === "pending" && (
               <p className="text-xs text-muted-foreground">Provider token revocation pending.</p>
             )}
+            {account.credential.providerRevocationAttemptedAt && (
+              <p className="text-xs text-muted-foreground">Last provider revocation attempt: {new Date(account.credential.providerRevocationAttemptedAt).toLocaleString()}</p>
+            )}
             {account.credential.providerRevocationErrorCode && (
               <p className="text-xs text-destructive">Provider revocation error: {account.credential.providerRevocationErrorCode.replaceAll("_", " ")}</p>
             )}
@@ -222,6 +225,13 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
               disabled={!canManageAccounts || revokingAccount === account.id || busyAccount === account.id}>
               {revokingAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
               Retry provider revocation
+            </Button>
+          )}
+          {account.status === "revoked" && account.credential.status === "revoked" && account.platform === "linkedin" && account.credential.providerRevocationStatus === "not_requested" && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void retryProviderRevocation(account)}
+              disabled={!canManageAccounts || revokingAccount === account.id || busyAccount === account.id}>
+              {revokingAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+              Finalize local revocation
             </Button>
           )}
           <Button type="button" size="sm" variant="outline" onClick={() => void disconnect(account)}
