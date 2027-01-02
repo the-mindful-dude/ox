@@ -54,7 +54,6 @@ export async function rotateWorkspaceCredentials(input: {
       WHERE workspace_id=${input.workspaceId}
         AND social_account_id IS NOT NULL
         AND provider IN ('x','linkedin')
-        AND revoked_at IS NULL
         AND refresh_lease_token IS NULL
         AND key_version<>${keyVersion}
       ORDER BY id
@@ -79,7 +78,7 @@ export async function rotateWorkspaceCredentials(input: {
         UPDATE integration_credentials
         SET encrypted_payload=${encryptedPayload},key_version=${keyVersion},updated_at=now()
         WHERE id=${row.id} AND workspace_id=${input.workspaceId}
-          AND key_version=${row.key_version} AND revoked_at IS NULL
+          AND key_version=${row.key_version}
           AND refresh_lease_token IS NULL
         RETURNING id
       `);
@@ -132,7 +131,6 @@ export async function rotateWorkspaceCredentials(input: {
           WHERE workspace_id=${input.workspaceId}
             AND social_account_id IS NOT NULL
             AND provider IN ('x','linkedin')
-            AND revoked_at IS NULL
             AND key_version<>${keyVersion}
         )
         OR EXISTS (
