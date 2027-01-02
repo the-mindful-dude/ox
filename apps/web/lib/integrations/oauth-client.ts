@@ -110,7 +110,7 @@ export async function revokeProviderToken(input: {
       authorization: basicAuth(input.config),
     },
     body: new URLSearchParams({ token: input.token }),
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(5_000),
     cache: "no-store",
   });
   if (!response.ok) {
