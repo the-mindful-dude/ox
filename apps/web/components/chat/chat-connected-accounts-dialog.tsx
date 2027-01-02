@@ -131,9 +131,21 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
     setError(null);
     try {
       const response = await fetch(`/api/integrations/accounts/${account.id}`, { method: "DELETE" });
-      const payload = await response.json() as { error?: string };
+      const payload = await response.json() as {
+        error?: string;
+        providerRevocation?: { status?: string; errorCode?: string; retryable?: boolean };
+      };
       if (!response.ok) throw new Error(payload.error || "The account could not be disconnected.");
-      setAccounts((current) => current.filter((item) => item.id !== account.id));
+      await loadAccounts();
+      if (payload.providerRevocation?.status === "revoked" || payload.providerRevocation?.status === "already_revoked") {
+        setNotice("Disconnected " + (account.displayName || account.handle) + " and revoked its provider token.");
+      } else if (payload.providerRevocation?.status === "unsupported") {
+        setNotice("The account is disconnected locally. LinkedIn provider-side revocation is not supported by this adapter; remove OX from LinkedIn's authorized-app settings.");
+      } else if (payload.providerRevocation?.status === "failed") {
+        setNotice("The account is disconnected locally, but provider revocation failed. Retry it from this account's settings.");
+      } else {
+        setNotice("The account is disconnected locally. Provider token revocation is pending.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The account could not be disconnected.");
     } finally {
