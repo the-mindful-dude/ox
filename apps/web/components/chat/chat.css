@@ -155,3 +155,16 @@
 .ox-chat-starters button:hover,.ox-chat-starters button:focus-visible{border-color:color-mix(in srgb,var(--ox-accent) 46%,var(--ox-border));background:var(--ox-accent-soft);color:var(--ox-fg);outline:none}
 @media(max-width:640px){.ox-chat-starters{gap:9px;margin-bottom:14px}.ox-chat-starters>div{width:100%;gap:7px}.ox-chat-starters button{min-height:36px;padding:0 10px;font-size:10px}}
 @media(prefers-reduced-motion:reduce){.ox-chat-starters button{transition:none}}
+
+/* Composer surface */
+.ox-chat-composer{display:flex;flex-direction:column;gap:0;border:1px solid var(--ox-border-strong);border-radius:20px;background:linear-gradient(180deg,var(--ox-surface),color-mix(in srgb,var(--ox-surface-raised) 44%,var(--ox-surface)));padding:14px 15px 11px;box-shadow:0 20px 58px #00000014;transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.ox-chat-composer:focus-within{border-color:color-mix(in srgb,var(--ox-accent) 55%,var(--ox-border-strong));box-shadow:0 20px 58px #00000018,0 0 0 3px color-mix(in srgb,var(--ox-accent) 11%,transparent)}
+.ox-chat-composer .ui-textarea{width:100%;min-height:58px;max-height:240px;border:0;background:transparent;padding:8px 7px 12px;color:var(--ox-fg);font-size:14px;line-height:1.7;letter-spacing:-.01em;box-shadow:none}
+.ox-chat-composer .ui-textarea:focus-visible{outline:none;box-shadow:none}
+.ox-chat-composer .ui-textarea::placeholder{color:var(--ox-subtle);opacity:1}
+.ox-chat-composer .ui-textarea:disabled{cursor:wait;opacity:.65}
+.ox-chat-composer-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;border-top:1px solid var(--ox-border);padding:10px 1px 0}
+.ox-chat-composer-tools{display:flex;min-width:0;align-items:center;gap:10px}
+.ox-chat-composer-tools>span{overflow:hidden;color:var(--ox-subtle);font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.ox-chat-composer-tools kbd{border:1px solid var(--ox-border);border-radius:5px;background:var(--ox-panel);padding:1px 4px;color:var(--ox-muted);font:inherit}
+.ox-chat-composer-footer .ui-button{min-width:88px;min-height:38px;justify-content:center;gap:8px;border-radius:12px;padding:0 13px;font-size:11px;font-weight:650}
