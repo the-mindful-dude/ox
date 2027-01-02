@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
-import { CREDENTIAL_KEY_VERSION, decryptCredential } from "./credential-vault";
+import { decryptCredential, hasCredentialKeyVersion } from "./credential-vault";
 import { refreshSocialAccountCredential } from "./credential-refresh";
 import type { SocialProvider } from "./provider-registry";
 
@@ -28,11 +28,11 @@ async function readStoredTokens(input: {
     expires_at: Date | string | null;
   } | undefined;
   if (!row) throw new Error("social_credential_missing");
-  if (row.key_version !== CREDENTIAL_KEY_VERSION) throw new Error("social_credential_key_version_unsupported");
+  if (!hasCredentialKeyVersion(row.key_version)) throw new Error("social_credential_key_version_unsupported");
   const key = `social-credential:${input.workspaceId}:${input.provider}:${input.accountId}`;
   let tokens: StoredTokens;
   try {
-    tokens = decryptCredential<StoredTokens>(Buffer.from(row.encrypted_payload), key);
+    tokens = decryptCredential<StoredTokens>(Buffer.from(row.encrypted_payload), key, undefined, row.key_version);
   } catch {
     throw new Error("social_credential_decryption_failed");
   }
