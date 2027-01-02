@@ -31,7 +31,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ acco
     const active = await tx.execute(sql`
       SELECT id FROM publishing_jobs
       WHERE workspace_id=${workspace.id} AND target_account_id=${accountId}
-        AND status='publishing' LIMIT 1
+        AND status IN ('running','publishing') LIMIT 1
     `);
     if (active.rows.length) return "publishing" as const;
     if (row.status === "revoked") return "already_disconnected" as const;
