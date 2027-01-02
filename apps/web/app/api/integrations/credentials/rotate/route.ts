@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     const code = error instanceof Error ? error.message : "credential_rotation_failed";
     if (code === "credential_key_version_unsupported") {
       return NextResponse.json({
-        error: "An existing credential uses a key version that is not present in the configured keyring. Retain the old key and retry.",
+        error: "A required key version is missing from the configured keyring. Retain all stored versions and ensure the active version is configured before retrying.",
         code,
       }, { status: 409 });
     }
