@@ -44,3 +44,10 @@ X uses weighted character accounting, including URL and Unicode handling. The lo
 - The seven-day activity series is grouped by the configured workspace timezone and counts persisted `activity_events`, not illustrative or client-generated values.
 - Published totals use confirmed `published_posts` records only; queued or uncertain jobs are not counted as published.
 - Research signal totals use retained research items fetched in the preceding seven days.
+
+## Publishing outcome reconciliation
+
+- `POST /api/publishing/jobs/{jobId}/reconcile` is restricted to workspace owners/admins and requires an `Idempotency-Key` request header (8–128 characters using letters, digits, `.`, `_`, `:`, or `-`).
+- Reuse the same key for retries of the same operator decision. The server fingerprints the normalized decision, note and provider identity; an exact retry by the same actor returns the persisted result with `replayed: true`.
+- Reusing a key with a different actor or request payload returns `409`. A partial unique index prevents duplicate reconciliation audit records for the same workspace/job/key.
+- Reconciliation locks the current uncertain attempt ledger row and commits the attempt, job, draft and audit changes in one transaction. Missing or already-settled attempt evidence is rejected without changing state.
