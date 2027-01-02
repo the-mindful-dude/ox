@@ -94,3 +94,29 @@ export function normalizeScopes(scope: string | undefined, fallback: string[]): 
 export function hasPublishScope(provider: SocialProvider, scopes: string[]): boolean {
   return provider === "x" ? scopes.includes("tweet.write") : scopes.includes("w_member_social");
 }
+
+export async function revokeProviderToken(input: {
+  config: OAuthProviderConfig;
+  token: string;
+}): Promise<"revoked" | "unsupported"> {
+  if (input.config.id !== "x") return "unsupported";
+  if (!input.token || input.token.length > 16_384) {
+    throw new Error("oauth_revocation_token_invalid");
+  }
+  const response = await fetch("https://api.x.com/2/oauth2/revoke", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: basicAuth(input.config),
+    },
+    body: new URLSearchParams({ token: input.token }),
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    if (response.status === 429) throw new Error("oauth_rate_limited");
+    if (response.status >= 500) throw new Error("oauth_provider_unavailable");
+    throw new Error("oauth_provider_rejected");
+  }
+  return "revoked";
+}
