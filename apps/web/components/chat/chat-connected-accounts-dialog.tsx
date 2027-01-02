@@ -143,6 +143,8 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
         setNotice("The account is disconnected locally. LinkedIn provider-side revocation is not supported by this adapter; remove OX from LinkedIn's authorized-app settings.");
       } else if (payload.providerRevocation?.status === "failed") {
         setNotice("The account is disconnected locally, but provider revocation failed. Retry it from this account's settings.");
+      } else if (payload.providerRevocation?.status === "not_available") {
+        setNotice("The account is disconnected locally. No stored provider credential was available to revoke.");
       } else {
         setNotice("The account is disconnected locally. Provider token revocation is pending.");
       }
