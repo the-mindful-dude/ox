@@ -42,6 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
   if (input.decision !== "published" && input.decision !== "not_published") {
     return NextResponse.json({ error: "Decision must be published or not_published." }, { status: 400 });
   }
+  const decision: "published" | "not_published" = input.decision === "published" ? "published" : "not_published";
   const comment = typeof input.comment === "string" ? input.comment.trim() : "";
   if (comment.length < 10 || comment.length > 500) return NextResponse.json({ error: "A reconciliation note between 10 and 500 characters is required." }, { status: 400 });
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
@@ -88,7 +89,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
     }
 
     const requestHash = hashPublishingReconciliationRequest({
-      decision: input.decision,
+      decision,
       comment,
       providerPostId,
       canonicalUrl,
