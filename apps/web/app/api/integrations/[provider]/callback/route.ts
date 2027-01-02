@@ -26,24 +26,49 @@ export async function GET(request: Request, context: { params: Promise<{ provide
   const session = await getCurrentSession();
   if (!session) return redirect(request, "session_required");
   const stateHash = createHash("sha256").update(state).digest("hex");
-  const consumed = await getDb().execute(sql`
-    UPDATE integration_oauth_states SET consumed_at=now()
-    WHERE state_hash=${stateHash} AND provider=${provider} AND user_id=${session.user.id}
-      AND consumed_at IS NULL AND expires_at>now()
-    RETURNING workspace_id,redirect_uri,encrypted_code_verifier,key_version
-  `);
-  const row = consumed.rows[0] as {
-    workspace_id: number; redirect_uri: string; encrypted_code_verifier: Buffer; key_version: string;
-  } | undefined;
-  if (!row || row.redirect_uri !== getOAuthCallbackUrl(provider) || !hasCredentialKeyVersion(row.key_version)) {
-    return redirect(request, "state_invalid");
-  }
+  const row = await getDb().transaction(async (tx) => {
+    const selected = await tx.execute(sql`
+      SELECT id,workspace_id,redirect_uri,encrypted_code_verifier,key_version
+      FROM integration_oauth_states
+      WHERE state_hash=${stateHash} AND provider=${provider} AND user_id=${session.user.id}
+        AND consumed_at IS NULL AND expires_at>now()
+      FOR UPDATE
+    `);
+    const candidate = selected.rows[0] as {
+      id: number; workspace_id: number; redirect_uri: string;
+      encrypted_code_verifier: Buffer; key_version: string;
+    } | undefined;
+    if (
+      !candidate
+      || candidate.redirect_uri !== getOAuthCallbackUrl(provider)
+      || !hasCredentialKeyVersion(candidate.key_version)
+    ) return null;
+
+    let verifier: string;
+    try {
+      verifier = decryptCredential<{ verifier: string }>(
+        Buffer.from(candidate.encrypted_code_verifier),
+        `oauth-state:${stateHash}`,
+        undefined,
+        candidate.key_version,
+      ).verifier;
+    } catch {
+      return null;
+    }
+    const consumed = await tx.execute(sql`
+      UPDATE integration_oauth_states SET consumed_at=now()
+      WHERE id=${candidate.id} AND workspace_id=${candidate.workspace_id}
+        AND consumed_at IS NULL AND expires_at>now()
+      RETURNING id
+    `);
+    if (consumed.rows.length !== 1) return null;
+    return { workspace_id: candidate.workspace_id, redirect_uri: candidate.redirect_uri, verifier };
+  });
+  if (!row) return redirect(request, "state_invalid");
   try {
     const config = getOAuthProvider(provider);
     if (!config) return redirect(request, "provider_not_configured");
-    const verifier = decryptCredential<{ verifier: string }>(
-      Buffer.from(row.encrypted_code_verifier), `oauth-state:${stateHash}`, undefined, row.key_version,
-    ).verifier;
+    const verifier = row.verifier;
     const tokens = await exchangeAuthorizationCode({ config, code, redirectUri: row.redirect_uri, codeVerifier: verifier });
     const profile = await fetchSocialProfile(provider, tokens.access_token);
     const scopes = normalizeScopes(tokens.scope, config.scopes);
