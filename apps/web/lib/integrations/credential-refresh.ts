@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
-import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "./credential-vault";
+import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential, hasCredentialKeyVersion } from "./credential-vault";
 import { hasPublishScope, normalizeScopes, refreshProviderToken } from "./oauth-client";
 import { getOAuthProvider, isSocialProvider, type SocialProvider } from "./provider-registry";
 
@@ -154,10 +154,12 @@ export async function refreshSocialAccountCredential(input: {
   const claim = claimResult.claim;
   let stored: StoredSocialCredential;
   try {
-    if (claim.keyVersion !== CREDENTIAL_KEY_VERSION) throw new Error("credential_key_version_unsupported");
+    if (!hasCredentialKeyVersion(claim.keyVersion)) throw new Error("credential_key_version_unsupported");
     stored = decryptCredential<StoredSocialCredential>(
       claim.encryptedPayload,
       `social-credential:${input.workspaceId}:${claim.provider}:${input.accountId}`,
+      undefined,
+      claim.keyVersion,
     );
     if (!stored.refreshToken) throw new Error("oauth_refresh_token_missing");
   } catch (error) {
