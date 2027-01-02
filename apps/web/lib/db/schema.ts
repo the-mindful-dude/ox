@@ -205,6 +205,11 @@ export const integrationCredentials = pgTable("integration_credentials", {
   refreshLeaseExpiresAt: timestamp("refresh_lease_expires_at", { withTimezone: true }),
   refreshAttemptedAt: timestamp("refresh_attempted_at", { withTimezone: true }),
   refreshErrorCode: text("refresh_error_code"),
+  providerRevocationStatus: text("provider_revocation_status").notNull().default("not_requested"),
+  providerRevocationAttemptedAt: timestamp("provider_revocation_attempted_at", { withTimezone: true }),
+  providerRevocationErrorCode: text("provider_revocation_error_code"),
+  providerRevocationLeaseToken: uuid("provider_revocation_lease_token"),
+  providerRevocationLeaseExpiresAt: timestamp("provider_revocation_lease_expires_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -219,6 +224,20 @@ export const integrationCredentials = pgTable("integration_credentials", {
   `),
   check("integration_credentials_refresh_error_code_length_check", sql`
     ${table.refreshErrorCode} IS NULL OR length(${table.refreshErrorCode}) <= 96
+  `),
+  index("integration_credentials_provider_revocation_idx")
+    .on(table.providerRevocationStatus, table.providerRevocationLeaseExpiresAt, table.id)
+    .where(sql`${table.revokedAt} IS NOT NULL AND ${table.providerRevocationStatus} IN ('not_requested','pending','failed')`),
+  check("integration_credentials_provider_revocation_status_check", sql`
+    ${table.providerRevocationStatus} IN ('not_requested','pending','succeeded','unsupported','failed')
+  `),
+  check("integration_credentials_provider_revocation_lease_pair_check", sql`
+    (${table.providerRevocationLeaseToken} IS NULL AND ${table.providerRevocationLeaseExpiresAt} IS NULL)
+    OR
+    (${table.providerRevocationLeaseToken} IS NOT NULL AND ${table.providerRevocationLeaseExpiresAt} IS NOT NULL)
+  `),
+  check("integration_credentials_provider_revocation_error_code_length_check", sql`
+    ${table.providerRevocationErrorCode} IS NULL OR length(${table.providerRevocationErrorCode}) <= 96
   `),
   foreignKey({ columns: [table.workspaceId, table.socialAccountId], foreignColumns: [socialAccounts.workspaceId, socialAccounts.id], name: "integration_credentials_social_account_workspace_fk" }),
 ]);
