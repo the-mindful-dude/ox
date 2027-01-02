@@ -6,6 +6,7 @@ import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
 import { getOAuthProvider, type SocialProvider } from "@/lib/integrations/provider-registry";
 import { getCredentialLifecycleState } from "@/lib/integrations/credential-lifecycle";
+import { getCurrentCredentialKeyVersion, hasCredentialKeyVersion } from "@/lib/integrations/credential-vault";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,9 @@ export async function GET() {
         revokedAt: integrationCredentials.revokedAt,
         refreshAttemptedAt: integrationCredentials.refreshAttemptedAt,
         refreshErrorCode: integrationCredentials.refreshErrorCode,
+        providerRevocationStatus: integrationCredentials.providerRevocationStatus,
+        providerRevocationAttemptedAt: integrationCredentials.providerRevocationAttemptedAt,
+        providerRevocationErrorCode: integrationCredentials.providerRevocationErrorCode,
         updatedAt: integrationCredentials.updatedAt,
       }).from(integrationCredentials)
         .where(and(
@@ -56,13 +60,13 @@ export async function GET() {
         updatedAt: credential.updatedAt,
         lastRefreshAttemptAt: credential.refreshAttemptedAt,
         refreshErrorCode: credential.refreshErrorCode,
-      } : { status: credentialStatus, scopes: [], expiresAt: null, updatedAt: null, lastRefreshAttemptAt: null, refreshErrorCode: null },
+        providerRevocationStatus: credential.providerRevocationStatus,
+        providerRevocationAttemptedAt: credential.providerRevocationAttemptedAt,
+        providerRevocationErrorCode: credential.providerRevocationErrorCode,
+      } : { status: credentialStatus, scopes: [], expiresAt: null, updatedAt: null, lastRefreshAttemptAt: null, refreshErrorCode: null, providerRevocationStatus: "not_requested", providerRevocationAttemptedAt: null, providerRevocationErrorCode: null },
     };
   });
-  const encryptionReady = (() => {
-    try { const key = process.env.OAUTH_ENCRYPTION_KEY; return Boolean(key && Buffer.from(key, "base64").length === 32); }
-    catch { return false; }
-  })();
+  const encryptionReady = hasCredentialKeyVersion(getCurrentCredentialKeyVersion());
   const providers = (["x", "linkedin"] as SocialProvider[]).map((id) => ({
     id,
     configured: Boolean(getOAuthProvider(id)) && encryptionReady
