@@ -72,7 +72,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ acco
     });
     providerRevocation = result.status === "failed"
       ? { status: result.status, errorCode: result.errorCode, retryable: result.retryable }
-      : { status: result.status };
+      : { status: result.status === "not_found" ? "not_available" : result.status };
   } catch {
     providerRevocation = { status: "pending", errorCode: "provider_revocation_dispatch_failed", retryable: true };
   }
