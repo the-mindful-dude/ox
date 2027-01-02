@@ -21,7 +21,7 @@ Issue: [#64 — Establish the chat-first authenticated entry and conversation li
 - [x] Synchronize the mounted chat client with canonical conversation-route changes and fence late history/message/run responses so navigation cannot restore stale conversation state.
 - [x] Replace the fixed 100-conversation history cap with workspace-scoped keyset pagination, validated opaque cursors, a matching database index and incremental history loading in the dialog; verify equal-timestamp ordering and cross-workspace isolation in PostgreSQL.
 - [x] Preserve existing capabilities and route access during transition through the legacy workspace route.
-- [ ] Add browser-level coverage for first prompt, navigation, reload, restoration and mobile behavior.
+- [x] Add editable first-prompt starters and browser-level coverage for prompt selection, conversation creation/navigation, reload restoration and narrow mobile layout; normalize conversation route bases for workspace and fixture routes (CI run #53340281365 passed migrations, typecheck, tests, production build and Playwright).
 
 ## Phase V1.2 — Premium composer and contextual plus menu
 
