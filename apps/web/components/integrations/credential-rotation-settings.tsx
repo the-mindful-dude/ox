@@ -35,7 +35,7 @@ export function CredentialRotationSettings() {
       }
       setResult(payload);
       setNotice(payload.hasMore
-        ? "This batch completed. Additional records remain; run another batch after any active credential refresh finishes."
+        ? "This batch completed. Additional records remain; run another batch after outstanding credential refresh leases have cleared."
         : payload.rotatedCredentials + payload.rotatedOAuthStates > 0
           ? "All eligible provider credentials and unconsumed OAuth states now use the active key version."
           : "No provider credentials or unconsumed OAuth states require rotation.");
