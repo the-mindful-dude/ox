@@ -45,6 +45,7 @@ function safeRevocationError(error: unknown): string {
     "oauth_revocation_token_invalid",
     "oauth_revocation_token_missing",
     "oauth_provider_not_configured",
+    "oauth_revocation_unsupported",
     "social_credential_decryption_failed",
   ].includes(code)) return code;
   if (error instanceof Error && error.name === "TimeoutError") return "oauth_provider_timeout";
@@ -62,6 +63,7 @@ async function recordRevocationOutcome(input: {
   retryable?: boolean;
   encryptedTombstone?: Buffer;
   tokenVersion?: string;
+  revokedTokenTypes?: string[];
 }): Promise<boolean> {
   return input.db.transaction(async (tx) => {
     const updated = await tx.execute(sql`
@@ -97,6 +99,7 @@ async function recordRevocationOutcome(input: {
           provider: input.claim.provider,
           errorCode: input.errorCode ?? null,
           retryable: input.retryable ?? false,
+          revokedTokenTypes: input.revokedTokenTypes ?? [],
         })}::jsonb
       )
     `);
@@ -212,20 +215,17 @@ export async function revokeDisconnectedCredential(input: {
       undefined,
       claim.keyVersion,
     );
-    const token = stored.refreshToken || stored.accessToken;
-    if (!token) throw new Error("oauth_revocation_token_missing");
+    const tokenEntries = [
+      ...(stored.refreshToken ? [{ type: "refresh_token", token: stored.refreshToken }] : []),
+      ...(stored.accessToken ? [{ type: "access_token", token: stored.accessToken }] : []),
+    ].filter((entry, index, entries) => entries.findIndex((candidate) => candidate.token === entry.token) === index);
+    if (!tokenEntries.length) throw new Error("oauth_revocation_token_missing");
     const tombstone = encryptCredential({ revoked: true }, context);
     const config = getOAuthProvider("x");
     if (!config) throw new Error("oauth_provider_not_configured");
-    const providerResult = await revokeProviderToken({ config, token });
-    if (providerResult === "unsupported") {
-      const completed = await recordRevocationOutcome({
-        db, workspaceId: input.workspaceId, accountId: input.accountId, actorUserId: input.actorUserId,
-        claim, status: "failed", errorCode: "oauth_revocation_unsupported", retryable: false,
-      });
-      return completed
-        ? { status: "failed", errorCode: "oauth_revocation_unsupported", retryable: false }
-        : { status: "busy" };
+    for (const entry of tokenEntries) {
+      const providerResult = await revokeProviderToken({ config, token: entry.token });
+      if (providerResult === "unsupported") throw new Error("oauth_revocation_unsupported");
     }
     const completed = await recordRevocationOutcome({
       db,
@@ -236,6 +236,7 @@ export async function revokeDisconnectedCredential(input: {
       status: "succeeded",
       encryptedTombstone: tombstone,
       tokenVersion: CREDENTIAL_KEY_VERSION,
+      revokedTokenTypes: tokenEntries.map((entry) => entry.type),
     });
     return completed ? { status: "revoked" } : { status: "busy" };
   } catch (error) {
