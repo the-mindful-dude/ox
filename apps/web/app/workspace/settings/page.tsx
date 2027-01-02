@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AgentModelSettings } from "@/components/agent/model-settings";
 import { AgentOperatingSettings } from "@/components/agent/operating-settings";
 import { WorkspaceConnectedAccountsSettings } from "@/components/chat/chat-connected-accounts-dialog";
+import { CredentialRotationSettings } from "@/components/integrations/credential-rotation-settings";
 import { Button } from "@/components/ui/button";
 import { getCurrentSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
@@ -42,6 +43,11 @@ export default async function WorkspaceSettingsPage({ searchParams }: { searchPa
       <section aria-label="Connected accounts">
         <WorkspaceConnectedAccountsSettings />
       </section>
+      {["owner", "admin"].includes(workspace.role) && (
+        <section aria-label="Credential encryption rotation">
+          <CredentialRotationSettings />
+        </section>
+      )}
     </main>
   );
 }
