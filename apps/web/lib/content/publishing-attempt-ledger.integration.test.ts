@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { listPublishingReconciliationEvents } from "@/lib/content/publishing-queue-read-model";
 import { listLatestPublishingAttempts } from "@/lib/content/publishing-queue-read-model";
+import { lockCurrentUncertainPublishingAttempt } from "@/lib/content/publishing-reconciliation";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -65,6 +66,41 @@ integration("publishing attempt ledger PostgreSQL integration", () => {
     }
   });
   afterAll(async () => { await pool.end(); });
+
+  it("locks only the current uncertain attempt and refuses missing or cross-workspace ledger evidence", async () => {
+    const fixture = await createFixture();
+    const foreign = await createFixture();
+    const db = drizzle(pool, { schema });
+    await pool.query(
+      "UPDATE publishing_jobs SET status='uncertain',total_attempt_count=1 WHERE id=$1 AND workspace_id=$2",
+      [fixture.jobId, fixture.workspaceId],
+    );
+
+    const missingAttempt = await db.transaction(async (tx) =>
+      lockCurrentUncertainPublishingAttempt(tx, fixture.workspaceId, fixture.jobId, 1),
+    );
+    expect(missingAttempt).toBe(false);
+
+    await pool.query(
+      `INSERT INTO publishing_job_attempts
+        (workspace_id,publishing_job_id,attempt_number,lease_token,state,finished_at)
+       VALUES ($1,$2,1,$3,'uncertain',now())`,
+      [fixture.workspaceId, fixture.jobId, randomUUID()],
+    );
+
+    const lockedAttempt = await db.transaction(async (tx) =>
+      lockCurrentUncertainPublishingAttempt(tx, fixture.workspaceId, fixture.jobId, 1),
+    );
+    const wrongAttemptNumber = await db.transaction(async (tx) =>
+      lockCurrentUncertainPublishingAttempt(tx, fixture.workspaceId, fixture.jobId, 2),
+    );
+    const wrongWorkspace = await db.transaction(async (tx) =>
+      lockCurrentUncertainPublishingAttempt(tx, foreign.workspaceId, fixture.jobId, 1),
+    );
+    expect(lockedAttempt).toBe(true);
+    expect(wrongAttemptNumber).toBe(false);
+    expect(wrongWorkspace).toBe(false);
+  });
 
   it("preserves lifetime attempt history when an operator authorizes a fresh retry cycle", async () => {
     const fixture = await createFixture();
