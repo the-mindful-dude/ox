@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPkceChallenge, hasPublishScope, normalizeScopes, refreshProviderToken } from "./oauth-client";
+import { createPkceChallenge, hasPublishScope, normalizeScopes, refreshProviderToken, revokeProviderToken } from "./oauth-client";
 import { isSocialProvider } from "./provider-registry";
 
 describe("social OAuth policy", () => {
@@ -16,6 +16,51 @@ describe("social OAuth policy", () => {
     expect(hasPublishScope("linkedin", ["openid", "w_member_social"])).toBe(true);
     expect(hasPublishScope("linkedin", ["openid"])).toBe(false);
   });
+  it("revokes X user tokens through the confidential OAuth 2.0 endpoint", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(_input)).toBe("https://api.x.com/2/oauth2/revoke");
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        `Basic ${Buffer.from("client-id:client-secret").toString("base64")}`,
+      );
+      expect(String(init?.body)).toContain("token=refresh-token");
+      return new Response(null, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(revokeProviderToken({ config: {
+      id: "x", label: "X", clientId: "client-id", clientSecret: "client-secret",
+      authorizationUrl: "https://provider.example/authorize", tokenUrl: "https://provider.example/token",
+      profileUrl: "https://provider.example/me", scopes: [], supportsPkce: true,
+    }, token: "refresh-token" })).resolves.toBe("revoked");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not claim provider-side revocation for LinkedIn without a supported contract", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(revokeProviderToken({ config: {
+      id: "linkedin", label: "LinkedIn", clientId: "client-id", clientSecret: "client-secret",
+      authorizationUrl: "https://provider.example/authorize", tokenUrl: "https://provider.example/token",
+      profileUrl: "https://provider.example/me", scopes: [], supportsPkce: false,
+    }, token: "access-token" })).resolves.toBe("unsupported");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [429, "oauth_rate_limited"],
+    [503, "oauth_provider_unavailable"],
+    [401, "oauth_provider_rejected"],
+  ])("maps X revocation HTTP %s to a safe error", async (status, errorCode) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
+    await expect(revokeProviderToken({ config: {
+      id: "x", label: "X", clientId: "client-id", clientSecret: "client-secret",
+      authorizationUrl: "https://provider.example/authorize", tokenUrl: "https://provider.example/token",
+      profileUrl: "https://provider.example/me", scopes: [], supportsPkce: true,
+    }, token: "refresh-token" })).rejects.toThrow(errorCode);
+  });
+
   it("accepts only implemented social provider identifiers", () => {
     expect(isSocialProvider("x")).toBe(true);
     expect(isSocialProvider("linkedin")).toBe(true);
