@@ -4,7 +4,11 @@ import { getDb } from "@/lib/db";
 import { getCurrentSession } from "@/lib/session";
 import { isSameOriginRequest } from "@/lib/http-security";
 import { ensurePersonalWorkspace } from "@/lib/workspaces";
-import { lockCurrentUncertainPublishingAttempt } from "@/lib/content/publishing-reconciliation";
+import {
+  findPublishingReconciliationByKey,
+  hashPublishingReconciliationRequest,
+  lockCurrentUncertainPublishingAttempt,
+} from "@/lib/content/publishing-reconciliation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +44,10 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
   }
   const comment = typeof input.comment === "string" ? input.comment.trim() : "";
   if (comment.length < 10 || comment.length > 500) return NextResponse.json({ error: "A reconciliation note between 10 and 500 characters is required." }, { status: 400 });
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+    return NextResponse.json({ error: "A valid Idempotency-Key header between 8 and 128 characters is required." }, { status: 400 });
+  }
 
   const workspace = await ensurePersonalWorkspace(session.user.id);
   if (!["owner", "admin"].includes(workspace.role)) {
@@ -66,6 +74,40 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       capabilities: Record<string, unknown>; approval_revision: number; approval_decision: string;
     } | undefined;
     if (!job) return { status: 404 as const, body: { error: "Publishing job not found." } };
+
+    const providerPostId = input.decision === "published" && typeof input.providerPostId === "string"
+      ? input.providerPostId.trim()
+      : null;
+    const canonicalUrl = input.decision === "published" && typeof input.canonicalUrl === "string"
+      ? input.canonicalUrl.trim()
+      : null;
+    if (input.decision === "published" && (
+      !providerPostId || providerPostId.length > 512 || !canonicalUrl || !isCanonicalProviderUrl(job.platform, canonicalUrl)
+    )) {
+      return { status: 400 as const, body: { error: "A provider post ID and a canonical HTTPS URL for the correct platform are required." } };
+    }
+
+    const requestHash = hashPublishingReconciliationRequest({
+      decision: input.decision,
+      comment,
+      providerPostId,
+      canonicalUrl,
+    });
+    const priorReconciliation = await findPublishingReconciliationByKey(tx, workspace.id, jobId, idempotencyKey);
+    if (priorReconciliation) {
+      const expectedEventType = input.decision === "published"
+        ? "publishing.reconciled_published"
+        : "publishing.reconciled_not_published";
+      if (
+        priorReconciliation.eventType === expectedEventType
+        && priorReconciliation.actorUserId === session.user.id
+        && priorReconciliation.requestHash === requestHash
+      ) {
+        return { status: 200 as const, body: { reconciled: true, decision: input.decision, jobId, replayed: true } };
+      }
+      return { status: 409 as const, body: { error: "This Idempotency-Key was already used for a different reconciliation request." } };
+    }
+
     if (job.status !== "uncertain") return { status: 409 as const, body: { error: "Only uncertain publishing jobs can be reconciled." } };
     const currentApproval = job.revision === job.approved_revision
       && job.revision === job.approval_revision
@@ -82,17 +124,14 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
     }
 
     if (input.decision === "published") {
-      const providerPostId = typeof input.providerPostId === "string" ? input.providerPostId.trim() : "";
-      const canonicalUrl = typeof input.canonicalUrl === "string" ? input.canonicalUrl.trim() : "";
-      if (!providerPostId || providerPostId.length > 512 || !isCanonicalProviderUrl(job.platform, canonicalUrl)) {
-        return { status: 400 as const, body: { error: "A provider post ID and a canonical HTTPS URL for the correct platform are required." } };
-      }
+      const confirmedProviderPostId = providerPostId!;
+      const confirmedCanonicalUrl = canonicalUrl!;
       const now = new Date();
       const insertedPost = await tx.execute(sql`
         INSERT INTO published_posts (
           workspace_id,draft_id,social_account_id,provider_post_id,canonical_url,published_at,provider_metadata
         ) VALUES (
-          ${workspace.id},${job.draft_id},${job.target_account_id},${providerPostId},${canonicalUrl},${now},
+          ${workspace.id},${job.draft_id},${job.target_account_id},${confirmedProviderPostId},${confirmedCanonicalUrl},${now},
           ${JSON.stringify({ reconciled: true, actorUserId: session.user.id })}::jsonb
         ) ON CONFLICT (social_account_id,provider_post_id) DO NOTHING
         RETURNING id
@@ -117,7 +156,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       `);
       if (settledAttempt.rows.length !== 1) throw new Error("Locked publishing attempt could not be settled.");
       const settledJob = await tx.execute(sql`
-        UPDATE publishing_jobs SET status='succeeded',provider_result=${JSON.stringify({ providerPostId, canonicalUrl, reconciled: true })}::jsonb,
+        UPDATE publishing_jobs SET status='succeeded',provider_result=${JSON.stringify({ providerPostId: confirmedProviderPostId, canonicalUrl: confirmedCanonicalUrl, reconciled: true })}::jsonb,
           error_code=NULL,finished_at=${now},lease_token=NULL,lease_expires_at=NULL
         WHERE id=${jobId} AND workspace_id=${workspace.id} AND status='uncertain'
         RETURNING id
@@ -133,7 +172,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
         VALUES(${workspace.id},${session.user.id},'publishing.reconciled_published','publishing_job',${String(jobId)},
           'Uncertain provider outcome reconciled as published',
-          ${JSON.stringify({ provider: job.platform, attemptNumber: job.total_attempt_count, lifetimeAttempts: job.total_attempt_count, providerPostId, canonicalUrl, comment })}::jsonb)
+          ${JSON.stringify({ provider: job.platform, attemptNumber: job.total_attempt_count, lifetimeAttempts: job.total_attempt_count, providerPostId: confirmedProviderPostId, canonicalUrl: confirmedCanonicalUrl, comment, idempotencyKey, requestHash })}::jsonb)
       `);
       return { status: 200 as const, body: { reconciled: true, decision: "published", jobId } };
     }
@@ -167,7 +206,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
       VALUES(${workspace.id},${session.user.id},'publishing.reconciled_not_published','publishing_job',${String(jobId)},
         'Uncertain provider outcome confirmed not published; job requeued',
-        ${JSON.stringify({ provider: job.platform, attemptNumber: job.total_attempt_count, comment, cycleAttemptsReset: true, lifetimeAttempts: job.total_attempt_count })}::jsonb)
+        ${JSON.stringify({ provider: job.platform, attemptNumber: job.total_attempt_count, comment, cycleAttemptsReset: true, lifetimeAttempts: job.total_attempt_count, idempotencyKey, requestHash })}::jsonb)
     `);
     return { status: 200 as const, body: { reconciled: true, decision: "not_published", jobId } };
   });
