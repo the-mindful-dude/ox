@@ -241,7 +241,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
       </span>)}
     </div>}
     {attachmentError && <p className="ox-chat-attachment-error" role="alert">{attachmentError}</p>}
-    <div className="ox-chat-composer-footer" aria-label="Composer actions">
+    <div className="ox-chat-composer-footer" role="group" aria-label="Composer actions">
       <div className="ox-chat-composer-tools">
         <ChatComposerMenu onFilesSelected={(files) => void addFiles(files)} />
         <span id={keyboardHintId}><kbd>/</kbd> commands · <kbd>@</kbd> conversations · Shift + Enter for a new line</span>
