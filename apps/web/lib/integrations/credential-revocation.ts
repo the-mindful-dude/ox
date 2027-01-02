@@ -150,20 +150,26 @@ export async function revokeDisconnectedCredential(input: {
       } catch {
         // Local disconnect remains effective even if encryption configuration is unavailable.
       }
-      const updated = await tx.execute(sql`
-        UPDATE integration_credentials
-        SET provider_revocation_status='unsupported',
-          provider_revocation_attempted_at=now(),
-          provider_revocation_error_code=NULL,
-          encrypted_payload=COALESCE(${tombstone},encrypted_payload),
-          key_version=CASE WHEN ${tombstone} IS NULL THEN key_version ELSE ${getCurrentCredentialKeyVersion()} END,
-          scopes=CASE WHEN ${tombstone} IS NULL THEN scopes ELSE '[]'::jsonb END,
-          expires_at=CASE WHEN ${tombstone} IS NULL THEN expires_at ELSE NULL END,
-          provider_revocation_lease_token=NULL,provider_revocation_lease_expires_at=NULL,updated_at=now()
-        WHERE id=${row.id} AND workspace_id=${input.workspaceId}
-          AND provider_revocation_status<>'succeeded'
-        RETURNING id
-      `);
+      const updated = tombstone
+        ? await tx.execute(sql`
+            UPDATE integration_credentials
+            SET provider_revocation_status='unsupported',provider_revocation_attempted_at=now(),
+              provider_revocation_error_code=NULL,encrypted_payload=${tombstone},
+              key_version=${getCurrentCredentialKeyVersion()},scopes='[]'::jsonb,expires_at=NULL,
+              provider_revocation_lease_token=NULL,provider_revocation_lease_expires_at=NULL,updated_at=now()
+            WHERE id=${row.id} AND workspace_id=${input.workspaceId}
+              AND provider_revocation_status<>'succeeded'
+            RETURNING id
+          `)
+        : await tx.execute(sql`
+            UPDATE integration_credentials
+            SET provider_revocation_status='unsupported',provider_revocation_attempted_at=now(),
+              provider_revocation_error_code=NULL,provider_revocation_lease_token=NULL,
+              provider_revocation_lease_expires_at=NULL,updated_at=now()
+            WHERE id=${row.id} AND workspace_id=${input.workspaceId}
+              AND provider_revocation_status<>'succeeded'
+            RETURNING id
+          `);
       if (updated.rows.length !== 1) return { status: "busy" as const };
       await tx.execute(sql`
         INSERT INTO activity_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
