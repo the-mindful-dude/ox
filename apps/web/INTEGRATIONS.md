@@ -4,7 +4,9 @@ OX currently implements OAuth-backed **member account connections** and text-onl
 
 ## Required server environment
 
-- `OAUTH_ENCRYPTION_KEY`: base64-encoded 32-byte key. Generate a different value per environment. Do not rotate it without a credential re-encryption migration.
+- `OAUTH_ENCRYPTION_KEY`: legacy single base64-encoded 32-byte key; retained for existing deployments.
+- `OAUTH_ENCRYPTION_KEYS`: JSON object mapping key-version strings to base64-encoded 32-byte keys, used for staged key rotation.
+- `OAUTH_ENCRYPTION_KEY_VERSION`: key-version string used for new encryption. When omitted, the legacy version `aes-256-gcm-v1` is used.
 - `X_CLIENT_ID` and `X_CLIENT_SECRET`: confidential X OAuth 2.0 app credentials.
 - `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`: LinkedIn developer app credentials.
 - `LINKEDIN_API_VERSION`: an API version in `YYYYMM` format that is currently enabled for the LinkedIn application.
@@ -32,6 +34,8 @@ Provider access to a scope depends on the products and permissions enabled for t
 ## Credential security
 
 OAuth state is random, stored as a SHA-256 hash, bound to the initiating workspace/user/provider, expires after ten minutes and is consumed once. PKCE verifiers are encrypted at rest. Access and refresh tokens are encrypted using AES-256-GCM with a per-record authenticated context containing workspace, provider and internal account ID. Tokens are never returned by account APIs.
+
+For key rotation, configure `OAUTH_ENCRYPTION_KEYS` with both the current and replacement keys, set `OAUTH_ENCRYPTION_KEY_VERSION` to the replacement version, then call `POST /api/integrations/credentials/rotate` as a workspace owner/admin until the response reports `hasMore: false`. Each call rotates at most 50 provider credentials and 50 unconsumed OAuth states in one transaction. Records with an active refresh lease are deferred and keep `hasMore` true. Keep every old key in the keyring until rotation is complete; only then may old key material be removed. The OAuth callback locks, decrypts and consumes its state in one transaction so it cannot race a state-key rotation.
 
 Disconnect revokes OX's local credential record and cancels queued jobs. It does not guarantee provider-side token revocation; the user should also remove OX from the provider's connected-app settings.
 
