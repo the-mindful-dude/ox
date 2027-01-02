@@ -168,3 +168,10 @@
 .ox-chat-composer-tools>span{overflow:hidden;color:var(--ox-subtle);font-size:10px;text-overflow:ellipsis;white-space:nowrap}
 .ox-chat-composer-tools kbd{border:1px solid var(--ox-border);border-radius:5px;background:var(--ox-panel);padding:1px 4px;color:var(--ox-muted);font:inherit}
 .ox-chat-composer-footer .ui-button{min-width:88px;min-height:38px;justify-content:center;gap:8px;border-radius:12px;padding:0 13px;font-size:11px;font-weight:650}
+.ox-chat-composer-plus{width:36px;height:36px;flex:0 0 36px;border:1px solid var(--ox-border);border-radius:11px;background:var(--ox-panel);color:var(--ox-muted);transition:border-color .16s ease,background .16s ease,color .16s ease}
+.ox-chat-composer-plus:hover{border-color:var(--ox-border-strong);background:var(--ox-surface-raised);color:var(--ox-fg)}
+.ox-chat-composer.is-running{border-color:color-mix(in srgb,var(--ox-accent) 36%,var(--ox-border-strong))}
+.ox-chat-composer.is-busy,.ox-chat-composer.is-uploading{cursor:progress}
+.ox-chat-composer button:focus-visible{outline:2px solid color-mix(in srgb,var(--ox-accent) 75%,transparent);outline-offset:2px}
+@media(max-width:640px){.ox-chat-composer{border-radius:17px;padding:11px 11px 9px}.ox-chat-composer .ui-textarea{min-height:54px;padding:7px 5px 10px;font-size:13px}.ox-chat-composer-footer{gap:7px;margin-top:7px;padding-top:8px}.ox-chat-composer-tools{gap:7px}.ox-chat-composer-tools>span{max-width:45vw;font-size:9px}.ox-chat-composer-footer .ui-button{min-width:76px;min-height:36px;padding:0 10px;font-size:10px}.ox-chat-composer-plus{width:34px;height:34px;flex-basis:34px}}
+@media(prefers-reduced-motion:reduce){.ox-chat-composer,.ox-chat-composer-footer .ui-button,.ox-chat-composer-plus{transition:none}}
