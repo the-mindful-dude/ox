@@ -3,6 +3,7 @@ import { createPkceChallenge, hasPublishScope, normalizeScopes, refreshProviderT
 import { isSocialProvider } from "./provider-registry";
 
 describe("social OAuth policy", () => {
+  afterEach(() => vi.unstubAllGlobals());
   it("generates the RFC 7636 S256 challenge", () => {
     expect(createPkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
       .toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
