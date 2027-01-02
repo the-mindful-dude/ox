@@ -139,7 +139,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       if (!insertedPost.rows.length) {
         const existing = await tx.execute(sql`
           SELECT workspace_id,draft_id FROM published_posts
-          WHERE social_account_id=${job.target_account_id} AND provider_post_id=${providerPostId}
+          WHERE social_account_id=${job.target_account_id} AND provider_post_id=${confirmedProviderPostId}
           FOR UPDATE
         `);
         const prior = existing.rows[0] as { workspace_id: number; draft_id: number } | undefined;
@@ -149,7 +149,7 @@ export async function POST(request: Request, context: { params: Promise<{ jobId:
       }
       const settledAttempt = await tx.execute(sql`
         UPDATE publishing_job_attempts SET state='reconciled_published',
-          provider_post_id=${providerPostId},canonical_url=${canonicalUrl},actor_user_id=${session.user.id},finished_at=${now}
+          provider_post_id=${confirmedProviderPostId},canonical_url=${confirmedCanonicalUrl},actor_user_id=${session.user.id},finished_at=${now}
         WHERE workspace_id=${workspace.id} AND publishing_job_id=${jobId}
           AND attempt_number=${job.total_attempt_count} AND state='uncertain'
         RETURNING id
