@@ -49,7 +49,8 @@ describe("credential vault", () => {
       process.env.OAUTH_ENCRYPTION_KEYS = JSON.stringify({ v2: Buffer.alloc(32, 2).toString("base64") });
       process.env.OAUTH_ENCRYPTION_KEY_VERSION = "v2";
       expect(hasCredentialKeyVersion("v1")).toBe(false);
-      expect(() => decryptCredential(Buffer.alloc(32), "rotation:account:1", undefined, "v1"))
+      const envelope = encryptCredential({ token: "old" }, "rotation:account:1", Buffer.alloc(32, 3));
+      expect(() => decryptCredential(envelope, "rotation:account:1", undefined, "v1"))
         .toThrow("credential_key_version_unsupported");
     } finally {
       if (originalRing === undefined) delete process.env.OAUTH_ENCRYPTION_KEYS;
