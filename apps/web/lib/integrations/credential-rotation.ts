@@ -3,6 +3,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
 import {
+  assertCredentialKeyVersion,
   decryptCredential,
   encryptCredential,
   getCurrentCredentialKeyVersion,
@@ -41,9 +42,7 @@ export async function rotateWorkspaceCredentials(input: {
 }): Promise<CredentialRotationResult> {
   const db = input.db ?? getDb();
   const keyVersion = getCurrentCredentialKeyVersion();
-  if (!hasCredentialKeyVersion(keyVersion)) {
-    throw new Error("oauth_encryption_key_missing");
-  }
+  assertCredentialKeyVersion(keyVersion);
   const batchSize = Number.isFinite(input.batchSize)
     ? Math.min(100, Math.max(1, Math.floor(input.batchSize!)))
     : 50;
