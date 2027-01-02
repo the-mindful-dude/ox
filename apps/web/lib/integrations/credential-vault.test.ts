@@ -13,6 +13,26 @@ describe("credential vault", () => {
     const encrypted = encryptCredential({ token: "secret" }, "account:one", key);
     expect(() => decryptCredential(encrypted, "account:two", key)).toThrow();
   });
+  it("continues to support the legacy single-key environment configuration", () => {
+    const originalRing = process.env.OAUTH_ENCRYPTION_KEYS;
+    const originalVersion = process.env.OAUTH_ENCRYPTION_KEY_VERSION;
+    const originalLegacy = process.env.OAUTH_ENCRYPTION_KEY;
+    try {
+      delete process.env.OAUTH_ENCRYPTION_KEYS;
+      delete process.env.OAUTH_ENCRYPTION_KEY_VERSION;
+      process.env.OAUTH_ENCRYPTION_KEY = Buffer.alloc(32, 6).toString("base64");
+      const envelope = encryptCredential({ token: "legacy-config" }, "legacy:account:1");
+      expect(decryptCredential(envelope, "legacy:account:1")).toEqual({ token: "legacy-config" });
+    } finally {
+      if (originalRing === undefined) delete process.env.OAUTH_ENCRYPTION_KEYS;
+      else process.env.OAUTH_ENCRYPTION_KEYS = originalRing;
+      if (originalVersion === undefined) delete process.env.OAUTH_ENCRYPTION_KEY_VERSION;
+      else process.env.OAUTH_ENCRYPTION_KEY_VERSION = originalVersion;
+      if (originalLegacy === undefined) delete process.env.OAUTH_ENCRYPTION_KEY;
+      else process.env.OAUTH_ENCRYPTION_KEY = originalLegacy;
+    }
+  });
+
   it("decrypts retained key versions while encrypting with the active key version", () => {
     const originalRing = process.env.OAUTH_ENCRYPTION_KEYS;
     const originalVersion = process.env.OAUTH_ENCRYPTION_KEY_VERSION;
