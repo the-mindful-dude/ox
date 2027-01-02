@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AtSign, Command, Send, CircleStop, X, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,8 +29,10 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
   references?: ConversationReference[];
   onCommand?: (command: string) => void;
   onReferenceSelect?: (reference: ConversationReference) => void;
+  focusRequest?: number;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const keyboardHintId = useId();
   const [activeMenu, setActiveMenu] = useState<"commands" | "references" | null>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -59,6 +61,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
   }
 
   useEffect(() => { resizeTextarea(); }, [value]);
+  useEffect(() => { if (focusRequest > 0) textareaRef.current?.focus(); }, [focusRequest]);
 
   function updateMenu(nextValue: string, cursor: number) {
     const beforeCursor = nextValue.slice(0, cursor);
@@ -198,7 +201,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
     if (accepted) replaceAttachments([]);
   }
 
-  return <form className="ox-chat-composer" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+  return <form className={"ox-chat-composer" + (running ? " is-running" : "") + (busy ? " is-busy" : "") + (uploading ? " is-uploading" : "")} aria-busy={busy || uploading} onSubmit={(event) => { event.preventDefault(); submit(); }}>
     {activeMenu && suggestions.length > 0 && <div className="ox-chat-composer-suggestions" role="listbox" aria-label={activeMenu === "commands" ? "Prompt commands" : "Conversation references"}>
       <div className="ox-chat-composer-suggestions-heading">{activeMenu === "commands" ? <Command size={13} /> : <AtSign size={13} />}
         {activeMenu === "commands" ? "Commands" : "Reference a conversation"}</div>
@@ -213,7 +216,7 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
         </button>;
       })}
     </div>}
-    <Textarea ref={textareaRef} aria-label="Message OX" aria-autocomplete="list"
+    <Textarea ref={textareaRef} aria-label="Message OX" aria-describedby={keyboardHintId} aria-autocomplete="list"
       aria-expanded={Boolean(activeMenu && suggestions.length)} value={value}
       onChange={(event) => { onChange(event.target.value); updateMenu(event.target.value, event.target.selectionStart); }}
       onClick={(event) => updateMenu(event.currentTarget.value, event.currentTarget.selectionStart)}
@@ -238,16 +241,16 @@ export function ChatComposer({ value, onChange, onSubmit, busy, running = false,
       </span>)}
     </div>}
     {attachmentError && <p className="ox-chat-attachment-error" role="alert">{attachmentError}</p>}
-    <div className="ox-chat-composer-footer">
+    <div className="ox-chat-composer-footer" aria-label="Composer actions">
       <div className="ox-chat-composer-tools">
         <ChatComposerMenu onFilesSelected={(files) => void addFiles(files)} />
-        <span><kbd>/</kbd> commands · <kbd>@</kbd> conversations · Shift + Enter for a new line</span>
+        <span id={keyboardHintId}><kbd>/</kbd> commands · <kbd>@</kbd> conversations · Shift + Enter for a new line</span>
       </div>
       {running && onStop
         ? <Button type="button" variant="outline" onClick={onStop} disabled={stopping} aria-label="Stop current run">
             <CircleStop size={15} /> {stopping ? "Stopping…" : "Stop"}
           </Button>
-        : <Button type="submit" disabled={!value.trim() && attachments.length === 0 || busy || uploading}>
+        : <Button type="submit" aria-label="Send message" disabled={!value.trim() && attachments.length === 0 || busy || uploading}>
             {uploading ? "Uploading…" : busy ? "Sending…" : "Send"} <Send size={15} />
           </Button>}
     </div>
