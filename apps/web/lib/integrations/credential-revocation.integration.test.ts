@@ -85,6 +85,7 @@ integration("provider token revocation PostgreSQL integration", () => {
     const db = drizzle(pool, { schema });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -105,8 +106,10 @@ integration("provider token revocation PostgreSQL integration", () => {
       workspaceId: fixture.workspaceId, accountId: account.accountId, actorUserId: fixture.userId, db,
     });
     expect(second).toEqual({ status: "revoked" });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(String(fetchMock.mock.calls[0][1]?.body)).toContain("token=refresh-token");
+    expect(String(fetchMock.mock.calls[1][1]?.body)).toContain("token=refresh-token");
+    expect(String(fetchMock.mock.calls[2][1]?.body)).toContain("token=access-token");
 
     const succeededRow = await pool.query(
       "SELECT provider_revocation_status,provider_revocation_lease_token,encrypted_payload,scopes FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2",
@@ -124,7 +127,7 @@ integration("provider token revocation PostgreSQL integration", () => {
       workspaceId: fixture.workspaceId, accountId: account.accountId, actorUserId: fixture.userId, db,
     });
     expect(already).toEqual({ status: "already_revoked" });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("marks LinkedIn revocation unsupported and never sends an undocumented provider request", async () => {
