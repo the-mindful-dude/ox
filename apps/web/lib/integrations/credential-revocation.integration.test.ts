@@ -60,7 +60,7 @@ integration("provider token revocation PostgreSQL integration", () => {
     };
     process.env.OAUTH_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
     delete process.env.OAUTH_ENCRYPTION_KEYS;
-    delete process.env.OAUTH_ENCRYPTION_KEY_VERSION;
+    process.env.OAUTH_ENCRYPTION_KEY_VERSION = "aes-256-gcm-v1";
     process.env.X_CLIENT_ID = "test-client-id";
     process.env.X_CLIENT_SECRET = "test-client-secret";
   });
