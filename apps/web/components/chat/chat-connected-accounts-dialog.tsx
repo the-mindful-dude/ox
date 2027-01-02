@@ -141,6 +141,26 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
     }
   }
 
+  async function retryProviderRevocation(account: ConnectedAccount) {
+    setRevokingAccount(account.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/integrations/accounts/" + account.id + "/revoke", { method: "POST" });
+      const payload = await response.json() as { providerRevocation?: string; error?: string };
+      if (!response.ok) throw new Error(payload.error || "Provider token revocation could not be retried.");
+      await loadAccounts();
+      setNotice(payload.providerRevocation === "revoked" || payload.providerRevocation === "already_revoked"
+        ? "Provider token revoked for " + (account.displayName || account.handle) + "."
+        : "Provider revocation is not supported for this account.");
+    } catch (cause) {
+      await loadAccounts();
+      setError(cause instanceof Error ? cause.message : "Provider token revocation could not be retried.");
+    } finally {
+      setRevokingAccount(null);
+    }
+  }
+
   const accountList = (
     <div className="space-y-3">
       {loading && <p className="text-sm text-muted-foreground">Loading connected accounts…</p>}
