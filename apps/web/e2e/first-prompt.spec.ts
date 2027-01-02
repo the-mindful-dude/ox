@@ -43,7 +43,7 @@ test("first prompt creates a conversation, navigates to it and restores messages
     });
   });
   await page.route("**/api/agent/conversations", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST") return route.fallback();
     await route.fulfill({
       status: 201,
       contentType: "application/json",
