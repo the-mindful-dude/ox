@@ -4,8 +4,8 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { getDb } from "@/lib/db";
 import {
-  CREDENTIAL_KEY_VERSION,
   decryptCredential,
+  getCurrentCredentialKeyVersion,
   encryptCredential,
   hasCredentialKeyVersion,
 } from "./credential-vault";
@@ -156,7 +156,7 @@ export async function revokeDisconnectedCredential(input: {
           provider_revocation_attempted_at=now(),
           provider_revocation_error_code=NULL,
           encrypted_payload=COALESCE(${tombstone},encrypted_payload),
-          key_version=CASE WHEN ${tombstone} IS NULL THEN key_version ELSE ${CREDENTIAL_KEY_VERSION} END,
+          key_version=CASE WHEN ${tombstone} IS NULL THEN key_version ELSE ${getCurrentCredentialKeyVersion()} END,
           scopes=CASE WHEN ${tombstone} IS NULL THEN scopes ELSE '[]'::jsonb END,
           expires_at=CASE WHEN ${tombstone} IS NULL THEN expires_at ELSE NULL END,
           provider_revocation_lease_token=NULL,provider_revocation_lease_expires_at=NULL,updated_at=now()
@@ -235,7 +235,7 @@ export async function revokeDisconnectedCredential(input: {
       claim,
       status: "succeeded",
       encryptedTombstone: tombstone,
-      tokenVersion: CREDENTIAL_KEY_VERSION,
+      tokenVersion: getCurrentCredentialKeyVersion(),
       revokedTokenTypes: tokenEntries.map((entry) => entry.type),
     });
     return completed ? { status: "revoked" } : { status: "busy" };
