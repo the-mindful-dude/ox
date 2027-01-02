@@ -26,6 +26,9 @@ type ConnectedAccount = {
     updatedAt: string | null;
     lastRefreshAttemptAt: string | null;
     refreshErrorCode: string | null;
+    providerRevocationStatus: "not_requested" | "pending" | "succeeded" | "unsupported" | "failed";
+    providerRevocationAttemptedAt: string | null;
+    providerRevocationErrorCode: string | null;
   };
 };
 
@@ -60,6 +63,7 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [busyAccount, setBusyAccount] = useState<number | null>(null);
   const [refreshingAccount, setRefreshingAccount] = useState<number | null>(null);
+  const [revokingAccount, setRevokingAccount] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
