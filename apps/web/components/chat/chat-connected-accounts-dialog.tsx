@@ -217,7 +217,7 @@ function ConnectedAccountsSettings({ standalone = false }: { standalone?: boolea
             {refreshingAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
             Refresh credential
           </Button>}
-          {account.status === "revoked" && account.platform === "x" && ["pending", "failed"].includes(account.credential.providerRevocationStatus) && (
+          {account.status === "revoked" && account.credential.status === "revoked" && account.platform === "x" && ["not_requested", "pending", "failed"].includes(account.credential.providerRevocationStatus) && (
             <Button type="button" size="sm" variant="outline" onClick={() => void retryProviderRevocation(account)}
               disabled={!canManageAccounts || revokingAccount === account.id || busyAccount === account.id}>
               {revokingAccount === account.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
