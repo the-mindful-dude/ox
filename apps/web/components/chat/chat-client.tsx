@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -18,9 +18,17 @@ type AgentToolApproval = { approvalId: string; toolName: string; actionTitle: st
 type AgentRun = { id: number; conversationId: number; status: string; resultSummary?: string | null; errorCode?: string | null; cancelRequestedAt?: string | null; pendingApproval?: AgentToolApproval | null };
 type PendingMessage = { key: string; content: string; attachmentIds: string[] };
 const ACTIVE_RUN_STATUSES = new Set(["queued", "running", "waiting_for_approval"]);
+const STARTER_PROMPTS = [
+  { title: "Compare options", prompt: "Compare these options using my constraints. Explain the trade-offs and identify the strongest choice: " },
+  { title: "Build a plan", prompt: "Turn this goal into a practical plan with milestones, dependencies and next actions: " },
+  { title: "Review a process", prompt: "Review this process for bottlenecks, risks and opportunities to improve it: " },
+  { title: "Prepare a briefing", prompt: "Prepare a concise briefing that separates verified facts, assumptions and open questions about: " },
+];
 
 export function ChatClient({ initialConversationId = null }: { initialConversationId?: number | null }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const conversationRouteBase = pathname?.replace(/\\/\\d+$/, "") || "/workspace/c";
   const [conversationId, setConversationId] = useState<number | null>(initialConversationId);
   const [conversationTitle, setConversationTitle] = useState("New conversation");
   const [conversations, setConversations] = useState<ChatConversationSummary[]>([]);
@@ -248,7 +256,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
       if (savedButNotEnqueued) {
         setNotice("Your message and run were saved, but the background workflow could not be started. The run remains available for recovery.");
       }
-      if (conversationId === null) router.push(`/workspace/c/${targetConversationId}`);
+      if (conversationId === null) router.push(conversationRouteBase + "/" + targetConversationId);
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to send the message. Retry to resume the same submission.");
@@ -317,7 +325,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     }
   }
 
-  function openConversation(id: number) { router.push(`/workspace/c/${id}`); }
+  function openConversation(id: number) { router.push(conversationRouteBase + "/" + id); }
   function startNewConversation() {
     historyRequests.current.invalidate();
     setLoadingMoreConversations(false);
@@ -326,7 +334,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
     setConversationId(null); setConversationTitle("New conversation"); setMessages([]);
     setActiveRun(null); setPrompt(""); setError(null); setNotice(null); setReferencedConversations([]);
     pendingMessage.current = null; conversationCreationKey.current = null;
-    router.push("/workspace/c");
+    router.push(conversationRouteBase);
   }
 
   return <div className="ox-chat-shell">
@@ -345,6 +353,14 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         <div className="ox-chat-welcome-mark"><Sparkles size={22} /></div>
         <h1>What should we work on?</h1>
         <p>Describe the outcome you want. OX will use the capabilities available to your workspace and keep long-running work connected to this conversation.</p>
+        {!prompt.trim() && <div className="ox-chat-starters" aria-label="Starting points">
+          <span>Start with a direction</span>
+          <div>{STARTER_PROMPTS.map((starter) => (
+            <button key={starter.title} type="button" onClick={() => setPrompt(starter.prompt)}>
+              {starter.title}
+            </button>
+          ))}</div>
+        </div>}
         <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId && conversation.status === "active")}
           onCommand={handleComposerCommand}
