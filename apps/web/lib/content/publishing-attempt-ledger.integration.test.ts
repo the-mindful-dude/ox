@@ -5,7 +5,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/lib/db/schema";
 import { listPublishingReconciliationEvents } from "@/lib/content/publishing-queue-read-model";
 import { listLatestPublishingAttempts } from "@/lib/content/publishing-queue-read-model";
-import { lockCurrentUncertainPublishingAttempt } from "@/lib/content/publishing-reconciliation";
+import {
+  findPublishingReconciliationByKey,
+  hashPublishingReconciliationRequest,
+  lockCurrentUncertainPublishingAttempt,
+} from "@/lib/content/publishing-reconciliation";
 
 const databaseUrl = process.env.DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -66,6 +70,56 @@ integration("publishing attempt ledger PostgreSQL integration", () => {
     }
   });
   afterAll(async () => { await pool.end(); });
+
+  it("replays reconciliation audit evidence only for the exact workspace, job and idempotency key", async () => {
+    const fixture = await createFixture();
+    const foreign = await createFixture();
+    const db = drizzle(pool, { schema });
+    const actorUserId = fixtures.find((item) => item.workspaceId === fixture.workspaceId)!.userId;
+    const requestHash = hashPublishingReconciliationRequest({
+      decision: "not_published",
+      comment: "Verified no post exists in the provider account.",
+      providerPostId: null,
+      canonicalUrl: null,
+    });
+    const idempotencyKey = "reconcile-test-key-001";
+    await pool.query(
+      `INSERT INTO activity_events
+        (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+       VALUES ($1,$2,'publishing.reconciled_not_published','publishing_job',$3,'Reconciled',
+         $4::jsonb)`,
+      [fixture.workspaceId, actorUserId, String(fixture.jobId), JSON.stringify({ idempotencyKey, requestHash })],
+    );
+
+    const replay = await db.transaction((tx) =>
+      findPublishingReconciliationByKey(tx, fixture.workspaceId, fixture.jobId, idempotencyKey),
+    );
+    const wrongWorkspace = await db.transaction((tx) =>
+      findPublishingReconciliationByKey(tx, foreign.workspaceId, fixture.jobId, idempotencyKey),
+    );
+    const wrongJob = await db.transaction((tx) =>
+      findPublishingReconciliationByKey(tx, fixture.workspaceId, foreign.jobId, idempotencyKey),
+    );
+    const wrongKey = await db.transaction((tx) =>
+      findPublishingReconciliationByKey(tx, fixture.workspaceId, fixture.jobId, "different-key-002"),
+    );
+    expect(replay).toEqual({
+      eventType: "publishing.reconciled_not_published",
+      actorUserId,
+      requestHash,
+    });
+    expect(wrongWorkspace).toBeNull();
+    expect(wrongJob).toBeNull();
+    expect(wrongKey).toBeNull();
+
+    await expect(pool.query(
+      `INSERT INTO activity_events
+        (workspace_id,actor_user_id,event_type,entity_type,entity_id,summary,metadata)
+       VALUES ($1,$2,'publishing.reconciled_not_published','publishing_job',$3,'Duplicate key',
+         $4::jsonb)`,
+      [fixture.workspaceId, actorUserId, String(fixture.jobId), JSON.stringify({ idempotencyKey, requestHash })],
+    )).rejects.toMatchObject({ code: "23505" });
+  });
 
   it("locks only the current uncertain attempt and refuses missing or cross-workspace ledger evidence", async () => {
     const fixture = await createFixture();
