@@ -45,9 +45,13 @@ function resolveKey(explicit?: Buffer, version = getCurrentCredentialKeyVersion(
   return decodeKey(configured);
 }
 
+export function assertCredentialKeyVersion(version: string): void {
+  resolveKey(undefined, version);
+}
+
 export function hasCredentialKeyVersion(version: string): boolean {
   try {
-    resolveKey(undefined, version);
+    assertCredentialKeyVersion(version);
     return true;
   } catch {
     return false;
