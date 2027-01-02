@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentSession } from "@/lib/session";
-import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential } from "@/lib/integrations/credential-vault";
+import { CREDENTIAL_KEY_VERSION, decryptCredential, encryptCredential, hasCredentialKeyVersion } from "@/lib/integrations/credential-vault";
 import { exchangeAuthorizationCode, fetchSocialProfile, hasPublishScope, normalizeScopes } from "@/lib/integrations/oauth-client";
 import { getApplicationBaseUrl, getOAuthCallbackUrl, getOAuthProvider, isSocialProvider } from "@/lib/integrations/provider-registry";
 
@@ -35,14 +35,14 @@ export async function GET(request: Request, context: { params: Promise<{ provide
   const row = consumed.rows[0] as {
     workspace_id: number; redirect_uri: string; encrypted_code_verifier: Buffer; key_version: string;
   } | undefined;
-  if (!row || row.redirect_uri !== getOAuthCallbackUrl(provider) || row.key_version !== CREDENTIAL_KEY_VERSION) {
+  if (!row || row.redirect_uri !== getOAuthCallbackUrl(provider) || !hasCredentialKeyVersion(row.key_version)) {
     return redirect(request, "state_invalid");
   }
   try {
     const config = getOAuthProvider(provider);
     if (!config) return redirect(request, "provider_not_configured");
     const verifier = decryptCredential<{ verifier: string }>(
-      Buffer.from(row.encrypted_code_verifier), `oauth-state:${stateHash}`,
+      Buffer.from(row.encrypted_code_verifier), `oauth-state:${stateHash}`, undefined, row.key_version,
     ).verifier;
     const tokens = await exchangeAuthorizationCode({ config, code, redirectUri: row.redirect_uri, codeVerifier: verifier });
     const profile = await fetchSocialProfile(provider, tokens.access_token);
