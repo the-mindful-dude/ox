@@ -115,6 +115,15 @@ integration("workspace credential key rotation PostgreSQL integration", () => {
         hasMore: false,
       });
 
+      const audit = await pool.query(
+        "SELECT event_type,metadata FROM activity_events WHERE workspace_id=$1 AND event_type='integration.credentials_rotated' ORDER BY id DESC LIMIT 1",
+        [fixture.workspaceId],
+      );
+      expect(audit.rows[0]).toMatchObject({
+        event_type: "integration.credentials_rotated",
+        metadata: { keyVersion: "v2", rotatedCredentials: 1, rotatedOAuthStates: 1, hasMore: false },
+      });
+
       const rotatedCredential = await pool.query(
         "SELECT encrypted_payload,key_version FROM integration_credentials WHERE workspace_id=$1 AND social_account_id=$2 AND revoked_at IS NULL",
         [fixture.workspaceId, fixture.accountId],
@@ -144,6 +153,46 @@ integration("workspace credential key rotation PostgreSQL integration", () => {
         [foreign.workspaceId, foreign.accountId],
       );
       expect(foreignCredential.rows[0].key_version).toBe("v1");
+    });
+  });
+
+  it("rolls back the entire batch when any stored key version is unavailable", async () => {
+    await withKeyring(async ({ oldKey }) => {
+      const fixture = await createFixture();
+      const secondAccount = await pool.query(
+        "INSERT INTO social_accounts (workspace_id,platform,provider_account_id,handle,display_name,status,capabilities) VALUES ($1,'x',$2,$2,$2,'connected',jsonb_build_object('read',true,'publish',true)) RETURNING id",
+        [fixture.workspaceId, randomUUID()],
+      );
+      const secondAccountId = Number(secondAccount.rows[0].id);
+      const firstContext = "social-credential:" + fixture.workspaceId + ":x:" + fixture.accountId;
+      const secondContext = "social-credential:" + fixture.workspaceId + ":x:" + secondAccountId;
+      await pool.query(
+        "INSERT INTO integration_credentials (workspace_id,social_account_id,provider,encrypted_payload,key_version,scopes) VALUES ($1,$2,'x',$3,'v1','[]'::jsonb),($1,$4,'x',$5,'v0','[]'::jsonb)",
+        [
+          fixture.workspaceId,
+          fixture.accountId,
+          encryptCredential({ accessToken: "first" }, firstContext, oldKey),
+          secondAccountId,
+          encryptCredential({ accessToken: "second" }, secondContext, oldKey),
+        ],
+      );
+
+      await expect(rotateWorkspaceCredentials({
+        workspaceId: fixture.workspaceId,
+        actorUserId: fixture.userId,
+        db: drizzle(pool, { schema }),
+      })).rejects.toThrow("credential_key_version_unsupported");
+
+      const rows = await pool.query(
+        "SELECT key_version FROM integration_credentials WHERE workspace_id=$1 ORDER BY id",
+        [fixture.workspaceId],
+      );
+      expect(rows.rows.map((row) => row.key_version)).toEqual(["v1", "v0"]);
+      const auditRows = await pool.query(
+        "SELECT id FROM activity_events WHERE workspace_id=$1 AND event_type='integration.credentials_rotated'",
+        [fixture.workspaceId],
+      );
+      expect(auditRows.rows).toHaveLength(0);
     });
   });
 
