@@ -19,6 +19,7 @@ test("first conversation offers editable starting points", async ({ page }) => {
   await page.getByRole("button", { name: "Build a plan" }).click();
   const composer = page.getByRole("textbox", { name: "Message OX" });
   await expect(composer).toHaveValue("Turn this goal into a practical plan with milestones, dependencies and next actions: ");
+  await expect(composer).toBeFocused();
   await expect(page.getByRole("button", { name: "Compare options" })).toHaveCount(0);
 });
 
