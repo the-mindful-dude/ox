@@ -38,6 +38,7 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
   const [referencedConversations, setReferencedConversations] = useState<Array<Pick<ChatConversationSummary, "id" | "title">>>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const [activeRun, setActiveRun] = useState<AgentRun | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -356,12 +357,12 @@ export function ChatClient({ initialConversationId = null }: { initialConversati
         {!prompt.trim() && <div className="ox-chat-starters" aria-label="Starting points">
           <span>Start with a direction</span>
           <div>{STARTER_PROMPTS.map((starter) => (
-            <button key={starter.title} type="button" onClick={() => setPrompt(starter.prompt)}>
+            <button key={starter.title} type="button" onClick={() => { setPrompt(starter.prompt); setComposerFocusRequest((current) => current + 1); }}>
               {starter.title}
             </button>
           ))}</div>
         </div>}
-        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
+        <div className="ox-chat-welcome-composer"><ChatComposer value={prompt} onChange={setPrompt} onSubmit={(content, attachments) => submitMessage(content, attachments)} busy={sending} focusRequest={composerFocusRequest} running={Boolean(activeRun)} stopping={cancelling} onStop={() => void cancelRun()}
           references={conversations.filter((conversation) => conversation.id !== conversationId && conversation.status === "active")}
           onCommand={handleComposerCommand}
           onReferenceSelect={(reference) => setReferencedConversations((current) => current.some((item) => item.id === reference.id) ? current : [...current, reference])} /></div>
