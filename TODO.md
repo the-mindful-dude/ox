@@ -297,7 +297,8 @@ This checklist records implementation state. Do not mark an item complete becaus
 - [ ] Configure OAuth client credentials, OAUTH_ENCRYPTION_KEY and LINKEDIN_API_VERSION in deployment environments.
 - [ ] Run live OAuth and text-post verification using dedicated test accounts before enabling the publishing safety gate.
 - [x] Add owner/admin reconciliation for uncertain outcomes with provider post ID/URL confirmation or explicit not-published retry, both audited.
-- [ ] Confirm provider-side revocation and build a provider-credential rotation workflow.
+- [ ] Confirm provider-side revocation behavior for X and LinkedIn; implement provider-specific revocation where supported and document unsupported paths.
+- [x] Add versioned AES-256-GCM keyrings and an owner/admin rotation workflow for stored provider credentials and unconsumed OAuth states; defer leased credentials, enforce workspace isolation and atomic batches, audit each rotation, and expose batch progress in workspace settings (CI run #53338368087 passed migrations, typecheck, tests, production build and Playwright).
 - [ ] External provider writes do not expose a universal idempotency key; preserve quarantine and do not blindly replay ambiguous writes.
 - [x] Validate an existing published-post identity after provider-ID uniqueness conflicts before settling a publishing job; quarantine conflicting ownership instead of silently marking another draft as published (CI run #53172945270 passed all stages).
 - [x] Persist a durable workspace-scoped ledger for every publishing attempt, including lease identity, provider outcome and operator reconciliation; preserve lifetime attempt numbering when an uncertain job is explicitly requeued (CI run #53180652857 passed migrations, typecheck, tests, production build and Playwright).
