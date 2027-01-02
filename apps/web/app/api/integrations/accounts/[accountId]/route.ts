@@ -39,7 +39,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ acco
     await tx.execute(sql`
       UPDATE integration_credentials
       SET revoked_at=now(),refresh_lease_token=NULL,refresh_lease_expires_at=NULL,
-        provider_revocation_status='pending',provider_revocation_error_code=NULL,
+        provider_revocation_status='pending',provider_revocation_attempted_at=NULL,provider_revocation_error_code=NULL,
         provider_revocation_lease_token=NULL,provider_revocation_lease_expires_at=NULL,updated_at=now()
       WHERE workspace_id=${workspace.id} AND social_account_id=${accountId} AND revoked_at IS NULL
     `);
